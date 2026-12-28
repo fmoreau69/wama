@@ -60,6 +60,7 @@
  *         url, key,                // la route qui la garde ; la clé du secours du navigateur
  *         defOf(slot),             // ce que le module de la brique déclare : `rowWidth`
  *         titleOf(slot, def),      // le titre de son panneau
+ *         motherTitle(name),       // l'élément que la page montre comme titre d'une brique mère — facultatif
  *         mount(rec),              // monte la brique dans `rec.body` ; ses outils dans `rec.head`,
  *                                  // `rec.hasTools` s'il y en a
  *         emit(name, payload),     // `resize`, `layout` (`{frozen}`)
@@ -466,8 +467,35 @@
             else if (rows) setRows(node, rows);
             return closed;
         }
+        /** Les briques que montre la brique mère dont `bar` est le titre. */
+        function motherShown(bar) { return JSON.parse(bar.dataset.nestIds).filter(isShown); }
+        /** Le titre d'une brique MÈRE (`WamaLayout.fillNest`, 2026-12-28) : son nom — l'élément que la page montre
+         *  déjà, sinon celui du registre —, et le triangle qui replie toutes ses filles à leur titre. */
+        function wireTitle(bar) {
+            var name = (layout.names || {})[bar.dataset.nestName] || bar.dataset.nestName;
+            var own = opts.motherTitle && opts.motherTitle(bar.dataset.nestName);
+            bar.title = name;
+            if (own) { bar.classList.add('has-own-title'); bar.appendChild(own); return; }
+            var title = document.createElement('span');
+            title.className = 'wama-brick-title';
+            title.textContent = name;
+            bar.appendChild(title);
+            Layout.foldButton(bar, function () {
+                var ids = motherShown(bar);
+                api[ids.every(folds.has) ? 'expand' : 'collapse'](ids);
+            });
+        }
         /** Chaque titre dit si sa brique est repliée : posé avant toute mesure, un corps masqué ne se mesure pas. */
         function paintFolds() {
+            Object.keys(shells).forEach(function (key) {
+                Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
+                    var btn = bar.querySelector('.wama-brick-fold'), ids = motherShown(bar);
+                    bar.hidden = !ids.length;
+                    if (!btn) return;
+                    Layout.paintFold(btn, bar.title, ids.length > 0 && ids.every(folds.has));
+                    btn.classList.toggle('is-optional', !ids.some(function (id) { return folds.declares(id) || folds.has(id); }));
+                });
+            });
             Object.keys(frames).forEach(function (id) {
                 var section = frames[id].section, on = folds.has(id);
                 if (on !== section.classList.contains('is-collapsed')) section.classList.toggle('is-reduced', on);
@@ -566,6 +594,8 @@
                 px: function (rows) { return rows * CELL_HEIGHT - chrome; },
                 bar: Array.prototype.reduce.call(shell ? Layout.ownAll(shell, '.wama-brick-tabbar.is-member') : [],
                                                  function (most, bar) { return Math.max(most, bar.offsetHeight); }, 0),
+                title: Array.prototype.reduce.call(shell ? Layout.ownAll(shell, '.wama-nest-title') : [],
+                                                   function (most, bar) { return Math.max(most, bar.offsetHeight); }, 0),
                 limit: dockFrame.clientHeight || global.innerHeight,
             };
         }
@@ -802,8 +832,10 @@
         function titleOf(id) { return frames[id].head.querySelector('.wama-brick-title').textContent; }
         /** Le nom du contenu de tête `head` : ses briques, celles qu'il montre s'il y en a. */
         function contentLabel(head) { return namesOf(bricksIn(head)); }
-        /** Le nom des briques `ids` prises ensemble. */
+        /** Le nom des briques `ids` prises ensemble : celui de la brique mère qu'elles forment, sinon les leurs. */
         function namesOf(ids) {
+            var all = nesting.whole(panelOf(ids[0])), part = Layout.nestPartAt(all, Layout.nestPathOf(all, ids) || []);
+            if (part.name && Layout.nestIds(part).length === ids.length) return (layout.names || {})[part.name] || part.name;
             var shown = ids.filter(isShown);
             return (shown.length ? shown : ids).map(titleOf).join(' + ');
         }
@@ -887,8 +919,9 @@
             watchBand(el);
             return el;
         }
-        /** La barre d'un groupe d'onglets, d'un panneau ou d'une composition : un clic ouvre, un glisser sort. */
+        /** La barre d'un groupe d'onglets, d'un panneau ou d'une composition — ou le titre d'une brique mère : un clic ouvre, un glisser sort. */
         function wireTabs(bar) {
+            if (bar.dataset.nestName) { wireTitle(bar); return; }
             bar.addEventListener('click', function (ev) {
                 var tab = ev.target.closest('.wama-brick-tab');
                 if (tab) tabbing.show(JSON.parse(tab.dataset.tabIds));
@@ -948,7 +981,7 @@
             var shell = shells[panelOf(id)], mine = JSON.stringify(mineOf(id)), tab = pulled.as === 'tab';
             // Un groupe d'onglets se tire par sa barre, une brique par son titre.
             var el = shell && Array.prototype.filter.call(
-                Layout.ownAll(shell, tab ? '.wama-brick-tab' : '.wama-brick-tabbar.is-member'),
+                Layout.ownAll(shell, tab ? '.wama-brick-tab' : '.wama-brick-tabbar.is-member, .wama-nest-title'),
                 function (n) { return (tab ? n.dataset.tabIds : n.dataset.nestIds) === mine; })[0];
             var one = !tab && !el && mineOf(id).filter(isShown)[0];
             if (one) el = frames[one].head;
@@ -1060,6 +1093,10 @@
                     var head = ev.target.closest(MEMBER_HEAD), section = head && head.closest('.wama-brick-section');
                     if (head && head.dataset.nestIds) {
                         var group = JSON.parse(head.dataset.nestIds);
+                        // Une brique mère qui EST un onglet en sort par son titre comme par son onglet.
+                        if (bricksIn(nestHead(group[0])).length === group.length) {
+                            return lets(group[0], 'leaveTab') ? { ids: group, drag: null, tab: true } : false;
+                        }
                         return group.every(function (one) { return lets(one, 'unnest'); }) ? { ids: group, drag: null } : false;
                     }
                     var id = section && section.dataset.slot;
@@ -1067,7 +1104,7 @@
                     return { ids: [id], drag: null };
                 },
                 move: function (ev, c) {
-                    c.drag = c.drag || pullPart(c.ids);
+                    c.drag = c.drag || (c.tab ? pullTab : pullPart)(c.ids);
                     if (c.drag) c.drag.move(ev.clientX, ev.clientY);
                 },
                 end: function (ev, c, how) {
@@ -1646,6 +1683,14 @@
             if (again) again.focus({ preventScroll: true });
         }
         function poseLayoutTools() {
+            // Le titre d'une brique mère tire son panneau ; dans un groupe d'onglets, son onglet.
+            Object.keys(shells).forEach(function (key) {
+                Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
+                    bar.classList.toggle('is-member', !!layout.tabs[key] || bar.parentNode.dataset.nestPath !== '');
+                    var old = bar.querySelector(':scope > .wama-brick-layout-tools');
+                    if (old) old.remove();
+                });
+            });
             // Sur une colonne (téléphone), rien ne se range : ni flèche, ni « Détacher », ni « Imbriquer »
             // — les gestes nommés y refusent aussi (`canArrange`). La croix et l'épingle restent.
             var wide = arranged = onFullGrid();
@@ -1659,10 +1704,19 @@
                 var lead = leadOf(key) === id;
                 // Une brique qui SORT de sa composition par son titre (`dragMembers`) : une fille, pas la
                 // tête d'un panneau, dont le titre le tire entier — dans un groupe d'onglets, toutes.
-                rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead));
+                // Sous une brique mère, c'est le titre de celle-ci qui tire le panneau : chaque fille n'est qu'elle.
+                rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead || !!tree.name));
                 var box = rec.layoutTools;
                 if (!box) return;
                 box.innerHTML = '';
+                // Ce qui vaut pour le PANNEAU entier (imbriquer, épingler) est au titre de sa brique mère, quand il en a une.
+                var mother = lead && tree && tree.name && !tabbed ? shells[key].querySelector('.wama-nest-title') : null;
+                var whole = mother ? document.createElement('span') : box;
+                if (mother) {
+                    whole.className = box.className;
+                    mother.insertBefore(whole, rec.dockBtn && rec.dockBtn.parentNode === mother ? rec.dockBtn : null);
+                }
+                if (rec.dockBtn && rec.dockBtn.parentNode !== (mother || rec.head)) (mother || rec.head).appendChild(rec.dockBtn);
                 // Ce que la brique refuse (`WamaLayout.allows`) n'a pas d'outil dans son titre.
                 var movable = wide && lets(id, 'nest');
                 var across = !!(sib && sib.dir === 'columns');
@@ -1688,7 +1742,7 @@
                     box.appendChild(toolButton('fa-right-from-bracket', 'Sortir l’onglet « ' + namesOf(ids)
                         + ' » de son groupe (il reprend une place à lui)', function () { tabbing.leave(ids); }));
                 });
-                if (lead && movable) box.appendChild(toolButton('fa-object-group',
+                if (lead && movable) whole.appendChild(toolButton('fa-object-group',
                     tabbed ? 'Imbriquer un autre panneau dans cet onglet'
                            : 'Imbriquer un autre panneau dans celui-ci (une seule brique, déplacée ensemble)',
                     function (b) { openNestMenu(key, b); }));
@@ -1712,7 +1766,7 @@
                     'Retirer de la page (la palette des briques la remet)', function () { removeBrick(id); }))
                     .classList.add('wama-brick-remove');
                 rec.head.classList.toggle('has-tools', !!rec.hasTools || folds.declares(id) || folds.has(id)
-                    || !!(rec.dockBtn && !rec.dockBtn.hidden && (dockable || edge)));
+                    || !!(rec.dockBtn && !mother && !rec.dockBtn.hidden && (dockable || edge)));
             });
         }
 
@@ -1780,6 +1834,13 @@
                         offer({ key: other, head: tab, index: index, tabIds: ids, into: into || undefined,
                                 names: into ? namesOf(into) : '' });
                     });
+                });
+                // Le titre d'une brique mère la désigne tout entière.
+                Layout.ownAll(el, '.wama-nest-title').forEach(function (bar) {
+                    var ids = JSON.parse(bar.dataset.nestIds), left = ids.filter(stays);
+                    if (left.length === ids.length && !(layout.tabs[other] && bar.parentNode.dataset.nestPath === '')) {
+                        offer({ key: other, head: bar, index: 0, levels: [{ ids: ids, names: namesOf(ids) }] });
+                    }
                 });
                 var tree = Layout.nestRoot(nesting.treeOf(shownOfPanel(other)), stays);
                 if (tree) Layout.visibleIds(tree, isShown).forEach(function (id) {
@@ -2167,6 +2228,8 @@
                 }
             });
             zones.forEach(function (g) { g.batchUpdate(false); });
+            // Les compositions que la page DÉCLARE se reforment.
+            Object.keys(layout.home || {}).forEach(function (key) { nesting.compose(layout.home[key]); });
             resetting = false;
             // La palette, où qu'on l'ait menée, revient à sa place de départ — emportée dans l'autre volet comprise.
             slots.forEach(function (s) { if (s.dock) layout.docked = Docks.without(layout.docked, s.id); });
@@ -2672,6 +2735,14 @@
         }
 
         var api = {
+            /** Les titres des briques mères, refaits : la page a maintenant le sien à y mettre (`motherTitle`). */
+            retitle: function () {
+                Object.keys(shells).forEach(function (key) {
+                    Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) { bar.textContent = ''; wireTitle(bar); });
+                });
+                paintFolds();
+                syncLayoutTools();
+            },
             /** La disposition dans le vocabulaire de WAMA (`describe`, ci-dessus). */
             describe: describe,
             /** Ce que la disposition GARDE, au format commun (`WamaLayout.fromStored`), avec les

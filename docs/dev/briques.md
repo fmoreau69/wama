@@ -305,12 +305,14 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
 
 - **Domicile** : `wama/filemanager/views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §S2bis](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : FileManager views - API for file browsing and management.
-- **API publique** (47) :
+- **API publique** (50) :
   - `get_user(request)` — Get current user or anonymous user.
   - `local_folder_allowed(user) -> bool` — Connecter un dossier LOCAL du serveur — en parcourir l'arbre, en lire les fichiers — est
   - `user_temp_path(user, rel_path: str)` — Le chemin ABSOLU et RÉSOLU d'un chemin relatif à `MEDIA_ROOT` qui doit vivre dans le dossier
   - `get_user_media_root(user)` — Get the media root path for a specific user.
-  - `build_file_tree(user)` — Build a file tree structure for jstree with three collapsible sections, each shown by its own
+  - `build_file_tree(user)` — Build a file tree structure for jstree with four collapsible sections, each shown by its own
+  - `library_natures(user)` — Une branche par NATURE dont la médiathèque de `user` porte un fichier, dans l'ordre déclaré.
+  - `library_files(user, nature)` — Les fichiers de cette nature dans la médiathèque de `user` : des nœuds de fichier, sous le NOM que leur donne
   - `build_folder_node(config, media_root, user_id)` — Build a folder node with its children.
   - `scan_folder_files(folder_path, relative_path, user_id)` — Scan a folder for files and subfolders, returning jstree nodes recursively.
   - `resolve_mount_path(rel_path, user)` — Resolve a virtual 'mounts/<id>[/subpath]' to an absolute Path.
@@ -329,6 +331,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `api_download(request, path)` — Download a file.
   - `api_info(request)` — Get file information.
   - `api_preview(request)` — Get file preview URL or thumbnail.
+  - `is_path_readable(path, user)` — Ce que l'explorateur LIT (télécharger, informations, aperçu, envoyer vers) : ce qu'il peut modifier
   - `is_path_allowed(path, user)` — Check if a path is allowed for the given user.
   - `api_import_to_app(request)` — Import one or more files from FileManager to an app's input folder.
   - `import_to_describer(source_path, user, app_label='describer')` — Import a file to Describer app.
@@ -512,7 +515,7 @@ Avancement d'une tâche Celery HORS file d'items publié dans le cache (F5-proof
 
 ### Retrouver un fichier de l'utilisateur, dossiers connectés compris
 
-Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnaire montre — temporaires, entrées et sorties de chaque app LUES à `_app_folders_config`, dossiers connectés résolus par `resolve_mount_path` : aucune liste de dossiers. Bornée par racine (temps, entrées) et une racine tronquée est DITE (`incomplete`). Porte aussi `mounted_file` : `designate` et les outils acceptent `mounts/…`, COPIÉ à l'entrée d'une app, jamais déplacé (2026-10-11, outil `find_user_files`). Le MÊME périmètre se LIT : `locations` nomme les dossiers de l'arbre, `list_folder` en lit un par le même parcours borné (2026-11-16, outil `list_user_files`). L'ancienne route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le 2026-12-16 (R306) ; le nom sert de nouveau depuis le 2026-12-25, sur ce mécanisme : la recherche du volet y demande ce que l'arbre n'a pas ouvert
+Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnaire montre — temporaires, entrées et sorties de chaque app LUES à `_app_folders_config`, dossiers connectés résolus par `resolve_mount_path` : aucune liste de dossiers. Bornée par racine (temps, entrées) et une racine tronquée est DITE (`incomplete`). Porte aussi `mounted_file` : `designate` et les outils acceptent `mounts/…`, COPIÉ à l'entrée d'une app, jamais déplacé (2026-10-11, outil `find_user_files`). Le MÊME périmètre se LIT : `locations` nomme les dossiers de l'arbre, `list_folder` en lit un par le même parcours borné (2026-11-16, outil `list_user_files`). Depuis le 2026-12-28 la médiathèque du compte y est aussi, par le nom de ses assets. L'ancienne route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le 2026-12-16 (R306) ; le nom sert de nouveau depuis le 2026-12-25, sur ce mécanisme : la recherche du volet y demande ce que l'arbre n'a pas ouvert
 
 - **Domicile** : `wama/common/services/user_files.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Retrouver un fichier de l'utilisateur PAR SON NOM, partout où le gestionnaire de fichiers le montre — dossier temporaire, entrées et sorties de chaque app, dossiers CONNECTÉS (locaux, réseau, nuage).
@@ -1386,7 +1389,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (39) :
+- **API publique** (41) :
   - `grid_factor(columns) -> int` — Le facteur qui porte une place de la GRILLE écrite sur `columns` colonnes dans l'unité du jour
   - `row_factor(row_height) -> int` — Le facteur qui porte un rang ou une hauteur écrits en rangées de `row_height` px dans l'unité
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
@@ -1420,6 +1423,8 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `nest_ids(node: dict) -> list` — Les briques d'une composition, dans l'ordre de lecture.
   - `nest_shape(node: dict) -> dict` — La composition sans l'onglet OUVERT de ses groupes : un état de lecture, pas une disposition.
   - `nest_label(node: dict, title) -> str` — Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
+  - `mother_names() -> dict` — Les briques MÈRES qui se rangent en une composition nommée, `{clé: nom}` : celles du registre qui déclarent
+  - `named_nest(key: str) -> dict` — La composition que déclare la brique mère `key`, à son nom, dans la forme d'une disposition gardée :
   - `register_brick(brick: UIBrick) -> UIBrick`
   - `register_surface(surface: Surface) -> Surface`
   - `surface(app: str, key: str) -> Optional[Surface]`
@@ -3047,7 +3052,7 @@ Jumelle <app>_NN coexistante pour comparaison Playwright + diff par témoins (ro
 
 - **Domicile** : `wama/common/sandbox.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Bac à sable d'apps — jumelles EXÉCUTABLES (route §10.3, marche S, actée Fabien 2026-08-18).
-- **API publique** (26) :
+- **API publique** (27) :
   - `load_registry() -> list` — Liste des jumelles [{label, generated_from, created, created_by?}] — [] si registre
   - `twin_source(label: str) -> str` — App SOURCE d'une jumelle ('' si ce label n'en est pas une).
   - `declaring_app(app: str) -> str` — L'app dont la DÉCLARATION fait foi pour `app` : elle-même, ou sa SOURCE si c'est une
@@ -3071,6 +3076,7 @@ Jumelle <app>_NN coexistante pour comparaison Playwright + diff par témoins (ro
   - `sandbox_urlpatterns()` — URLconfs des jumelles — préfixe = label (underscore assumé : `/converter_01/` — le
   - `inject_sandbox_access(default_app_access: dict, app_group: dict) -> None` — Gating DEV-ONLY des jumelles (contrat marche S §3) + groupe d'affichage dédié.
   - `inject_sandbox_catalog(app_catalog: dict) -> None` — Entrées APP_CATALOG des jumelles : CLONE de l'app source (mêmes conventions — la
+  - `creation_choices() -> dict` — D'où une app peut naître au bac à sable (`app_sandbox create`) : `{apps, manifests}` — une app en service dont
   - `app_origin(spec) -> str` — L'origine d'une entrée d'`APP_CATALOG` (`ORIGIN_*`), '' pour une entrée du bac à sable qui
   - `non_sandbox_apps(app_catalog: dict) -> list` — Apps RÉELLES du catalogue (les jumelles sont exclues de la grille de conformité :
   - `born_apps(app_catalog: dict) -> list` — Apps du bac à sable NÉES D'UN MANIFESTE (sans source) — à la différence d'une jumelle, elles
@@ -4461,13 +4467,15 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (49) :
+- **API publique** (52) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True, header: bool=True, left: bool=True, footer: bo…` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
   - `centre_slots(page: str) -> tuple` — Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
   - `left_slots() -> tuple` — Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
+  - `left_nests() -> dict` — Les compositions que le volet GAUCHE porte d'origine, sur toute page (2026-12-28) : ses briques mères
+  - `declared_nests(declared) -> dict` — Les compositions dont part toute page qui porte le volet gauche — page d'app ou d'édition ; {} pour une
   - `declaration(page: str) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
   - `brick_opacity(user) -> int` — L'opacité des briques de ce compte, cadenas fermé (0 à 100) ; `DEFAULT_OPACITY` sans compte ou sans
   - `save_brick_opacity(user, value) -> int` — Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100.
@@ -4486,6 +4494,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `keep_sent(user, home: dict, raw: dict) -> dict` — L'enregistrement d'une PAGE ouverte (`home` lue pour `user`) : elle envoie sa disposition entière, qui
   - `reset_to(page: str, declared, layout: dict) -> dict | None` — Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est un
   - `declared_layout_of(declared) -> dict` — La disposition que la page `declared` DÉCLARE (`surfaces.declared_layout`), avec la composition dont
+  - `served_layout(declared, layout: dict) -> dict` — La disposition `layout` telle que la PAGE la reçoit : avec ce que la page laisse faire de ses briques, son
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
@@ -4963,7 +4972,7 @@ La fenêtre à étapes de la première connexion : une étape = une entrée de `
 
 ### Accès aux éléments (apps aujourd'hui)
 
-Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du compte (anonymous < utilisateur < developpeur < admin, tranche en premier) et les RÔLES métier (groupes `role:*`, intersection avec la politique de l'app). Le compte de service `anonymous` y est FERMÉ par code, pas par état de base. Signature GÉNÉRALE depuis S2 — accessible(user, kind, element_id) : chaque FAMILLE d'élément déclare dans KIND_DECISION qui décide pour elle, un kind inconnu LÈVE, et une décision unique ne garde que ce que ses POINTS D'APPLICATION lisent réellement (§8.9). Un outil gardé est une PAGE (card ou `register_surface`) ou, depuis le 2026-10-13, un OUTIL SANS PAGE (`register_pageless_tool` : gestionnaire de fichiers, assistant — routes résolues comme celles de toute app, l'assistant gardé aussi dans `conversation_turn`). `access_cases()` énumère tous les cas pour la présentation ; depuis le 2026-10-20, la CONSTELLATION des utilisateurs (`accounts/constellation.py`) montre ces décisions compte par compte, avec unités, projets, partages, apports et activité — page admin, intégrée à la présentation, jouée chaque nuit (`accounts.constellation.ui`) ; les deux vues montrent les mêmes outils (`presented_apps`). Depuis le 2026-11-02, le BAC À SABLE a UNE règle (un administrateur toutes ses apps, un développeur les siennes et celles qu'on lui OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3) : le créateur ou un administrateur ouvre une app à un développeur, pour l'utiliser — `accounts/app_access.py`
+Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du compte (anonymous < utilisateur < developpeur < admin, tranche en premier) et les RÔLES métier (groupes `role:*`, intersection avec la politique de l'app). Le compte de service `anonymous` y est FERMÉ par code, pas par état de base. Signature GÉNÉRALE depuis S2 — accessible(user, kind, element_id) : chaque FAMILLE d'élément déclare dans KIND_DECISION qui décide pour elle, un kind inconnu LÈVE, et une décision unique ne garde que ce que ses POINTS D'APPLICATION lisent réellement (§8.9). Un outil gardé est une PAGE (card ou `register_surface`) ou, depuis le 2026-10-13, un OUTIL SANS PAGE (`register_pageless_tool` : gestionnaire de fichiers, assistant — routes résolues comme celles de toute app, l'assistant gardé aussi dans `conversation_turn`). `access_cases()` énumère tous les cas pour la présentation ; depuis le 2026-10-20, la CONSTELLATION des utilisateurs (`accounts/constellation.py`) montre ces décisions compte par compte, avec unités, projets, partages, apports et activité — page admin, intégrée à la présentation, jouée chaque nuit (`accounts.constellation.ui`) ; les deux vues montrent les mêmes outils (`presented_apps`). Depuis le 2026-11-02, le BAC À SABLE a UNE règle (un administrateur toutes ses apps, un développeur les siennes et celles qu'on lui OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3) : le créateur ou un administrateur ouvre une app à un développeur, pour l'utiliser — `accounts/app_access.py`. Ce qui reste à DEMANDER, métier ou app, se lit en un point (`accounts/access_options.py`) et se demande d'une fenêtre, où qu'on soit (`wama-access.js`, 2026-12-28)
 
 - **Domicile** : `wama/accounts/permissions.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Modèle d'accès WAMA à DEUX AXES (voir PROFILES_PERMISSIONS.md) : - PROFIL DE COMPTE (tier, unique, hiérarchique) : anonymous < utilisateur < developpeur < admin. - RÔLES MÉTIER (cumulatifs, = Django Groups préfixés 'role:') : communication / recherche / …

@@ -222,12 +222,27 @@ def centre_slots(page: str) -> tuple:
 def left_slots() -> tuple:
     """Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
     composée « Explorateur » (`surfaces.EXPLORER_BRICK`), dans son ordre, l'une sous l'autre — les mêmes sur
-    toute page. Une hauteur de départ : chacune suit son contenu. Et la PALETTE des briques (2026-12-25), en
-    onglet de ce volet."""
+    toute page ; une brique mère y est ses filles, que `left_nests` réunit. Une hauteur de départ : chacune suit
+    son contenu. Et la PALETTE des briques (2026-12-25), en onglet de ce volet."""
     from wama.common.surfaces import BRICKS, EXPLORER_BRICK, PALETTE_BRICK
-    keys = (*BRICKS[EXPLORER_BRICK].contains, PALETTE_BRICK)
+    keys = (*(k for key in BRICKS[EXPLORER_BRICK].contains for k in BRICKS[key].contains or (key,)), PALETTE_BRICK)
     return tuple(PanelSlot(key, '', i * 24, 24, zone='left', kind=key, brick=key, title=BRICKS[key].name,
                            dock='left_panel' if key == PALETTE_BRICK else '') for i, key in enumerate(keys))
+
+
+def left_nests() -> dict:
+    """Les compositions que le volet GAUCHE porte d'origine, sur toute page (2026-12-28) : ses briques mères
+    (« Mes fichiers »), `{tête: composition nommée}`, dans la forme d'une disposition gardée."""
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK, named_nest
+    return {BRICKS[key].contains[0]: named_nest(key) for key in BRICKS[EXPLORER_BRICK].contains if BRICKS[key].composition}
+
+
+def declared_nests(declared) -> dict:
+    """Les compositions dont part toute page qui porte le volet gauche — page d'app ou d'édition ; {} pour une
+    autre (une card a la sienne, `_PanelDeclaration.nests`)."""
+    from wama.common.surfaces import nest_ids, page_slots
+    here = {slot.id for slot in page_slots(declared) if getattr(slot, 'zone', '') == 'left'} if declared else set()
+    return {head: node for head, node in left_nests().items() if here.issuperset(nest_ids(node))}
 
 
 @dataclass(frozen=True)
@@ -543,15 +558,27 @@ def declared_layout_of(declared) -> dict:
     """La disposition que la page `declared` DÉCLARE (`surfaces.declared_layout`), avec la composition dont
     elle part quand elle en a une (`_PanelDeclaration.nests`, la card)."""
     from wama.common.surfaces import clean_layout, declared_layout
-    nests = getattr(declared, 'nests', None)
+    nests = getattr(declared, 'nests', None) or declared_nests(declared)
     return {**declared_layout(), **({'nests': clean_layout(declared, {'nests': nests})['nests']} if nests else {})}
+
+
+def served_layout(declared, layout: dict) -> dict:
+    """La disposition `layout` telle que la PAGE la reçoit : avec ce que la page laisse faire de ses briques, son
+    empreinte, les compositions qu'elle déclare (« Disposition par défaut » les reforme) et le nom des briques
+    mères. UNE écriture, page d'app et page d'édition."""
+    from wama.common.surfaces import arranging, mother_names
+    return {**layout, 'arranging': arranging(declared), 'mark': layout_mark(layout),
+            'home': declared_layout_of(declared)['nests'], 'names': mother_names()}
 
 
 def is_arranged(layout: dict) -> bool:
     """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
     retirée compte : seule la grille sait la garer."""
-    from wama.common.surfaces import PANEL_COLUMNS, SIDE_ZONES, panel_columns
-    return not (layout.get('frozen') and not layout.get('slots') and not layout.get('nests')
+    from wama.common.surfaces import PANEL_COLUMNS, SIDE_ZONES, nest_shape, panel_columns
+    own = {head: nest_shape(node) for head, node in left_nests().items()}
+    return not (layout.get('frozen') and not layout.get('slots')
+                # Ce que la page range d'elle-même, le gabarit le montre déjà.
+                and all(nest_shape(node) == own.get(head) for head, node in (layout.get('nests') or {}).items())
                 and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
                 and not layout.get('added') and not layout.get('collapsed')
                 # Un volet en bande range ses sections côte à côte : c'est la grille qui le fait.
@@ -562,7 +589,7 @@ def layout_config(request) -> dict | None:
     """Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée."""
     from django.urls import reverse
 
-    from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS, ROW_HEIGHT, arranging
+    from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS, ROW_HEIGHT
     user = getattr(request, 'user', None)
     key = page_key(request)
     if user is None or not user.is_authenticated or not key:
@@ -572,7 +599,7 @@ def layout_config(request) -> dict | None:
             'palette_url': reverse('common:brick_palette', args=[key]),
             'propose': {'url': reverse('common:page_layout_propose'), 'page': key},
             'reset_to': reset_to(key, declared, layout),
-            'key': f'wama.panel.{key}', 'layout': {**layout, 'arranging': arranging(declared), 'mark': layout_mark(layout)},
+            'key': f'wama.panel.{key}', 'layout': served_layout(declared, layout),
             'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
             'row_height': ROW_HEIGHT, 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}

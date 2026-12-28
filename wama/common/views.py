@@ -295,6 +295,26 @@ def api_operations_run(request):
     return JsonResponse(result, status=400 if result.get('error') else 200)
 
 
+@login_required
+@require_http_methods(['GET', 'POST'])
+def api_sandbox_create(request):
+    """Créer une app au BAC À SABLE (2026-12-28, le « + » de son niveau dans l'explorateur et de son menu) : GET, d'où
+    elle peut naître (`sandbox.creation_choices`) ; POST `app` ou `manifest`, l'outil `dev_sandbox` au serveur de
+    développement — la même tâche de fond que l'assistant. Réservé à qui développe, comme l'outil."""
+    from wama.accounts.permissions import is_developer
+    if not is_developer(request.user):
+        return JsonResponse({'error': 'Réservé aux développeurs et aux administrateurs.'}, status=403)
+    if request.method == 'GET':
+        from .sandbox import creation_choices
+        return JsonResponse(creation_choices())
+    from .services import mcp_client
+    source = {key: request.POST[key] for key in ('app', 'manifest') if request.POST.get(key)}
+    if len(source) != 1:
+        return JsonResponse({'error': "Choisissez une application ou un manifeste."}, status=400)
+    result = mcp_client.call_dev_tool(request.user, 'dev_sandbox', {'action': 'create', **source})
+    return JsonResponse(result, status=400 if result.get('error') else 200)
+
+
 @_operations_admin
 @require_GET
 def api_operations_jobs(request):
@@ -4254,16 +4274,16 @@ def api_item_for_path(request):
     médiathèque, RAG) passent ensuite par LEURS endpoints, ceux que le menu d'une card appelle
     déjà — ce résolveur ne fait que rendre les coordonnées qu'une card porte dans son HTML.
 
-    La garde de CHEMIN est celle de l'import (`is_path_allowed`), pas une copie — même règle
+    La garde de CHEMIN est celle de l'import (`is_path_readable`), pas une copie — même règle
     que `api_envoyer_vers_chemins`.
     """
     from wama.common.services.send_to import item_for_output_path
-    from wama.filemanager.views import is_path_allowed
+    from wama.filemanager.views import is_path_readable
 
     chemin = (request.GET.get('path') or '').replace('\\', '/').lstrip('/')
     if not chemin:
         return JsonResponse({'error': 'Aucun chemin fourni'}, status=400)
-    if not is_path_allowed(chemin, request.user):
+    if not is_path_readable(chemin, request.user):
         return JsonResponse({'error': 'Access denied'}, status=403)
     surface, element = item_for_output_path(request.user, chemin)
     return JsonResponse({'ok': True, 'path': chemin, 'surface': surface,
@@ -4335,7 +4355,7 @@ def api_envoyer_vers_chemins(request):
 
     from django.urls import reverse
     from wama.common.services.send_to import destinations, destinations_dossier
-    from wama.filemanager.views import is_path_allowed
+    from wama.filemanager.views import is_path_allowed, is_path_readable
 
     if request.method != 'POST':
         return JsonResponse({'error': 'POST attendu'}, status=405)
@@ -4359,7 +4379,7 @@ def api_envoyer_vers_chemins(request):
         if isinstance(data, dict) else []
     if not chemins:
         return JsonResponse({'error': 'Aucun chemin fourni'}, status=400)
-    if not all(is_path_allowed(c, request.user) for c in chemins):
+    if not all(is_path_readable(c, request.user) for c in chemins):
         return JsonResponse({'error': 'Access denied'}, status=403)
     return JsonResponse({'ok': True, 'chemins': chemins,
                          'destinations': destinations(request.user, chemins,

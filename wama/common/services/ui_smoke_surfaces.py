@@ -520,6 +520,15 @@ def _show_palette(page):
         page.wait_for_selector('.wama-palette', state='visible', timeout=5000)
 
 
+def _own_nests(layout) -> dict:
+    """Les compositions d'une disposition, SANS celles que la page range d'elle-même (`volet.left_nests`, « Mes
+    fichiers ») : ce qu'un geste a composé."""
+    from wama.common.surfaces import nest_shape
+    from wama.common.utils.volet import left_nests
+    origin = {head: nest_shape(node) for head, node in left_nests().items()}
+    return {head: node for head, node in ((layout or {}).get('nests') or {}).items() if nest_shape(node) != origin.get(head)}
+
+
 def _surface_palette_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_palette`, dans l'ordre ; un geste impossible est rouge."""
     def open_page():
@@ -543,7 +552,7 @@ def _surface_palette_gestures(page, url, surface, declared, stored, verdict, err
     def where(at, slot_id):
         """Où le layout gardé met la brique : sa case, ou la brique composée qui la porte."""
         from wama.common.surfaces import nest_ids
-        heads = [h for h, tree in (at.get('nests') or {}).items() if slot_id in nest_ids(tree)]
+        heads = [h for h, tree in _own_nests(at).items() if slot_id in nest_ids(tree)]
         return f"imbriquée dans « {heads[0]} »" if heads else (at.get('slots') or {}).get(slot_id)
 
     item = '.wama-palette .wama-palette-item[data-kind="add"]'
@@ -614,7 +623,7 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
     from wama.common.surfaces import nest_ids
 
     def composed(at, head):
-        tree = (at.get('nests') or {}).get(head)
+        tree = _own_nests(at).get(head)
         return nest_ids(tree) if tree else []
 
     def drag_from_palette(to):
@@ -655,7 +664,7 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
         at = kept()
         verdict(shown.get('hint') and 'Imbriquer à droite de' in shown.get('chip', '')
                 and composed(at, target) == [target, slot_id]
-                and 'columns' in (at.get('nests') or {}).get(target, {})
+                and 'columns' in _own_nests(at).get(target, {})
                 and at.get('added') == [key] and mounted(slot_id),
                 f"tirée de la palette sur le bord droit de « {target} » : côte à côte en une brique "
                 f"composée ({shown}, {at.get('nests')}, {at.get('added')})")
@@ -666,7 +675,7 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
         at = kept()
         verdict(shown.get('hint') and 'Imbriquer dans' in shown.get('chip', '')
                 and composed(at, target) == [target, slot_id]
-                and 'rows' in (at.get('nests') or {}).get(target, {})
+                and 'rows' in _own_nests(at).get(target, {})
                 and at.get('added') == [key] and mounted(slot_id),
                 f"tirée de la palette au centre de « {target} » : dedans, dessous "
                 f"({shown}, {at.get('nests')}, {at.get('added')})")
@@ -685,7 +694,7 @@ def _palette_grammar_gestures(page, item, slot_id, key, surface, kept, mounted, 
         kept()
         at = reset()
         verdict(not mounted(slot_id) and not at.get('added') and not at.get('docked')
-                and not at.get('nests'),
+                and not _own_nests(at),
                 f"rendue à la page puis « Disposition par défaut » : retirée, rien d'épinglé ni de "
                 f"composé ({at})")
         _added_head_gestures(page, item, slot_id, target, surface, kept, reset, verdict)
@@ -717,8 +726,8 @@ def _added_head_gestures(page, item, slot_id, target, surface, kept, reset, verd
     page.wait_for_timeout(1500)
     shown = (page.evaluate(_NEST_STATE_JS)['panels'].get(target) or {}).get('sections')
     live = page.evaluate('() => window.WamaLayout.page().places()').get(target) or {}
-    verdict(done == [True] * 3 and list(before.get('nests') or {}) == [slot_id] and not at.get('added')
-            and {k: nest_ids(v) for k, v in (at.get('nests') or {}).items()} == {target: [target, other]}
+    verdict(done == [True] * 3 and list(_own_nests(before)) == [slot_id] and not at.get('added')
+            and {k: nest_ids(v) for k, v in _own_nests(at).items()} == {target: [target, other]}
             and (place.get('x'), place.get('w')) == (6, 30) == (live.get('x'), live.get('w'))
             and shown == [target, other],
             f"la tête AJOUTÉE d'un panneau retirée : le reste garde sa place, rechargé aussi ({done}, "
@@ -762,7 +771,7 @@ def _shared_band_gestures(page, target, slot_id, surface, kept, verdict, drag_fr
         shown = page.evaluate(_DROP_SHOWN_JS)
         page.mouse.up()
         at = kept()
-        tree = (at.get('nests') or {}).get(target) or {}
+        tree = _own_nests(at).get(target) or {}
         if outer:
             ok = (f'en dessous de « {outer_title} »' in shown.get('chip', '')
                   and [nest_ids(part) for part in tree.get('rows', [])] == [[target, slot_id], [other]])
@@ -794,7 +803,7 @@ def _member_level_gestures(page, target, slot_id, other, outer_title, inner_titl
         shown = page.evaluate(_DROP_SHOWN_JS)
         page.mouse.up()
         at = kept()
-        return shown, (at.get('nests') or {}).get(target) or {}, at
+        return shown, _own_nests(at).get(target) or {}, at
 
     box = page.evaluate(_SECTION_BOX_JS, slot_id)
     shown, tree, at = drag_member((box['x'] + box['w'] * 0.5, box['y'] + box['h'] * 0.5))
@@ -862,7 +871,7 @@ def _fold_gestures(page, target, slot_id, other, kept, verdict):
     page.wait_for_timeout(250)
     page.mouse.up()
     at = kept()
-    tree = (at.get('nests') or {}).get(target) or {}
+    tree = _own_nests(at).get(target) or {}
     parts = tree.get('rows', [])
     sizes = [part.get('size') or 0 for part in parts]
     if [nest_ids(part) for part in parts] != [[target, slot_id], [other]] or len(sizes) != 2 or not all(sizes):
@@ -1115,10 +1124,10 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         open_page()
         page.evaluate(_SECTIONS_SETTLED_JS)
         asleep = page.evaluate(_EXPLORER_JS)['marked']
-        first = '#filemanager-sidebar [data-wama-brick="my_files"]'
+        first = '#filemanager-sidebar [data-wama-brick="binders"]'
         _pull_loose(page, first, 's', 58)
         woken = page.evaluate(_EXPLORER_JS)['marked']
-        sized = ((settle() or {}).get('slots') or {}).get('my_files') or {}
+        sized = ((settle() or {}).get('slots') or {}).get('binders') or {}
         verdict(asleep and not any(brick for _kind, brick in asleep) and all(kind == brick for kind, brick in woken)
                 and sized.get('sized') and page.evaluate('() => window.WamaLayout.page().frozen()'),
                 f"cadenas fermé, une section de l'explorateur se retaille : il passe en briques ({asleep} → {woken}, {sized})")
@@ -1356,7 +1365,7 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
 
     def said(kept):
         return ({k: v['ids'] for k, v in (kept.get('tabs') or {}).items()},
-                {k: nest_ids(v) for k, v in (kept.get('nests') or {}).items()})
+                {k: nest_ids(v) for k, v in _own_nests(kept).items()})
 
     def at(kept, *ids):
         slots = kept.get('slots') or {}
@@ -1501,7 +1510,7 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
     reordered = said(settle('replacer un onglet, nommé'))
     done += [call('leaveTab', a), call('nest', a, [c, 'inconnue'], 'right'), call('nest', a, [c, b], 'right')]
     kept = settle('imbriquer à côté d’une brique mère')
-    tree = (kept.get('nests') or {}).get(c) or {}
+    tree = _own_nests(kept).get(c) or {}
     verdict(done == [True, False, True, True, False, True] and shifted == ({a: [a, c]}, {c: [c, b]})
             and reordered == ({c: [c, a]}, {c: [c, b]})
             and [nest_ids(part) for part in tree.get('columns', [])] == [[c, b], [a]],
@@ -1540,7 +1549,7 @@ def _interface_gestures(page, state, settle, press, drag, open_page, verdict):
     zone = ((settle('une brique au volet').get('slots') or {}).get(c) or {}).get('zone')
     call('nest', c, a, 'right')
     kept = settle('du volet au centre')
-    sizes = [part.get('size') for part in ((kept.get('nests') or {}).get(a) or {}).get('columns', [])]
+    sizes = [part.get('size') for part in (_own_nests(kept).get(a) or {}).get('columns', [])]
     wide = ((kept.get('slots') or {}).get(a) or {}).get('w') or 0
     verdict(zone == 'panel' and len(sizes) == 2 and sizes[0] == 20 and sizes[1] >= 8 and wide == sum(sizes),
             f"du volet, imbriquée à droite d'une brique du centre : une vraie largeur ({zone}, poids "
@@ -1651,7 +1660,7 @@ def _part_gestures(page, surface, state, settle, open_page, verdict):
         page.mouse.dblclick(at[0], at[1])
 
     def tree(kept, head=a):
-        return (kept.get('nests') or {}).get(head) or {}
+        return _own_nests(kept).get(head) or {}
 
     # L'une sous l'autre, un contenu court et un long ; le panneau ramené trop bas.
     call('move', a, {'zone': 'grid', 'x': 0, 'y': 0, 'w': 48, 'h': 20})
@@ -1726,7 +1735,7 @@ def _part_gestures(page, surface, state, settle, open_page, verdict):
     page.mouse.up()
     kept = settle('tirer une sous-composition')
     verdict([nest_ids(p) for p in tree(made).get('rows', [])] == [[a], [b, c]] and 'Poser' in shown.get('chip', '')
-            and list(kept.get('nests') or {}) == [b] and [nest_ids(p) for p in tree(kept, b).get('columns', [])] == [[b], [c]],
+            and list(_own_nests(kept)) == [b] and [nest_ids(p) for p in tree(kept, b).get('columns', [])] == [[b], [c]],
             f"une sous-composition tirée par sa poignée sort d'UN bloc, côte à côte gardées ({shown}, "
             f"{made.get('nests')} → {kept.get('nests')})")
     done = [call('nest', b, a, 'bottom')]
@@ -1735,8 +1744,8 @@ def _part_gestures(page, surface, state, settle, open_page, verdict):
     clicked = settle('détacher le bloc d’un clic')
     done += [call('nest', b, a, 'bottom'), call('unnest', [b, a]), call('unnest', [c, b])]
     named = settle('sortir un bloc, nommé')
-    verdict(done == [True, True, False, True] and a in (again.get('nests') or {})
-            and list(clicked.get('nests') or {}) == [b] == list(named.get('nests') or {}),
+    verdict(done == [True, True, False, True] and a in _own_nests(again)
+            and list(_own_nests(clicked)) == [b] == list(_own_nests(named)),
             f"un clic sur la poignée détache le bloc, comme le geste nommé ; des briques qui ne forment pas "
             f"une part sont refusées ({done}, {again.get('nests')} → {clicked.get('nests')}, {named.get('nests')})")
 
@@ -1862,7 +1871,7 @@ def _keyboard_gestures(page, state, settle, open_page, verdict):
     kept = settle('superposer au clavier')
     groups = sorted(sorted(v['ids']) for v in (kept.get('tabs') or {}).values())
     verdict([len(o) for o in offers] == [2, 2] and 'bloc' in offers[0][1] and 'panneau' in offers[1][1]
-            and groups == [sorted([b, c])] and not kept.get('nests'),
+            and groups == [sorted([b, c])] and not _own_nests(kept),
             f"d'une composition, le menu offre la brique, son bloc, le panneau ; la brique seule devient un "
             f"onglet ({offers}, {shown}, {groups}, {kept.get('nests')})")
 
@@ -1875,7 +1884,7 @@ def _keyboard_gestures(page, state, settle, open_page, verdict):
     shown = aim('ArrowDown', lambda s: 'Poser ici' in s['chip'])
     page.keyboard.press('Enter')
     kept = settle('le bloc au clavier')
-    verdict([sorted(nest_ids(v)) for v in (kept.get('nests') or {}).values()] == [sorted([b, c])],
+    verdict([sorted(nest_ids(v)) for v in _own_nests(kept).values()] == [sorted([b, c])],
             f"un bloc se pose d'un seul tenant dans la page ({shown}, {kept.get('nests')})")
 
     # Un BORD, puis le panneau épinglé remis dans la page.
@@ -1986,7 +1995,7 @@ def _composed_tab_gestures(page, state, settle, press, drag, open_page, verdict)
 
     def said(kept):
         """Ce que garde le serveur : les groupes, et les briques de chaque composition."""
-        return kept.get('tabs') or {}, {k: nest_ids(v) for k, v in (kept.get('nests') or {}).items()}
+        return kept.get('tabs') or {}, {k: nest_ids(v) for k, v in _own_nests(kept).items()}
 
     drag(b, on_title(a, 0.75))
     settle('superposer deux panneaux')
@@ -2124,7 +2133,7 @@ def _inner_tab_gestures(page, state, settle, press, drag, open_page, verdict):
 
     def said(kept):
         """Ce que garde le serveur : la forme de chaque composition, les groupes de panneau."""
-        return ({k: shape(v) for k, v in (kept.get('nests') or {}).items()},
+        return ({k: shape(v) for k, v in _own_nests(kept).items()},
                 {k: v['ids'] for k, v in (kept.get('tabs') or {}).items()})
 
     def on(slot_id, across, down=0.5, what='> .wama-brick-head'):
@@ -2488,7 +2497,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
 
     def composed(kept, head):
         """Les briques de la brique COMPOSÉE `head` gardée au serveur (`nests`, marche 4), dans l'ordre."""
-        tree = (kept.get('nests') or {}).get(head)
+        tree = _own_nests(kept).get(head)
         return nest_ids(tree) if tree else []
 
     def state():
@@ -2572,7 +2581,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict(shown.get('line') and 'Superposer' in shown.get('chip', '')
                 and (now['panels'].get(first) or {}).get('sections') == [first, second]
                 and (kept.get('tabs') or {}).get(first) == {'ids': [first, second], 'active': second}
-                and not kept.get('nests')
+                and not _own_nests(kept)
                 and tabs == {'tabs': [first, second], 'active': second, 'shown': [second]}
                 and (place.get('x'), place.get('y')) == (origin['x'], origin['y']),
                 f"glisser un titre sur un titre de la page : superposés en onglets, à la place de la "
@@ -2600,7 +2609,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict((now['panels'].get(first) or {}).get('sections') == [first, second]
                 and second not in now['panels'] and same
                 and composed(kept, first) == [first, second]
-                and 'rows' in (kept.get('nests') or {}).get(first, {}),
+                and 'rows' in _own_nests(kept).get(first, {}),
                 f"imbriquer : un seul panneau, les MÊMES briques l'une sous l'autre, gardé au serveur "
                 f"({now['panels'].get(first)}, {kept.get('nests')})")
 
@@ -2643,7 +2652,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         kept, now = settle(), state()
         verdict((now['panels'].get(second) or {}).get('sections') == [second, first]
                 and now['panels'][second]['docked'] == 'left'
-                and kept.get('docked') == {'left': [[second]]} and list(kept.get('nests') or {}) == [second],
+                and kept.get('docked') == {'left': [[second]]} and list(_own_nests(kept)) == [second],
                 f"descendre la tête : la nouvelle tête porte la brique composée et l'épinglage "
                 f"({now['panels'].get(second)}, {kept.get('docked')})")
 
@@ -2651,7 +2660,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         kept, now = settle(), state()
         verdict((now['panels'].get(first) or {}).get('sections') == [first]
                 and (now['panels'].get(second) or {}).get('sections') == [second]
-                and not kept.get('nests') and now['panels'][second]['docked'] == 'left',
+                and not _own_nests(kept) and now['panels'][second]['docked'] == 'left',
                 f"détacher : deux panneaux, l'épinglage reste au panneau ({kept.get('nests')})")
 
         press(second, 'fa-thumbtack')
@@ -2686,7 +2695,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         kept, now = settle(), state()
         verdict((now['panels'].get(first) or {}).get('sections') == [first]
                 and (now['panels'].get(second) or {}).get('sections') == [second]
-                and not kept.get('nests') and kept.get('slots') is None
+                and not _own_nests(kept) and kept.get('slots') is None
                 and kept.get('docked') == {'bottom': [[first]]} and now['panels'][first]['fixed'],
                 f"« Disposition par défaut » : compositions défaites, l'épinglage gardé "
                 f"({kept.get('nests')}, {kept.get('docked')})")
@@ -2831,7 +2840,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
         box = page.evaluate(_SECTION_BOX_JS, second)
         shown = drag(third, (box['x'] + box['w'] * 0.8, box['y'] + box['h'] * 0.5))
         kept, now = settle('imbriquer dans un panneau épinglé'), state()
-        tree = (kept.get('nests') or {}).get(first) or {}
+        tree = _own_nests(kept).get(first) or {}
         verdict(shown.get('hint') and 'Imbriquer à droite de' in shown.get('chip', '')
                 and composed(kept, first) == [first, second, third]
                 and any('columns' in part and nest_ids(part) == [second, third] for part in tree.get('rows', []))
@@ -2867,7 +2876,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
             rect = nest.get('rects') or {}
             verdict(shown.get('hint') and 'Imbriquer à droite de' in shown.get('chip', '')
                     and composed(kept, third) == [third, fourth]
-                    and 'columns' in (kept.get('nests') or {}).get(third, {})
+                    and 'columns' in _own_nests(kept).get(third, {})
                     and nest.get('dir') == 'columns' and fourth not in now['panels']
                     and page.evaluate(_IN_SHELL_JS, [third, fourth])
                     and rect.get(fourth) and rect.get(third)
@@ -2878,7 +2887,7 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
             # chacune garde sa hauteur (décision de Fabien du 2026-12-22) : la composée prend les
             # colonnes libres à droite de la visée, autant que la largeur de la posée.
             width = ((kept.get('slots') or {}).get(third) or {}).get('w')
-            weights = [part.get('size') for part in (kept.get('nests') or {}).get(third, {}).get('columns', [])]
+            weights = [part.get('size') for part in _own_nests(kept).get(third, {}).get('columns', [])]
             want = room and room['w'] + min(room['moved'], room['free'])
             verdict(room and room['free'] > 0 and width == want
                     and weights == ([room['w'], room['moved']] if room['free'] >= room['moved'] else weights),
@@ -2896,11 +2905,11 @@ def _nest_gestures(page, url, surface, declared, stored, verdict, errors):
             rect = nest.get('rects') or {}
             verdict(shown.get('hint') and 'Imbriquer dans' in shown.get('chip', '')
                     and composed(kept, third) == [third, fourth]
-                    and 'rows' in (kept.get('nests') or {}).get(third, {})
+                    and 'rows' in _own_nests(kept).get(third, {})
                     and nest.get('dir') == 'rows' and fourth not in now['panels']
                     and rect.get(fourth) and rect.get(third) and rect[fourth][1] >= rect[third][3] - 1
                     and all(heights)
-                    and [p.get('size') for p in (kept.get('nests') or {}).get(third, {}).get('rows', [])] == heights
+                    and [p.get('size') for p in _own_nests(kept).get(third, {}).get('rows', [])] == heights
                     and ((kept.get('slots') or {}).get(third) or {}).get('h') == sum(heights),
                     f"lâchée au centre d'une brique de la page : dedans, dessous, chacune sa hauteur "
                     f"({shown}, {heights} → {((kept.get('slots') or {}).get(third) or {}).get('h')}, "
@@ -3410,7 +3419,7 @@ def _side_tab_gestures(page, open_page, stored, verdict):
     shown = page.evaluate(_DROP_SHOWN_JS)
     page.mouse.up()
     now, kept = settle(), page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
-    verdict(late == V and (soon == a or waited >= 600) and 'Superposer à « Fichiers »' in shown['chip'] and now['left']['tabs'] == [V, P]
+    verdict(late == V and (soon == a or waited >= 600) and 'Superposer à « Temporaires »' in shown['chip'] and now['left']['tabs'] == [V, P]
             and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', kept) and where() == {},
             f"attardé sur l'onglet fermé, le glisser l'ouvre et s'y pose ({soon} à {waited:.0f} ms → {late}, « {shown['chip']} », {kept})")
 
@@ -3913,7 +3922,7 @@ _EXPLORER_TITLES_JS = """() => {
         const from = e => { const r = e.getBoundingClientRect(); return [r.left - at.left, r.top - at.top, r.width, r.height].map(Math.round); };
         const kid = box.querySelector('li li .jstree-anchor, .wama-binder-name'), mark = kid && kid.firstElementChild.getBoundingClientRect();
         const said = kid && word(kid), link = box.querySelector('.wama-title-actions > a'), page = link && link.getAttribute('href').split('?')[0];
-        out[box.dataset.wamaBrick] = {title: [getComputedStyle(ocl).backgroundPosition, ...from(ocl), ...from(icon), css.fontSize, Math.round(text.left - at.left), font.color, font.fontSize].join(' '),
+        out[box.dataset.wamaBrick] = {title: [getComputedStyle(ocl).backgroundPosition, ...from(ocl), ...from(icon), css.fontSize, Math.round(text.left - at.left), font.fontSize].join(' '), tone: font.color,
             row: kid && kid.offsetHeight ? [Math.round(mark.left + mark.width / 2 - at.left), Math.round(said.left - at.left),
                 Math.round(said.top - text.top), getComputedStyle(kid).fontSize].join(' ') : null,
             color: css.color, menu: [...document.querySelectorAll('.dropdown-menu a')].filter(a => page && a.getAttribute('href') === page)
@@ -3925,20 +3934,31 @@ _EXPLORER_TITLES_JS = """() => {
     return out; }"""
 
 
+def _test_account_may_ask():
+    from django.contrib.auth import get_user_model
+    from wama.accounts.access_options import may_ask
+    return may_ask(get_user_model().objects.get(pk=_test_account_id('converter')))
+
+
 def _explorer_titles(page, verdict, where):
     """Les SECTIONS de l'explorateur se lisent toutes pareil (2026-12-27, Fabien : « l'esthétique de Classeurs n'est pas
     tout à fait consistante ») : même flèche, même retrait, même nom, mêmes lignes ; l'icône à la couleur que le menu donne à sa page ; à droite du titre,
     ce que la brique DÉCLARE (`UIBrick.adds`, `.page`), sans recouvrir son nom, et sa page s'ouvre."""
-    from wama.common.surfaces import BRICKS, EXPLORER_BRICK
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK, FILES_BRICK
     seen = page.evaluate(_EXPLORER_TITLES_JS)
+    files = BRICKS[FILES_BRICK].contains
+    order = [key for part in BRICKS[EXPLORER_BRICK].contains for key in (files if part == FILES_BRICK else (part,))]
+    mothers, daughters = ({t['tone'] for key, t in seen.items() if (key in files) == inside} for inside in (False, True))
     titles, rows = {t['title'] for t in seen.values()}, {t['row'] for t in seen.values() if t['row']}
-    verdict(list(seen) == list(BRICKS[EXPLORER_BRICK].contains) and len(titles) == 1,
-            f"{where} : les titres des sections ont une seule allure ({ {k: t['title'] for k, t in seen.items()} })")
+    verdict(list(seen) == order and len(titles) == len(mothers) == len(daughters) == 1 and mothers != daughters,
+            f"{where} : les titres ont une seule allure, les mères d'un ton, leurs filles d'un autre ({ {k: t['title'] for k, t in seen.items()} }, {mothers} / {daughters})")
     verdict(len(rows) == 1 and sum(bool(t['row']) for t in seen.values()) > 1,
             f"{where} : leurs lignes ont le même retrait et le même pas ({ {k: t['row'] for k, t in seen.items()} })")
-    verdict(all(t['color'] in t['menu'] for t in seen.values()) and len({t['color'] for t in seen.values()}) == len(seen),
+    verdict(all(t['color'] in t['menu'] for key, t in seen.items() if BRICKS[key].page) and len({t['color'] for t in seen.values()}) == len(seen),
             f"{where} : l'icône d'un titre a la couleur de sa page au menu ({ {k: (t['color'], t['menu']) for k, t in seen.items()} })")
-    declared = {key: [said for said in (BRICKS[key].adds, *BRICKS[key].page[1:]) if said] for key in seen}
+    asks = _in_plain_thread(_test_account_may_ask)       # le « + » d'Applications : seulement s'il reste à demander
+    declared = {key: [said for said in ('' if key == 'app_files' and not asks else BRICKS[key].adds, *BRICKS[key].page[1:]) if said]
+                for key in seen}
     offered = {key: [a[0] for a in t['actions']] for key, t in seen.items()}
     verdict(declared == offered and all(a[3] for t in seen.values() for a in t['actions'])
             and {t['actions'][-1][2] for t in seen.values() if t['actions']} == {0},
@@ -3948,14 +3968,32 @@ def _explorer_titles(page, verdict, where):
     verdict(links and set(codes) == {200}, f"{where} : la page d'une section s'ouvre depuis son titre ({dict(zip(links, codes))})")
 
 
+def _mother_gesture(page, verdict, where):
+    """« Mes fichiers » (2026-12-28) : son titre replie d'un clic toutes ses filles, dont les titres restent lisibles, un
+    autre les déplie ; « Mes classeurs », qui n'est pas à elle, ne bouge pas."""
+    look = lambda: page.evaluate("""() => { const t = document.querySelector('.wama-explorer-mother');        // noqa: E731
+        const open = [...document.querySelectorAll('[data-fm-section] li[id^="section_"]')].map(e => [e.classList.contains('jstree-open'), e.offsetHeight > 20]);
+        return {name: t.innerText.trim(), says: [t.classList.contains('jstree-open'), t.getAttribute('aria-expanded')],
+                open: open.filter(o => o[0]).length, read: open.filter(o => o[1]).length, binders: document.querySelector('[data-wama-binders]').open}; }""")
+    states = [look()]
+    for _turn in range(2):
+        page.click('.wama-explorer-mother')
+        page.wait_for_timeout(600)
+        states.append(look())
+    first, shut, back = states
+    verdict(first['open'] and shut['open'] == 0 and shut['read'] == first['read'] == 4 and shut['says'] == [False, 'false']
+            and back['open'] == back['read'] == 4 and back['says'] == [True, 'true'] and len({s['binders'] for s in states}) == 1,
+            f"{where} : le titre « {first['name']} » replie ses filles à leur titre, puis les déplie ({states})")
+
+
 def _title_gestures(page, verdict):
     """Un clic sur le nom d'une section la replie, un autre la déplie, sa flèche le dit — un arbre comme les classeurs ;
     le « + » d'un titre fait ce qu'il dit sans la replier."""
     held = "() => document.querySelector('[data-wama-binders]').open"
-    arrows = """() => [...document.querySelectorAll('#filemanager-sidebar li[id^="section_"], .wama-explorer-section')].map(t => {
+    arrows = """() => [...document.querySelectorAll('#filemanager-sidebar li[id^="section_"], [data-wama-brick] .wama-explorer-section')].map(t => {
         const kid = t.closest('[data-wama-brick]').querySelector('li li, .wama-binder-row');
         return [getComputedStyle(t.querySelector('.jstree-ocl')).backgroundPosition, !!kid && kid.checkVisibility()]; })"""
-    names = page.locator('#filemanager-sidebar li[id^="section_"] > .jstree-anchor, .wama-explorer-section > .jstree-anchor')
+    names = page.locator('#filemanager-sidebar li[id^="section_"] > .jstree-anchor, [data-wama-brick] .wama-explorer-section > .jstree-anchor')
     said = [page.evaluate(arrows)]
     for _turn in range(2):
         for i in range(names.count()):
@@ -3964,9 +4002,10 @@ def _title_gestures(page, verdict):
         said.append(page.evaluate(arrows))
     opened, shut, again = said
     chosen = page.evaluate("() => document.querySelectorAll('#filemanager-sidebar li[id^=\"section_\"] > .jstree-clicked').length")
-    verdict(len(opened) == 4 and len({a for a, _k in opened}) == 1 and len({a for a, _k in shut}) == 1 and opened[0][0] != shut[0][0]
+    verdict(len(opened) == 5 and len({a for a, _k in opened}) == 1 and len({a for a, _k in shut}) == 1 and opened[0][0] != shut[0][0]
             and not any(kid for _a, kid in shut) and again == opened and not chosen,
             f"un clic sur chaque titre replie sa section, un autre la déplie, la même flèche partout ({opened} → {shut})")
+    _mother_gesture(page, verdict, 'page jamais agencée')
     for brick, window in (('mounted_folders', '#mountModal'), ('binders', '.modal.show [data-confirm-input]')):
         page.click(f'[data-wama-brick="{brick}"] .wama-title-actions button')
         try:
@@ -4203,7 +4242,7 @@ def check_page_controls(page_hook=None):
                         f"« ? » tapé dans un champ reste au champ ({typed!r})")
                 page.evaluate(_SECTIONS_SETTLED_JS)
                 page.evaluate("() => { document.querySelector('[data-wama-binders]').open = true; "
-                              "window.FileManager.tree.open_node('section_apps'); }")
+                              "['section_apps', 'section_library'].forEach(id => window.FileManager.tree.open_node(id)); }")
                 page.wait_for_timeout(600)
                 _explorer_titles(page, verdict, 'page jamais agencée')
                 _title_gestures(page, verdict)
@@ -4239,6 +4278,7 @@ def check_page_controls(page_hook=None):
                         f"ouvrir puis refermer le cadenas ne change ni le cadre ni la place d'une brique "
                         f"({len(looked)} briques, {moved})")
                 _explorer_titles(page, verdict, 'en briques')
+                _mother_gesture(page, verdict, 'en briques')
                 _display_gestures(page, verdict, stored)
                 _opacity_gestures(page, verdict, lambda: page.evaluate(_LOCKED_LOOK_JS), opacity)
                 page.goto(BASE_URL.rstrip('/') + _in_plain_thread(reverse, 'common:notifications'),
@@ -4888,12 +4928,27 @@ _SECTIONS_SETTLED_JS = """async () => {
     return same >= 10; }"""
 
 
-def _page_drag(page, source, target, where, cancel=False):
+def _in_a_nest(said, brick) -> bool:
+    """`brick` est-elle DANS une composition, d'après ce que la page dit de sa zone (`WamaLayout.show`) ?"""
+    opened = []
+    for name, sign in re.findall(r'(\w*)([(),]?)', said):
+        if name == brick:
+            return 'nest' in opened
+        if sign == '(':
+            opened.append(name)
+        elif sign == ')':
+            opened.pop()
+    return False
+
+
+def _page_drag(page, source, target, where, cancel=False, hold=None):
     """Glisse le panneau `source`, par son titre, là où `_AIM_JS` dit `where` sur `target` ; rend ce que la
-    page montrait avant le lâcher (`_DROP_SHOWN_JS`). `cancel` : Échap avant de lâcher."""
+    page montrait avant le lâcher (`_DROP_SHOWN_JS`). `cancel` : Échap avant de lâcher. `hold` : le sélecteur de ce
+    qu'on saisit, si ce n'est pas ce titre (celui d'une brique mère)."""
     page.evaluate("id => window.WamaLayout.page().elementOf(id).scrollIntoView({block: 'nearest'})", target)
     page.evaluate(_AT_REST_JS)
-    x0, y0 = page.evaluate(_AIM_JS, [source, 'hold'])
+    x0, y0 = page.evaluate(_AIM_JS, [source, 'hold']) if hold is None else page.evaluate(
+        "sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]; }", hold)
     x1, y1 = page.evaluate(_AIM_JS, [target, where])
     height = page.viewport_size['height']
     if not all(45 < y < height - 40 for y in (y0, y1)):
@@ -5175,7 +5230,7 @@ def _side_edge_gestures(page, verdict):
             column = held['said']['left']
     verdict(all(s == [True, [], [], True] for s in seen.values()),
             f"par le menu de son épingle, chaque bord : rien ne se recouvre, aucune brique perdue ({seen})")
-    verdict(band[0] == f"columns({','.join(was['left'])})" and band[2]['sections'] == sections      # une section vide le reste
+    verdict(band[0] == 'columns' + was['said']['left'].removeprefix('rows') and band[2]['sections'] == sections      # une section vide le reste
             and not band[2]['inner'] and column == was['said']['left'],
             f"l'explorateur en haut : ses sections côte à côte ({band[0]}, {sections} → {band[2]}), de retour en colonne ({column})")
     _saved(page)
@@ -5408,7 +5463,7 @@ def _side_places_gestures(page, verdict):
         page.mouse.up()
         settle()
         held = page.evaluate('() => window.WamaLayout.show(window.WamaLayout.page().describe().zones.left)')
-        verdict('Fichiers' not in hidden and opened_tab == L and 'Superposer à « Fichiers »' in shown['chip']
+        verdict('Temporaires' not in hidden and opened_tab == L and 'Superposer à « Temporaires »' in shown['chip']
                 and re.search(rf'tabs\((?:my_files,{a}|{a},my_files)\)', held) and lay()['bricks'] == was['bricks'],
                 f"« {a} » attardée sur l'onglet du volet couvert l'ouvre et s'y pose (« {hidden} », {opened_tab}, « {shown['chip']} », {held})")
         page.click(f'#{IDS["left"]} [data-side-tab="{R}"]')
@@ -5454,8 +5509,8 @@ _EXPLORER_JS = """() => {
             covered: pieces.some(e => getComputedStyle(e).visibility === 'hidden')}; }"""
 
 
-#: Les TRAITS entre les zones de l'explorateur, de haut en bas : [brique, le cadre au-dessus d'elle, combien
-#: au milieu d'elle, un trait sous la zone de dépôt].
+#: Les TRAITS entre les zones de l'explorateur, de haut en bas : [panneau, le cadre au-dessus de lui, combien
+#: au milieu d'une de ses briques, les filles qu'un trait sépare de la précédente].
 _EXPLORER_LINES_JS = """() => {
     const line = el => { const c = getComputedStyle(el); return !!el.offsetHeight && parseFloat(c.borderTopWidth) > 0
         && !/^transparent$|, 0\\)$/.test(c.borderTopColor); };
@@ -5463,7 +5518,7 @@ _EXPLORER_LINES_JS = """() => {
         .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
         .map(e => [e.dataset.panel, line(e.querySelector('.grid-stack-item-content')),
                    [...e.querySelectorAll('[data-fm-section] li[id^="section_"], .wama-binders')].filter(line).length,
-                   [...e.querySelectorAll('[data-fm-section="section_user"]')].some(s => line(s.parentElement))]); }"""
+                   [...e.querySelectorAll('.wama-brick-nest > .wama-brick-section')].filter(s => s.offsetHeight).map(line)]); }"""
 
 
 def _explorer_gestures(page, verdict):
@@ -5483,7 +5538,7 @@ def _explorer_gestures(page, verdict):
     opened, now = tall(), lay()
     verdict(opened > before and not now['over'] and not look()['inner'],
             f"un dossier ouvert : sa brique suit ({before} → {opened} px), rien ne se recouvre ({now['over']})")
-    page.locator('[data-fm-section="section_user"] .jstree-anchor').nth(1).click(button='right')
+    page.locator('[data-fm-section="section_user"] .jstree-anchor').first.click(button='right')   # le dossier temporaire
     menu = page.locator('.wama-card-menu .wama-cm-item')
     menu.first.wait_for(state='visible', timeout=5000)
     offered = menu.count()
@@ -5504,9 +5559,41 @@ def _explorer_gestures(page, verdict):
     lines = page.evaluate(_EXPLORER_LINES_JS)
     page.click('#wamaLayoutToggle')
     page.evaluate(_AT_REST_JS)
-    verdict(len(lines) > 1 and all(above and not inside and under == (kind == 'my_files')
-                                   for kind, above, inside, under in lines),
-            f"cadenas fermé, un cadre sépare chaque zone de l'explorateur, aucun trait au milieu d'une zone ({lines})")
+    verdict(len(lines) > 1 and all(above and not inside and all(daughters) for _kind, above, inside, daughters in lines)
+            and any(len(daughters) > 1 for *_, daughters in lines),
+            f"cadenas fermé, un cadre sépare chaque zone de l'explorateur, un trait chaque fille d'une même mère, aucun au milieu d'une zone ({lines})")
+    _mother_block_gestures(page, verdict)
+
+
+def _mother_block_gestures(page, verdict):
+    """Une brique MÈRE du volet gauche, en briques (2026-12-28, « Mes fichiers ») : son titre la tire d'un bloc, son nom à
+    l'étiquette ; une fille en sort seule, la mère reste ; « Disposition par défaut » la reforme à sa place (son repli :
+    `_mother_gesture`)."""
+    from wama.common.surfaces import BRICKS, EXPLORER_BRICK, FILES_BRICK
+    left = lambda: page.evaluate("() => { const L = window.WamaLayout; return L.show(L.page().describe().zones.left); }")  # noqa: E731
+    daughters, name = BRICKS[FILES_BRICK].contains, BRICKS[FILES_BRICK].name
+    other = next(key for key in BRICKS[EXPLORER_BRICK].contains if key != FILES_BRICK)
+    block, bar = f"nest(rows({','.join(daughters)}))", f'.wama-nest-title[data-nest-name="{FILES_BRICK}"]'
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    home = left()
+    verdict(block in home, f"« Disposition par défaut » : « {name} » tient ses filles ({home})")
+    shown = _page_drag(page, daughters[0], other, 'before', hold=bar)
+    moved = left()
+    verdict(block in moved and moved.index(block) < moved.index(other) and home.index(other) < home.index(block),
+            f"tirée par son titre, « {name} » passe d'un bloc au-dessus de « {other} » (« {shown['chip']} », {home} → {moved})")
+    tall = lambda: page.evaluate("""ids => ids.map(id =>  // noqa: E731
+        document.querySelector(`.wama-brick-section[data-slot="${id}"]`).offsetHeight)""", list(daughters))
+    out = daughters[2]
+    page.evaluate('id => window.WamaLayout.page().unnest(id)', out)
+    page.evaluate(_AT_REST_JS)
+    alone = left()
+    rest = [key for key in daughters if key != out]
+    verdict(f"nest(rows({','.join(rest)}))" in alone and out in alone and page.locator(bar).is_visible(),
+            f"« {out} » en sort seule, « {name} » garde les autres sous son titre ({alone})")
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    verdict(left() == home and min(tall()) > 10, f"« Disposition par défaut » la reforme à sa place ({left()}, {tall()})")
 
 
 #: Une brique à l'écran : sa taille (celle de son élément, en briques ou non) et celle de toutes les autres,
@@ -5599,7 +5686,7 @@ def _first_edge_gestures(page, verdict):
         return {section: sections.length ? '#' + sections[0].id : null, queue: queue && queue.offsetHeight ? '[data-wama-brick="queue"]' : null}; }""")
     # Le volet droit, sinon la file, sinon l'explorateur, que toute page porte.
     selector, side, by = ((found['section'], 's', 58) if found['section'] else (found['queue'], 'e', -200) if found['queue']
-                          else ('#filemanager-sidebar [data-wama-brick="my_files"]', 's', 58))
+                          else ('#filemanager-sidebar [data-wama-brick="binders"]', 's', 58))
     # (Une section de l'explorateur est faite de plusieurs pièces : sa hauteur est la leur, marges comprises.)
     was = page.evaluate("s => { const a = [...document.querySelectorAll(s)].filter(e => e.offsetHeight), px = parseFloat;"
                         " const tall = e => { const c = getComputedStyle(e); return e.offsetHeight + px(c.marginTop) + px(c.marginBottom); };"
@@ -5725,8 +5812,16 @@ def _page_layout_gestures(page, verdict):
         a, b = hand[:2]
         order = [k for k in first[zone] if k != a]
         order.insert(order.index(b) + 1, a)
-        play(a, b, 'after', 'Insérer', zone, lambda now: now[zone] == order)
-        nested = lambda way, now: f'nest({way}({b},{a}))' in now['said'][zone]               # noqa: E731
+        # Une brique qui est la FILLE d'une composition (« Mes fichiers », 2026-12-28) y reçoit ce qu'on lui apporte.
+        housed = _in_a_nest(first['said'][zone], b)
+        play(a, b, 'after', 'Imbriquer' if housed else 'Insérer', zone,
+             lambda now: f'{b},{a}' in now['said'][zone] if housed else now[zone] == order)
+
+        def nested(way, now):
+            said = now['said'][zone]
+            if not housed:
+                return f'nest({way}({b},{a}))' in said
+            return _in_a_nest(said, a) and (f'{b},{a}' if way == 'rows' else f'columns({b},{a})') in said
         play(a, b, 'inside', 'Imbriquer', zone, lambda now: nested('rows', now))
         half = page.evaluate(_AIM_JS, [b, 'half'])
         way = 'rows' if page.evaluate('w => window.WamaLayout.narrows(w)', half) else 'columns'

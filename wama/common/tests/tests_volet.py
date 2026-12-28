@@ -785,8 +785,8 @@ class PanelBricksTest(TestCase):
         import re
 
         from wama.common.app_registry import APP_CATALOG
-        from wama.common.surfaces import SURFACES, brick_limits, load_all
-        from wama.common.utils.volet import _arranged_slots, is_arranged, layout_changes, layout_home
+        from wama.common.surfaces import SURFACES, brick_limits, load_all, nest_ids
+        from wama.common.utils.volet import _arranged_slots, is_arranged, layout_changes, layout_home, left_nests
         from wama.tool_api import TOOL_REGISTRY, arrange_page_brick, get_page_bricks, reset_page_layout
         self.assertIs(TOOL_REGISTRY['arrange_page_brick'], arrange_page_brick)
         load_all()
@@ -814,9 +814,9 @@ class PanelBricksTest(TestCase):
                         inserted.add(zone)
                 self.assertIn(f'nest(columns({a},{b}))', play('nest', a, target=b, side='left'))
                 self.assertIn(f'nest(columns({b},{a}))', play('shift', a, index=1))
-                self.assertEqual([b], list(home['layout']()['nests']), 'the head is the first')
+                self.assertEqual({b, *left_nests()}, set(home['layout']()['nests']), 'the head is the first')
                 self.assertTrue(home['layout']()['frozen'], 'the padlock stays as it was')
-                self.assertNotIn('nest(', play('unnest', a))
+                self.assertNotRegex(play('unnest', a), rf'nest\((?:rows|columns)\([^()]*\b({a}|{b})\b')
                 self.assertIn(f'tabs({b},{a})', play('superpose', a, target=b))
                 self.assertEqual(b, (play('showTab', b), home['layout']()['tabs'][b]['active'])[1])
                 self.assertIn(f'tabs({a},{b})', play('reorderTab', a, index=0))
@@ -877,7 +877,17 @@ class PanelBricksTest(TestCase):
                 reset_page_layout(self.account, page)
                 self.assertFalse(is_arranged(home['layout']()))
         self.assertGreater(played, len(APP_CATALOG))
-        self.assertEqual({'centre', 'panel', 'left'}, inserted)
+        self.assertEqual({'centre', 'panel'}, inserted)
+        # The left panel starts composed (« Mes fichiers », 2026-12-28) : its daughters take the gestures of any part,
+        # and so does the block, under the first of them.
+        (head, node), = left_nests().items()
+        one, two, *_rest = nest_ids(node)
+        left = lambda gesture, brick, **how: arrange_page_brick(                               # noqa: E731
+            self.account, 'common', gesture, brick, **how)['arrangement']['left']
+        self.assertIn(f'nest(rows({two},{one},', left('shift', one, index=1))
+        self.assertRegex(left('unnest', one), rf'(?<!\(){one}|\({one},nest|,{one},')
+        reset_page_layout(self.account, 'common')
+        self.assertIn(','.join(nest_ids(node)), get_page_bricks(self.account, 'common')['arrangement']['left'], 'regrouped')
 
     def test_a_page_lets_its_bricks_be_arranged_up_to_the_level_it_says(self):
         """Fabien, 2026-12-24 (`WAMA_VOLETS §3-ter`) : nothing, resize, move, all — declared by the page
@@ -1731,22 +1741,31 @@ class CentreBricksTest(TestCase):
                 carried = dict.fromkeys(s.brick or s.kind for s in declaration(page).slots
                                         if s.zone == zone and not getattr(s, 'dock', ''))
                 carried.pop('', None)                    # the head block, each page's own
-                self.assertEqual(list(BRICKS[mother].contains), list(carried), f'{page} : {zone}')
+                # A mother INSIDE a zone (« Mes fichiers », 2026-12-28) is carried by its daughters.
+                parts = [key for part in BRICKS[mother].contains for key in ((part,) if part in carried else BRICKS[part].contains or (part,))]
+                self.assertEqual(parts, list(carried), f'{page} : {zone}')
                 self.assertTrue(BRICKS[mother].is_page)
                 self.assertIn('Toujours là', _why_not(None, mother), 'nothing to add')
 
     def test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks(self):
         """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.4 ; Fabien, 2026-12-17 : each section of the explorer
-        is a brick « à part entière »). The slots are what the composed brick CONTAINS, on every page ; every
+        is a brick « à part entière »). The slots are what the composed brick CONTAINS, on every page — a MOTHER
+        brick inside it is its daughters, and one named composition (2026-12-28, « Mes fichiers ») ; every
         piece the page renders in the explorer carries one of their marks — a section left out would stay
         behind when the panel is arranged — and what scrolls is declared."""
         import re
 
-        from wama.common.surfaces import BRICKS, EXPLORER_BRICK
-        from wama.common.utils.volet import declaration, left_slots
+        from wama.common.surfaces import BRICKS, EXPLORER_BRICK, nest_ids
+        from wama.common.utils.volet import declaration, left_nests, left_slots
         slots = left_slots()
+        parts = BRICKS[EXPLORER_BRICK].contains
+        mothers = [key for key in parts if BRICKS[key].contains]
+        sections = [key for part in parts for key in BRICKS[part].contains or (part,)]
+        self.assertTrue(mothers, 'no mother brick: nothing below would measure one')
+        self.assertEqual({BRICKS[key].contains[0]: (key, list(BRICKS[key].contains)) for key in mothers},
+                         {head: (node['name'], nest_ids(node)) for head, node in left_nests().items()})
         # … and beside them, as a TAB of the panel, the palette of the bricks (2026-12-25).
-        self.assertEqual((*BRICKS[EXPLORER_BRICK].contains, 'brick_palette'), tuple(s.id for s in slots))
+        self.assertEqual((*sections, 'brick_palette'), tuple(s.id for s in slots))
         self.assertEqual({'brick_palette': 'left_panel'}, {s.id: s.dock for s in slots if s.dock})
         self.assertEqual({'left'}, {s.zone for s in slots})
         self.assertEqual([BRICKS[s.id].name for s in slots], [s.title for s in slots])
@@ -1759,32 +1778,43 @@ class CentreBricksTest(TestCase):
         self.assertEqual({s.kind for s in slots}, set(re.findall(r'data-wama-brick="(\w+)"', bar)))
         from bs4 import BeautifulSoup
         soup = BeautifulSoup(bar[bar.index('>') + 1:], 'html.parser')
-        pieces = soup.select('[data-fm-section], #filemanager-dropzone, #btnAddMount, #fmFetchUrlForm, [data-wama-binders]')
-        self.assertGreaterEqual(len(pieces), 7, pieces)
+        # (The deposit is a WINDOW since 2026-12-28, opened by the « + » of « Temporaires » : no piece of the panel.)
+        for hook in ('#filemanager-dropzone', '#fmFetchUrlForm'):
+            self.assertEqual(['fmDepositModal'], [el.find_parent(class_='modal')['id'] for el in soup.select(hook)], hook)
+        pieces = soup.select('[data-fm-section], #btnAddMount, [data-wama-binders]')
+        self.assertGreaterEqual(len(pieces), 6, pieces)
         for piece in pieces:
             self.assertTrue(piece.get('data-wama-brick') or piece.find_parent(attrs={'data-wama-brick': True}), piece)
         # Not arranged yet, the panel already reads as its bricks (2026-12-26): the pieces of one brick are
         # together, in the order of the bricks, and a section is titled by the name of its brick.
-        parts = [re.findall(r'data-wama-brick="(\w+)"', part) for part in bar.split('class="wama-brick-part"')[1:]]
-        self.assertEqual([{key} for key in BRICKS[EXPLORER_BRICK].contains],
-                         [set(part) - {'brick_palette'} for part in parts])
+        shown = [re.findall(r'data-wama-brick="(\w+)"', part) for part in bar.split('class="wama-brick-part')[1:]]
+        self.assertEqual([list(BRICKS[key].contains) or [key] for key in parts],
+                         [list(dict.fromkeys(key for key in part if key != 'brick_palette')) for part in shown])
+        # A mother says her name above her daughters, on the title the engine will take (`explorerBricks.motherTitle`).
+        self.assertEqual([(key, BRICKS[key].name) for key in mothers],
+                         [(el['data-wama-mother'], el.get_text().strip()) for el in soup.select('[data-wama-mother]')])
         from wama.filemanager.views import build_file_tree
         titles = [root['text'] for root in build_file_tree(self.account)]
-        titles += [title.get_text() for title in soup.select('.wama-explorer-section')]
-        self.assertCountEqual([BRICKS[key].name for key in BRICKS[EXPLORER_BRICK].contains], [t.strip() for t in titles])
+        written = soup.select('.wama-explorer-section:not(.wama-explorer-mother)')
+        titles += [title.get_text() for title in written]
+        self.assertCountEqual([BRICKS[key].name for key in sections], [t.strip() for t in titles])
         # What a title offers beside the fold is DECLARED by its brick (2026-12-27, Fabien : « tout ce qui diverge
         # entre ces différentes briques ») : one « + », one icon to its page, on every section alike, and nowhere else.
-        for key in BRICKS[EXPLORER_BRICK].contains:
+        # The « + » of « Applications » asks for an access: it is there while something is left to ask (2026-12-28).
+        from wama.accounts.access_options import may_ask
+        kept = lambda key: '' if key == 'app_files' and not may_ask(self.account) else BRICKS[key].adds   # noqa: E731
+        for key in sections:
             brick, offers = BRICKS[key], soup.select(f'[data-wama-brick="{key}"] > .wama-title-actions > *')
-            self.assertEqual([said for said in (brick.adds, *brick.page[1:]) if said], [o['title'] for o in offers], key)
+            self.assertEqual([said for said in (kept(key), *brick.page[1:]) if said], [o['title'] for o in offers], key)
             self.assertTrue(all(o['title'] == o['aria-label'] for o in offers), key)
             for link in (o['href'] for o in offers if o.name == 'a'):
                 self.assertEqual(200, self.client.get(link).status_code, link)
-        # … and its icon wears the colour the MENU gives that page, read where the menu declares it (Fabien, same day).
+        # … and its icon wears the colour the MENU gives that page, read where the menu declares it (Fabien, same day) —
+        # a brick without a page says its own tone, one no page of its sisters wears.
         worn = {name.strip(): style for name, style in
                 [(root['text'], root['a_attr']['style']) for root in build_file_tree(self.account)]
-                + [(title.get_text(), title.select_one('.jstree-anchor')['style']) for title in soup.select('.wama-explorer-section')]}
-        colors = {BRICKS[key].name: BRICKS[key].color for key in BRICKS[EXPLORER_BRICK].contains}
+                + [(title.get_text(), title.select_one('.jstree-anchor')['style']) for title in written]}
+        colors = {BRICKS[key].name: BRICKS[key].color for key in sections}
         self.assertEqual({name: f'--wama-app-color: {color};' for name, color in colors.items()}, worn)
         self.assertTrue(all(colors.values()) and len(set(colors.values())) == len(colors), colors)
 

@@ -21,7 +21,7 @@ from django.conf import settings
 
 from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, TEMP_READY, _drop_new_sessions, _exiger_la_page,
                        _fichier_temoin, _in_plain_thread, _session_keys, _test_account_id,
-                       _test_session_key, accept_dialogs, set_confirm_extra, set_delete_files)
+                       _test_session_key, accept_dialogs, open_session, set_confirm_extra, set_delete_files)
 from .ui_smoke_matching import _bilan, _cookie, _retirer
 
 ARBRE = '#filemanager-tree'
@@ -45,9 +45,10 @@ def _temoin(folder: Path, nom: str, ext: str) -> Path:
     return cible
 
 
-def _ouvrir(p, jeton):
+def _ouvrir(p, jeton, accept=True):
     """Navigateur + page authentifiée, avec le relevé d'erreurs. Rend `(navigateur, page, erreurs)`.
-    Les confirmations (`window.confirm`) sont ACCEPTÉES : le retrait de la médiathèque en demande une."""
+    Les confirmations (`window.confirm`) sont ACCEPTÉES : le retrait de la médiathèque en demande une — sauf
+    `accept=False`, pour le geste qui éprouve la fenêtre elle-même."""
     nav = p.chromium.launch()
     ctx = nav.new_context(viewport={'width': 1500, 'height': 1000})
     ctx.add_cookies(_cookie(jeton))
@@ -55,7 +56,8 @@ def _ouvrir(p, jeton):
     errors = []
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
-    accept_dialogs(page)
+    if accept:
+        accept_dialogs(page)
     return nav, page, errors
 
 
@@ -73,7 +75,7 @@ def _attendre_sous(page):
 def _arbre_pret(page, noms):
     page.wait_for_selector(f'{ARBRE} .jstree-anchor', timeout=30000)
     page.wait_for_function(TEMP_READY, timeout=30000)
-    page.evaluate("() => FileManager.tree.open_node('temp')")
+    page.evaluate("() => FileManager.tree.open_node('section_user')")
     for nom in noms:
         page.wait_for_selector(f'{ARBRE} .jstree-anchor:text-is("{nom}")', timeout=40000)
     page.wait_for_timeout(600)          # fin de l'animation d'ouverture du dossier
@@ -130,7 +132,7 @@ def _folded_folder_verdict(page, temp):
     inner, seen = temp / 'wama_temoin_dossier', []
     inner.mkdir(exist_ok=True)
     (inner / 'temoin.txt').write_text('temoin', encoding='utf-8')
-    ids = ['temp', '_'.join(('folder', *inner.parts[-4:]))]
+    ids = ['section_user', '_'.join(('folder', *inner.parts[-4:]))]
     state = lambda: page.evaluate("ids => ids.map(id => FileManager.tree.is_open(id))", ids)        # noqa: E731
 
     def reload():
@@ -148,12 +150,154 @@ def _folded_folder_verdict(page, temp):
             seen.append(state())
             page.evaluate("() => { FileManager.tree.refresh(); FileManager.tree.refresh(); }")
             page.wait_for_timeout(1500)
+            _until(lambda: state() == [on, on], page)        # une machine chargée relit plus lentement que ça
             seen.append(state())
     finally:
         (inner / 'temoin.txt').unlink(missing_ok=True)
         inner.rmdir()
     return (seen == [[False, False]] * 2 + [[True, True]] * 2,
             f"replié puis ouvert, « Temporaires » et son sous-dossier gardent leur état ({seen})")
+
+
+#: Le début du nom de ce que les gestes de dépôt créent, au dossier temporaire comme à la médiathèque.
+DROPPED = 'wama_temoin_depot'
+
+#: Lâche un fichier du POSTE (`name`, son contenu en base 64) sur l'élément : ce que le navigateur envoie à un vrai dépôt.
+_OS_DROP_JS = """([where, name, mime, b64]) => {
+    const el = document.querySelector(where), data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], name, {type: mime}));
+    const fire = type => el.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data}));
+    fire('dragenter'); fire('dragover');
+    const lit = el.classList.contains('drag-over');
+    fire('drop');
+    return [lit, el.classList.contains('drag-over')]; }"""
+
+
+def _witness_b64(suffix) -> str:
+    import base64
+    source = _fichier_temoin(suffix)
+    try:
+        return base64.b64encode(source.read_bytes()).decode()
+    finally:
+        source.unlink(missing_ok=True)
+
+
+def _deposit_verdicts(page, folder) -> list:
+    """« Temporaires » reçoit (2026-12-28, demande de Fabien) : un fichier du poste lâché sur la section s'y dépose ; son
+    « + » ouvre la fenêtre qui porte la zone de dépôt et l'adresse, et ce qu'on y choisit arrive, la fenêtre refermée."""
+    out, section = [], '[data-wama-brick="my_files"]'
+    line = lambda name: page.locator(f'[data-fm-section="section_user"] .jstree-anchor:text-is("{name}")')   # noqa: E731
+
+    def arrives(name):
+        try:
+            line(name).first.wait_for(state='visible', timeout=15000)
+        except Exception:
+            return False
+        return (folder / name).is_file()
+    name, body = f'{DROPPED}_a.png', _witness_b64('.png')
+    lit = page.evaluate(_OS_DROP_JS, [section, name, 'image/png', body])
+    out.append((lit == [True, False] and arrives(name),
+                f'un fichier du poste lâché sur la section « Temporaires » y arrive ({lit})'))
+    page.click(f'{section} .wama-title-actions button')
+    page.wait_for_selector('#fmDepositModal.show #filemanager-dropzone', state='visible', timeout=5000)
+    page.wait_for_timeout(400)
+    offered = page.locator('#fmDepositModal #fmFetchUrlInput').is_visible()
+    name = f'{DROPPED}_b.png'
+    with page.expect_file_chooser(timeout=5000) as chooser:
+        page.click('#fmDepositModal #filemanager-dropzone')
+    import base64
+    chooser.value.set_files({'name': name, 'mimeType': 'image/png', 'buffer': base64.b64decode(body)})
+    came = arrives(name)
+    page.wait_for_timeout(500)
+    shut = not page.locator('#fmDepositModal').is_visible()
+    out.append((offered and came and shut, f"son « + » ouvre le dépôt, l'adresse à côté ({offered}) ; le fichier choisi arrive "
+                                           f"({came}), la fenêtre se referme ({shut})"))
+    return out
+
+
+def _library_verdicts(page, temp_name, card_wanted) -> list:
+    """La MÉDIATHÈQUE dans l'explorateur (2026-12-28) : son « + » ouvre la fenêtre commune sur sa card d'ajout, rien à y
+    choisir ; un fichier du poste lâché sur la section, ou un fichier temporaire, s'y ajoute sous la nature qu'on dit ou
+    que son format impose, et se montre aussitôt dans l'arbre ; la recherche le trouve ; son menu l'envoie sans le
+    renommer ni le retirer ; glissé sur la card d'entrée, il fait une card. `card_wanted()` : combien la file en porte."""
+    out, section = [], '[data-wama-brick="media_files"]'
+    shown = lambda name: page.locator(f'[data-fm-section="section_library"] .jstree-anchor:text-is("{name}")')   # noqa: E731
+    modal = '#wama-mediapicker-modal'
+    page.click(f'{section} .wama-title-actions button')
+    page.wait_for_selector(f'{modal} [data-library-add]', state='visible', timeout=15000)
+    page.wait_for_selector(f'{modal} [data-mp-tab]', timeout=15000)
+    choosing = page.evaluate("() => ['mp-choose'].filter(id => document.getElementById(id).offsetHeight).length"
+                             " + [...document.querySelectorAll('[data-mp-choosing]')].filter(e => e.offsetHeight).length")
+    path = page.evaluate('() => location.pathname')
+    page.click(f'{modal} #mp-close')
+    page.wait_for_selector(modal, state='hidden', timeout=5000)
+    out.append((choosing == 0 and path == PAGE, f"le « + » de la médiathèque ouvre sa card d'ajout sur place, rien à choisir ({choosing}, {path})"))
+
+    def added(stem, nature=None):
+        """La fenêtre a pris le fichier : la nature dite si elle la demande, l'ajout vu, la fenêtre refermée."""
+        page.wait_for_selector(f'{modal} [data-mp-tab]', timeout=15000)
+        asked = None
+        if nature:
+            page.wait_for_selector(f'{modal} [data-mp-nature]', state='visible', timeout=10000)
+            asked = page.locator(f'{modal} [data-mp-nature]').count()
+            page.click(f'{modal} [data-mp-nature="{nature}"]')
+        page.wait_for_selector(f'{modal} .mp-asset-card:has-text("{stem}")', timeout=30000)
+        page.click(f'{modal} #mp-close')
+        page.wait_for_selector(modal, state='hidden', timeout=5000)
+        return asked
+    sound, image = f'{DROPPED}_son', temp_name.rsplit('.', 1)[0]
+    page.evaluate(_OS_DROP_JS, [section, f'{sound}.wav', 'audio/wav', _witness_b64('.wav')])
+    asked = added(sound, 'audio_sfx')
+    page.evaluate("() => FileManager.tree.open_node('section_user')")
+    page.locator(f'[data-fm-section="section_user"] .jstree-anchor:text-is("{temp_name}")').drag_to(page.locator(section))
+    try:
+        many = page.locator(f'{modal} [data-mp-nature]')
+        page.wait_for_function("() => document.querySelector('#wama-mediapicker-modal [data-mp-tab]')", timeout=15000)
+        page.wait_for_timeout(500)
+        added(image, 'image' if many.count() else None)
+        taken = True
+    except Exception as error:
+        taken = str(error)[:160]
+    out.append((asked and asked > 1 and taken is True, "lâchés sur la section, un son du poste demande sa nature "
+                f"({asked} possibles), un fichier temporaire s'ajoute ({taken})"))
+
+    # Dans l'arbre, sans recharger la page ; et la recherche n'en laisse que la section.
+    page.evaluate("() => FileManager.tree.open_node('section_library')")
+    page.wait_for_function("() => !!FileManager.tree.get_node('library_image')", timeout=15000)
+    for _turn in range(15):                              # l'arbre se relit encore après l'ajout : on rouvre, comme à la main
+        page.evaluate("() => FileManager.tree.open_node('library_image')")
+        page.wait_for_timeout(700)
+        if shown(image).count() and shown(image).first.is_visible():
+            break
+    shown(image).first.wait_for(state='visible', timeout=5000)
+    page.evaluate("() => FileManager.tree.close_node('library_audio_sfx')")
+    page.fill('#filemanager-tree-filter', sound)
+    page.wait_for_timeout(1500)
+    found = shown(sound).count() and shown(sound).first.is_visible()
+    alone = [s for s in page.evaluate("() => [...document.querySelectorAll('[data-fm-section]')].filter(e => e.offsetHeight).map(e => e.dataset.fmSection)")]
+    page.fill('#filemanager-tree-filter', '')
+    page.wait_for_timeout(900)
+    out.append((bool(found) and alone == ['section_library'], f"la recherche trouve un fichier de la médiathèque dans sa section ({found}, {alone})"))
+    shown(image).first.click(button='right')
+    page.wait_for_timeout(400)
+    menu = [t.strip() for t in page.locator('.wama-card-menu .wama-cm-item').all_inner_texts()]
+    _fermer_menus(page)
+    says = lambda word: any(word in t for t in menu)                                            # noqa: E731
+    out.append((says('Envoyer') and not says('Renommer') and not says('Supprimer'),
+                f'son menu l\'envoie, il ne se renomme ni ne se retire ici ({menu})'))
+    before = card_wanted()
+    entry = page.locator('[data-wama-brick="entry_card"]:visible').first
+    shown(image).first.drag_to(entry)
+    page.wait_for_timeout(1200)
+    held = entry.inner_text()
+    entry.get_by_text('Ajouter à la file').first.click()
+    for _turn in range(20):
+        if card_wanted() > before:
+            break
+        page.wait_for_timeout(500)
+    out.append(('pointé, non copié' in held and card_wanted() == before + 1,
+                f'glissé sur la card d\'entrée, il y est désigné sans copie et fait une card ({before} → {card_wanted()})'))
+    return out
 
 
 def _fermer_menus(page):
@@ -349,6 +493,7 @@ def check_tree_send_to_menus():
                                  f'dossier : menu {vu} / serveur {attendu_dossier}'))
                 _fermer_menus(page)
                 verdicts.append(_folded_folder_verdict(page, folder))
+                verdicts += _deposit_verdicts(page, folder)
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -356,6 +501,161 @@ def check_tree_send_to_menus():
         _drop_new_sessions(before)
         t_png.unlink(missing_ok=True)
         t_wav.unlink(missing_ok=True)
+        for left in folder.glob(f'{DROPPED}*'):
+            left.unlink()
+    return _bilan(verdicts)
+
+
+#: Les deux « + » qui font entrer une APPLICATION (`wama-access.js`).
+_ASKS_ACCESS, _CREATES_APP = '[data-wama-request-access]', '[data-wama-create-sandbox]'
+
+
+def _window_choice(page, opener) -> tuple:
+    """La fenêtre qu'ouvre `opener` : ce qu'on y choisit (valeurs, familles) et son bouton."""
+    opener.click()
+    box = page.locator('.wama-confirm.show')
+    box.wait_for(state='visible', timeout=10000)
+    return box, box.locator('select option').evaluate_all('all => all.map(o => o.value)'), \
+        box.locator('select optgroup').evaluate_all('all => all.map(o => o.label)')
+
+
+def check_access_windows():
+    """Les « + » de « Applications » et du « Bac à sable » (2026-12-28), vus par un compte qui n'a rien à demander ni à
+    créer, puis par un développeur à qui on retire, le temps du geste, l'accès à une app du bac à sable (il les a
+    toutes : `get_test_dev_user`). (ok, detail) — l'envoi est RETENU par le test : une vraie demande préviendrait les
+    administrateurs, une vraie création toucherait le dépôt."""
+    from playwright.sync_api import sync_playwright
+
+    from django.contrib.auth import get_user_model
+
+    from wama.accounts.access_options import access_options, may_ask
+    from wama.accounts.app_access import KIND_APP
+    from wama.accounts.models import AccessGrant
+    from wama.common.sandbox import creation_choices
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+
+    plain, uid, developer = _test_session_key('converter'), _test_account_id('converter'), get_test_dev_user()
+    if not (plain and uid):
+        raise SkipScenario('aucun compte de test disponible')
+    before, verdicts = _session_keys(), []
+    asks = may_ask(get_user_model().objects.get(pk=uid))
+    births = {f"app:{a['app']}" for a in creation_choices()['apps']} | {f"manifest:{m['path']}" for m in creation_choices()['manifests']}
+    lent = AccessGrant.in_force().filter(subject_type=AccessGrant.SUBJECT_USER, subject_id=developer.pk, kind=KIND_APP).first()
+    if lent is None:
+        raise SkipScenario('aucune app au bac à sable : rien à demander, la fenêtre ne se mesure pas')
+    session = open_session(developer).session_key
+    try:
+        AccessGrant.objects.filter(pk=lent.pk).update(state=AccessGrant.STATE_REVOKED)
+        options = access_options(developer)
+        left = {f"role:{r['key']}" for r in options['roles'] if not r['pending']} | {
+            f"app:{a['app']}" for a in options['apps'] if not a['pending']}
+        if not left:
+            raise SkipScenario('rien à demander pour le compte développeur de test : la fenêtre ne se mesure pas')
+        with sync_playwright() as p:
+            for token, who in ((plain, 'plain'), (session, 'developer')):
+                nav, page, errors = _ouvrir(p, token, accept=False)
+                try:
+                    resp = page.goto(BASE_URL + PAGE, wait_until='load', timeout=60000)
+                    refused = _exiger_la_page(page, resp, PAGE)
+                    if refused:
+                        return refused
+                    page.wait_for_function(TEMP_READY, timeout=30000)
+                    page.evaluate("() => window.FileManager.tree.open_node('section_apps')")
+                    level = page.locator('#world_sandbox')
+                    if who == 'plain':
+                        seen = [page.locator(sel).count() for sel in (f'#filemanager-sidebar {_ASKS_ACCESS}', _CREATES_APP)]
+                        verdicts.append((seen == [1 if asks else 0, 0] and not level.count(),
+                                         f'sans rien à demander ni droit de créer, aucun « + » ne le propose ({seen})'))
+                        verdicts.append(_console(errors))
+                        continue
+                    sent = []
+
+                    def held(route):
+                        if route.request.method != 'POST':
+                            route.continue_()
+                            return
+                        sent.append(route.request.post_data or '')
+                        route.fulfill(status=200, content_type='application/json', body='{"done": true, "id": 0, "job_id": "test"}')
+                    page.route(lambda url: '/app-access/request/' in url or '/role-request/' in url or '/api/sandbox/create/' in url, held)
+                    box, values, kinds = _window_choice(page, page.locator(f'#filemanager-sidebar {_ASKS_ACCESS}'))
+                    verdicts.append((set(values) == left and len(values) == len(left) and kinds,
+                                     f'le « + » d\'« Applications » offre ce qui reste à demander, et rien d\'autre ({len(values)} sur {len(left)}, {kinds})'))
+                    box.locator('[data-confirm-cancel]').click()
+                    box.wait_for(state='detached', timeout=5000)
+                    verdicts.append((not sent, 'annuler ne demande rien'))
+                    box, values, _kinds = _window_choice(page, page.locator(f'#filemanager-sidebar {_ASKS_ACCESS}'))
+                    box.locator('select').select_option(values[-1])
+                    box.locator('[data-confirm-ok]').click()
+                    asked = _until(lambda: len(sent) == 1, page)
+                    kind, _, what = values[-1].partition(':')
+                    verdicts.append((asked and f'name="{kind}"' in sent[0] and what in sent[0],
+                                     f'la demande choisie part seule ({values[-1]})'))
+                    box.wait_for(state='detached', timeout=5000)
+                    level.wait_for(state='visible', timeout=10000)
+                    openers = [('du niveau « Bac à sable »', level.locator(f':scope > .wama-title-actions {_CREATES_APP}'))]
+                    menu = page.locator(f'.wama-nav-sous-menu {_CREATES_APP}')
+                    verdicts.append((menu.count() == 1, 'le menu des applications offre la même création, sous « Bac à sable »'))
+                    for name, opener in openers:
+                        box, values, kinds = _window_choice(page, opener)
+                        verdicts.append((set(values) == births, f'le « + » {name} offre d\'où une app peut naître ({len(values)} sur {len(births)}, {kinds})'))
+                        folded = level.get_attribute('class') or ''
+                        box.locator('select').select_option(values[-1])
+                        box.locator('[data-confirm-ok]').click()
+                        made = _until(lambda: len(sent) == 2, page)
+                        verdicts.append((made and values[-1].partition(':')[2] in sent[-1] and level.get_attribute('class') == folded,
+                                         f'la création part, sans ouvrir ni fermer le niveau ({values[-1]})'))
+                        box.wait_for(state='detached', timeout=5000)
+                    page.locator(f'.dropdown:has({_CREATES_APP}) > [data-bs-toggle="dropdown"]').click()
+                    page.locator(f'.wama-nav-sous:has({_CREATES_APP}) > a').hover()
+                    box, values, _kinds = _window_choice(page, menu)
+                    verdicts.append((set(values) == births, f'depuis le menu, la même fenêtre ({len(values)})'))
+                    box.locator('[data-confirm-cancel]').click()
+                    verdicts.append(_console(errors))
+                finally:
+                    nav.close()
+    finally:
+        AccessGrant.objects.filter(pk=lent.pk).update(state=AccessGrant.STATE_GRANTED)
+        _drop_new_sessions(before)
+    return _bilan(verdicts)
+
+
+def check_explorer_library():
+    """La médiathèque dans l'explorateur, geste par geste (`_library_verdicts`). (ok, detail) — ce qu'il crée (deux
+    assets, une card) est retiré, les fichiers du compte d'avant intacts."""
+    from playwright.sync_api import sync_playwright
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.converter.models import ConversionJob
+    from wama.media_library.models import UserAsset
+
+    token, uid = _test_session_key('converter'), _test_account_id('converter')
+    if not (token and uid):
+        raise SkipScenario('aucun compte de test disponible')
+    folder = Path(settings.MEDIA_ROOT) / f'users/{uid}/temp'
+    folder.mkdir(parents=True, exist_ok=True)
+    witness = _temoin(folder, f'{DROPPED}_image.png', '.png')
+    assets = set(UserAsset.objects.filter(user_id=uid).values_list('id', flat=True))
+    jobs = set(ConversionJob.objects.filter(user_id=uid).values_list('id', flat=True))
+    before, verdicts = _session_keys(), []
+    try:
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                resp = page.goto(BASE_URL + PAGE, wait_until='networkidle', timeout=60000)
+                refused = _exiger_la_page(page, resp, PAGE)
+                if refused:
+                    return refused
+                _arbre_pret(page, [witness.name])
+                cards = lambda: page.locator('.wama-card[data-id]:not(.is-batch)').count()      # noqa: E731
+                verdicts += _library_verdicts(page, witness.name, cards)
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+        ConversionJob.objects.filter(user_id=uid).exclude(id__in=jobs).delete()
+        for asset in UserAsset.objects.filter(user_id=uid).exclude(id__in=assets):
+            _retirer(asset)
+        witness.unlink(missing_ok=True)
     return _bilan(verdicts)
 
 
@@ -3670,6 +3970,14 @@ def register_menu_scenarios():
              description="« Envoyer vers » de l'arbre = résolveur SERVEUR (fichier, sélection en "
                          "partiel annoncé, dossier)",
              run=lambda ctx: check_tree_send_to_menus(), timeout_s=240)
+    register(id='media_library.explorer', app='media_library', stage='ui',
+             description="La médiathèque dans l'explorateur : son « + », ce qu'on y lâche, la recherche, le menu d'un "
+                         "fichier, et le glisser sur la card d'entrée",
+             run=lambda ctx: check_explorer_library(), timeout_s=240)
+    register(id='common.access_windows', app='common', stage='ui',
+             description="Les « + » d'« Applications » (demander un accès) et du « Bac à sable » (créer une app) : "
+                         "absents pour qui n'en a pas l'usage, la fenêtre d'un développeur",
+             run=lambda ctx: check_access_windows(), timeout_s=180)
     register(id='media_library.card_menu_state', app='media_library', stage='ui',
              description='Menu « … » d\'une card : état médiathèque PERSISTÉ (+ → ✓) et retrait, '
                          'copie retirée, sortie intacte',

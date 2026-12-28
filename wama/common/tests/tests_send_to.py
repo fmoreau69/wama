@@ -1031,8 +1031,7 @@ class AssistantSectionRevealsWhatItReceivesUnderV8Test(SimpleTestCase):
       body: { classList: { contains: function () { return true; } } },
       getElementById: function (id) { return nodes[id] || null; } };
     function fetch(url, init) { __persisted.push(JSON.parse(init.body)); return Promise.resolve({}); }
-    var WamaPanels = { isCollapsed: function () { return true; },
-                       setCollapsed: function (side, collapsed) { __panels.push([side, collapsed]); } };
+    var WamaPanels = { reveal: function (side) { __panels.push(side); } };
     """
 
     def setUp(self):
@@ -1049,7 +1048,7 @@ class AssistantSectionRevealsWhatItReceivesUnderV8Test(SimpleTestCase):
 
     def test_a_designation_reveals_the_section_and_remembers_it(self):
         self.v8.eval("nodes['assistant-avatar-section'].listeners['filemanager:designate:capture']();")
-        self.assertEqual([['right', False]], self._read('__panels'))
+        self.assertEqual(['right'], self._read('__panels'))
         self.assertEqual([{'avatar': True}, {'avatar_collapsed': False}], self._read('__persisted'))
         self.assertEqual('', self._read("nodes['assistant-avatar-section'].style.display"))
         self.assertFalse(self._read("nodes['assistant-body'].hidden"))

@@ -472,7 +472,8 @@ MECHANISMS = (
               "Porte aussi `mounted_file` : `designate` et les outils acceptent `mounts/…`, COPIÉ "
               "à l'entrée d'une app, jamais déplacé (2026-10-11, outil `find_user_files`). Le MÊME "
               "périmètre se LIT : `locations` nomme les dossiers de l'arbre, `list_folder` en lit "
-              "un par le même parcours borné (2026-11-16, outil `list_user_files`). L'ancienne "
+              "un par le même parcours borné (2026-11-16, outil `list_user_files`). Depuis le 2026-12-28 "
+              "la médiathèque du compte y est aussi, par le nom de ses assets. L'ancienne "
               "route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans "
               "les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le "
               "2026-12-16 (R306) ; le nom sert de nouveau depuis le 2026-12-25, sur ce "
@@ -5635,11 +5636,13 @@ MECHANISMS = (
               "administrateur toutes ses apps, un développeur les siennes et celles qu'on lui "
               "OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3) : le "
               "créateur ou un administrateur ouvre une app à un développeur, pour l'utiliser — "
-              "`accounts/app_access.py`",
+              "`accounts/app_access.py`. Ce qui reste à DEMANDER, métier ou app, se lit en un point "
+              "(`accounts/access_options.py`) et se demande d'une fenêtre, où qu'on soit (`wama-access.js`, 2026-12-28)",
               'wama/accounts/permissions.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/accounts/tests/tests_anonymous_closure.py', 'wama/accounts/tests/tests_access_points.py',
                        'wama/accounts/constellation.py', 'wama/common/services/ui_smoke_accounts.py',
-                       'wama/accounts/app_access.py', 'wama/accounts/tests/tests_app_access.py'),
+                       'wama/accounts/app_access.py', 'wama/accounts/tests/tests_app_access.py',
+                       'wama/accounts/access_options.py', 'wama/common/static/common/js/wama-access.js'),
               symbol='accessible'),
     # Ajouté le 2026-10-21 (GO de Fabien : « une brique commune réutilisable pour différents
     # registres »). La constellation des utilisateurs en fut extraite, sans changement visible.

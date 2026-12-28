@@ -484,6 +484,30 @@ def inject_sandbox_catalog(app_catalog: dict) -> None:
 ORIGIN_WAMA, ORIGIN_TWIN, ORIGIN_BORN = 'wama', 'twin', 'born'
 
 
+def creation_choices() -> dict:
+    """D'où une app peut naître au bac à sable (`app_sandbox create`) : `{apps, manifests}` — une app en service dont
+    faire la jumelle ; un manifeste d'app, brouillon du corpus ou dernière proposition du rôle `app` pour une app qui
+    n'existe pas encore. La garde reste celle de l'outil (`dev_tools.sandbox_manifest`)."""
+    from wama.common.app_registry import APP_CATALOG
+    from wama.common.manifests.codegen.pipeline_decl import DRAFTS_DIR
+    from wama.common.services.backend_proposals import outputs_dir
+    base = Path(__file__).resolve().parent.parent.parent
+    files = [*sorted((base / DRAFTS_DIR).glob('*.json')),
+             *sorted(outputs_dir().glob('app_*.manifest.json'), key=lambda p: p.stat().st_mtime)]
+    known = set(APP_CATALOG) | {manifest_key(entry['label']) for entry in load_registry() if entry.get('label')}
+    found = {}
+    for path in files:
+        try:
+            said = json.loads(path.read_text(encoding='utf-8'))
+            key = said['key']
+        except (OSError, ValueError, KeyError, TypeError):
+            continue                                             # un brouillon illisible n'est pas proposé
+        if key not in known:
+            found[key] = {'path': path.resolve().relative_to(base).as_posix(), 'label': said.get('name') or key}
+    return {'apps': [{'app': app, 'label': APP_CATALOG[app]['label']} for app in non_sandbox_apps(APP_CATALOG)],
+            'manifests': list(found.values())}
+
+
 def app_origin(spec) -> str:
     """L'origine d'une entrée d'`APP_CATALOG` (`ORIGIN_*`), '' pour une entrée du bac à sable qui
     ne déclare ni source ni manifeste. UNE règle : `non_sandbox_apps` et `born_apps` la lisent."""

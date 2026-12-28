@@ -468,6 +468,9 @@
     <script src="{% static_v 'common/js/wama-transport.js' %}"></script>  {# WamaTransport global : les commandes de l'axe — APRÈS le shuttle (il y lit sa vitesse la plus haute) ; la visionneuse en monte la bande fine sous ses vidéos (2026-11-16), une surface ne le recharge pas #}
     <script src="{% static_v 'common/js/media-picker.js' %}"></script>  {# MediaPicker global : import depuis la médiathèque dispo partout (brique commune) #}
     <script src="{% static_v 'common/js/wama-capture.js' %}" data-public-url="{{ wama_public_url }}"></script>  {# WamaCapture global : caméra / micro (contexte sécurisé, refus expliqué, périphériques, enregistrement) — AVANT ses consommateurs : médiathèque, écoute de l'assistant, mains, Face Analyzer #}
+    {% if user.is_authenticated %}{% url 'accounts:app-access-request' as access_url %}{% url 'accounts:role-request' as role_url %}{% url 'common:api_sandbox_create' as sandbox_url %}
+    {# WamaAccess global : demander un accès, créer au bac à sable — les « + » de l'explorateur et du menu. #}
+    <script src="{% static_v 'common/js/wama-access.js' %}" data-access-url="{{ access_url }}" data-role-url="{{ role_url }}" data-sandbox-url="{{ sandbox_url }}"></script>{% endif %}
     <script src="{% static_v 'common/js/library-add.js' %}"></script>  {# WamaLibraryAdd global : la card d'AJOUT de la médiathèque (page + fenêtre commune) #}
     {% if user.is_authenticated %}<script src="{% static_v 'common/js/released-files.js' %}"></script>{% endif %}  {# WamaReleasedFiles : annonce les fichiers qu'une card retirée a libérés (2026-09-30) #}
     {% comment %}La card d'AJOUT de la fenêtre commune de sélection (2026-09-30) : la MÊME que celle de

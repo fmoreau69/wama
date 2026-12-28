@@ -722,14 +722,17 @@ class UIBrick:
     #: se gère ce qu'elle range, (nom de la route — `?…` compris —, ce que dit l'icône).
     adds: str = ''
     page: tuple = ()
+    #: La teinte de son icône quand AUCUNE page n'est à elle (« Temporaires »), dans les teintes du menu.
+    tone: str = ''
 
     @property
     def color(self) -> str:
         """La couleur de l'icône de son titre : celle que le MENU donne à sa page (2026-12-27, Fabien : « alignées
-        avec leur couleur dans les menus ») — une page du compte ou une surface, jamais une couleur écrite ici."""
+        avec leur couleur dans les menus ») — une page du compte ou une surface ; sans page, sa `tone`."""
         from wama.common.app_registry import account_page_of, surfaces
         route = self.page[0].partition('?')[0] if self.page else ''
-        entry = account_page_of(route) or next((s for s in surfaces() if route and s['url_name'] == route), {})
+        entry = account_page_of(route) or next((s for s in surfaces() if route and s['url_name'] == route),
+                                                {'tone': self.tone})
         return entry.get('color') or (f"rgb(var(--bs-{entry['tone']}-rgb))" if entry.get('tone') else '')
 
     #: Ce qu'il lui suffit de trouver pour se poser sur une surface qui ne la DÉCLARE pas — la
@@ -1655,6 +1658,12 @@ def clean_layout(surface: Surface, payload) -> dict:
         if [i for row in docked.get(panel, ()) for i in row] == own and not set(own) & (set(groups) | members):
             del docked[panel]
             slots = {i: place for i, place in (slots or {}).items() if i not in own} or None
+    # Ce que la page range d'elle-même en brique composée (`volet.left_nests`, 2026-12-28) vaut tant que la
+    # disposition ne dit rien d'aucune de ses briques : celle d'avant la reçoit, celle qui les range la garde.
+    from wama.common.utils.volet import declared_nests
+    said = {*(slots or {}), *(i for node in nests.values() for i in nest_ids(node)),
+            *(i for group in tabs.values() for i in group['ids']), *(i for rows in docked.values() for r in rows for i in r)}
+    nests.update((head, node) for head, node in declared_nests(surface).items() if not said & set(nest_ids(node)))
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
             'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
@@ -1905,9 +1914,11 @@ def nest_shape(node: dict) -> dict:
 
 def nest_label(node: dict, title) -> str:
     """Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
-    onglets."""
+    onglets ; une composition NOMMÉE dit le nom de sa brique mère."""
     if 'brick' in node:
         return title(node['brick'])
+    if node.get('name') in BRICKS:
+        return BRICKS[node['name']].name
     names = [nest_label(child, title) for child in node[_nest_dir(node)]]
     return '(' + ' | '.join(names) + ')' if 'tabs' in node else ' + '.join(names)
 
@@ -1955,7 +1966,10 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
     2026-12-23) est une part comme une autre : `active` nomme l'onglet ouvert par sa tête, et ses onglets
     n'ont ni poids ni hauteur, la place est celle du groupe. `h` (2026-12-23) : la hauteur qu'une part a
     reçue à la main, en rangées (`rows` : le facteur de leur unité), comme `sized` pour un panneau ;
-    absente, la part prend celle de sa nature. Rend la part, ou None si elle est vide."""
+    absente, la part prend celle de sa nature. `name` (2026-12-28) : des `rows` qui SONT une brique mère du
+    registre (`mother_names`, « Mes fichiers ») portent son nom, donc un titre à elles ; elles ne se fondent pas
+    dans une mère du même sens, et ne sont plus elles quand il n'y reste qu'une brique ; la seconde du même nom le
+    perd. Rend la part, ou None si elle est vide."""
     if depth > NEST_DEPTH_MAX or not isinstance(node, dict):
         raise ValueError('composition illisible')
     size = node.get('size', 1)
@@ -1982,6 +1996,13 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
         raise ValueError('composition illisible')
     direction, parts = dirs[0], []
     opened, active = node.get('active'), None
+    name = node.get('name')
+    if not (name is None or isinstance(name, str)):
+        raise ValueError('composition illisible')
+    if name is not None and (direction != 'rows' or name not in mother_names() or ('name', name) in seen):
+        name = None
+    if name:
+        seen.add(('name', name))
     if not (opened is None or isinstance(opened, str)):
         raise ValueError('composition illisible')
     for child in node[direction]:
@@ -1992,15 +2013,17 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
             if opened in nest_ids(child):           # sa tête a pu quitter la page : l'onglet reste ouvert
                 active = kept.get('active') or nest_ids(kept)[0]
             parts += [{**{k: v for k, v in p.items() if k != 'h'}, 'size': 1.0} for p in kept.get('tabs', [kept])]
-        elif direction in kept:                     # même sens : ses parts se fondent dans la mère
+        elif direction in kept and 'name' not in kept:          # même sens : ses parts se fondent dans la mère
             inner = sum(p['size'] for p in kept[direction])
             parts += [dict(p, size=_weight(kept['size'] * p['size'] / inner)) for p in kept[direction]]
         else:
             parts.append(kept)
     if not parts:
         return None
-    if len(parts) == 1:
+    if len(parts) == 1 and (not name or 'brick' in parts[0]):
         return {**parts[0], 'size': size, **held}
+    if name:
+        held['name'] = name
     if direction == 'tabs':
         held['active'] = active or nest_ids(parts[0])[0]
     return {direction: parts, 'size': size, **held}
@@ -2118,12 +2141,26 @@ def _composition_ids(node) -> list:
     if not isinstance(node, dict):
         raise ValueError('composition illisible')
     inner = next((d for d in NEST_DIRECTIONS if d in node), '')
-    unknown = set(node) - ({inner, 'size', 'active'} if inner == 'tabs' else {inner, 'size'} if inner
+    unknown = set(node) - ({inner, 'size', 'active'} if inner == 'tabs' else {inner, 'size', 'name'} if inner == 'rows'
+                           else {inner, 'size'} if inner
                            else {'brick', 'size', 'collapsed'})
     if unknown or not isinstance(node.get('collapsed', False), bool) \
             or not (isinstance(node[inner], list) if inner else isinstance(node.get('brick'), str)):
         raise ValueError(f'composition illisible : {sorted(unknown) or node}')
     return [i for part in node[inner] for i in _composition_ids(part)] if inner else [node['brick']]
+
+
+def mother_names() -> dict:
+    """Les briques MÈRES qui se rangent en une composition nommée, `{clé: nom}` : celles du registre qui déclarent
+    leurs parts l'une sous l'autre (`UIBrick.composition`). Le nom d'une composition s'y lit, jamais recopié."""
+    return {key: brick.name for key, brick in BRICKS.items() if 'rows' in (brick.composition or {})}
+
+
+def named_nest(key: str) -> dict:
+    """La composition que déclare la brique mère `key`, à son nom, dans la forme d'une disposition gardée :
+    `{'rows': [part, …], 'name': clé}`."""
+    node = _clean_nest_node({**BRICKS[key].composition, 'name': key}, set(BRICKS[key].contains), set())
+    return {field: value for field, value in node.items() if field != 'size'}
 
 
 def register_brick(brick: UIBrick) -> UIBrick:
@@ -2895,28 +2932,44 @@ EXPLORER_BRICK, CENTRE_BRICK, PANEL_BRICK = 'file_explorer', 'page_centre', 'sid
 #: zone centrale »), par zone de la disposition : chacune contient ce que sa zone porte par défaut.
 MOTHER_BRICKS = {'grid': CENTRE_BRICK, 'panel': PANEL_BRICK, 'left': EXPLORER_BRICK}
 for _key, _name, _adds, _page, _what in (
-        # Leurs noms (2026-12-26, Fabien : « un peu plus homogènes ») : ce qu'elles rangent, sans possessif — un
-        # classeur reçu ou un dossier du réseau ne sont pas « à moi ». La section affichée porte ce nom-là.
-        ('my_files', 'Fichiers', '', ('media_library:index', 'Ouvrir la médiathèque'),
-         "Les fichiers du compte, par application, et les Temporaires ; la zone où l'on dépose des fichiers, un "
-         "dossier ou une adresse. Un fichier se glisse vers une card, son menu l'envoie vers une application."),
-        ('binders', 'Classeurs', 'Nouveau classeur', ('common:binders', 'Ouvrir la page des classeurs'),
+        # Leurs noms (2026-12-28, Fabien) : une brique MÈRE du volet dit « Mes … », comme les pages de ce qui est à la
+        # personne ; une fille n'a que son intitulé. La section affichée porte ce nom-là.
+        ('my_files', 'Temporaires', 'Déposer des fichiers, un dossier ou une adresse', (),
+         "Le dossier temporaire du compte, où l'on dépose des fichiers, un dossier ou une adresse avant de les "
+         "envoyer : le « + » de son titre ouvre le dépôt, un fichier se lâche aussi sur la section. Rien n'y entre "
+         "dans la médiathèque."),
+        ('binders', 'Mes classeurs', 'Nouveau classeur', ('common:binders', 'Ouvrir la page des classeurs'),
          "Les classeurs du compte : un clic filtre la file, une card ou un classeur s'y dépose."),
         ('mounted_folders', 'Dossiers connectés', 'Connecter un dossier distant ou du réseau, sans copie',
          ('accounts:connections?family=folder', 'Ouvrir la page des connexions'),
          "Les dossiers distants ou du réseau que le compte a connectés, lus à leur place sans copie ; le « + » de "
          "son titre en connecte un."),
-        ('app_files', 'Applications', '', ('common:apps_catalog', 'Ouvrir la page des applications'),
-         "Les entrées et les sorties de chaque application, rangées comme leur file.")):
-    register_brick(UIBrick(key=_key, name=_name, description=_what, adds=_adds, page=_page,
+        ('app_files', 'Applications', 'Demander un métier ou une application que vous n\'avez pas',
+         ('common:apps_catalog', 'Ouvrir la page des applications'),
+         "Les entrées et les sorties de chaque application, rangées comme leur file, celles du bac à sable à part. "
+         "Le « + » de son titre demande un accès ; il n'est là que s'il en reste à demander."),
+        ('media_files', 'Médiathèque', 'Ajouter à la médiathèque', ('media_library:index', 'Ouvrir la médiathèque'),
+         "Les fichiers gardés du compte, par nature. Un fichier se glisse vers une card ou s'y dépose ; le « + » de "
+         "son titre ouvre l'ajout sans quitter la page.")):
+    register_brick(UIBrick(key=_key, name=_name, description=_what, adds=_adds, page=_page, tone='' if _page else 'warning',
                            mount=EXPLORER_MOUNT, declarations=('app',)))
+
+# 2026-12-28 (accord de Fabien : « on retrouverait la cohérence de tout ce qui concerne les fichiers, regroupé ») —
+# les fichiers, d'où qu'ils viennent, sont les filles d'UNE brique composée.
+FILES_BRICK = 'user_files'
+_FILE_BRICKS = ('my_files', 'mounted_folders', 'app_files', 'media_files')
+register_brick(UIBrick(
+    key=FILES_BRICK, name='Mes fichiers',
+    description="Tout ce qui range les fichiers du compte : les temporaires, les dossiers connectés, ceux des "
+                "applications, la médiathèque. Chaque fille se déplace seule ; le titre de la mère les tire ensemble.",
+    mount=EXPLORER_MOUNT, declarations=('app',),
+    contains=_FILE_BRICKS, composition={'rows': [{'brick': key} for key in _FILE_BRICKS]}))
 
 register_brick(UIBrick(
     key=EXPLORER_BRICK, name='Explorateur',
-    description="Le volet gauche de toute page : les fichiers et les classeurs du compte, une brique par "
+    description="Le volet gauche de toute page : les classeurs et les fichiers du compte, une brique par "
                 "section. La recherche, en tête, porte sur toutes ; c'est lui qui défile, jamais une section.",
-    mount=EXPLORER_MOUNT, declarations=('app',),
-    contains=('my_files', 'binders', 'mounted_folders', 'app_files')))
+    mount=EXPLORER_MOUNT, declarations=('app',), contains=('binders', FILES_BRICK)))
 
 # 2026-12-25 (accord de Fabien : « une vraie brique, en onglet avec l'explorateur par défaut et déplaçable ») :
 # la PALETTE est une brique comme les autres — déplacée, imbriquée, épinglée, mise dans sa fenêtre par les mêmes

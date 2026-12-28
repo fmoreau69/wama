@@ -316,7 +316,7 @@
     }
 
     refresh();
-    return { refresh: refresh, handleFiles: api && api.handleFiles };
+    return { refresh: refresh, handleFiles: api && api.handleFiles, handleDesignations: api && api.handleDesignations };
   }
 
   function wire(opts) {

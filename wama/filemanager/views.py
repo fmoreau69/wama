@@ -69,7 +69,7 @@ def get_user_media_root(user):
     return Path(settings.MEDIA_ROOT)
 
 
-def _app_folders_config(user_id):
+def _app_folders_config(user_id, user=None):
     """La DÉCLARATION des dossiers d'app de l'arbre — lue par l'arbre (le détecteur de
     changements `api_tree_mtime` qui la lisait aussi est retiré le 2026-10-13 : sa surveillance
     périodique n'était plus appelée depuis le 17/03, l'arbre suit les événements des apps).
@@ -79,7 +79,9 @@ def _app_folders_config(user_id):
     apps Lab par leur nom. Elle lit maintenant ce que chaque app déclare : son monde
     (`get_app_groups`), son identité (catalogue ou `register_surface`) et ses dossiers
     (`app_media_folders`). Les apps du monde Médias sont listées à plat ; un autre monde est un
-    dossier à son nom. Une app de bac à sable n'y figure pas.
+    dossier à son nom. Les apps du BAC À SABLE ont leur niveau, « Bac à sable » (2026-12-28, accord de Fabien),
+    pour `user` : celles qu'il peut utiliser (`app_access.sandbox_decision`), et la marque `adds` — le « + »
+    qui en crée une — pour qui développe. Sans `user`, elles n'y figurent pas.
 
     ⚠ Sortie de `build_file_tree` le 2026-09-22 : le détecteur tenait sa PROPRE liste, restée à
     l'ancien domicile après la bascule du 12/09 pendant que l'arbre passait par `app_media_dir`.
@@ -106,11 +108,19 @@ def _app_folders_config(user_id):
                 for sub, text in folders],
         }
 
-    by_world = {}
+    by_world, sandbox = {}, []
+    if user is not None:
+        from wama.accounts.app_access import sandbox_decision, sandbox_facts
+        from wama.accounts.permissions import is_developer
+        from wama.common.sandbox import SANDBOX_BADGE
+        facts = sandbox_facts(user) if is_developer(user) else ({}, set())
     for group in get_app_groups():
         nodes = by_world.setdefault(group['world'], [])
         for name, entry in group['apps']:
             if entry.get('sandbox'):
+                if user is not None and sandbox_decision(user, name, *facts):
+                    label = f"{entry['label'].replace(SANDBOX_BADGE, '').strip()} ({name})"
+                    sandbox.append(_app_node(name, label, entry['icon'], entry.get('color')))
                 continue
             nodes.append(_app_node(name, entry['label'], entry['icon'], entry.get('color')))
         for surface in group['links']:
@@ -129,33 +139,28 @@ def _app_folders_config(user_id):
             config.append({'id': f'world_{world}', 'text': section['label'],
                            'icon': f"fa {section['tree_icon']} text-info",
                            'is_category': True, 'world_node': True, 'children': nodes})
+    sandbox = sorted((n for n in sandbox if n), key=lambda n: n['text'].lower())
+    may_create = user is not None and is_developer(user)
+    if sandbox or may_create:
+        config.append({'id': 'world_sandbox', 'text': 'Bac à sable', 'icon': 'fa fa-flask text-warning',
+                       'is_category': True, 'world_node': True, 'children': sandbox,
+                       **({'adds': 'Créer une application au bac à sable'} if may_create else {})})
     return config
 
 
 def build_file_tree(user):
     """
-    Build a file tree structure for jstree with three collapsible sections, each shown by its own
+    Build a file tree structure for jstree with four collapsible sections, each shown by its own
     tree (`sidebar.html`, `[data-fm-section]`; 2026-12-24, `WAMA_VOLETS §3-ter`, 4.4):
-    - Fichiers : temp folder
+    - Temporaires : the temp folder itself (2026-12-28: the level « Fichiers » above it said nothing)
     - Dossiers connectés : user-mounted folders
-    - Applications : app-specific input/output folders
+    - Applications : app-specific input/output folders, the sandbox on its own level
+    - Médiathèque : the account's assets, by nature (2026-12-28)
     """
     from wama.common.surfaces import BRICKS       # a section is titled by its brick, in the colour of its page
     title_color = lambda key: {'style': f'--wama-app-color: {BRICKS[key].color};'}                  # noqa: E731
     media_root = Path(settings.MEDIA_ROOT)
     user_id = user.id
-
-    # ── Section 1 : Fichiers ─────────────────────────────────────────
-    user_children = []
-
-    temp_node = build_folder_node({
-        'id': 'temp',
-        'text': 'Temporaires',
-        'icon': 'fa fa-folder text-warning',
-        'path': f'users/{user_id}/temp',
-    }, media_root, user_id)
-    if temp_node:
-        user_children.append(temp_node)
 
     # ── Section 2 : Dossiers connectés ───────────────────────────────────
     mount_children = []
@@ -171,7 +176,7 @@ def build_file_tree(user):
         })
 
     # ── Section 3 : Applications ─────────────────────────────────────────
-    app_folders_config = _app_folders_config(user_id)
+    app_folders_config = _app_folders_config(user_id, user)
 
     app_children = []
     for config in app_folders_config:
@@ -183,12 +188,12 @@ def build_file_tree(user):
         {
             'id': 'section_user',
             'text': BRICKS['my_files'].name,
-            'icon': 'fa fa-home',
+            'icon': 'fa fa-clock-rotate-left',
             'a_attr': title_color('my_files'),
             'type': 'section',
             'state': {'opened': True},
-            'children': user_children,
-            'data': {},
+            'children': True,                                     # le dossier lui-même, lu à l'ouverture
+            'data': {'path': f'users/{user_id}/temp'},
         },
         {
             'id': 'section_mounts',
@@ -210,7 +215,57 @@ def build_file_tree(user):
             'children': app_children,
             'data': {},
         },
+        {
+            'id': 'section_library',
+            'text': BRICKS['media_files'].name,
+            'icon': 'fa fa-photo-film',
+            'a_attr': title_color('media_files'),
+            'type': 'section',
+            'state': {'opened': False},
+            'children': library_natures(user),
+            'data': {},
+        },
     ]
+
+
+#: Le préfixe des dossiers VIRTUELS de la médiathèque dans l'arbre (`library/<nature>`) : ses fichiers vivent
+#: tous au même endroit, c'est leur nature qui les range, comme dans sa page.
+LIBRARY_PREFIX = 'library/'
+
+
+def library_natures(user):
+    """Une branche par NATURE dont la médiathèque de `user` porte un fichier, dans l'ordre déclaré."""
+    from wama.media_library.models import UserAsset
+    from wama.media_library.natures import ASSET_NATURES
+    held = set(UserAsset.objects.filter(user=user).exclude(file='').order_by()
+               .values_list('asset_type', flat=True).distinct())
+    return [{'id': f'library_{key}', 'text': nature.label, 'icon': f'fas {nature.icon}', 'type': 'nature',
+             'state': {'opened': False}, 'children': True, 'data': {'path': f'{LIBRARY_PREFIX}{key}'}}
+            for key, nature in ASSET_NATURES.items() if key in held]
+
+
+def library_files(user, nature):
+    """Les fichiers de cette nature dans la médiathèque de `user` : des nœuds de fichier, sous le NOM que leur donne
+    la médiathèque. `asset` dit au volet que le fichier se renomme et se retire là-bas, pas ici."""
+    from wama.media_library.models import UserAsset
+    from wama.media_library.views import _preview_mime
+    nodes = []
+    for asset in UserAsset.objects.filter(user=user, asset_type=nature).exclude(file='').order_by('name', 'pk'):
+        mime = _preview_mime(asset) or 'application/octet-stream'
+        nodes.append({'id': f'asset_{asset.pk}', 'text': asset.name, 'icon': _file_icon(mime), 'type': 'file',
+                      'data': {'path': asset.file.name, 'size': asset.file_size, 'mime': mime, 'asset': asset.pk,
+                               'modified': asset.updated_at.timestamp()}})
+    return nodes
+
+
+def _file_icon(mime_type):
+    """L'icône d'un fichier de l'arbre, d'après son type — une pour toutes les sections."""
+    for start, icon in (('image/', 'fa fa-file-image text-info'), ('video/', 'fa fa-file-video text-warning'),
+                        ('audio/', 'fa fa-file-audio text-success'),
+                        ('application/pdf', 'fa fa-file-pdf text-danger')):
+        if mime_type.startswith(start):
+            return icon
+    return 'fa fa-file text-secondary'
 
 
 def build_folder_node(config, media_root, user_id):
@@ -220,12 +275,13 @@ def build_folder_node(config, media_root, user_id):
         'text': config['text'],
         'icon': config.get('icon', 'fa fa-folder'),
         'type': 'folder',
-        'state': {'opened': config['id'] == 'temp'},  # Open temp folder by default
+        'state': {'opened': False},
         'children': []
     }
     # Nœud d'APP ou de MONDE : le client les reconnaît à ces drapeaux (`node.original`) au lieu de
     # tenir sa propre table d'identifiants — c'est par là qu'il ouvre le dossier de l'app courante.
-    for flag in ('app_node', 'world_node'):
+    # `adds` : ce que son « + » crée.
+    for flag in ('app_node', 'world_node', 'adds'):
         if config.get(flag):
             node[flag] = True
     # Couleur d'IDENTITÉ de l'app (CARD_DESIGN §9), la même que dans le menu : portée par une
@@ -276,22 +332,10 @@ def scan_folder_files(folder_path, relative_path, user_id):
                 stat = item.stat()
                 mime_type = mimetypes.guess_type(item.name)[0] or 'application/octet-stream'
 
-                # Determine icon based on mime type
-                if mime_type.startswith('image/'):
-                    icon = 'fa fa-file-image text-info'
-                elif mime_type.startswith('video/'):
-                    icon = 'fa fa-file-video text-warning'
-                elif mime_type.startswith('audio/'):
-                    icon = 'fa fa-file-audio text-success'
-                elif mime_type == 'application/pdf':
-                    icon = 'fa fa-file-pdf text-danger'
-                else:
-                    icon = 'fa fa-file text-secondary'
-
                 nodes.append({
                     'id': f'file_{relative_path}/{item.name}'.replace('/', '_').replace('\\', '_'),
                     'text': item.name,
-                    'icon': icon,
+                    'icon': _file_icon(mime_type),
                     'type': 'file',
                     'data': {
                         'path': f'{relative_path}/{item.name}',
@@ -374,20 +418,10 @@ def scan_mount_folder(abs_folder, virtual_prefix):
             elif item.is_file():
                 stat = item.stat()
                 mime_type = mimetypes.guess_type(item.name)[0] or 'application/octet-stream'
-                if mime_type.startswith('image/'):
-                    icon = 'fa fa-file-image text-info'
-                elif mime_type.startswith('video/'):
-                    icon = 'fa fa-file-video text-warning'
-                elif mime_type.startswith('audio/'):
-                    icon = 'fa fa-file-audio text-success'
-                elif mime_type == 'application/pdf':
-                    icon = 'fa fa-file-pdf text-danger'
-                else:
-                    icon = 'fa fa-file text-secondary'
                 nodes.append({
                     'id': f'mount_{safe_id}',
                     'text': item.name,
-                    'icon': icon,
+                    'icon': _file_icon(mime_type),
                     'type': 'file',
                     'data': {
                         'path': virtual_path,
@@ -421,6 +455,9 @@ def api_children(request):
     rel_path = request.GET.get('path', '').strip('/')
     if not rel_path:
         return JsonResponse([], safe=False)
+
+    if rel_path.startswith(LIBRARY_PREFIX):
+        return JsonResponse(library_files(user, rel_path[len(LIBRARY_PREFIX):]), safe=False)
 
     # Handle mounted folder paths
     if rel_path.startswith('mounts/'):
@@ -1051,7 +1088,7 @@ def api_download(request, path):
     user = get_user(request)
 
     # Security check
-    if not is_path_allowed(path, user):
+    if not is_path_readable(path, user):
         return JsonResponse({'error': 'Access denied'}, status=403)
 
     if path.startswith('mounts/'):
@@ -1085,7 +1122,7 @@ def api_info(request):
         return HttpResponseBadRequest('No file path provided')
 
     # Security check
-    if not is_path_allowed(file_path, user):
+    if not is_path_readable(file_path, user):
         return JsonResponse({'error': 'Access denied'}, status=403)
 
     if file_path.startswith('mounts/'):
@@ -1159,7 +1196,7 @@ def api_preview(request):
         return HttpResponseBadRequest('No file path provided')
 
     # Security check
-    if not is_path_allowed(file_path, user):
+    if not is_path_readable(file_path, user):
         return JsonResponse({'error': 'Access denied'}, status=403)
 
     # Resolve path: mounted folder or MEDIA_ROOT
@@ -1183,6 +1220,15 @@ def api_preview(request):
     # `content`. Cette vue en avait sa copie, seule à savoir extraire un .docx.
     from wama.common.utils.preview_utils import file_face
     return JsonResponse(file_face(media_url, path=full_path, name=full_path.name))
+
+
+def is_path_readable(path, user):
+    """Ce que l'explorateur LIT (télécharger, informations, aperçu, envoyer vers) : ce qu'il peut modifier
+    (`is_path_allowed`), OU ce que la personne peut DÉSIGNER comme entrée (`media_paths.readable_by`, la règle qui sert
+    aussi `/media/`) : sa médiathèque, que l'arbre montre depuis le 2026-12-28 et qui se renomme et se vide chez elle, un
+    asset partagé, la sortie d'une card reçue."""
+    from wama.common.utils.media_paths import readable_by
+    return is_path_allowed(path, user) or readable_by(path, user)
 
 
 def _allowed_app_prefixes(user_id):
@@ -1351,13 +1397,10 @@ def api_import_to_app(request):
 
     def _import_single_file(fp):
         """Import a single file path into target_app. Returns result dict."""
-        # Garde : l'arbre et les montages du compte (`is_path_allowed`), OU ce qu'il peut DÉSIGNER
-        # comme entrée (`media_paths.readable_by` — la règle d'une désignation, par le glisser,
-        # la médiathèque ou l'assistant) : un asset partagé, la sortie d'une card reçue
-        # (« Envoyer vers » en mode lecture, `WAMA_COLLABORATION §3bis`, 2026-10-16). Le fichier
-        # d'un autre est alors COPIÉ chez lui par l'importeur (`reference_or_copy`).
-        from wama.common.utils.media_paths import readable_by
-        if not (is_path_allowed(fp, user) or readable_by(fp, user)):
+        # Garde : ce que la personne LIT (`is_path_readable`) — un asset partagé, la sortie d'une card
+        # reçue compris (« Envoyer vers » en mode lecture, `WAMA_COLLABORATION §3bis`, 2026-10-16). Le
+        # fichier d'un autre est alors COPIÉ chez lui par l'importeur (`reference_or_copy`).
+        if not is_path_readable(fp, user):
             return {'error': 'Access denied'}
 
         if fp.startswith('mounts/'):

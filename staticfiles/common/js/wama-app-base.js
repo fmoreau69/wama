@@ -512,7 +512,7 @@
   function ask(opts) {
     opts = opts || {};
     if (!global.bootstrap || !global.bootstrap.Modal) {
-      if (opts.input && opts.input.secret) {
+      if (opts.choice || (opts.input && opts.input.secret)) {
         return Promise.resolve({ ok: false, option: false, value: '' });   // jamais en clair
       }
       if (opts.input) {
@@ -548,6 +548,18 @@
           ? '<li>… et ' + ((details || []).length - 5) + ' autre(s)</li>' : '');
       }
       const names = listed(opts.details), more = '';
+      // Un CHOIX dans une liste (2026-12-28) : `choice: {label, options: [{value, label, group?}]}` → `answer.choice`.
+      const groups = {};
+      ((opts.choice && opts.choice.options) || []).forEach(function (o) {
+        (groups[o.group || ''] = groups[o.group || ''] || []).push(
+          '<option value="' + escapeHtml(o.value) + '">' + escapeHtml(o.label) + '</option>');
+      });
+      const choice = !opts.choice ? '' :
+        '<div class="mt-3"><label class="form-label small" for="' + inputId + '-choice">' + escapeHtml(opts.choice.label || '') +
+          '</label><select class="form-select form-select-sm bg-body text-body-emphasis border-secondary" id="' + inputId +
+          '-choice" data-confirm-choice>' + Object.keys(groups).map(function (name) {
+            return name ? '<optgroup label="' + escapeHtml(name) + '">' + groups[name].join('') + '</optgroup>' : groups[name].join('');
+          }).join('') + '</select></div>';
       const extras = (opts.extras || []).map(function (extra, i) {
         const id = optionId + '-x' + i, items = listed(extra.details);
         return '<div class="form-check mt-3">' +
@@ -567,7 +579,7 @@
       modal.innerHTML =
         '<div class="modal-dialog modal-dialog-centered"><div class="modal-content bg-body text-body-emphasis border-secondary">' +
           '<div class="modal-body"><div style="white-space:pre-wrap">' + escapeHtml(opts.text || '') + '</div>' +
-            input + option + extras + '</div>' +
+            choice + input + option + extras + '</div>' +
           '<div class="modal-footer border-secondary py-2">' +
             '<button type="button" class="btn btn-sm btn-outline-emphasis" data-confirm-cancel>' +
               escapeHtml(opts.cancelLabel || 'Annuler') + '</button>' +
@@ -575,7 +587,8 @@
               '" data-confirm-ok>' + escapeHtml(opts.okLabel || 'Confirmer') + '</button>' +
           '</div></div></div>';
       document.body.appendChild(modal);
-      let answer = { ok: false, option: false, value: '', extras: {} };
+      let answer = { ok: false, option: false, value: '', choice: '', extras: {} };
+      const picked = modal.querySelector('[data-confirm-choice]');
       const bs = global.bootstrap.Modal.getOrCreateInstance(modal);
       const field = modal.querySelector('[data-confirm-input]');
       // Ce que l'appelant branche sur le champ (la complétion des personnes de `WamaShare`) : la
@@ -588,7 +601,7 @@
         modal.querySelectorAll('[data-confirm-extra]').forEach(function (b) {
           ticked[b.getAttribute('data-confirm-extra')] = b.checked;
         });
-        answer = { ok: true, option: !!(box && box.checked),
+        answer = { ok: true, option: !!(box && box.checked), choice: picked ? picked.value : '',
                    value: opts.input && opts.input.secret ? typed : typed.trim(), extras: ticked };
         bs.hide();
       });
@@ -599,7 +612,7 @@
       }
       modal.querySelector('[data-confirm-cancel]').addEventListener('click', function () { bs.hide(); });
       modal.addEventListener('shown.bs.modal', function () {
-        (field || modal.querySelector('[data-confirm-ok]')).focus();
+        (picked || field || modal.querySelector('[data-confirm-ok]')).focus();
       });
       modal.addEventListener('hidden.bs.modal', function () {
         bs.dispose();

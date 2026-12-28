@@ -299,13 +299,13 @@ def list_user_files(user, folder: str = 'temp') -> dict:
 def find_user_files(user, query: str, limit: int = 20) -> dict:
     """
     Find the user's files BY NAME everywhere the File Manager shows them: the temporary folder,
-    the inputs and outputs of every app, and the user's CONNECTED folders (local, network share,
-    cloud such as Nextcloud).
+    the inputs and outputs of every app, the user's CONNECTED folders (local, network share,
+    cloud such as Nextcloud) and the user's MEDIA LIBRARY.
 
     Call it FIRST whenever the user names a file ("dsc05016", "my interview of Tuesday.mp3"):
     case and accents are ignored, and every word must appear in the name. Pass the returned
     `path` as-is to add_to_*, inspect_user_file or look_at_image — a connected-folder file is
-    copied into the app when it is added. For media-library assets, use list_media_assets.
+    copied into the app when it is added. To browse the media library by kind, use list_media_assets.
 
     Args:
         query: words of the file name (an extension is optional).
@@ -12700,6 +12700,7 @@ ROUTE_TOOLS = {
     # The « Exploitation » page (2026-11-14) relays to the DEVELOPMENT tools, which the assistant
     # reaches through its development surface — the same tools, one path.
     'common:api_operations_run': 'dev_run_operation',
+    'common:api_sandbox_create': 'dev_sandbox',
     'common:api_supervision_decide': 'decide_pending',
     'common:api_operations_jobs': 'dev_list_jobs',
     # The browser's discussions (2026-12-04) : both sides call `conversation_store.act_on_thread`.

@@ -894,6 +894,7 @@
                 return (slot.options || {}).title || def.title
                     || (surface.bricks[slot.brick] || {}).name || slot.title || slot.brick;
             },
+            motherTitle: explorer && explorer.motherTitle,
             mount: mountBrick,
             emit: emit,
         });

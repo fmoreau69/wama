@@ -236,6 +236,11 @@
 .wama-nest-grip:hover { background: rgba(var(--wama-accent-rgb), .45); }
 .is-fixed .wama-nest-grip, body.wama-panel-window .wama-nest-grip { display: none; }
 .wama-nest-block { cursor: grab; touch-action: none; }
+/* Le TITRE d'une brique mère (`WamaLayout.fillNest`, 2026-12-28) : au-dessus de ses filles, dont il est la poignée
+   d'un bloc. `has-own-title` : la page y met le sien, lisible figée comme modifiable. */
+.wama-nest-title { flex: 0 0 auto; touch-action: none; border-bottom: none; }
+.wama-nest-title[hidden] { display: none; }
+.wama-nest-title.has-own-title > :first-child { flex: 1 1 auto; min-width: 0; }
 /* Briques SUPERPOSÉES en onglets (2026-12-21, marche 3) : une barre d'onglets — son espace vide est
    la poignée du groupe entier —, une seule section montrée, dont le titre garde ses outils sans son
    nom (l'onglet le dit). Figée aussi, la barre reste : on y choisit ce qu'on lit. */
@@ -278,7 +283,7 @@
 .wama-brick-composition .wama-brick-body { overflow: visible; }
 .wama-brick-composition .wama-brick-head { cursor: default; }
 .wama-brick-composition .wama-nest-grip, .wama-brick-composition .wama-brick-nest[hidden] { display: none; }
-.wama-brick-layout-tools { display: inline-flex; align-items: center; gap: .15rem; }
+.wama-brick-layout-tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .15rem; min-width: 0; }
 .wama-brick-layout-tools:empty { display: none; }
 .wama-surface-page.is-frozen .wama-brick-layout-tools, .wama-centre-grid.is-frozen .wama-brick-layout-tools,
 .wama-surface-panel.is-frozen .wama-brick-layout-tools { display: none; }

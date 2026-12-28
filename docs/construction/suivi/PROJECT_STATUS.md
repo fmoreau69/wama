@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**106** décision(s) en attente.
+**107** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -33,7 +33,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
-  - `decision:brique-fichiers-imbriquee` — 
+  - `decision:menu-faire-entrer` — un bouton « + » dans l'en-tête, court (fichiers, classeurs et projets, connaissances, connexions, atelier), lu des déclarations des…
+  - `decision:place-des-projets` — un projet reste un TYPE de classeur, que le « + » de « Mes classeurs » offre directement (unanimité du concile), au lieu de la section «…
   - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
@@ -1075,3 +1076,20 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
 - **Preuves** : deux relectures à neuf (un bloquant, sept corrections) ; contre-épreuves toutes rouges. ⚠ Les corrections de la SECONDE relecture (le tour cédé) ne sont pas relues à neuf.
 - ⏳ À voir en service après la relance : les mesures repartent au palier bas ; `logs/beat_sent` avance ; la carte se libère devant une card qui attend.
 - ⏳ Limite écrite : la place libérée juste après l'essai d'une card qui attend peut aller à une mesure ; la card passe alors après elle.
+
+## §PALIER — 2026-12-28 (soir), « BRIQUES UI : MES CLASSEURS, PUIS MES FICHIERS » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 les deux décisions ci-dessous, puis le portage des pages (session neuve, `WAMA_VOLETS §3-ter`)
+
+**Fait** (domicile : `WAMA_VOLETS §3-ter`, « MES CLASSEURS, PUIS MES FICHIERS ») :
+- L'explorateur porte deux briques mères : « Mes classeurs », puis « Mes fichiers », une COMPOSITION de quatre briques, « Temporaires »,
+  « Dossiers connectés », « Applications » et « Médiathèque » (neuve). Chacune se replie, se sort et se déplace comme toute brique.
+- « + » : le dépôt en fenêtre (Temporaires), la card d'import de la médiathèque en fenêtre (Médiathèque, un fichier déposé dessus aussi), la demande
+  d'accès (Applications, absent quand rien n'est à demander), une app neuve au bac à sable (développeurs ; le menu « Applications » a le même).
+- La recherche lit aussi la médiathèque ; un fichier s'y glisse sur une app. L'icône des applications est celle de la brique, dans le menu aussi.
+- Assistant : `list_user_files` lit la médiathèque ; la création au bac à sable passe par `dev_sandbox`.
+- **Preuves** : dix contre-épreuves rouges ; scénarios `common.access_windows` (neuf) 10/10, `binders` 24/24, `page_controls` 43/43, `centre_layout` 64/64,
+  `panel_layout` 33/33, `surface_layout` 26/26, `surface_palette` 25/25, `tree_send_to_menus` 12/12, `describer.layout` 86/86.
+- **Défaut trouvé par le geste joué, corrigé** : le titre de « Mes fichiers », un bouton, ne se tirait pas.
+- ⚠ Une disposition gardée AVANT garde ses briques séparées (trois, deux comptes) : « Disposition par défaut » les réunit.
+- ⏳ **À Fabien** : `decision:menu-faire-entrer` et `decision:place-des-projets` (avis du concile et cartographie au domicile). Rien n'est construit.
+- **Rouges d'autres sessions, laissés** : `tests_check_templates` (`shares.html:103`), `tests_surfaces` (`…says_its_key…`, `…the_page_fills…`, `…read_from_the_code…`,
+  `TrackLanesTest…`), `tests_volet.test_une_page_sans_section…`, budget des routes sans outil (95 contre 94).

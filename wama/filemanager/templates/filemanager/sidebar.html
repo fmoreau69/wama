@@ -56,28 +56,6 @@
            de la racine que rend `build_file_tree`.{% endcomment %}
         <div id="filemanager-tree" data-wama-panel-body>
             <div class="wama-brick-part">
-                <div id="filemanager-dropzone" class="filemanager-dropzone" data-wama-brick="my_files">
-                    <i class="fas fa-cloud-upload-alt"></i>
-                    <p>Glissez fichiers ou dossiers<br><small>Clic = fichiers | Shift+Clic = dossier</small></p>
-                </div>
-                {# … et le reste de la brique : une adresse, puis l'arbre des fichiers. #}
-                {% comment %}Une adresse déposée dans Temp sans créer de card (2026-12-15,
-                   `filemanager:api_fetch_url`) — téléchargée hors de la requête, notification à l'arrivée.{% endcomment %}
-                <form id="fmFetchUrlForm" data-wama-brick="my_files" class="input-group input-group-sm mb-1" autocomplete="off">
-                    <input type="url" id="fmFetchUrlInput" required
-                           class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
-                           placeholder="Depuis une adresse (https://…)" spellcheck="false"
-                           title="Déposer dans Temp le fichier ou la page à cette adresse">
-                    <button type="submit" class="btn btn-outline-secondary" title="Déposer dans Temp">
-                        <i class="fas fa-link"></i>
-                    </button>
-                </form>
-                <div class="wama-explorer-box" data-wama-brick="my_files">
-                    {% brick_title_actions 'my_files' %}
-                    <div data-fm-section="section_user"></div>
-                </div>
-            </div>
-            <div class="wama-brick-part">
                 {% comment %}Les CLASSEURS (2026-12-24, `WAMA_COLLABORATION §4.9`), une section comme les autres
                    depuis le 2026-12-25 (Fabien : « en brique accordéon comme les autres ») : le même titre qui
                    se replie, défilant avec l'arbre. Rempli et mené par `wama-binders.js` : un clic filtre la
@@ -90,22 +68,40 @@
                 <div class="wama-explorer-box jstree-default-dark" data-wama-brick="binders">
                     {% brick_title_actions 'binders' 'data-binder-new' %}
                     <details class="wama-binders jstree-no-dots" data-wama-binders data-page-url="{{ binders_url }}">
-                        <summary class="wama-explorer-section jstree-closed"><i class="jstree-icon jstree-ocl"></i><span class="jstree-anchor" style="--wama-app-color: {% brick_color 'binders' %};"><i class="jstree-icon jstree-themeicon jstree-themeicon-custom fa fa-folder-tree"></i>Classeurs</span></summary>
+                        <summary class="wama-explorer-section jstree-closed"><i class="jstree-icon jstree-ocl"></i><span class="jstree-anchor" style="--wama-app-color: {% brick_color 'binders' %};"><i class="jstree-icon jstree-themeicon jstree-themeicon-custom fa fa-folder-tree"></i>{% brick_name 'binders' %}</span></summary>
                         <div data-binder-tree></div>
                     </details>
                 </div>{% endif %}
             </div>
-            <div class="wama-brick-part">
+            {% comment %}« MES FICHIERS » (2026-12-28, accord de Fabien : « on retrouverait la cohérence de tout ce qui concerne les
+               fichiers ») : UNE brique composée (`surfaces.FILES_BRICK`), dont voici les filles dans l'ordre de sa composition.
+               Son titre, `data-wama-mother`, les replie toutes à leur titre ; agencé, il devient celui de la composition
+               (`WamaLayout.explorerBricks`, `motherTitle`).{% endcomment %}
+            <div class="wama-brick-part is-mother">
+                <div class="wama-explorer-box jstree-default-dark" data-wama-mother="user_files">
+                    <div class="jstree-no-dots"><div role="button" tabindex="0" class="wama-explorer-section wama-explorer-mother jstree-open" aria-expanded="true"><i class="jstree-icon jstree-ocl"></i><span class="jstree-anchor"><i class="jstree-icon jstree-themeicon jstree-themeicon-custom fa fa-home"></i>{% brick_name 'user_files' %}</span></div></div>
+                </div>
+                {% comment %}Un fichier se dépose SUR la section ; son « + » ouvre la même zone de dépôt, et l'adresse, dans une
+                   fenêtre (`#fmDepositModal`, plus bas).{% endcomment %}
+                <div class="wama-explorer-box" data-wama-brick="my_files">
+                    {% brick_title_actions 'my_files' 'data-bs-toggle="modal" data-bs-target="#fmDepositModal"' %}
+                    <div data-fm-section="section_user"></div>
+                    <p class="wama-explorer-empty">Aucun fichier. Glissez-en ici, ou ouvrez le dépôt avec le « + ».</p>
+                </div>
                 <div class="wama-explorer-box" data-wama-brick="mounted_folders">
                     {% brick_title_actions 'mounted_folders' 'id="btnAddMount"' %}
                     <div data-fm-section="section_mounts"></div>
-                    <p class="wama-explorer-empty">Aucun dossier connecté. Le « + » en connecte un, sans rien copier.</p>
+                    <p class="wama-explorer-empty">Aucun dossier connecté. Le « + » en connecte un, sans rien copier.</p>
                 </div>
-            </div>
-            <div class="wama-brick-part">
                 <div class="wama-explorer-box" data-wama-brick="app_files">
-                    {% brick_title_actions 'app_files' %}
+                    {% may_request_access as asks %}{% brick_title_actions 'app_files' 'data-wama-request-access' asks %}
                     <div data-fm-section="section_apps"></div>
+                </div>
+                {% comment %}`data-fm-designate` : un fichier glissé d'une autre section s'y dépose comme un fichier du poste.{% endcomment %}
+                <div class="wama-explorer-box" data-wama-brick="media_files" data-fm-designate>
+                    {% brick_title_actions 'media_files' 'data-fm-add-asset' %}
+                    <div data-fm-section="section_library"></div>
+                    <p class="wama-explorer-empty">Aucun fichier gardé. Glissez-en un ici, ou ajoutez-le avec le « + ».</p>
                 </div>
             </div>
             {% comment %}La PALETTE des briques (2026-12-25) : en onglet de ce volet, disposition modifiable
@@ -119,6 +115,39 @@
 <style>
 #mountCredFields input::placeholder { color: var(--wama-text-label); }
 </style>
+
+<!-- Modal — Déposer dans « Temporaires » (2026-12-28) : la zone et l'adresse que la section portait, telles quelles -->
+{% if user.is_authenticated %}
+<div class="modal fade" id="fmDepositModal" tabindex="-1" aria-labelledby="fmDepositTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content bg-body text-body-emphasis border-secondary">
+            <div class="modal-header border-secondary py-2">
+                <h6 class="modal-title" id="fmDepositTitle"><i class="fas fa-cloud-upload-alt me-2 text-info"></i>Déposer dans « {% brick_name 'my_files' %} »</h6>
+                <button type="button" class="btn-close btn-sm" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div id="filemanager-dropzone" class="filemanager-dropzone">
+                    <i class="fas fa-cloud-upload-alt"></i>
+                    <p>Glissez fichiers ou dossiers<br><small>Clic = fichiers | Shift+Clic = dossier</small></p>
+                </div>
+                {% comment %}Une adresse déposée dans Temp sans créer de card (2026-12-15,
+                   `filemanager:api_fetch_url`) — téléchargée hors de la requête, notification à l'arrivée.{% endcomment %}
+                <form id="fmFetchUrlForm" class="input-group input-group-sm mb-1" autocomplete="off">
+                    <input type="url" id="fmFetchUrlInput" required
+                           class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
+                           placeholder="Depuis une adresse (https://…)" spellcheck="false"
+                           title="Déposer dans Temp le fichier ou la page à cette adresse">
+                    <button type="submit" class="btn btn-outline-secondary" title="Déposer dans Temp">
+                        <i class="fas fa-link"></i>
+                    </button>
+                </form>
+                <p class="small text-body-secondary mt-2 mb-0">Un fichier se glisse aussi directement sur la section
+                    « {% brick_name 'my_files' %} » du volet, sans ouvrir cette fenêtre.</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <!-- Modal — Connecter un dossier (connecteur, pas d'import) -->
 <div class="modal fade" id="mountModal" tabindex="-1" aria-hidden="true">

@@ -12,6 +12,10 @@
  *                                         // le DÉSIGNE (`asset.path`) au lieu de le re-téléverser
  *     add:      true,                     // (option) ouvre D'EMBLÉE la card d'ajout
  *     only:     true,                     // (option) avec `prefer` : cette nature SEULE (pas ses sœurs)
+ *     browse:   true,                     // (option) rien à CHOISIR : on parcourt et on ajoute (le « + » de la
+ *                                         // section Médiathèque de l'explorateur, 2026-12-28)
+ *     files:    [File | {path, name, type}], // (option) à AJOUTER d'emblée, une fois leur nature dite
+ *     onAdded:  (assets) => { ... }       // (option) ce qui vient d'être ajouté
  *   });
  *
  * AJOUTER (2026-09-30) : la fenêtre porte la card d'AJOUT de la page médiathèque
@@ -80,6 +84,7 @@ const MediaPicker = (() => {
       </div>
       <div class="modal-body p-2">
         <div id="mp-tabs" class="nav nav-pills gap-1 mb-2" role="tablist"></div>
+        <div id="mp-ask"></div>
         <div id="mp-add" class="mb-2" style="display:none"></div>
         <div class="row g-2">
           <div class="col-12 col-lg-8">
@@ -99,7 +104,7 @@ const MediaPicker = (() => {
             <div id="mp-preview" class="border border-secondary rounded p-2 h-100">
               <div id="mp-preview-empty" class="text-center text-muted small py-4">
                 <i class="fas fa-eye fa-lg mb-2 d-block"></i>
-                Cliquez sur un élément pour l'aperçu<br>— double-clic pour le choisir.
+                Cliquez sur un élément pour l'aperçu<span data-mp-choosing><br>— double-clic pour le choisir</span>.
               </div>
               <div id="mp-preview-body" style="display:none">
                 <div id="mp-preview-media" class="mb-2 text-center"></div>
@@ -117,7 +122,7 @@ const MediaPicker = (() => {
           <i class="fas fa-chevron-down me-1"></i>Charger plus
         </button>
         <button type="button" class="btn btn-secondary btn-sm"
-                data-bs-dismiss="modal">Annuler</button>
+                data-bs-dismiss="modal" id="mp-close">Annuler</button>
         <button type="button" id="mp-choose" class="btn btn-info btn-sm" disabled>
           <i class="fas fa-check me-1"></i>Choisir
         </button>
@@ -177,6 +182,7 @@ const MediaPicker = (() => {
         _focusAfterLoad = assets[assets.length - 1].id;
         _showAdd(false);
         _load(1, true);
+        if (_options.onAdded) _options.onAdded(assets);
       },
     })).then(handle => { _add = handle; return handle; })
       .catch(err => {
@@ -185,6 +191,41 @@ const MediaPicker = (() => {
         errorDiv.textContent = `Ajout indisponible : ${err.message}`;
         errorDiv.style.display = '';
       });
+  }
+
+  /** Les fichiers reçus à l'ouverture (`files`) : la nature que leur format admet s'ouvre et les prend ; s'il y en
+   *  a plusieurs — une voix, une musique, un effet sont tous des .wav —, la personne la dit. */
+  function _receive(files) {
+    const ext = f => String(f.name || f.path || '').split('.').pop().toLowerCase();
+    const fits = Object.keys(_tabInfo).filter(key => files.every(f => (_tabInfo[key].extensions || []).indexOf(ext(f)) !== -1));
+    const names = files.length === 1 ? `« ${files[0].name || files[0].path} »` : `${files.length} fichiers`;
+    const errorDiv = document.getElementById('mp-error');
+    if (!fits.length) {
+      errorDiv.textContent = files.length === 1 ? `Aucune nature de la médiathèque n'admet ${names}.`
+        : 'Ces fichiers ne sont pas de la même nature : ajoutez-les séparément.';
+      errorDiv.style.display = '';
+      return;
+    }
+    const give = key => {
+      document.getElementById('mp-ask').innerHTML = '';
+      _openTab(key, true);
+      _showAdd(true);
+      Promise.resolve(_add).then(handle => {
+        if (!handle) return;                       // l'ajout est indisponible : déjà dit
+        handle.refresh();
+        const uploaded = files.filter(f => f instanceof File), designated = files.filter(f => !(f instanceof File));
+        if (uploaded.length) handle.handleFiles(uploaded);
+        if (designated.length) handle.handleDesignations(designated);
+      });
+    };
+    if (fits.length === 1) { give(fits[0]); return; }
+    const ask = document.getElementById('mp-ask');
+    ask.innerHTML = `<div class="alert alert-info py-2 px-3 mb-2 d-flex flex-wrap align-items-center gap-2">` +
+      `<span>${_esc(names)} : qu'est-ce que c'est ?</span>` + fits.map(key =>
+        `<button type="button" class="btn btn-sm btn-outline-emphasis" data-mp-nature="${_esc(key)}">` +
+        `<i class="fas ${_esc(_tabInfo[key].icon)} me-1"></i>${_esc(_tabInfo[key].label)}</button>`).join('') + '</div>';
+    ask.querySelectorAll('[data-mp-nature]').forEach(b => b.addEventListener('click', () => give(b.dataset.mpNature)));
+    ask.querySelector('[data-mp-nature]').focus();
   }
 
   function _refreshAdd() {
@@ -344,18 +385,22 @@ const MediaPicker = (() => {
       b.dataset.mpTab = t.key;
       b.innerHTML = `<i class="fas ${_esc(t.icon)} me-1"></i>${_esc(t.label)}` +
                     ` <span class="badge bg-secondary ms-1">${t.count}</span>`;
-      b.addEventListener('click', () => {
-        if (_activeType === t.key && _activeExact === !!t.exact) return;
-        _activeType = t.key;
-        _activeExact = !!t.exact;
-        host.querySelectorAll('[data-mp-tab]').forEach(x => x.classList.toggle('active', x === b));
-        _refreshAdd();
-        _load(1, true);
-      });
+      b.dataset.mpExact = t.exact ? '1' : '';
+      b.addEventListener('click', () => _openTab(t.key, !!t.exact));
       host.appendChild(b);
     });
     _tabsShown = true;
     _refreshAdd();
+  }
+
+  function _openTab(key, exact) {
+    if (_activeType === key && _activeExact === exact) return;
+    _activeType = key;
+    _activeExact = exact;
+    document.querySelectorAll('#mp-tabs [data-mp-tab]').forEach(x =>
+      x.classList.toggle('active', x.dataset.mpTab === key && !!x.dataset.mpExact === exact));
+    _refreshAdd();
+    _load(1, true);
   }
 
   function _esc(s) {
@@ -401,7 +446,7 @@ const MediaPicker = (() => {
     col.innerHTML = `
 <div class="card bg-body border-secondary h-100 mp-asset-card"
      style="cursor:pointer;transition:border-color .15s"
-     title="${_esc(asset.name)} — clic : aperçu · double-clic : choisir">
+     title="${_esc(asset.name)} — clic : aperçu${_options.browse ? '' : ' · double-clic : choisir'}">
   ${_thumb(asset)}
   <div class="card-body p-1">
     <small class="text-body-emphasis d-block text-truncate" style="font-size:.7rem">${_esc(asset.name)}</small>
@@ -422,6 +467,7 @@ const MediaPicker = (() => {
   // ── Select & fetch ─────────────────────────────────────────────────────────
 
   async function _selectAsset(asset) {
+    if (_options.browse) return;                    // rien à choisir : l'aperçu suffit
     const modal = bootstrap.Modal.getInstance(document.getElementById(MODAL_ID));
     if (window.WamaAudioPlayer && WamaAudioPlayer.pauseAll) WamaAudioPlayer.pauseAll();
 
@@ -462,8 +508,13 @@ const MediaPicker = (() => {
   // ── Public API ─────────────────────────────────────────────────────────────
 
   function open(options) {
-    _options = options || {};
+    _options = Object.assign({}, options);
     _ensureModal();
+    const browse = !!_options.browse;
+    document.getElementById('mp-choose').hidden = browse;
+    document.querySelector(`#${MODAL_ID} [data-mp-choosing]`).hidden = browse;
+    document.getElementById('mp-close').textContent = browse ? 'Fermer' : 'Annuler';
+    document.getElementById('mp-ask').innerHTML = '';
     // L'onglet d'ouverture : la nature préférée si l'appelant en dit une, sinon ce qu'il filtre.
     _activeType = _options.prefer || _options.type || 'all';
     _activeExact = !!_options.prefer;          // une nature préférée est une nature EXACTE
@@ -485,9 +536,9 @@ const MediaPicker = (() => {
     // voix » du synthesizer) ; sinon elle reste repliée derrière le bouton « Ajouter ».
     _showAdd(!!_options.add && !!document.getElementById('mp-add-toggle'));
 
-    const modal = new bootstrap.Modal(document.getElementById(MODAL_ID));
-    modal.show();
-    _load(1, true);
+    bootstrap.Modal.getOrCreateInstance(document.getElementById(MODAL_ID)).show();
+    const files = _options.files || [];
+    _load(1, true).then(() => { if (files.length) _receive(files); });   // les onglets disent les natures
   }
 
   return { open };

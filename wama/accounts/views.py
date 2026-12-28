@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.generic import ListView, View, DetailView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 from functools import wraps
 
 from .models import IDENTITY_FIELDS, LoginForm, UserProfile
@@ -1733,10 +1733,14 @@ def welcome_done(request):
 
 
 @login_required
-@require_POST
+@require_http_methods(['GET', 'POST'])
 def app_access_request(request):
-    """POST `app` (+ `reason`) — un développeur demande à utiliser une app du bac à sable."""
+    """POST `app` (+ `reason`) — un développeur demande à utiliser une app du bac à sable. GET : ce que la
+    personne peut encore demander, métiers compris (`access_options`, le « + » d'« Applications »)."""
+    from .access_options import access_options
     from .app_access import request_access
+    if request.method == 'GET':
+        return JsonResponse(access_options(request.user))
     return _app_access_reply(lambda: {'id': request_access(
         request.user, request.POST.get('app') or '', request.POST.get('reason') or '').pk})
 

@@ -2024,8 +2024,8 @@ densité de plus, des cards fines sur une seule ligne, valable partout ; les sec
   mais des trous en LARGEUR restent possibles (une brique de 6 colonnes sur 12) ;
 - les VOLETS eux-mêmes ne sont pas des briques : deux éléments fixes (`#filemanager-sidebar`,
   `#wama-right-panel`), seules leurs SECTIONS sont des briques ; ils se replient par leur frontière ;
-  ✅ *(relevé du 2026-12-26 : livré le 24/12 (`d7d0b900f`, `volet.left_slots`) ; restent la médiathèque
-  et les projets.)* **précisé par Fabien le 2026-12-17 pour le volet GAUCHE** (la généralisation était
+  ✅ *(relevé du 2026-12-26 : livré le 24/12 (`d7d0b900f`, `volet.left_slots`) ; restaient la médiathèque,
+  livrée le 2026-12-28, et les projets.)* **précisé par Fabien le 2026-12-17 pour le volet GAUCHE** (la généralisation était
   décidée, le
   gestionnaire de fichiers jamais nommé) : chaque SECTION du gestionnaire de fichiers devient une brique
   à part entière (mes fichiers, médiathèque, dossiers montés, et la section « Projets » à venir —
@@ -4121,7 +4121,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         deux lignes et la brique ne se recalait pas — elle défilait de 3 px en elle-même. Le titre se guette
         comme le contenu (`watchContent`), dans toute zone ;
       - ✅ les pages d'ÉDITION et les pages sans volet droit l'ont depuis la marche 5 (2026-12-24, ci-dessous) ;
-      - ⏳ la section « **médiathèque** », citée par la décision, n'existe PAS dans l'explorateur
+      - ✅ *(livrée le 2026-12-28, « Mes classeurs, puis Mes fichiers » plus bas)* la section « **médiathèque** », citée par la décision, n'existait PAS dans l'explorateur
         (constat du 2026-12-24 : `build_file_tree` rend trois racines, aucune médiathèque) : elle est à
         construire, comme « Projets » (`WAMA_COLLABORATION §4.9`). Les « Classeurs » s'y sont ajoutés le
         2026-12-24.
@@ -4432,29 +4432,82 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         la médiathèque, les classeurs, les connexions (ouvertes sur la famille des dossiers), les applications. Les lignes « Connecter un
         dossier… » et « Ouvrir la page des classeurs » sont parties ; sans dossier connecté, la section le dit ;
       - **un clic sur un titre replie sa section**, partout ; un titre ne se choisit plus ;
-      - ✅ la page de « Fichiers » est la médiathèque (Fabien, 2026-12-27) ; son « + » : bloc suivant.
-  - 🔄 **L'EXPLORATEUR, SUITE — une brique « Fichiers » qui contient les trois sortes de fichiers** (2026-12-27, idée de
-    Fabien : « 3 briques qui contiennent des fichiers, mais une appelée fichiers, l'autre dossiers connectés et la 3ème
-    Applications ») ; proposé, RIEN de construit, ⏳ `decision:brique-fichiers-imbriquee` :
-      - l'ordre : « Classeurs » d'abord, puis « Fichiers », brique COMPOSÉE de « Temporaires », « Dossiers connectés » et
-        « Applications ». Les clés des briques ne changent pas (`my_files` s'affiche « Temporaires ») : les dispositions
-        gardées par les comptes restent lisibles. La racine « Fichiers » de l'arbre n'a qu'un enfant, « Temporaires » :
-        ce niveau de trop disparaît ;
-      - à construire dans l'existant : une composition de départ pour une PAGE — `_PanelDeclaration.nests` l'a, mais
-        `volet.keep_layout` la prend pour le signe d'une card (`always_kept`) — et un NOM à elle pour une brique
-        composée (le panneau écrit aujourd'hui les noms de ses filles à la suite) ;
-      - la médiathèque et les projets sont déjà attendus comme sections (décision du 2026-12-17, 4.4 plus haut) : la
-        médiathèque serait la quatrième fille de « Fichiers », plutôt qu'un onglet des temporaires dans sa page ;
-      - le « + » des Temporaires ouvre le dépôt en fenêtre (zone et adresse, déplacées telles quelles) ; on dépose encore
-        en glissant sur la section ;
-      - le « + » des Applications demande l'accès à une app qu'on n'a pas (`accounts.app_access.request_access` pour le
-        bac à sable, la demande de rôle pour les autres) et s'efface s'il n'y en a aucune ; créer une app est au niveau
-        « Bac à sable », que l'arbre écarte aujourd'hui (`filemanager.views._app_folders_config`), montré aux seuls comptes
-        qui peuvent en créer, avec son « + », le même au sous-menu de l'en-tête (`dev_sandbox`) ;
-      - `filemanager` garde son nom : c'est l'app des fichiers (218 fichiers le citent, des tables et des routes), jamais
-        affiché ; les classeurs et la palette vivent dans `common`, l'explorateur est la brique qui les réunit ;
-      - relevé aussi : la description de `my_files` dit « par application », ce que fait « Applications » ; la page des
-        applications a l'icône `fa-cubes` au menu, sa section `fa-th-large`.
+  - ✅ **« MES CLASSEURS », PUIS « MES FICHIERS »** (2026-12-28 ; l'idée de Fabien du 27, décidée le lendemain, qui referme
+    `brique-fichiers-imbriquee`) : *« que les briques mères portent "Mes classeurs", "Mes fichiers" […] comme les pages sur ce
+    qui appartient à l'utilisateur ; les sous-briques, elles, ne portent que leur intitulé »*.
+      - **une brique MÈRE nommée**, dans le volet comme en briques : « Mes fichiers » (`surfaces.FILES_BRICK`) contient
+        « Temporaires » (`my_files`), « Dossiers connectés », « Applications » et « Médiathèque » (`media_files`, neuve). Son
+        titre replie ou déplie ses filles ; en briques, il la TIRE d'un bloc, et une fille en sort seule par le sien. Dans la
+        disposition gardée, une composition de rangées peut porter un `name`, la clé de sa mère : elle le garde tant que
+        deux de ses filles sont ensemble. Les CLÉS n'ont pas changé : une disposition gardée reste lisible ;
+      - **la page repart de cette composition** (`volet.left_nests`, `served_layout`), et cela seul n'est pas un agencement.
+        ⚠ Un compte qui avait déjà rangé ces briques garde SA disposition : elles y restent séparées jusqu'à « Disposition
+        par défaut » ;
+      - **« Temporaires »** : le niveau de trop de l'arbre a disparu ; son « + » ouvre le dépôt en fenêtre (zone et adresse),
+        et lâcher un fichier sur la section dépose toujours directement ;
+      - **« Médiathèque »** : une branche par nature, cherchée avec le reste, chaque fichier se glisse vers une card ou une
+        app. Rien ne s'y renomme ni ne s'y supprime : c'est la page qui le fait. Son « + » et un fichier lâché dessus
+        ouvrent la MÊME card d'ajout, dans la fenêtre de la médiathèque, sans changer de page ;
+      - **« Applications »** : son « + » demande un métier ou une app qu'on n'a pas (`accounts/access_options.py`,
+        `wama-access.js`), et n'est là que s'il en reste à demander. Le niveau « Bac à sable » montre les apps qu'on peut y
+        utiliser ; qui développe y a un « + » pour créer une app (`sandbox.creation_choices`, l'outil `dev_sandbox`), le même
+        au sous-menu de l'en-tête. ⚠ Une app créée n'apparaît qu'après une relance de WAMA ;
+      - le menu des applications a pris l'icône de la brique (`fa-th-large`, Fabien : *« l'icône du menu rappelle celle de
+        Modeler »*) ; « Temporaires », qui n'a pas de page, déclare sa teinte (`UIBrick.tone`) ;
+      - lire et modifier sont deux droits : l'explorateur lit ce que la personne peut désigner
+        (`filemanager.is_path_readable`), il ne modifie que ses fichiers (`is_path_allowed`) ;
+      - trouvé par le geste du navigateur : le titre de la mère était un `button`, que la grille refuse de tirer.
+    Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks`,
+    `test_a_mother_brick_keeps_its_name_while_two_of_its_daughters_are_together`,
+    `test_the_media_library_is_a_section_read_and_never_changed_from_here`, `test_one_window_says_all_that_is_left_to_ask`,
+    `test_the_sandbox_has_its_own_level_in_the_explorer` ; au navigateur, `common.page_controls`, `common.surface_layout`
+    (`_mother_block_gestures`), `media_library.explorer`, `common.access_windows`.
+  - 🧭 **CARTOGRAPHIE : TOUT CE QU'ON PEUT FAIRE ENTRER DANS WAMA** (2026-12-28, demande de Fabien ; lue dans le code, page par
+    page, avant le concile du bloc suivant) :
+
+    | ce qui entre | où, aujourd'hui | fenêtre appelable d'ailleurs ? | qui |
+    |---|---|---|---|
+    | fichiers, dossier, adresse | « Temporaires », et la card d'entrée de chaque app | ✅ | compte |
+    | classeur ; projet, par le TYPE d'un classeur | « Mes classeurs » | ✅ (le projet : seulement depuis un classeur existant) | compte |
+    | dossier connecté (réseau, nuage) | « Dossiers connectés », « Mes connexions » | ✅ | compte (un dossier du serveur : administrateur) |
+    | fichier de médiathèque, voix au micro | « Médiathèque » | ✅ | compte |
+    | accès à un métier, à une app | « Applications », « Mon profil », la page des apps | ✅ | compte |
+    | app au bac à sable | « Bac à sable », sous-menu de l'en-tête | ✅ | développeur |
+    | document au RAG | « Mon RAG », le menu d'une card ou d'un fichier | ❌ card dans la page | compte |
+    | jeu de données (manifeste) | « Jeux de données » | ❌ | compte |
+    | skill, style ; prononciation | leurs pages | ❌ formulaire dans la page | compte |
+    | thème tiré d'une charte | « Mon profil » (« Thèmes » y mène) | ❌ fenêtre propre à la page | compte |
+    | clé d'API, canal de discussion | « Mes connexions » | ❌ | compte |
+    | pipeline | le Studio : il se dessine | sans objet | métiers communication, ingénierie |
+    | média d'une banque ; mot-clé de prompt | la médiathèque | ❌ | compte |
+    | modèle, librairie | leurs pages | ❌ | développeur (installer une librairie : administrateur) |
+    | serveur MCP, clé d'une source, compte | leurs pages | ❌ | administrateur |
+    | session, vidéos, enregistrements du Lab | la page de l'app | ❌ | métiers recherche, ingénierie |
+    | périphérique, contrôleur | RIEN : le micro, la caméra et l'écran s'ouvrent dans l'app qui s'en sert | — | — (`WAMA_VISION_COMPLET §11.4`, `ROADMAP §32.8`) |
+
+    Un registre dont les lignes viennent du CODE n'a rien à ajouter : formats, entrées des cards, langues, briques, licences,
+    backends, documentation. **Vu en route, non corrigé** : aucun geste de WAMA n'ajoute un MEMBRE à un projet (la seule
+    écriture est `projects.py:45`, son créateur) ; une fonction n'a pas de création à l'écran ; un skill et une prononciation se
+    créent dans leur page, sans outil de l'assistant pour les créer.
+  - ⏳ **UN TROISIÈME MENU : CE QU'ON PEUT FAIRE ENTRER** (idée de Fabien, 2026-12-28 : *« le menu des apps et le menu du profil
+    […] 3 menus cohérents et complémentaires […] peut-être pas tout, ce qui est le plus courant et le plus pratique »*). RIEN de
+    construit.
+      - **Avis du concile du 2026-12-28** (six chapeaux, sous le compte de Fabien ; `gemma-4-31b` trois fois, le couloir Albert de
+        l'intuition étant indisponible, `gpt-oss-120b`, `qwen4` local ; arbitre `qwen-3.8-27b`). Quatre avis sur cinq, et
+        l'arbitre : un bouton « + » dans l'EN-TÊTE, à côté d'« Applications » et du compte, plutôt qu'une brique du volet —
+        cinq sections y tiennent déjà toute la hauteur, et le volet sert à retrouver, pas à ajouter. Le cinquième
+        (bénéfices) : une brique courte du volet. Unanime : le menu est une VUE de gestes déclarés, jamais une liste tenue à la
+        main. L'arbitre laisse dehors ce qui est réservé (modèles, librairies, serveurs MCP, comptes) et les périphériques tant
+        qu'aucun registre n'existe ; les bénéfices gardaient modèles et périphériques, l'intuition les serveurs MCP. ⚠ Le chapeau des bénéfices cite une « étude interne » et des pourcentages inventés : écartés.
+      - **Confronté au code** : la condition n'est pas remplie. Le geste d'ajout n'est déclaré que par les cinq sections du volet
+        (`UIBrick.adds`) ; aucun registre ne dit le sien, et huit des ajouts courants n'ont pas de fenêtre qu'on puisse ouvrir
+        d'ailleurs (cartographie ci-dessus). Donc d'abord : un registre DÉCLARE ce qu'on y ajoute, son droit, et sa fenêtre ou
+        sa page ; sa page gagne le même « + » sur son titre ; le menu n'est ensuite qu'une lecture de plus.
+      - ⏳ `decision:menu-faire-entrer` — un bouton « + » dans l'en-tête, court (fichiers, classeurs et projets, connaissances,
+        connexions, atelier), lu des déclarations des registres et des briques, réservés et périphériques dehors ?
+      - ⏳ `decision:place-des-projets` — un projet reste un TYPE de classeur, que le « + » de « Mes classeurs » offre
+        directement (unanimité du concile), au lieu de la section « Projets » attendue depuis le 2026-12-17 ? Un projet créé seul
+        n'existe pas aujourd'hui, et rien ne permet d'y ajouter un membre : ce geste manque dans les deux cas.
   - ✅ **LE MENU D'AFFICHAGE du bouton des volets** (2026-12-27, demande de Fabien) : le clic replie toujours les volets, la
     petite flèche à côté ouvre (`wama-page-controls.js`, `data-page-display`) :
       - **« Plein écran »** : la zone centrale seule, sans en-tête, volets ni pied de page, et le plein écran du navigateur

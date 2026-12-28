@@ -14,7 +14,7 @@
                 place (volets ouverts sur un écran moyen, tablette), ils s'effacent derrière leur
                 icône sans quitter le lecteur d'écran (filemanager.css, requête de conteneur).{% endcomment %}
                 <button class="btn btn-dark dropdown-toggle d-flex align-items-center" type="button" id="appsDropdown" data-bs-toggle="dropdown" aria-expanded="false" title="Applications">
-                    <i class="fas fa-th me-2"></i>
+                    <i class="fas fa-th-large me-2"></i>
                     <span class="wama-header-label">Applications</span>
                 </button>
                 <ul class="dropdown-menu wama-apps-menu" aria-labelledby="appsDropdown">
@@ -43,6 +43,11 @@
                                     <i class="{{ a.icon }} me-2"{% if a.color %} style="color:{{ a.color }};"{% endif %}></i> {{ a.label }}
                                 </a>
                             </li>{% endfor %}
+                            {% if group.creates %}{% if group.apps %}<li><hr class="dropdown-divider"></li>{% endif %}<li>
+                                <button type="button" class="dropdown-item d-flex align-items-center" data-wama-create-sandbox>
+                                    <i class="fas fa-plus me-2"></i> Créer une application…
+                                </button>
+                            </li>{% endif %}
                         </ul>
                     </li>
                     {% else %}

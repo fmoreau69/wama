@@ -1047,8 +1047,8 @@ def check_preview_navigation():
                 opened = page.evaluate("""() => new Promise(res => {
                     const t = window.FileManager && FileManager.tree;
                     if (!t) return res(false);
-                    t.open_node('section_user', () => t.open_node('temp', () => {
-                        const f = (t.get_node('temp').children || []).find(id => /smoke_preview_nav/.test(id));
+                    t.open_node('section_user', () => t.open_node('section_user', () => {
+                        const f = (t.get_node('section_user').children || []).find(id => /smoke_preview_nav/.test(id));
                         if (!f) return res(false);
                         t.open_node(f, () => res(true)); })); })""")
                 if not opened:

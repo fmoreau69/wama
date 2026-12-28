@@ -27,7 +27,8 @@
             if (query.length < 2 || !config.apiSearchUrl) return;
             $.getJSON(config.apiSearchUrl, { q: query }).done(said => {
                 if (turn !== searchTurn) return;
-                loadHolders(said.results.map(file => file.path), new Set(), () => {
+                // Un fichier de la médiathèque est rangé par nature : sa branche se dit (`holder`), son chemin non.
+                loadHolders(said.results.map(file => file.holder ? file.holder + '/' : file.path), new Set(), () => {
                     if (turn !== searchTurn) return;
                     const all = searchLoaded(query), out = (said.incomplete || []).map(root => root.location);
                     saySearch([
@@ -71,6 +72,8 @@
         if (again) setTimeout(() => reread(t));       // jsTree finit d'abord la sienne
     }
     const isSection = node => !!node && String(node.id).startsWith('section_');
+    /** Un DOSSIER qu'on ouvre d'un clic droit : « Temporaires » en est un, tout titre de section qu'il soit. */
+    const isFolder = node => node.type === 'folder' || (isSection(node) && !!(node.data && node.data.path));
     let searchTurn = 0;
     /** La recherche dans ce que la page porte : chaque arbre, et les classeurs. Une section où rien ne répond
      *  se retire quand une autre répond ; seule, elle reste entière (jsTree). Rend si un nom répond. */
@@ -147,6 +150,8 @@
         initJstree();
         setupSearch();
         setupUploadDropzone();
+        setupLibrarySection();
+        setupMotherTitles();
         setupCustomEventListeners();
     }
 
@@ -179,13 +184,34 @@
         setupExternalDragDrop();
     }
 
-    /** Ce dossier garde-t-il son état d'une page à l'autre ? Les sections, « Temporaires » et ses sous-dossiers,
-     *  les dossiers connectés, celui d'un monde (`world_<monde>`, nommé par le serveur) et celui de l'app
+    /** Le « + » d'un nœud qui en DÉCLARE un (`adds`, dit par le serveur) : le niveau « Bac à sable ». Le même que
+     *  celui d'un titre de section (`_brick_title_actions.html`), redessiné par jsTree avec son nœud. */
+    if ($.jstree) $.jstree.plugins.wamaAdds = function (options, parent) {
+        this.redraw_node = function (ref) {
+            const el = parent.redraw_node.apply(this, arguments);
+            const node = el && this.get_node(ref), adds = node && node.original && node.original.adds;
+            if (adds) {
+                const box = document.createElement('span'), button = document.createElement('button');
+                box.className = 'wama-title-actions';
+                button.type = 'button';
+                button.title = adds;
+                button.setAttribute('aria-label', adds);
+                button.setAttribute('data-wama-create-sandbox', '');
+                button.innerHTML = '<i class="fas fa-plus"></i>';
+                box.appendChild(button);
+                el.appendChild(box);
+            }
+            return el;
+        };
+    };
+
+    /** Ce dossier garde-t-il son état d'une page à l'autre ? Les sections (« Temporaires » en est une) et ses
+     *  sous-dossiers, les natures de la médiathèque, les dossiers connectés, celui d'un monde (`world_<monde>`, nommé par le serveur) et celui de l'app
      *  courante ; pas ceux des autres apps (voir `state.filter`). */
     function isRestored(id) {
         const parts = window.location.pathname.split('/').filter(Boolean);
         const app = (parts[0] === 'lab' && parts[1]) ? parts[1].replace(/-/g, '_') : (parts[0] || '');
-        return /^(section|mount|world_|temp$|folder_users_\d+_temp_)/.test(id)
+        return /^(section|mount|world_|library_|folder_users_\d+_temp_)/.test(id)
             || (!!app && (id === app || id.indexOf(app + '_') === 0));
     }
 
@@ -276,11 +302,10 @@
                         const parentId = parentNode.id || '';
 
                         // Valid destinations:
-                        // 1. The 'temp' node itself
+                        // 1. The « Temporaires » section itself, whose path is the temp folder
                         // 2. Any folder whose path contains '/temp' or '\temp'
                         // 3. Any folder whose id starts with 'folder_users_' (subfolders in temp)
-                        const isDestInTemp = parentId === 'temp' ||
-                                            destPath.includes('/temp') ||
+                        const isDestInTemp = destPath.includes('/temp') ||
                                             destPath.includes('\\temp') ||
                                             parentId.startsWith('folder_users_');
 
@@ -296,7 +321,7 @@
             },
             // ⚠ PAS de plugin 'contextmenu' (retiré le 2026-09-14) : le clic droit ouvre le menu
             // COMMUN de WAMA (`WamaCardMenu`), câblé plus bas par `bindContextMenu`.
-            'plugins': ['search', 'wholerow', 'dnd', 'types', 'state'],
+            'plugins': ['search', 'wholerow', 'dnd', 'types', 'state', 'wamaAdds'],
             // Persistance de l'état plié/déplié (gère le lazy-loading nativement,
             // contrairement à l'ancienne restauration manuelle). La section
             // « Fichiers » conserve ainsi son état entre apps et rafraîchissements.
@@ -322,6 +347,7 @@
                 'file':    { 'icon': 'fa fa-file text-secondary' },
                 'mount':   { 'icon': 'fa fa-plug text-info' },
                 'section': { 'icon': 'fa fa-home text-secondary' },
+                'nature':  { 'icon': 'fa fa-folder text-secondary' },   // une nature de la médiathèque : rien à y faire
                 'error':   { 'icon': 'fa fa-exclamation-triangle text-warning' },
             },
             'search': {
@@ -415,8 +441,11 @@
                     if (node && node.type === 'file' && node.data?.path) {
                         files.push({
                             path: node.data.path,
-                            name: node.text,
+                            // Un asset porte le nom que sa médiathèque lui donne, souvent sans extension : une
+                            // zone de dépôt juge celui du FICHIER.
+                            name: node.data.asset ? node.data.path.split('/').pop() : node.text,
                             mime: node.data.mime || 'application/octet-stream',
+                            asset: node.data.asset,
                         });
                     }
                 });
@@ -783,13 +812,15 @@
         }
 
         // Return false to disable context menu for nodes without a type
-        if (!node.type || (node.type !== 'file' && node.type !== 'folder')) {
+        if (!node.type || (node.type !== 'file' && !isFolder(node))) {
             return false;
         }
 
         const items = {};
         const nodePath = node.data && node.data.path;
         const isMount = !!(nodePath && nodePath.startsWith('mounts/'));
+        // Un fichier de la MÉDIATHÈQUE se lit et s'envoie d'ici ; il se renomme et se retire chez elle.
+        const kept = !!(node.data && node.data.asset);
 
         // Multi-selection: get all selected nodes
         const selectedNodes = tree.get_selected(true);
@@ -816,7 +847,7 @@
             const ext = filePath ? filePath.split('.').pop().toLowerCase() : '';
 
             // "Conversion rapide" — action mono-fichier uniquement.
-            if (!isMultiSelect && filePath && _extToMediaType[ext]) {
+            if (!isMultiSelect && !kept && filePath && _extToMediaType[ext]) {
                 items.quickConvert = {
                     label: 'Conversion rapide',
                     icon: 'fa fa-exchange-alt',
@@ -864,7 +895,7 @@
                 };
             }
 
-            if (!isMount) {
+            if (!isMount && !kept) {
                 items.rename = {
                     label: 'Renommer',
                     icon: 'fa fa-edit',
@@ -880,7 +911,7 @@
             }
 
             // "Nouveau dossier ici" — create at temp root level (files live in temp folder)
-            if (!isMount) items.mkdir = {
+            if (!isMount && !kept) items.mkdir = {
                 label: 'Nouveau dossier ici',
                 icon: 'fa fa-folder-plus',
                 separator_before: true,
@@ -900,7 +931,7 @@
                 },
             };
 
-        } else if (node.type === 'folder') {
+        } else if (isFolder(node)) {
             items.refresh = {
                 label: 'Actualiser',
                 icon: 'fa fa-sync',
@@ -936,7 +967,7 @@
             // "Nouveau dossier" — create subfolder inside this folder (only in temp)
             const folderPathForMkdir = node.data && node.data.path;
             const isInTemp = folderPathForMkdir && folderPathForMkdir.includes('/temp');
-            if (isInTemp || node.id === 'temp') {
+            if (isInTemp) {
                 // Determine the relative path within temp to use as parent
                 // folderPath format: users/{id}/temp[/subpath]
                 let parentRelPath = '';
@@ -1006,15 +1037,7 @@
         }
 
         // Get destination folder path
-        let destPath;
-        if (newParent === 'temp') {
-            // Moving to root of temp folder - need to get the actual path
-            const tempNode = tree.get_node('temp');
-            destPath = tempNode?.data?.path;
-        } else {
-            const parentNode = tree.get_node(newParent);
-            destPath = parentNode?.data?.path;
-        }
+        const destPath = tree.get_node(newParent)?.data?.path;
 
         if (!destPath) {
             console.error('[FileManager] No destination path for move');
@@ -1847,40 +1870,104 @@
             }
         });
 
-        dropzone.addEventListener('dragover', (e) => {
-            e.preventDefault();
-            dropzone.classList.add('drag-over');
-        });
-
-        dropzone.addEventListener('dragleave', () => {
-            dropzone.classList.remove('drag-over');
-        });
-
-        // Drop fichiers/dossiers : traversée récursive par la brique COMMUNE (extraite
-        // d'ici le 2026-08-13 — WamaFolderImport, chargée avant ce script dans base.html).
-        dropzone.addEventListener('drop', async (e) => {
-            e.preventDefault();
-            dropzone.classList.remove('drag-over');
-
-            showToast('Lecture des fichiers...', 'info');
-            const list = await WamaFolderImport.collect(e.dataTransfer);
-            if (!list.length) {
-                showToast('Aucun fichier trouvé', 'warning');
-                return;
-            }
-            await uploadFilesWithPaths(list);
-        });
+        // La zone de la fenêtre, et la SECTION elle-même : y lâcher des fichiers du poste les dépose, sans fenêtre.
+        const deposit = list => { closeDeposit(); return uploadFilesWithPaths(list); };
+        takeDrops(dropzone, deposit);
+        takeDrops(document.querySelector('[data-fm-section="section_user"]')?.closest('[data-wama-brick]'), deposit);
 
         fileInput.addEventListener('change', (e) => {
+            closeDeposit();
             handleFileUpload(e.target.files);
             fileInput.value = '';
         });
 
         folderInput.addEventListener('change', (e) => {
             // webkitdirectory gives us files with webkitRelativePath
+            closeDeposit();
             handleFolderFilesUpload(e.target.files);
             folderInput.value = '';
         });
+    }
+
+    /** La fenêtre de dépôt a fait son office : la suite se dit par les messages, l'arbre montre ce qui arrive. */
+    function closeDeposit() {
+        const modal = document.getElementById('fmDepositModal');
+        const shown = modal && window.bootstrap && bootstrap.Modal.getInstance(modal);
+        if (shown) shown.hide();
+    }
+
+    /** `el` prend les fichiers et dossiers du POSTE qu'on y lâche ; `receive` les reçoit, `[{file, relativePath}]`.
+     *  La traversée est la brique COMMUNE (extraite d'ici le 2026-08-13 — `WamaFolderImport`). */
+    function takeDrops(el, receive) {
+        if (!el) return;
+        el.addEventListener('dragover', (e) => {
+            if (!Array.from(e.dataTransfer.types || []).includes('Files')) return;
+            e.preventDefault();
+            el.classList.add('drag-over');
+        });
+        el.addEventListener('dragleave', (e) => {
+            if (!el.contains(e.relatedTarget)) el.classList.remove('drag-over');
+        });
+        el.addEventListener('drop', async (e) => {
+            el.classList.remove('drag-over');
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            showToast('Lecture des fichiers...', 'info');
+            const list = await WamaFolderImport.collect(e.dataTransfer);
+            if (list.length) await receive(list);
+            else showToast('Aucun fichier trouvé', 'warning');
+        });
+    }
+
+    /** La section MÉDIATHÈQUE (2026-12-28) : son « + », un fichier du poste ou un fichier d'une autre section qu'on y
+     *  lâche ouvrent la fenêtre commune (`MediaPicker`, `browse`), sur sa card d'ajout — sans quitter la page. */
+    function setupLibrarySection() {
+        const section = document.querySelector('[data-fm-section="section_library"]')?.closest('[data-wama-brick]');
+        if (!section) return;
+        const add = files => MediaPicker.open({ browse: true, add: !files, files, onAdded: refreshTree });
+        document.addEventListener('click', e => { if (e.target.closest('[data-fm-add-asset]')) add(); });
+        takeDrops(section, list => add(list.map(item => item.file)));
+        section.addEventListener('filemanager:designate', e => {
+            const files = e.detail.files.filter(f => !f.asset);      // un asset lâché chez lui y est déjà
+            if (files.length) add(files.map(f => ({ path: f.path, name: f.name, type: f.mime })));
+        });
+    }
+
+    /** Le titre d'une brique MÈRE (`data-wama-mother`) replie ou déplie d'un clic les sections qu'elle porte : celles
+     *  de son bloc, ou de sa composition une fois agencée. L'état est le LEUR, gardé par chacune — rien de plus. */
+    function setupMotherTitles() {
+        const mothers = Array.from(document.querySelectorAll('[data-wama-mother]'));
+        const inside = el => {
+            const bar = el.closest('.wama-nest-title'), scope = (bar || el).parentNode;
+            return trees.map(t => [t, t.get_node('#').children[0]])
+                .filter(([t, root]) => root && scope && scope.contains(t.element[0]) && t.is_parent(root));
+        };
+        const paint = () => mothers.forEach(el => {
+            const title = el.querySelector('.wama-explorer-mother');
+            const open = inside(el).some(([t, root]) => t.is_open(root));
+            title.classList.toggle('jstree-open', open);
+            title.classList.toggle('jstree-closed', !open);
+            title.setAttribute('aria-expanded', String(open));
+            title.title = open ? 'Replier les sections à leur titre' : 'Déplier les sections';
+        });
+        mothers.forEach(el => {
+            // Un `div` et non un `button` : la grille ne tire jamais un bouton, et ce titre est la poignée de la mère.
+            el.addEventListener('keydown', e => {
+                if (e.target !== el.querySelector('.wama-explorer-mother') || !['Enter', ' '].includes(e.key)) return;
+                e.preventDefault();
+                e.target.click();
+            });
+            let from = null;                                      // un titre qu'on a TIRÉ n'a pas été cliqué
+            el.addEventListener('pointerdown', e => { from = [e.clientX, e.clientY]; });
+            el.addEventListener('click', e => {
+                if (from && e.detail && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 4) return;
+                const all = inside(el), open = all.some(([t, root]) => t.is_open(root));
+                all.forEach(([t, root]) => (open ? t.close_node(root) : t.open_node(root)));
+                paint();
+            });
+        });
+        trees.forEach(t => t.element.on('open_node.jstree close_node.jstree state_ready.jstree refresh.jstree', paint));
+        paint();
     }
 
     /**
@@ -1954,6 +2041,7 @@
             if (response.ok && data.queued) {
                 showToast('Téléchargement lancé : le fichier arrivera dans Temp, une notification le dira.', 'success');
                 input.value = '';
+                closeDeposit();
             } else {
                 showToast(data.error || `Adresse refusée (HTTP ${response.status})`, 'danger');
             }

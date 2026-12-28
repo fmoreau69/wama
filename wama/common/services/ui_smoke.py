@@ -712,7 +712,7 @@ def _image_temoin(ext: str) -> bytes:
 #: et c'est ce qui empêchera la prochaine divergence.
 #: L'explorateur : ses sections se chargent chacune à son tour, la première ligne visible n'est pas
 #: forcément la bonne — celle des fichiers temporaires est là quand ceci est vrai.
-TEMP_READY = "() => !!(window.FileManager && FileManager.tree.get_node('temp'))"
+TEMP_READY = "() => !!(window.FileManager && FileManager.tree.get_node('section_user'))"
 
 IDS_CARDS_JS = ("[...(document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card[data-id]:not(.is-batch)')]"
                 ".map(c => c.dataset.id)")
@@ -2085,7 +2085,7 @@ def check_app_send_to(app: str, url_path: str):
                 # sous-menu. Ouvrir un dossier par l'API évite de dépendre du rang du nœud
                 # dans un arbre dont le contenu varie d'une nuit à l'autre.
                 page.wait_for_function(TEMP_READY, timeout=20000)
-                page.evaluate("() => FileManager.tree.open_node('temp')")
+                page.evaluate("() => FileManager.tree.open_node('section_user')")
                 cible = f'{ARBRE} .jstree-anchor:text-is("{temoin.name}")'
                 try:
                     page.wait_for_selector(cible, timeout=15000)

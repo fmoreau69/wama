@@ -274,12 +274,15 @@
     font-weight: 700;
     font-size: 0.7rem;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.02em;
     color: var(--wama-text-muted) !important;
     padding-top: 6px;
     padding-bottom: 4px;
     margin-top: 2px;
 }
+/* Une mère se lit avant ses filles : son nom prend le ton du texte, les leurs restent en retrait. */
+[data-wama-brick="binders"] .wama-explorer-section > .jstree-anchor,
+.wama-explorer-box[data-wama-mother] .wama-explorer-section > .jstree-anchor { color: var(--wama-text-bright) !important; }
 .wama-explorer-box .wama-explorer-section > .jstree-anchor:hover,
 [data-fm-section] li[id^="section_"] > .jstree-anchor:hover {
     color: var(--wama-text-small) !important;
@@ -287,9 +290,15 @@
 }
 /* Une section où la recherche ne trouve rien, quand une autre trouve. */
 #filemanager-sidebar [data-wama-brick].is-unmatched { display: none; }
-/* Ce qui sépare deux sections est le CADRE de leur brique (`wama-brick-rest.css`, 2026-12-26). Un seul trait :
-   sous la zone de dépôt, entre elle et l'arbre de la même brique. */
-.wama-explorer-box:has(> [data-fm-section="section_user"]) { border-top: 1px solid var(--wama-border); margin-top: 6px; }
+/* Ce qui sépare deux BRIQUES est leur cadre (`wama-brick-rest.css`, 2026-12-26) ; entre les filles d'une même mère,
+   « Mes fichiers » (2026-12-28), un trait — celui de la composition une fois agencée. */
+.wama-brick-part.is-mother > [data-wama-brick] { border-top: 1px solid var(--wama-brick-edge); }
+.wama-brick-part.is-mother:not(:has(> [data-wama-brick]:not([hidden], .is-unmatched))) { display: none; }
+/* Le titre d'une mère a la forme des titres de section, sans leur arbre. */
+.wama-explorer-mother { width: 100%; cursor: pointer; }
+/* Le « + » d'un nœud de l'arbre (`adds`) se tient au bout de sa ligne, comme celui d'un titre. */
+.jstree-node:has(> .wama-title-actions) { position: relative; }
+.jstree-node > .wama-title-actions { top: 0; }
 
 /* === LEFT SIDEBAR (FILE EXPLORER) - ALWAYS VISIBLE === */
 #filemanager-sidebar {
@@ -593,7 +602,6 @@
 }
 
 /* Dans l'arbre, la brique qui la porte lui donne sa marge. */
-.filemanager-tree .filemanager-dropzone { margin: 2px 0 8px; }
 
 /* === TOGGLE BUTTON - HIDDEN (sidebar always visible) === */
 #filemanager-toggle {

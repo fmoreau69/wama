@@ -279,7 +279,7 @@ class CommonConfig(AppConfig):
                  description="Relancer les processus de WAMA, lancer ses contrôles "
                              "(documentation, manifestes, conformité, tests ciblés) et lire les "
                              "derniers rapports nocturnes")
-            page('apps', section='wama', label='Apps', icon='fa-cubes', tone='primary',
+            page('apps', section='wama', label='Apps', icon='fa-th-large', tone='primary',
                  access='public', url_name='common:apps_catalog', order=10)
             page('docs', section='wama', label='Documentation', icon='fa-file-lines',
                  tone='success', access='account', url_name='common:docs_catalog', order=20)

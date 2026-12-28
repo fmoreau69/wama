@@ -17,8 +17,9 @@ déjà ouverts, et y chercher ne voyait pas les autres.
 LE PÉRIMÈTRE N'EST PAS DÉCLARÉ ICI : il est LU là où l'arbre du gestionnaire le lit —
 `_app_folders_config` (dossiers d'app dérivés du registre d'apps), le dossier temporaire, et les
 `MountedFolder` de l'utilisateur résolus par `resolve_mount_path`. Ce que l'utilisateur voit dans
-l'arbre est exactement ce qu'on cherche ; une app ajoutée y entre toute seule. La médiathèque n'a
-pas de dossier dans l'arbre : elle se cherche par son propre outil (`list_media_assets`).
+l'arbre est exactement ce qu'on cherche ; une app ajoutée y entre toute seule. La MÉDIATHÈQUE est dans
+l'arbre depuis le 2026-12-28, rangée par nature et non par dossier : la recherche la lit en base
+(`_library_matches`, le nom donné ou celui du fichier) ; `list_media_assets` la parcourt en entier.
 
 BORNÉE, parce qu'un dossier connecté peut être un nuage lent ou un partage énorme : un budget de
 temps et d'entrées par racine. Une racine non parcourue jusqu'au bout est DITE (`complete: False`)
@@ -181,7 +182,7 @@ def search_roots(user, *, remount: bool = False) -> list:
     from wama.filemanager.views import _app_folders_config, resolve_mount_path
 
     roots = [{'path': f'users/{user.id}/temp', 'location': 'Temporaires', 'mount': False}]
-    _collect_app_leaves(_app_folders_config(user.id), [], roots)
+    _collect_app_leaves(_app_folders_config(user.id, user), [], roots)
     media_root = Path(settings.MEDIA_ROOT)
     for root in roots:
         root['abs'] = media_root / root['path']
@@ -291,9 +292,29 @@ def list_folder(user, folder: str, *, limit: int = 200) -> dict:
             **({'unreadable': error} if error else {})}
 
 
+def _library_matches(user, terms) -> list:
+    """Les fichiers de la médiathèque de `user` dont le nom porte tous les termes, sous la forme de `_walk_root` ;
+    `holder` : la branche de l'arbre qui les range (`library/<nature>`), que leur chemin ne dit pas."""
+    from wama.filemanager.views import LIBRARY_PREFIX
+    from wama.media_library.models import UserAsset
+    from wama.media_library.natures import ASSET_NATURES
+    found = []
+    for asset in UserAsset.objects.filter(user=user).exclude(file='').only(
+            'name', 'file', 'asset_type', 'file_size', 'updated_at'):
+        named = fold(f'{asset.name} {PurePosixPath(asset.file.name).name}')
+        if all(term in named for term in terms):
+            nature = ASSET_NATURES.get(asset.asset_type)
+            found.append({'name': asset.name, 'path': asset.file.name, 'connected': False,
+                          'location': f'Médiathèque › {nature.label if nature else asset.asset_type}',
+                          'holder': f'{LIBRARY_PREFIX}{asset.asset_type}',
+                          'size_mb': round((asset.file_size or 0) / 1_048_576, 2),
+                          'modified': asset.updated_at.astimezone(timezone.utc).isoformat(timespec='seconds')})
+    return found
+
+
 def find_user_files(user, query: str, *, limit: int = 20) -> dict:
     """Les fichiers de `user` dont le NOM contient tous les mots de `query` (casse et accents
-    ignorés), dans toutes les racines de `search_roots`.
+    ignorés), dans toutes les racines de `search_roots` et dans la médiathèque.
 
     Rend `{'results': [...], 'count', 'roots_searched', 'incomplete': [{'location', 'error'?}]}`
     — le nom exact d'abord, puis le plus récent. `incomplete` nomme les racines qui n'ont pas pu
@@ -311,6 +332,9 @@ def find_user_files(user, query: str, *, limit: int = 20) -> dict:
                                      MOUNT_BUDGET_S if root['mount'] else LOCAL_BUDGET_S)
         if not complete:
             incomplete.append({'location': root['location'], **({'error': error} if error else {})})
+    library = _library_matches(user, terms)
+    held = {file['path'] for file in library}             # un asset qui POINTE la sortie d'une app : une ligne
+    found = [file for file in found if file['path'] not in held] + library
 
     wanted = fold(' '.join((query or '').split()))
     found.sort(key=lambda f: f['modified'], reverse=True)

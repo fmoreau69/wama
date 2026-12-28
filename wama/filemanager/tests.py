@@ -492,6 +492,36 @@ class DerivedAppTreeTests(TestCase):
         self.assertTrue(nodes['world_lab']['children'][0]['app_node'])
 
 
+    def test_the_media_library_is_a_section_read_and_never_changed_from_here(self):
+        """2026-12-28 (Fabien : « rechercher dedans directement et glisser un fichier sur une app ») : les assets du
+        compte, rangés par nature ; un fichier s'y lit et s'y désigne, ne se renomme ni ne s'y supprime ; ceux
+        d'un autre compte n'y sont pas ; la recherche du volet les trouve et dit la branche qui les range."""
+        from django.core.files.base import ContentFile
+        from django.urls import reverse
+        from wama.filemanager.views import is_path_allowed, is_path_readable
+        from wama.media_library.models import UserAsset
+        users = get_user_model().objects
+        mine, other = (users.create_user(name, f'{name}@test.local', 'x') for name in ('keeper', 'stranger'))
+        mine_asset, other_asset = (UserAsset.objects.create(user=user, name=f'Voix témoin {user.username}', asset_type='voice',
+                                                            file=ContentFile(b'RIFF', name=f'{user.username}.wav'))
+                                   for user in (mine, other))
+        UserAsset.objects.create(user=mine, name='Image', asset_type='image', file=ContentFile(b'x', name='image.png'))
+        self.client.force_login(mine)
+        tree = {node['id']: node for node in self.client.get(reverse('filemanager:api_tree')).json()}
+        self.assertEqual({'library_voice', 'library_image'}, {b['id'] for b in tree['section_library']['children']})
+        (branch,) = [b for b in tree['section_library']['children'] if b['id'] == 'library_voice']
+        self.assertEqual(('library_voice', 'library/voice'), (branch['id'], branch['data']['path']))
+        (file,) = self.client.get(reverse('filemanager:api_children'), {'path': branch['data']['path']}).json()
+        self.assertEqual((mine_asset.name, mine_asset.pk, mine_asset.file.name),
+                         (file['text'], file['data']['asset'], file['data']['path']))
+        self.assertEqual([(True, False), (False, False)],
+                         [(is_path_readable(asset.file.name, mine), is_path_allowed(asset.file.name, mine))
+                          for asset in (mine_asset, other_asset)])
+        self.assertEqual([200, 403], [self.client.get(reverse('filemanager:api_info'), {'path': asset.file.name}).status_code
+                                      for asset in (mine_asset, other_asset)])
+        found = self.client.get(reverse('filemanager:api_search'), {'q': 'voix temoin'}).json()['results']
+        self.assertEqual([(mine_asset.name, 'library/voice')], [(one['name'], one['holder']) for one in found])
+
     def test_the_search_of_the_panel_reads_the_folders_the_tree_has_not_opened(self):
         """`api_search` est la recherche de l'assistant (`find_user_files`), dans les seuls dossiers du
         compte ; chaque chemin rendu mène, dossier après dossier, à un nœud que l'arbre sait charger."""

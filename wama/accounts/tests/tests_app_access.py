@@ -194,6 +194,61 @@ class SurfacesTest(_Sandbox):
             self.assertEqual((True, None, True),
                              (item['autorisee'], item['access_request'], item['can_grant']))
 
+    def test_one_window_says_all_that_is_left_to_ask(self):
+        """2026-12-28 (Fabien : the « + » of « Applications » asks for an access, and is not there when nothing is
+        left) : the jobs the person has not, the sandbox apps not opened to them — each with its pending request."""
+        from wama.accounts.access_options import access_options, may_ask
+        from wama.accounts.permissions import ROLES
+        url = reverse('accounts:app-access-request')
+        for user, roles, apps in ((self.admin, set(), []), (self.plain, set(ROLES), []), (self.dev, set(ROLES), [CLI_APP, APP])):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                said = self.client.get(url).json()
+                self.assertEqual(access_options(user), said)
+                self.assertEqual((roles, apps), ({r['key'] for r in said['roles']}, [a['app'] for a in said['apps']]))
+                self.assertIs(bool(roles or apps), may_ask(user))
+        held = next(iter(ROLES))
+        with mock.patch('wama.accounts.permissions.user_roles', return_value=[held]):
+            self.assertEqual(set(ROLES) - {held}, {r['key'] for r in access_options(self.plain)['roles']}, 'a job held is not asked')
+        with mock.patch('wama.accounts.role_requests.requestable_roles', return_value=[]):
+            app_access.request_access(self.dev, APP)
+            self.assertTrue(may_ask(self.dev), 'the other one is still to ask')
+            app_access.request_access(self.dev, CLI_APP)
+            self.assertFalse(may_ask(self.dev), 'both are waiting for an answer')
+            self.assertEqual(2, len(access_options(self.dev)['apps']), 'they are still said')
+
+    def test_creating_an_app_in_the_sandbox_is_for_who_develops(self):
+        """2026-12-28 : the « + » of the sandbox level and of its menu. What an app is born from is read at the
+        source ; the creation is the assistant's tool, asked once with ONE source."""
+        from wama.common import sandbox
+        url = reverse('common:api_sandbox_create')
+        with mock.patch('wama.common.services.mcp_client.call_dev_tool', return_value={'job_id': 'j'}) as relayed:
+            self.client.force_login(self.plain)
+            self.assertEqual([403, 403], [self.client.get(url).status_code, self.client.post(url, {'app': 'reader'}).status_code])
+            self.client.force_login(self.dev)
+            offered = self.client.get(url).json()
+            self.assertEqual(sandbox.creation_choices(), offered)
+            self.assertIn('reader', [row['app'] for row in offered['apps']])
+            self.assertNotIn(APP, [row['app'] for row in offered['apps']])
+            for bad in ({}, {'app': 'reader', 'manifest': 'x.json'}):
+                self.assertEqual(400, self.client.post(url, bad).status_code, bad)
+            relayed.assert_not_called()
+            self.assertEqual({'job_id': 'j'}, self.client.post(url, {'app': 'reader'}).json())
+            relayed.assert_called_once_with(self.dev, 'dev_sandbox', {'action': 'create', 'app': 'reader'})
+            relayed.return_value = {'error': 'refusé'}
+            self.assertEqual(400, self.client.post(url, {'app': 'reader'}).status_code)
+
+    def test_the_sandbox_has_its_own_level_in_the_explorer(self):
+        """2026-12-28 : apart from the apps in service, and there for a developer even when empty — its « + » creates."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.filemanager.views import _app_folders_config
+        entry = {**APP_CATALOG['reader'], 'label': 'Notes', 'sandbox': True}
+        with mock.patch.dict(APP_CATALOG, {APP: entry}):
+            level = lambda user: next((n for n in _app_folders_config(user.pk, user) if n['id'] == 'world_sandbox'), None)  # noqa: E731
+            self.assertIsNone(level(self.plain))
+            for user, held in ((self.creator, [APP]), (self.dev, [])):
+                self.assertEqual((held, True), ([n['id'] for n in level(user)['children']], bool(level(user).get('adds'))), user)
+
     def test_the_shares_page_lists_the_opened_app_and_revokes_it(self):
         from wama.common.services.sharing import shares_overview
         grant = app_access.grant_access(self.creator, APP, self.dev)

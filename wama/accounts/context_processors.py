@@ -195,14 +195,16 @@ def user_role(request):
             if _entries or _links:
                 nav_apps_grouped.append({'id': _cid, 'world': _group['world'], 'meta': _meta,
                                          'apps': _entries, 'links': _links})
-        if _sandbox_entries:
+        from wama.accounts.permissions import is_developer as _is_developer
+        _creates = _is_developer(user)            # qui développe crée (2026-12-28), même sans app encore
+        if _sandbox_entries or _creates:
             # `submenu` : rendu en SOUS-MENU EN CASCADE par le gabarit (demande Fabien 03/09,
             # accordéon remplacé le 14/09) — à une jumelle par app portée, un groupe à plat
             # doublerait la hauteur du menu. Le drapeau est
             # porté par la DONNÉE : le gabarit ne connaît aucun nom de groupe en dur.
             nav_apps_grouped.append({'id': 'sandbox', 'submenu': True,
                                      'meta': {'label': 'Bac à sable', 'icon': '🧪'},
-                                     'apps': _sandbox_entries, 'links': []})
+                                     'apps': _sandbox_entries, 'links': [], 'creates': _creates})
     except Exception:
         nav_apps_grouped = []
 

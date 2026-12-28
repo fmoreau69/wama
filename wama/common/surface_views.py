@@ -208,7 +208,7 @@ def surface_page(request, app: str, key: str, pk: int):
     ok, reason = found.can_open(item)
     base = f'/common/surface/{app}/{key}/{pk}/'
     from wama.common.utils.user_keys import user_keymap
-    from wama.common.utils.volet import is_arranged, layout_mark, left_slots, reset_to, volet
+    from wama.common.utils.volet import is_arranged, left_slots, reset_to, served_layout, volet
     # La page telle que CE compte la compose : les briques qu'il a ajoutées depuis la palette
     # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
     layout = _layout_of(found, request.user)
@@ -253,7 +253,7 @@ def surface_page(request, app: str, key: str, pk: int):
             # plus qu'à reprendre une disposition gardée avant le 2026-10-21, et en secours.
             'layout_key': f'wama.surface.{found.id}',
             # … avec ce que la page laisse faire de ses briques (`surfaces.arranging`, 2026-12-24).
-            'layout': {**layout, 'arranging': arranging(found), 'mark': layout_mark(layout)},
+            'layout': served_layout(found, layout),
             # Le volet gauche, que toute page porte : ses briques, à côté de celles que la surface déclare
             # (`surfaces.page_slots`, 2026-12-24).
             'left_slots': [s.to_dict() for s in left_slots()],

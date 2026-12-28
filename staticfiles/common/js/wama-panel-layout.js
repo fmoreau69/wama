@@ -182,6 +182,7 @@
                 titleOf: function (slot) {
                     return slot.kind ? slot.title : titleOf(elements[slot.id], slot);
                 },
+                motherTitle: left && left.motherTitle,
                 mount: function (rec) {
                     if (left && left.mount(rec)) return;
                     // Une enveloppe : c'est elle, marges comprises, que mesure une brique `fit` —
