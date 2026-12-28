@@ -595,9 +595,10 @@ def cut_scenarios(morning: date) -> set:
     return found - {None, ''}
 
 
-def _chain_standing() -> str:
+def _chain_standing(morning: date) -> str:
+    """L'enchaînement de la nuit `morning`, jamais celui d'une autre."""
     from .beat_chain import standing
-    return standing(BEAT_ENTRY)
+    return standing(BEAT_ENTRY, lambda started: night_of(started) == morning)
 
 
 def _cached_window(morning: date, chain_done: bool = False) -> tuple:
@@ -631,7 +632,7 @@ def start_if_due(now: Optional[datetime] = None) -> dict:
 
     now = now or timezone.now()
     morning = night_of(now)
-    chain = _chain_standing()
+    chain = _chain_standing(morning)
     begins, ends = _cached_window(morning, chain == 'done')
     answer = {'night': morning.isoformat()}
     if chain == 'running' and now < ends:
@@ -693,7 +694,7 @@ def run_planned_night(morning: date, plans=None) -> dict:
 
     started, mark, refill, live = timezone.now(), _note_process(morning), None, plans is None
     if live:
-        whole = night_window(morning, chain_done=_chain_standing() == 'done')
+        whole = night_window(morning, chain_done=_chain_standing(morning) == 'done')
         left = replace(whole, begins=min(max(whole.begins, started), whole.ends))
         plans, opens = plan_nights(1, first=morning, windows=lambda _morning: left), whole.begins
     else:

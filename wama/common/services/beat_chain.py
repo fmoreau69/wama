@@ -340,11 +340,13 @@ def resume() -> list:
     return launched
 
 
-def standing(name) -> str:
+def standing(name, belongs=None) -> str:
     """Où en est le passage qui mène à `name` : 'running' (une étape avant elle n'a pas rendu la
-    main), 'done' (son tour est venu), '' (aucun passage récent : seule la prévision renseigne)."""
+    main), 'done' (son tour est venu), '' (aucun passage récent : seule la prévision renseigne).
+    `belongs(départ)` : le passage est-il celui qu'on demande ? L'état vit `STATE_S`, plus longtemps
+    que sa nuit : celui de la veille ne dit rien de la suivante."""
     from django.core.cache import cache
     root = cache.get(_state_key(chain_of(name)[0])) if in_chain(name) else None
-    if not root:
+    if not root or (belongs and not belongs(datetime.fromisoformat(root['since']))):
         return ''
     return 'done' if cache.get(_launched_key(root['run'], name)) else 'running'

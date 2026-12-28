@@ -444,16 +444,23 @@ def batch_events(user, start, end) -> list[CalendarEvent]:
 
 # ── Couche PRÉVUE de l'utilisateur : les expirations de rétention ────────────────────────────
 
+#: Jusqu'où remonte une purge reportée : plus de deux semaines de sauvegardes manquées se dit ailleurs.
+LATE_PURGE_DAYS = 15
+
+
 def expiry_events(user, start, end) -> list[CalendarEvent]:
     """Les purges de rétention qui toucheront l'utilisateur dans `[start, end)`.
 
     Un média expire à `date + rétention`, mais il n'est EFFACÉ qu'au passage suivant de la purge
     planifiée (`purge-expired-media`) : l'événement est posé à ce passage, un par app — c'est ce
-    jour-là que l'utilisateur perd quelque chose, pas l'instant théorique de l'expiration.
+    jour-là que l'utilisateur perd quelque chose, pas l'instant théorique de l'expiration. Un élément
+    encore là après ce passage n'a pas été effacé (purge reportée faute de sauvegarde, 2026-12-28) :
+    il est posé au prochain, `LATE_PURGE_DAYS` jours après son expiration au plus.
     """
     if not getattr(user, 'is_authenticated', False):
         return []
     from django.conf import settings
+    from django.utils import timezone
 
     from ..app_registry import app_identity
     from .journal import app_queue_url
@@ -461,11 +468,20 @@ def expiry_events(user, start, end) -> list[CalendarEvent]:
 
     beat, tz = getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}, _beat_timezone()
     minutes = step_minutes(beat)
-    groups = {}
-    for item in expirations_for(user, start - timedelta(days=2), end):
+
+    def purge_after(moment):
+        return next(step_occurrences('purge-expired-media', moment, moment + timedelta(days=32), tz, minutes),
+                    moment)
+    groups, since, now, coming = {}, start - timedelta(days=2), timezone.now(), None
+    if 'purge-expired-media' in beat:
+        # Un passage commencé peut encore effacer : il n'est manqué qu'une fois sa durée écoulée.
+        coming = purge_after(now - timedelta(minutes=minutes['purge-expired-media'][0]))
+        if start <= coming < end:
+            since = min(since, now - timedelta(days=LATE_PURGE_DAYS))
+    for item in expirations_for(user, since, end):
         at = item['expires_at']
-        if 'purge-expired-media' in beat:
-            at = next(step_occurrences('purge-expired-media', at, at + timedelta(days=32), tz, minutes), at)
+        if coming is not None:
+            at = max(purge_after(at), coming)
         if start <= at < end:
             groups.setdefault((item['app'], at), []).append(item['id'])
     events = []

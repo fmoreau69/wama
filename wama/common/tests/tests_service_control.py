@@ -874,6 +874,13 @@ class ProcessOrdersTest(_WithLogs):
         self.assertEqual(('restarting', []), rows['default'])
         self.assertEqual(('down', ['restart']), rows['beat'])
         self.assertEqual(('ok', ['restart']), rows['web'])
+        # The schedule alive but sending nothing (2026-12-28 : an hour, and no page said so).
+        (self.logs / 'worker_seen.beat').touch()
+        for ago, state in ((None, 'ok'), (0, 'ok'), (supervision.BEAT_SILENCE_S + 5, 'down')):
+            if ago is not None:
+                supervision.note_beat_sent()
+                os.utime(self.logs / 'beat_sent', (time.time() - ago,) * 2)
+            self.assertEqual(state, {p['key']: p['state'] for p in supervision.processes_overview()}['beat'], ago)
         (self.logs / 'wama_restart').touch()
         self.assertEqual('restarting', {p['key']: p['state'] for p in supervision.processes_overview()}['wama'])
 
@@ -1006,6 +1013,52 @@ class ProcessOrdersShellTest(SimpleTestCase):
         out = self._run('celery_worker_alive() { true; }; supervise_one gpu celery')
         self.assertEqual('', out.stdout, out.stderr)
         self.assertTrue((self.logs / 'worker_seen.gpu').exists())
+
+    def test_a_silent_schedule_is_down_and_started_again_alone(self):
+        """Alive and sending nothing : it is replaced, never doubled (two would launch everything twice)."""
+        sign = self.logs / 'beat_sent'
+        body = """
+            pgrep() { true; }
+            pkill() { echo "PKILL $*"; }
+            celery() { echo "CELERY $*"; }
+            celery_worker_alive beat && echo ALIVE || echo DOWN
+            celery_worker_alive gpu && echo GPU
+        """
+        self.assertEqual('ALIVE\nGPU\n', self._run(body).stdout, 'no sign yet : nothing concluded')
+        sign.touch()
+        self.assertEqual('ALIVE\nGPU\n', self._run(body).stdout)
+        os.utime(sign, (time.time() - supervision.BEAT_SILENCE_S - 90,) * 2)
+        self.assertEqual('DOWN\nGPU\n', self._run(body).stdout)
+        out = self._run(body + 'start_celery_worker beat; wait').stdout
+        self.assertIn('PKILL', out)
+        self.assertFalse(sign.exists(), 'its sign leaves with it')
+
+    def test_starting_the_schedule_with_none_to_stop_does_not_end_the_start_of_wama(self):
+        """The start scripts are in `set -e` and have just stopped everything : `pkill` finds nothing."""
+        out = self._run('''
+            set -e
+            pgrep() { false; }
+            pkill() { false; }
+            celery() { echo "CELERY $1 $2 $3"; }
+            start_celery_worker beat
+            echo NEXT
+        ''')
+        self.assertIn('CELERY -A wama beat', out.stdout, out.stderr)
+        self.assertIn('NEXT', out.stdout, 'the watchdog, Discord and the MCP servers start after it')
+
+    def test_only_the_process_of_the_schedule_says_that_it_sends(self):
+        from celery.signals import after_task_publish, beat_init, before_task_publish
+        with mock.patch.object(supervision, 'note_beat_sent') as said:
+            after_task_publish.send(sender='x')
+            said.assert_not_called()
+            try:
+                beat_init.send(sender=None)
+                before_task_publish.send(sender='x')       # not sent yet : the broker may be down
+                self.assertEqual(1, said.call_count, 'its start only')
+                after_task_publish.send(sender='x')
+            finally:
+                after_task_publish.disconnect(dispatch_uid='wama_beat_sent')
+        self.assertEqual(2, said.call_count)
 
     def test_the_web_server_is_reloaded_by_its_pid_file(self):
         (self.logs / 'gunicorn.pid').write_text('777')

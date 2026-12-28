@@ -2765,13 +2765,16 @@ passage (`beat_chain.unproven`, `tasks.PURGE_NEEDS`) : en échec, interrompue, e
 préavis partent, rien n'est supprimé ni cédé — éléments expirés, dossiers temporaires, fichiers libérés —, et les tests suivent sans
 retard. Une copie de modèles ou de configuration incomplète ne la retient pas ; une purge lancée à la main non plus. C'est la purge
 qui prévient les administrateurs, chaque nuit où elle est reportée. Garde : `NightChainTest`, contre-épreuves.
-⏳ Le calendrier de l'utilisateur garde la purge à la nuit reportée (`calendar.py`, événement « Purge »), pas à la suivante.
+✅ Le calendrier de l'utilisateur suit (2026-12-28) : un élément encore là après son passage est posé au prochain
+(`calendar.expiry_events`), quel que soit le nombre de nuits reportées. Garde : `tests_calendar`, purge reportée une et deux nuits.
 🔴 **Le planning entier s'arrêtait une heure après le départ de `beat`** (trouvé par une relecture à neuf, le jour même ; `eec6fb7e3`
 servi de 13:26 à la relance suivante). `beat` ne lit que la TÊTE de sa liste (`celery/beat.py`, `tick`) : une étape enchaînée y
 arrivait au bout de son délai de 3 600 s, répondait « pas due », et plus rien ne passait derrière. ✅ Son rendez-vous est à dix ans
 (`beat_chain.NEVER_S`). Garde : `test_a_chained_step_never_stops_the_clock_behind_it` fait tourner le vrai ordonnanceur sur le vrai
 planning pendant 26 h simulées ; l'ancienne ne lisait qu'`is_due`. *Une entrée de planning se prouve par l'horloge qui la lit.*
-⏳ Le témoin de vie de `beat` (`worker_seen.beat`) était encore rafraîchi à 14:30, planning arrêté : il dit que le processus vit, pas
-qu'il lance. La supervision n'aurait rien signalé.
-⏳ L'état « enchaînement fini » vit 12 h sans porter sa nuit : sans effet tant que la plage des tests commence après 01:30.
+✅ *Un planning qui vit sans rien lancer se voit et repart* (2026-12-28 : `worker_seen.beat` était encore rafraîchi à 14:30, planning
+arrêté). `beat` pose lui-même `logs/beat_sent` à chaque envoi, au moins un par minute ; muet dix minutes, il est dit « arrêté »
+(`service_supervision.beat_is_silent`) et la surveillance le remplace, avec son rapport de mort — l'ancien processus part d'abord : deux
+plannings lanceraient tout en double. Gardes : `tests_service_control` (page, script de surveillance, signaux de Celery).
+✅ L'état « enchaînement fini », qui vit 12 h, ne vaut que pour SA nuit (`nightly_plan._chain_standing(morning)`).
 ⏳ À lire après la première nuit : les heures réelles des étapes (journal, `[chain]`).

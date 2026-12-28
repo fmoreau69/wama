@@ -305,6 +305,11 @@ class NightChainTest(TestCase):
         self.assertEqual([settings.CELERY_BEAT_SCHEDULE[n]['task'] for n in self.PATH[1:]],
                          [task for task, _options in self.sent])
         self.assertEqual('done', self.chain.standing('nightly-tests'))
+        # Its state outlives its night : said of that one, never of the next (2026-12-28).
+        from wama.common.services import nightly_plan
+        night = nightly_plan.night_of(self.now)
+        self.assertEqual(['done', ''], [nightly_plan._chain_standing(morning)
+                                        for morning in (night, night + timedelta(days=1))])
 
     def test_a_backup_started_by_hand_starts_nothing(self):
         for request in ({'id': 'button'}, {'id': 'x', self.chain.ENTRY_HEADER: 'dispatch-scheduled-actions'}):
@@ -790,13 +795,23 @@ class BatchAndExpiryEventsTest(TestCase):
         # les quatre sauvegardes et leur relance à leur durée déclarée (01:30 + 50 + 5 + 60 + 20 + 45).
         Transcript.objects.filter(pk=item.pk).update(
             created_at=datetime(2026, 9, 20, 10, 0, tzinfo=PARIS))
-        with override_settings(WAMA_MAX_RETENTION_DAYS=0):
-            events = cal.expiry_events(self.user, *_week())
+        def seen(*now):
+            with override_settings(WAMA_MAX_RETENTION_DAYS=0), mock.patch(
+                    'django.utils.timezone.now', return_value=datetime(2026, *now, tzinfo=PARIS)):
+                return cal.expiry_events(self.user, *_week())
+        events = seen(9, 29, 12, 0)
         self.assertEqual(len(events), 1, [e.title for e in events])
         purge = events[0]
         self.assertEqual(purge.start.astimezone(PARIS), datetime(2026, 10, 1, 4, 30, tzinfo=PARIS))
         self.assertEqual(purge.nature, cal.NATURE_PREDICTED)
         self.assertIn(item.pk, purge.extra['itemIds'])
+        # Still there once that run is over : it was put off (a backup missing, 2026-12-28), night after
+        # night if need be. While it runs, it may still delete.
+        for now, day in (((10, 1, 4, 31), 1), ((10, 1, 12, 0), 2), ((10, 3, 12, 0), 4)):
+            with self.subTest(now=now):
+                (late,) = seen(*now)
+                self.assertEqual(datetime(2026, 10, day, 4, 30, tzinfo=PARIS), late.start.astimezone(PARIS))
+                self.assertEqual([item.pk], late.extra['itemIds'])
 
     def test_no_retention_means_no_expiry(self):
         from wama.transcriber.models import Transcript

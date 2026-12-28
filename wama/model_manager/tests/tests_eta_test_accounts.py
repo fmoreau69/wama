@@ -23,6 +23,7 @@ from wama.model_manager.services.eta_estimator import record_run
 #: Appelants DISPENSÉS de `user=`, avec leur raison : ils ne traitent pas l'élément d'un compte.
 EXEMPT_CALLERS = {
     'wama/model_manager/services/bench.py': 'banc des modèles lancé par un admin, sans élément',
+    'wama/common/services/beat_chain.py': 'une étape du planning de la nuit, sans compte ni élément',
 }
 
 

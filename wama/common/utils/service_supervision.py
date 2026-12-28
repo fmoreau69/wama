@@ -23,6 +23,7 @@ est relançable ») — sur le même canal, réservés à un administrateur :
   • un WORKER Celery (`WAMA_CELERY_WORKERS`) : `service_launch.<worker>` → la surveillance lui
     demande un arrêt À CHAUD (il finit sa tâche en cours) puis le relance, hors budget et sans
     rapport. `worker_seen.<worker>` : le signe de vie qu'elle pose quand elle le trouve en marche ;
+    `beat_sent` : celui que le planning pose LUI-MÊME à chaque envoi (`note_beat_sent`) ;
   • le SERVEUR WEB (`web`) : `service_launch.web` → rechargement à chaud de gunicorn (`HUP` au
     maître) — ses workers relisent le code, le port reste ouvert ;
   • TOUT WAMA (`wama`) : `wama_restart` → la surveillance lance le script de démarrage DÉTACHÉ
@@ -496,6 +497,28 @@ def needs_password(key: str, action: str) -> bool:
     return key in declared_workers() and action == 'restart' and _worker_busy(key)
 
 
+#: Le planning envoie au moins une tâche par minute (`dispatch-scheduled-actions`) : muet depuis ce délai,
+#: il ne lance plus rien, même si son processus vit (2026-12-28 : arrêté une heure sans que rien ne le
+#: dise). La surveillance le relance au même délai (`wama_services.sh`, `beat_is_silent`).
+BEAT_SILENCE_S = 600
+
+
+def note_beat_sent() -> None:
+    """Le planning vient d'envoyer une tâche (`wama/celery.py`, dans le seul processus de `beat`)."""
+    try:
+        (_logs() / 'beat_sent').touch()
+    except OSError:
+        pass
+
+
+def beat_is_silent() -> bool:
+    """Le planning n'envoie plus rien. Sans son signe (jamais posé), on ne conclut rien."""
+    try:
+        return time.time() - (_logs() / 'beat_sent').stat().st_mtime > BEAT_SILENCE_S
+    except OSError:
+        return False
+
+
 def _worker_state(worker: str) -> str:
     # L'ordre déposé, puis l'arrêt à chaud que la surveillance a engagé (`service_stopped`).
     if _flag('launch', worker).exists() or _flag('stopped', worker).exists():
@@ -503,6 +526,8 @@ def _worker_state(worker: str) -> str:
     try:
         seen = time.time() - (_logs() / f'worker_seen.{worker}').stat().st_mtime
     except OSError:
+        return 'down'
+    if worker == 'beat' and beat_is_silent():
         return 'down'
     return 'ok' if seen <= WATCHDOG_SILENCE_S else 'down'
 

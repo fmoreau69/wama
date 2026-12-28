@@ -150,6 +150,24 @@ def _wama_warn_undispatched(sender=None, **_kwargs):
 
 
 # ---------------------------------------------------------------------------
+# Le planning dit qu'il LANCE, pas seulement qu'il vit (2026-12-28)
+# ---------------------------------------------------------------------------
+# `beat_init` n'est émis que dans le processus de `beat` : lui seul pose ce signe, à chaque envoi.
+from celery.signals import after_task_publish, beat_init  # noqa: E402
+
+
+@beat_init.connect
+def _wama_beat_says_it_sends(sender=None, **_kwargs):
+    from wama.common.utils.service_supervision import note_beat_sent
+
+    def sent(**_kw):
+        note_beat_sent()
+    sent()
+    # APRÈS la publication : avant, un broker tombé laisserait croire que la tâche est partie.
+    after_task_publish.connect(sent, weak=False, dispatch_uid='wama_beat_sent')
+
+
+# ---------------------------------------------------------------------------
 # La fin d'une étape de la nuit lance la suivante (2026-12-28)
 # ---------------------------------------------------------------------------
 # sauvegardes → purge → tests : `services/beat_chain.py`. Une tâche que le planning n'a pas lancée ne

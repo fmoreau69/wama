@@ -79,10 +79,18 @@ celery_worker_node() {
     esac
 }
 
+# Le planning n'a rien envoyé depuis 10 min, lui qui envoie chaque minute : son processus vit, il ne
+# lance plus rien (2026-12-28). Même délai que `service_supervision.BEAT_SILENCE_S`. Sans son signe
+# (il vient de démarrer), on ne conclut rien.
+beat_is_silent() {
+    [ -n "$(find "$LOG_DIR/beat_sent" -mmin +10 2>/dev/null)" ]
+}
+
 celery_worker_alive() {
     local pattern
     pattern=$(celery_worker_pattern "$1") || return 1   # un motif VIDE ferait tout matcher
-    pgrep -f "$pattern" > /dev/null
+    pgrep -f "$pattern" > /dev/null || return 1
+    if [ "$1" = beat ] && beat_is_silent; then return 1; fi
 }
 
 start_celery_worker() {
@@ -124,7 +132,12 @@ start_celery_worker() {
             celery -A wama worker --pool=solo --queues=nightly --hostname=nightly@%h \
                 --prefetch-multiplier=1 --statedb="$LOG_DIR/celery-nightly.state" \
                 --loglevel=INFO --detach --logfile "$LOG_DIR/celery-nightly.log" ;;
+        # Muet, il vit encore : deux plannings lanceraient tout en double. Son signe repart avec lui.
         beat)
+            # `|| true` : rien à tuer est le cas NORMAL, et les scripts de démarrage sont en `set -e`.
+            if pkill -f "$(celery_worker_pattern beat)" 2>/dev/null; then sleep 2; fi
+            pkill -9 -f "$(celery_worker_pattern beat)" 2>/dev/null || true
+            rm -f "$LOG_DIR/beat_sent"
             celery -A wama beat --loglevel=INFO --detach --logfile "$LOG_DIR/celery-beat.log" ;;
         *)
             echo "worker Celery inconnu : $1" >&2
