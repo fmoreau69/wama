@@ -26,7 +26,10 @@ texte, union de détections pour l'Anonymizer) ». Ce module porte la part COMMU
        qui l'a ; sans majorité, celui de la moins isolée qui a parlé (le pivot, s'il a parlé).
    À deux versions, rien ne départage : le résultat est toujours celui du pivot.
    Le découpage du pivot fait les PASSAGES ; ce qu'il n'a pas entendu et que d'autres ont entendu en
-   fait d'autres. Statuts (`WAMA_QUALITE §10.12.1` point 7, les couleurs de la forme visée) :
+   fait d'autres. Un passage plus long que `LONG_PASSAGE` se RECOUPE là où une version mieux découpée
+   change de segment (`_recut`) : un moteur qui écrit par fenêtres de 30 s, pivot, rendait une réunion de
+   20 min en 41 blocs, illisibles à corriger. Prendre pour pivot la version la mieux découpée coûtait en
+   qualité (WER 0,3215 → 0,329) ; recouper ne change aucun mot du vote. Statuts (`WAMA_QUALITE §10.12.1` point 7, les couleurs de la forme visée) :
      • `agree` (vert) — toutes les versions disent les MÊMES MOTS (un verbatim ne tait aucun mot qui
        diffère : la tolérance de 15 % du vote par segment cachait un mot sur sept) ;
      • `resolved` (orange) — des désaccords, tous tranchés par une MAJORITÉ stricte ;
@@ -82,6 +85,11 @@ STATUSES = (AGREE, RESOLVED, CONFLICT, UNTRANSCRIBED)
 #: 1 → 0,369 / 0,277, 0,7 → 0,359 / 0,269, 0,5 → 0,363 / 0,264, 0,2 → 0,374 / 0,267. À 0,5 et moins, deux
 #: silences sur trois ne suffisent plus et trois versions y perdent (0,287 → 0,319).
 SILENCE_WEIGHT = 0.7
+
+#: Au-delà de tant de secondes, un passage se recoupe ; aucune part n'en ouvre une autre avant tant de
+#: secondes. MESURÉ le 2026-12-28 (18 enregistrements) : Whisper et Canary découpent leurs mélanges en
+#: segments de 4 à 7 s (médiane), rarement plus de 15 ; Qwen3-ASR écrit toujours par fenêtres de 30 s.
+LONG_PASSAGE, SHORT_PART = 15.0, 5.0
 
 #: Les NIVEAUX d'accord, du plus bénin au plus grave — les noms de `divergence.SEUILS`, un seul
 #: vocabulaire pour la bande d'accord d'un lot et la piste d'accord d'une meilleure version.
@@ -300,7 +308,39 @@ def _passages(versions: dict, order: list) -> list:
         if template is None:                        # le pivot n'a rien dit du tout
             template = next(slot[name].segment for name in order if name in slot)
         out.setdefault(id(template), (template, []))[1].append(slot)
-    return sorted(out.values(), key=lambda pair: _span(pair[0]))
+    recut = [part for template, own in out.values() for part in _recut(template, own, order)]
+    return sorted(recut, key=lambda pair: _span(pair[0]))
+
+
+def _recut(template: dict, slots: list, order: list) -> list:
+    """Un passage trop long, recoupé là où la moins isolée des versions mieux découpées change de segment :
+    `[(gabarit, [places])]`, les mêmes places dans le même ordre. Chaque part garde les champs du gabarit
+    (orateur…), sauf ceux de son texte. Sans version mieux découpée, le passage reste entier."""
+    start, end = _span(template)
+    if end - start <= LONG_PASSAGE:
+        return [(template, slots)]
+
+    def finer(name) -> bool:
+        spans = {id(slot[name].segment): _span(slot[name].segment) for slot in slots if name in slot}
+        return len(spans) > 1 and statistics.median(b - a for a, b in spans.values()) <= LONG_PASSAGE
+
+    guide = next((name for name in order if finer(name)), None)
+    if guide is None:
+        return [(template, slots)]
+    parts, current = [(start, [])], None
+    for slot in slots:
+        if guide in slot and slot[guide].segment is not current:
+            current = slot[guide].segment
+            at = _span(current)[0]
+            if parts[-1][1] and parts[-1][0] + SHORT_PART <= at < end:
+                parts.append((at, []))
+        parts[-1][1].append(slot)
+    if len(parts) == 1:
+        return [(template, slots)]
+    fields = {key: value for key, value in template.items() if key not in TEXT_FIELDS}
+    ends = [at for at, _own in parts[1:]] + [end]
+    return [({**fields, 'text': '', 'start_time': at, 'end_time': until}, own)
+            for (at, own), until in zip(parts, ends)]
 
 
 def _matched(chosen: list, other: list) -> set:

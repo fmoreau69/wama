@@ -121,6 +121,14 @@ class NoDeclarationNamesAModelTest(SimpleTestCase):
         self.assertEqual('chandra-ocr-2-GGUF',
                          app_about.short_name('hf.co/SandLogicTechnologies/chandra-ocr-2-GGUF:Q6_K'))
 
+    def test_a_catalogue_key_is_named_by_its_model_never_by_its_source(self):
+        from wama.common.utils.derived_cards import role_label, variation_role
+        for key, shown in (('transcriber:whisper', 'whisper'), ('ollama:qwen3.5:4b', 'qwen3.5'),
+                           ('huggingface:aihpi/FrWhisper', 'FrWhisper'), ('qwen3.5:4b', 'qwen3.5')):
+            with self.subTest(key=key):
+                self.assertEqual(shown, app_about.short_name(key))
+                self.assertEqual(f'{shown} · mode=fast', role_label(variation_role(key, [('mode', 'fast')])))
+
 
 #: A reference to the CONSTRUCTION of WAMA : a doc section, a doc, a code name, a glue hole.
 CONSTRUCTION_REFERENCE = re.compile(r'§\s*\d|\bROADMAP\b|\bROUTE\b|`[^`]+`|\bWAMA_[A-Z]{3,}|TROU DE GLU')

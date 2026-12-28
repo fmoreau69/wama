@@ -3376,7 +3376,20 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     mais le GUIDAGE y vaut autant qu'à trois, pour moins de propositions (`TRANSCRIBER_CORRECTION §8.5`,
 >     qui porte aussi le défaut de « Tout accepter »). Limite : 5 655 des
 >     7 789 erreurs restantes sont des mots absents de la version retenue (« euh », « ouais »…).
->     ⏳ Jamais joué de bout en bout en service au 28/12 (aucune card à plusieurs modèles en base).
+>     ✅ **Joué de bout en bout en service le 2026-12-28** (75 s, Whisper + Qwen3-ASR + Canary : trois
+>     variations, puis la meilleure version et ses propositions). Le texte voté est le bon (« Caroline »
+>     contre « Carignan », « remis à jour » contre « remis un jour »), et l'essai a montré deux défauts que
+>     les mesures hors service ne voyaient pas, corrigés le jour même :
+>     - *un seul segment pour tout l'enregistrement* : Qwen3-ASR écrit par fenêtres de 30 s et, pivot,
+>       donnait son découpage à la meilleure version (7 des 18 audios ; réunion 007a en 41 blocs). Un
+>       passage de plus de 15 s se recoupe là où une version mieux découpée change de segment
+>       (`versions._recut`) : 41 → 223 passages, 5,5 s en médiane, MÊMES MOTS sur les 18 audios, WER
+>       inchangé. Prendre pour pivot la version la mieux découpée coûtait (0,3215 → 0,329) ;
+>     - *les versions s'appelaient toutes « transcriber »* : `app_about.short_name` rendait la SOURCE d'une
+>       clé de catalogue, dans l'étiquette des variations, les propositions et le plan du lot.
+>     Limites relevées : une part recoupée garde l'orateur du segment de 30 s, même si un autre parle ; un
+>     passage reste long quand aucune version n'y change de segment (39 s sur le témoin) ; la ponctuation
+>     de deux versions peut se heurter (« de l'est. de l'État. »).
 >     ⚠ D'anciennes cards de `008a_EARH`, réunion ÉCARTÉE (§ ci-dessus), portent encore des mesures.
 >   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
 >     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` *(remplacée le jour

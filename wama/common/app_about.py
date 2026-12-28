@@ -842,9 +842,12 @@ def origin(app_id: str) -> dict:
 def short_name(name: str) -> str:
     """Le nom COURT d'un modèle pour une pastille : avant le tiret qui ouvre sa description
     (« Qwen Image 2 (20B) — #1 open source… »), dernier segment d'une clé de dépôt, sans son
-    étiquette de quantification (`hf.co/org/Model-GGUF:Q6_K` → `Model-GGUF`). La fiche entière
-    reste dans « Modèles et publications »."""
-    name = (name or '').split(' — ')[0].strip()
+    étiquette de quantification (`hf.co/org/Model-GGUF:Q6_K` → `Model-GGUF`). Une CLÉ de catalogue
+    se lit sans sa source (`transcriber:whisper` → `whisper`, `ollama:qwen3.5:4b` → `qwen3.5`) :
+    jusqu'au 2026-12-28 elle rendait la source, et chaque variation s'appelait « transcriber ». La
+    fiche entière reste dans « Modèles et publications »."""
+    from wama.common.utils.model_keys import model_id
+    name = model_id((name or '').split(' — ')[0])
     if '/' in name:
         name = name.rsplit('/', 1)[-1]
     return name.split(':', 1)[0] or name

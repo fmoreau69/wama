@@ -1,5 +1,7 @@
 """The fusion of VERSIONS (`versions.py`, 2026-12-21; the vote word by word, 2026-12-28) — synthetic
 truths, one test per rule of its header: what is set aside, the word vote, the four statuses."""
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from .versions import (AGREE, AGREEMENT, ATTENTION, CONFLICT, DIVERGENCE, LEVELS, RESOLVED,
@@ -188,6 +190,22 @@ class VoteTimedTextTest(SimpleTestCase):
                                'b': [_seg(0, 1, 'il est sorti', words=words)]}, ['a', 'b'])
         self.assertEqual([('Il', 0.0), ('est', 0.2), ('sorti.', 0.4)],
                          [(w['word'], w['start']) for w in out['segments'][0]['words']])
+
+    def test_a_long_passage_is_cut_where_a_finer_version_changes_segment_and_no_word_moves(self):
+        from wama_data.functions.fusion import versions as module
+        long = [_seg(0, 30, 'un deux trois quatre cinq six sept huit', speaker_id='S1')]
+        fine = [_seg(0, 6, 'un deux'), _seg(6, 8, 'trois'), _seg(8, 20, 'quatre sinq'), _seg(20, 30, 'six sept huit')]
+        cut = vote_timed_text({'long': long, 'fine': fine, 'third': long}, ['long', 'fine', 'third'])
+        # « quatre » opens at 8 s, two seconds after the part before it : too short a part, it stays with it.
+        self.assertEqual([(0.0, 6.0, 'un deux'), (6.0, 20.0, 'trois quatre cinq'), (20.0, 30.0, 'six sept huit')],
+                         [(s['start_time'], s['end_time'], s['text']) for s in cut['segments']])
+        self.assertEqual(['S1'] * 3, [s['speaker_id'] for s in cut['segments']])
+        self.assertEqual(['agree', 'resolved', 'agree'], [p['status'] for p in cut['passages']])
+        with mock.patch.object(module, 'LONG_PASSAGE', 60.0):
+            whole = vote_timed_text({'long': long, 'fine': fine, 'third': long}, ['long', 'fine', 'third'])
+        self.assertEqual((1, cut['text']), (len(whole['segments']), whole['text']))
+        alone = vote_timed_text({'long': long, 'third': long}, ['long', 'third'])
+        self.assertEqual(1, len(alone['segments']), 'no finer version : the passage stays whole')
 
     def test_nothing_to_fuse_gives_an_empty_version(self):
         out = vote_timed_text({})
