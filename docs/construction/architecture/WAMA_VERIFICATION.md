@@ -2758,5 +2758,9 @@ déjà fait se recopie sans être refait (`backup_db --dump`). Une copie distant
 journal, compte désormais comme incomplète. Ce qui manque encore est notifié aux administrateurs (`backup_incomplete`).
 Gardes : `NightChainTest`, `tests_mirror_sync.DatabaseCopyTest`.
 Les 11 copies en échec du 28/12 : les noms que garde le journal sont des témoins de tests, effacés pendant la copie.
-⚠ La purge part quand même si une sauvegarde manque encore APRÈS ses relances : ⏳ `decision:purge-apres-sauvegarde-en-echec`.
+✅ **Et s'il en manque encore APRÈS ses relances, la purge est reportée à la nuit suivante** (2026-12-28, Fabien : *« Oui, reporte
+la purge à la nuit suivante dans ce cas »*). L'étape de purge lit elle-même ce qui la précède (`beat_chain.incomplete_before(…,
+running=True)` : une sauvegarde encore en cours, laissée derrière par son plafond, compte aussi) : les préavis partent, rien n'est
+supprimé ni cédé — éléments expirés, dossiers temporaires, fichiers libérés —, et les tests suivent sans retard. Elle ne retient que
+la purge du planning (`is_planned_run`), pas celle qu'on lance à la main. Garde : `NightChainTest`, six contre-épreuves.
 ⏳ À lire après la première nuit : les heures réelles des étapes (journal, `[chain]`).

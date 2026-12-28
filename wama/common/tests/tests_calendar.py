@@ -418,6 +418,38 @@ class NightChainTest(TestCase):
         self.assertIn(kind, STYLE_BY_KIND)
         self.assertEqual('common.purge_expired_media', self.sent[-1][0])
 
+    def test_the_purge_deletes_nothing_while_a_backup_is_missing(self):
+        """Fabien, 2026-12-28 : « Oui, reporte la purge à la nuit suivante dans ce cas » — whatever it deletes ;
+        the notices still go, and so do the tests of the night. Asked by hand, it is not held."""
+        from celery import current_app
+        from celery.app.trace import build_tracer
+        with mock.patch('wama.common.utils.notifications.notify_admins'), \
+                mock.patch('wama.common.utils.network_retry.failed_retries', return_value=0):
+            self._backups({'backup-media-daily': ['NAS down']})
+        retention, released = 'wama.common.services.retention.', 'wama.common.services.released_files.'
+        purge = current_app.tasks['common.purge_expired_media']
+        # Traced as in a worker: `apply` does not put the headers where a message carries them.
+        run = build_tracer(purge.name, purge, app=current_app, eager=True)
+        message = self._message('purge-expired-media')
+        media, late = 'backup-media-daily', {'missing': '', 'ended': None}
+        for case, state, planned, held in (
+                ('still missing', {}, True, True), ('by hand', {}, False, False),
+                ('still running past its ceiling', late, True, True),
+                ('all saved', {'missing': '', 'ended': 'z'}, True, False)):
+            self.chain._note(media, **state)
+            request = {**(message if planned else {'id': 'hand'}), 'args': (), 'kwargs': {}, 'task': purge.name}
+            with self.subTest(case), \
+                    mock.patch(retention + 'purge_expired_media', side_effect=lambda dry_run: {}) as cards, \
+                    mock.patch(retention + 'purge_expired_temp') as temp, \
+                    mock.patch(released + 'purge_expired_released', return_value={'deleted': 1}) as files, \
+                    mock.patch(retention + 'upcoming_expirations', return_value={}) as notices:
+                result = run(request['id'], (), {}, request).retval
+                self.assertEqual((held, held, not held), (cards.call_args.kwargs['dry_run'],
+                                                          temp.call_args.kwargs['dry_run'], files.called))
+                self.assertTrue(notices.called)
+                self.assertEqual(held, bool(self.chain.shortfall('SUCCESS', result)))
+        self.assertIn('common.start_planned_tests', [task for task, _options in self.sent])
+
     def test_the_planned_duration_shrinks_and_grows_by_steps(self):
         """Fabien: « la plage se réduit d'elle-même progressivement si elle est trop longue et réaugmente
         progressivement si elle devient trop courte avec toujours une marge »."""

@@ -62,15 +62,19 @@ def backup_config_task(keep: int = 10):
     return {**result, 'success': not result['errors']}
 
 
+#: L'étape qui refait les sauvegardes incomplètes ; ce qui la précède est ce que la purge attend.
+BACKUPS_RETRY_ENTRY = 'retry-backups-daily'
+
+
 @shared_task(name='common.retry_backups')
 def retry_backups_task():
     """Refait les sauvegardes de la nuit qui n'ont pas abouti, avant la purge (entrée beat
     `retry-backups-daily`, `beat_chain.redo_incomplete`). Ce qui manque encore après les relances se dit
-    aux administrateurs ; la purge part quand même."""
+    aux administrateurs, et la purge de cette nuit n'efface rien (`purge_expired_media_task`)."""
     from wama.common.services.beat_chain import redo_incomplete
     from wama.common.services.calendar import BEAT_WINDOWS
 
-    result = redo_incomplete('retry-backups-daily')
+    result = redo_incomplete(BACKUPS_RETRY_ENTRY)
     if result['redone']:
         logger.info("[retry_backups] rattrapées : %s", ', '.join(result['redone']))
     if result['missing']:
@@ -80,8 +84,9 @@ def retry_backups_task():
         notify_admins('backup_incomplete',
                       f"{len(lines)} sauvegarde(s) incomplète(s) cette nuit",
                       f"Après {result['rounds']} relance(s), il manque encore :\n" + '\n'.join(lines)
-                      + "\n\nLe reste de la nuit a continué, purge comprise. Relancer la sauvegarde depuis "
-                        "le gestionnaire de modèles une fois la cause levée.")
+                      + "\n\nLa purge des médias expirés est reportée à la nuit suivante ; les tests continuent. "
+                        "La sauvegarde repart d'elle-même cette nuit-là, ou depuis le gestionnaire de "
+                        "modèles une fois la cause levée.")
     return result
 
 
@@ -554,14 +559,24 @@ def index_media_task(self, addresses=None):
     return summary
 
 
-@shared_task(name='common.purge_expired_media')
-def purge_expired_media_task(dry_run=False):
+@shared_task(bind=True, name='common.purge_expired_media')
+def purge_expired_media_task(self, dry_run=False):
     """
     Purge des médias expirés selon la rétention par utilisateur. Planifiée par Celery beat (quotidien).
     Avant la purge, envoie un pré-avis aux utilisateurs dont des médias expirent sous peu.
+
+    REPORTÉE à la nuit suivante quand une sauvegarde de la nuit manque encore après ses relances
+    (2026-12-28, décision de Fabien) : elle effacerait ce qui n'est archivé nulle part. Les préavis
+    partent, rien n'est supprimé ni cédé, et la suite de la nuit continue.
     """
+    from wama.common.services.beat_chain import incomplete_before, is_planned_run
     from wama.common.services.retention import purge_expired_media, upcoming_expirations
     from django.conf import settings
+
+    unsaved = (incomplete_before(BACKUPS_RETRY_ENTRY, running=True)
+               if is_planned_run(self.request) else {})
+    if unsaved:
+        logger.warning("[retention] purge reportée à la nuit suivante, sauvegardes incomplètes : %s", unsaved)
 
     # LIMITES IMPOSÉES (2026-12-02) : les règles posées par un administrateur avancent leur préavis
     # AVANT toute purge — aucune ne supprime rien qu'elle n'ait annoncé. Si ce passage échoue, la
@@ -582,7 +597,9 @@ def purge_expired_media_task(dry_run=False):
     except Exception as e:  # pragma: no cover
         logger.debug("retention notice a échoué : %s", e)
 
-    res = purge_expired_media(dry_run=dry_run)
+    res = purge_expired_media(dry_run=dry_run or bool(unsaved))
+    if unsaved:
+        res.update(success=False, errors=[f"reportée, {step} : {lack}" for step, lack in unsaved.items()])
     logger.info("[retention] %s", res)
     # DOSSIER TEMPORAIRE (2026-10-02, D9) : le second réglage du profil, même plafond admin. Défaut
     # illimité ; un fichier qu'une card ou un asset désigne n'est jamais supprimé. Pré-avis d'abord.
@@ -591,7 +608,7 @@ def purge_expired_media_task(dry_run=False):
         notice_days = int(getattr(settings, 'WAMA_RETENTION_NOTICE_DAYS', 3) or 0)
         if notice_days > 0 and not dry_run:
             _send_temp_notices(upcoming_temp_expirations(notice_days), notice_days, rag_told)
-        res['temp'] = purge_expired_temp(dry_run=dry_run)
+        res['temp'] = purge_expired_temp(dry_run=dry_run or bool(unsaved))
     except Exception as e:  # pragma: no cover
         logger.warning("purge du dossier temporaire a échoué : %s", e)
     # COPIES DE LECTURE orphelines (2026-10-06) : l'original parti par n'importe quel geste, sa
@@ -609,7 +626,7 @@ def purge_expired_media_task(dry_run=False):
         try:
             from wama.common.services.released_files import (notify_long_unused,
                                                              purge_expired_released)
-            res['unused_files_deleted'] = purge_expired_released()['deleted']
+            res['unused_files_deleted'] = 0 if unsaved else purge_expired_released()['deleted']
             res['unused_files_notified'] = notify_long_unused()
         except Exception as e:  # pragma: no cover
             logger.warning("traitement des fichiers inutilisés a échoué : %s", e)

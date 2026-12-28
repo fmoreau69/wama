@@ -27,6 +27,7 @@ CE QUI N'A PAS ABOUTI SE REFAIT AVANT LA PURGE (même jour, Fabien : *« relance
 sauvegardes manquantes en cas d'échec avant la purge »*). Une étape dit ce qui lui manque (`shortfall`) ;
 celle déclarée entre les sauvegardes et la purge (`retry-backups-daily`) refait les incomplètes par la
 règle commune des relances (`network_retry.retry_rounds`), réglage « nombre de relances » compris.
+S'il en manque encore, la purge de cette nuit n'efface rien (Fabien, même jour) ; les tests partent.
 
 Ce module est importé par `settings` : aucun import de Django ni de WAMA en tête.
 """
@@ -250,9 +251,15 @@ def _is_dead(state) -> bool:
     return is_task_on_dead_process(state['task'], task_owner(state['task']), state.get('process') or '')
 
 
-def incomplete_before(name) -> dict:
+def is_planned_run(request) -> bool:
+    """La tâche a-t-elle été lancée par le planning — et non par un bouton, une commande, un test ?"""
+    return _step_of(request)[0] is not None
+
+
+def incomplete_before(name, running=False) -> dict:
     """`{étape: ce qui lui manque}` pour les étapes de CE passage qui précèdent `name`. Une étape encore
-    en cours, laissée derrière par son plafond, n'y est pas : elle travaille toujours."""
+    en cours, laissée derrière par son plafond, n'y est qu'avec `running` : elle ne se refait pas, mais
+    ce qu'elle devait faire ne l'est pas non plus."""
     from django.core.cache import cache
     run = (cache.get(_state_key(name)) or {}).get('run')
     found = {}
@@ -260,7 +267,8 @@ def incomplete_before(name) -> dict:
         state = cache.get(_state_key(step)) or {}
         if not run or state.get('run') != run:
             continue
-        lack = state.get('missing') if state.get('ended') else _is_dead(state) and 'interrompue'
+        lack = (state.get('missing') if state.get('ended') else 'interrompue' if _is_dead(state)
+                else 'encore en cours' if running else '')
         if lack:
             found[step] = lack
     return found
