@@ -29,11 +29,12 @@ from wama.media_library.models import (ALLOWED_EXTENSIONS, ASSET_TYPE_CATEGORY, 
 #: page, une page source du converter — `MEDIA_STORAGE_TIERING §9.8`). Recalée à la mesure.
 #: ⚠ `svg`, `tif`/`tiff` en `image` et `ogv` en `video` le 2026-12-15 (Fabien : « ce sont des
 #: formats médias acceptés » — l'import depuis Wikimedia les refusait). Recalée à la mesure.
+#: ⚠ `material` le 2026-12-28 (accord de Fabien, `ROADMAP §17ter.1`) : une matière 3D, qui se CHOISIT.
 ASSET_TYPES_AVANT = [
     ('voice', 'Voix'), ('speech', 'Parole enregistrée'), ('audio_music', 'Musique'),
     ('audio_sfx', 'Bruitage'),
     ('image', 'Image'), ('video', 'Vidéo'), ('document', 'Document'),
-    ('avatar', 'Avatar'), ('object3d', 'Objet 3D'), ('score', 'Partition'),
+    ('avatar', 'Avatar'), ('object3d', 'Objet 3D'), ('material', 'Matière 3D'), ('score', 'Partition'),
 ]
 ALLOWED_AVANT = {  # empreinte FIGÉE de l'ancien littéral — c'est la recopie qui est le test
     # ⚠ Les trois natures AUDIO ont quitté l'empreinte le 2026-09-19 (décision Fabien : « pourquoi
@@ -48,12 +49,13 @@ ALLOWED_AVANT = {  # empreinte FIGÉE de l'ancien littéral — c'est la recopie
     'document':    ['pdf', 'txt', 'docx', 'md', 'csv', 'srt', 'vtt', 'html', 'htm'],  # wama:redondance-ok — empreinte figée (test)
     'avatar':      ['jpg', 'jpeg', 'png', 'webp'],  # wama:redondance-ok — empreinte figée (test)
     'object3d':    ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', 'usdz'],  # wama:redondance-ok — empreinte figée (test)
+    'material':    ['glb'],
     'score':       ['abc', 'mid', 'midi', 'musicxml', 'mxl'],  # wama:redondance-ok — empreinte figée (test)
 }
 CATEGORIE_AVANT = {
     'voice': 'audio', 'speech': 'audio', 'audio_music': 'audio', 'audio_sfx': 'audio',
     'image': 'image', 'avatar': 'image', 'video': 'video',
-    'document': 'document', 'object3d': '3d', 'score': 'score',
+    'document': 'document', 'object3d': '3d', 'material': '3d', 'score': 'score',
 }
 
 
@@ -77,6 +79,23 @@ class LaDeclarationReproduitLesTablesDAvantTest(TestCase):
     def test_TYPE_GROUPS_suit_et_connait_le_3d(self):
         self.assertEqual(TYPE_GROUPS['audio'], ['voice', 'speech', 'audio_music', 'audio_sfx'])
         self.assertEqual(TYPE_GROUPS['3d'], ['object3d'])
+
+    def test_a_nature_one_chooses_is_never_offered_by_what_its_file_looks_like(self):
+        """2026-12-28 — the file of a material IS a `.glb`, an object's : proposed from the extension, every
+        3D output would ask « object or material ? », and an app asking for an object would list materials.
+        Read on every such nature, none named."""
+        from wama.common.utils.intake import _asset_types_for
+        from wama.media_library.services import candidate_asset_types
+        chosen = {k: n for k, n in natures.ASSET_NATURES.items() if n.chosen_only}
+        self.assertTrue(chosen, 'nothing to read : a blind guard')
+        for key, nature in chosen.items():
+            for ext in nature.extensions:
+                with self.subTest(nature=key, ext=ext):
+                    self.assertNotIn(key, candidate_asset_types(f'x.{ext}'))
+                    self.assertNotIn(key, _asset_types_for(Path(f'x.{ext}'), nature.category))
+                    self.assertNotEqual(key, natures.resolve_asset_type(nature.category, f'x.{ext}'))
+            self.assertNotIn(key, TYPE_GROUPS[nature.category])
+            self.assertEqual(key, natures.resolve_asset_type(key, 'x.glb'), 'named, it is taken')
 
     def test_chaque_nature_se_rattache_a_une_categorie_du_vocabulaire_commun(self):
         for k, n in natures.ASSET_NATURES.items():
@@ -410,6 +429,10 @@ class TheCardRendersWhatTheNatureStatesTest(SimpleTestCase):
                 self.assertTrue(a['value'].strip(), f'{asset_type} : un attribut sans valeur')
             seen += 1
         self.assertGreaterEqual(seen, 3, 'moins de 3 natures à attributs : garde à blanc ?')
+
+    def test_a_list_reads_as_the_labels_of_its_values(self):
+        rendered = self._render({'asset_type': 'material', 'attributes': {'maps': ['color', 'normal']}})
+        self.assertEqual([('Cartes', 'couleur, normales')], [(a['label'], a['value']) for a in rendered])
 
     def test_an_asset_without_attributes_renders_nothing(self):
         self.assertEqual([], self._render({'asset_type': 'voice', 'attributes': {}}))

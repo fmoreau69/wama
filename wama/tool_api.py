@@ -434,8 +434,9 @@ def list_media_assets(user, asset_type: str = '', q: str = '', origin: str = '',
     unique within its origin — a system asset and one of the user's may share a number.
 
     Args:
-        asset_type: one nature: 'voice' | 'audio_music' | 'audio_sfx' | 'image' | 'video' |
-                    'document' | 'avatar' | 'object3d' (empty = all)
+        asset_type: one nature: 'voice' | 'speech' | 'audio_music' | 'audio_sfx' | 'image' | 'video' |
+                    'document' | 'avatar' | 'object3d' | 'material' (what dresses a 3D object) | 'score'
+                    (empty = all)
         q:          words searched in the name, the tags and the description
         origin:     'mine', 'shared' or 'system' to read one origin alone (empty = all three)
         page:       page of results (48 per page); `has_more` says whether another one follows
@@ -1837,7 +1838,9 @@ def add_to_media_library(user, file_path: str, asset_type: str,
     Register one of the user's files as a media-library asset with an EXPLICIT role.
 
     The role (`asset_type`) is always provided, never guessed — ask the user if unsure.
-    Valid roles: voice, audio_music, audio_sfx, image, video, document, avatar, object3d.
+    Valid roles: voice, speech, audio_music, audio_sfx, image, video, document, avatar, object3d, material,
+    score. A material (what dresses a 3D object) is a .zip of images named by map (color, normal, roughness…),
+    kept as one .glb.
 
     A file of the user's WAMA space is MOVED into the library (the items that used it follow); a
     file of a connected folder (`mounts/<id>/…`, or the input an item reads there) is COPIED and

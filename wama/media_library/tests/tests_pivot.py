@@ -53,6 +53,118 @@ class PivotDeclarationTest(TestCase):
                          list(ASSET_NATURES['audio_music'].extensions))
 
 
+def _map(color, size=(16, 8), mode='RGB'):
+    from io import BytesIO
+
+    from PIL import Image
+    out = BytesIO()
+    Image.new(mode, size, color).save(out, 'PNG')
+    return out.getvalue()
+
+
+def _archive(files) -> bytes:
+    from io import BytesIO
+    from zipfile import ZipFile
+    out = BytesIO()
+    with ZipFile(out, 'w') as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return out.getvalue()
+
+
+class AMaterialIsStoredAsOneFileTest(TestCase):
+    """2026-12-28 — a material is published as an archive of images named by convention; the library keeps ONE
+    `.glb` that states it (`common/utils/material3d`)."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user('material_user', password='x')
+
+    def _add(self, files=None, name='Bois.zip', data=None, **said):
+        from wama.media_library.services import add_file_to_library
+        return add_file_to_library(self.user, 'material', uploaded=SimpleUploadedFile(
+            name, data if data is not None else _archive(files)), **said)
+
+    def _document(self, path):
+        """(the glTF document, its images decoded) — read by hand: the format, not our writer."""
+        import json
+        import struct
+        from io import BytesIO
+
+        from PIL import Image
+        raw = Path(path).read_bytes()
+        magic, version, length = struct.unpack('<4sII', raw[:12])
+        self.assertEqual((b'glTF', 2, len(raw)), (magic, version, length))
+        size = struct.unpack('<I', raw[12:16])[0]
+        document, blob = json.loads(raw[20:20 + size]), raw[28 + size:]
+        images = {}
+        for image in document['images']:
+            view = document['bufferViews'][image['bufferView']]
+            images[image['name']] = Image.open(BytesIO(blob[view['byteOffset']:][:view['byteLength']]))
+        return document, images
+
+    def test_the_maps_of_two_publishers_give_the_same_material(self):
+        ambient = self._add({'Wood049_1K-PNG_Color.png': _map((200, 100, 50)),
+                             'Wood049_1K-PNG_NormalGL.png': _map((128, 200, 255)),
+                             'Wood049_1K-PNG_NormalDX.png': _map((128, 55, 255)),
+                             'Wood049_1K-PNG_Roughness.png': _map(90, mode='L'),
+                             'Wood049_1K-PNG_AmbientOcclusion.png': _map(240, mode='L'),
+                             'Wood049_1K-PNG_Displacement.png': _map(30, mode='L'),
+                             'Wood049.png': _map((1, 2, 3)), 'readme.txt': b'x'}, attributes={'tile_size': '2,5'})
+        haven = self._add({'textures/brick_wall_diff_1k.png': _map((200, 100, 50)),
+                           'textures/brick_wall_nor_dx_1k.png': _map((128, 55, 255)),
+                           'textures/brick_wall_arm_1k.png': _map((240, 90, 7))}, name='Brique.zip')
+        self.assertTrue(ambient.file.name.endswith('.glb'), ambient.file.name)
+        self.assertEqual({'maps': ['color', 'normal', 'roughness', 'occlusion', 'height'],
+                          'definition': '16 × 8', 'tile_size': 2.5}, ambient.attributes)
+        self.assertEqual(['color', 'normal', 'roughness', 'metalness', 'occlusion'], haven.attributes['maps'])
+        for asset, metal in ((ambient, 255), (haven, 7)):
+            document, images = self._document(asset.file.path)
+            with self.subTest(asset=asset.name):
+                self.assertEqual((128, 200, 255), images['normal'].convert('RGB').getpixel((3, 3)),
+                                 'DirectX normals are turned over')
+                self.assertEqual((240, 90, metal),
+                                 images['occlusion-roughness-metalness'].convert('RGB').getpixel((3, 3)))
+                surface = document['materials'][0]['pbrMetallicRoughness']
+                self.assertEqual(1.0 if asset is haven else 0.0, surface['metallicFactor'],
+                                 'a material that says nothing about metal is not metal')
+
+    def test_the_sphere_that_wears_it_opens_in_an_independent_reader(self):
+        import numpy as np
+        import trimesh
+        asset = self._add({'a_color.png': _map((9, 9, 9))})
+        mesh = trimesh.load(asset.file.path, force='mesh')
+        np.testing.assert_allclose([[-0.5] * 3, [0.5] * 3], mesh.bounds, atol=1e-6)
+        self.assertGreater(float((mesh.face_normals * mesh.triangles_center).sum(1).min()), 0,
+                           'its faces look outwards')
+
+    def test_what_is_not_a_material_is_refused_with_its_reason(self):
+        from wama.common.services.ui_smoke_matching import witness_glb
+        from wama.media_library.services import LibraryAddRefused
+        cases = {'not a zip': ({'data': b'nothing'}, 'illisible'),
+                 'no colour': ({'files': {'a_normal.png': _map((1, 1, 1))}}, 'couleur'),
+                 'a colour WAMA cannot read': ({'files': {'a_diff_1k.exr': b'x'}}, 'a_diff_1k.exr'),
+                 'a broken image': ({'files': {'a_color.png': b'x'}}, 'a_color.png'),
+                 'too many files': ({'files': {f'{i}.txt': b'' for i in range(201)}}, '201'),
+                 'an object': ({'name': 'cube.glb', 'data': witness_glb()}, "n'est pas un fichier")}
+        for label, (given, said) in cases.items():
+            with self.subTest(case=label), self.assertRaises(LibraryAddRefused) as refused:
+                self._add(**{'files': None, **given})
+            self.assertIn(said, str(refused.exception), label)
+
+    def test_a_stored_material_is_added_again_as_it_is(self):
+        first = self._add({'a_color.png': _map((9, 9, 9))})
+        again = self._add(name='copie.glb', data=Path(first.file.path).read_bytes())
+        self.assertEqual(first.attributes, again.attributes)
+
+    def test_an_archive_bigger_than_its_bound_is_stopped_while_read(self):
+        from unittest import mock
+
+        from wama.common.utils import material3d
+        from wama.media_library.services import LibraryAddRefused
+        with mock.patch.object(material3d, 'MOST_BYTES', 10), self.assertRaises(LibraryAddRefused):
+            self._add({'a_color.png': _map((9, 9, 9))})
+
+
 @skipUnless(_ffmpeg(), 'ffmpeg absent')
 class RecordedVoiceIsStoredAsWavTest(TestCase):
     def setUp(self):

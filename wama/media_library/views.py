@@ -285,6 +285,8 @@ def _tabs_for(asset_type: str, user_qs, system_qs) -> list:
     from .natures import ASSET_NATURES
     category = asset_type if asset_type in TYPE_GROUPS else ASSET_TYPE_CATEGORY.get(asset_type, 'all')
     members = TYPE_GROUPS.get(category) or list(ASSET_NATURES)
+    if asset_type in ASSET_NATURES and asset_type not in members:       # une nature qu'on choisit (`chosen_only`)
+        members = [*members, asset_type]
     counts = dict(user_qs.filter(asset_type__in=members).values('asset_type')
                   .annotate(n=Count('id')).values_list('asset_type', 'n'))
     if system_qs is not None:

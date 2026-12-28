@@ -117,11 +117,12 @@ def _sniff_manifest(path: Path) -> dict | None:
 def _asset_types_for(path: Path, category: str) -> list:
     """Rôles médiathèque candidats : catégorie compatible ET extension admise par le rôle."""
     from wama.media_library.models import ALLOWED_EXTENSIONS, ASSET_TYPE_CATEGORY
+    from wama.media_library.natures import ASSET_NATURES
 
     ext = path.suffix.lstrip('.').lower()
     return sorted(
         at for at, cat in ASSET_TYPE_CATEGORY.items()
-        if cat == category and ext in (ALLOWED_EXTENSIONS.get(at) or [])
+        if cat == category and ext in (ALLOWED_EXTENSIONS.get(at) or []) and not ASSET_NATURES[at].chosen_only
     )
 
 

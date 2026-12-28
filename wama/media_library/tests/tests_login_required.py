@@ -37,10 +37,11 @@ class NoRouteServesAnAnonymousVisitorTest(TestCase):
             for method in ('get', 'post'):
                 with self.subTest(route=name, method=method):
                     response = getattr(self.client, method)(path)
-                    if method == 'post' and response.status_code == 403:
-                        # Depuis le 2026-10-03 la garde COMMUNE du visiteur (`AppAccessMiddleware`)
-                        # répond avant la vue pour tout geste sans session : refus dit, pas de
-                        # redirection (le geste vient d'un `fetch`). Les deux refusent.
+                    if response.status_code == 403:
+                        # La garde COMMUNE du visiteur (`AppAccessMiddleware`) répond avant la vue : pour
+                        # tout geste sans session (2026-10-03), et pour la LECTURE d'une API depuis
+                        # qu'aucune app ne s'ouvre sans compte (2026-12-27). Refus dit, pas de redirection
+                        # (la demande vient d'un `fetch`) ; une page, elle, mène à la connexion.
                         self.assertTrue(response.json().get('login_required'),
                                         f'{name} : 403 qui ne vient pas de la garde du visiteur')
                         continue

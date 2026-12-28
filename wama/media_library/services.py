@@ -50,8 +50,10 @@ def enrich_asset_from_file(asset) -> None:
         asset.file_size = asset.file_size or asset.file.size
     except Exception:
         pass
+    from .natures import ASSET_NATURES
+    reader = ATTRIBUTE_READERS.get(getattr(ASSET_NATURES.get(asset.asset_type), 'reader', ''))
     try:
-        sonde = probe_media(chemin) or {}
+        sonde = {'attributes': reader(chemin)} if reader else probe_media(chemin) or {}
     except Exception:
         sonde = {}
     lus = sonde.get('attributes') or {}
@@ -65,14 +67,16 @@ def candidate_asset_types(nom_fichier: str) -> list:
     """Rôles d'asset admissibles pour cette extension, dans l'ordre de `ASSET_TYPES`.
 
     Lu depuis `ALLOWED_EXTENSIONS` — la politique d'acceptation de la médiathèque, jamais une
-    seconde table. Rend `[]` si aucune extension ne convient (le geste ne s'offre alors pas).
+    seconde table ; une nature qu'on CHOISIT (`Nature.chosen_only`) ne se propose pas. Rend `[]` si aucune extension ne convient (le geste ne s'offre alors pas).
     """
     from .models import ALLOWED_EXTENSIONS, ASSET_TYPES
+    from .natures import ASSET_NATURES
 
     ext = (nom_fichier or '').rsplit('.', 1)[-1].lower() if '.' in (nom_fichier or '') else ''
     if not ext:
         return []
-    return [t for t, _ in ASSET_TYPES if ext in ALLOWED_EXTENSIONS.get(t, [])]
+    return [t for t, _ in ASSET_TYPES
+            if ext in ALLOWED_EXTENSIONS.get(t, []) and not ASSET_NATURES[t].chosen_only]
 
 
 class LibraryAddRefused(ValueError):
@@ -92,7 +96,25 @@ def _audio_to_wav(src: str, dst: str) -> None:
     transcode_to_wav(src, dst, target_sr=None)     # fréquence d'origine, mono PCM 16 bits
 
 
-PIVOT_CONVERTERS = {'wav': _audio_to_wav}
+def _maps_to_glb(src: str, dst: str) -> None:
+    from wama.common.utils.material3d import MaterialError, pack_material
+    try:
+        pack_material(src, dst)
+    except MaterialError as exc:
+        raise LibraryAddRefused(str(exc)) from exc
+
+
+PIVOT_CONVERTERS = {'wav': _audio_to_wav, 'glb': _maps_to_glb}
+
+
+def _read_material(path) -> dict:
+    from wama.common.utils.material3d import material_facts
+    return material_facts(path)
+
+
+#: Qui lit les attributs d'une nature que la sonde commune ne reconnaît pas (`natures.Nature.reader`). Un fichier
+#: où il ne lit RIEN n'est pas de cette nature : l'ajout le refuse.
+ATTRIBUTE_READERS = {'material': _read_material}
 
 
 def _converted_to_pivot(uploaded, source, filename: str, pivot: str):
@@ -123,6 +145,8 @@ def _converted_to_pivot(uploaded, source, filename: str, pivot: str):
             convert(src, dst)
             with open(dst, 'rb') as fh:
                 data = fh.read()
+        except LibraryAddRefused:                     # le convertisseur dit lui-même ce qui manque
+            raise
         except Exception as exc:
             logger.warning("[media_library] conversion vers %s échouée (%s) : %s", pivot, filename, exc)
             raise LibraryAddRefused(f"Le fichier n'a pas pu être converti en .{pivot} "
@@ -258,6 +282,27 @@ def _checked_add(user, asset_type: str, filename: str, name: str, attributes, li
     return asset_name, ext, stated, provenance
 
 
+def _is_of_its_nature(asset_type: str, uploaded, source) -> bool:
+    """Le fichier donné DANS le format rangé est-il bien de cette nature ? Vrai pour une nature que son extension
+    suffit à dire ; sinon son lecteur le lit (`Nature.reader`) : un `.glb` d'objet n'est pas une matière."""
+    import tempfile
+
+    from .natures import ASSET_NATURES
+    reader = ATTRIBUTE_READERS.get(ASSET_NATURES[asset_type].reader)
+    if reader is None:
+        return True
+    if uploaded is None:
+        return bool(reader(str(source)))
+    from pathlib import Path
+    with tempfile.TemporaryDirectory(prefix='wama_nature_') as tmp:
+        seen = Path(tmp) / f'in{Path(uploaded.name).suffix.lower()}'
+        with open(seen, 'wb') as out:
+            for chunk in uploaded.chunks():
+                out.write(chunk)
+        uploaded.seek(0)
+        return bool(reader(str(seen)))
+
+
 def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, name: str = '',
                         description: str = '', tags: str = '', attributes=None,
                         license: str = '', author: str = '', source_url: str = '',
@@ -352,6 +397,9 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         # n'était qu'un transport (un enregistrement de navigateur, un fichier de dictaphone).
         uploaded, source = _converted_to_pivot(uploaded, source, filename, nature.pivot), None
         filename = uploaded.name
+    elif not _is_of_its_nature(asset_type, uploaded, source):
+        raise LibraryAddRefused(f"« {filename} » n'est pas un fichier « {nature.label} » : ajoutez-le sous sa "
+                                f"nature, ou déposez .{', .'.join(nature.to_pivot)}.")
 
     if uploaded is not None:
         asset = UserAsset.objects.create(user=user, name=asset_name, asset_type=asset_type,

@@ -6904,7 +6904,7 @@ se justifie quand les RÉGLAGES et le workflow divergent, pas quand la nature de
 
 | pièce | forme | entrée → sortie | s'appuie sur |
 |---|---|---|---|
-| **Modeler** — fabriquer | app ; 🔁 UN domaine proposé depuis le 27/12 au soir (`decision:modeler-domaine-unique`), avant : trois DOMAINES : **Personnages** (des réglages ; `character`, ✅), **Objets** (une ou des photos), **Scènes** (une vidéo) | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (écrit le 13/09, jamais exécuté, TripoSR non installé), l'hôte Blender |
+| **Modeler** — fabriquer | app ; ✅ UN domaine, « Modélisation » (`modeling`, 2026-12-28) : rien → un personnage de ses réglages, une photo → l'objet ; ⏳ vidéo autour d'un objet, objet `3d` à reprendre | réglages / une ou plusieurs images / vidéo → `3d`, selon ce que le MODÈLE choisi accepte | `create`, `studio.image_to_3d` (même contrat, même moteur), l'hôte Blender |
 | **Animator** — donner un mouvement | app | objet `3d` + un MOUVEMENT (caméra en direct, vidéo, texte, images clés) → `3d` animé et sa vidéo | « Jouer un avatar » ci-dessous ; l'axe, les pistes et les images clés (`ROUTE §10.7.15`) ; l'Avatarizer garde la parole filmée |
 | **Printer** — imprimer | app (machine, matière, couches, supports : une surface de réglages à elle) | `3d` → fichier d'impression, puis la machine | un trancheur installé par la route `library`, comme Blender ; les imprimantes en famille de « Mes connexions » (`accounts/connections.register_family`) |
 | **Conversions 3D** ✅ | une nature de plus au Converter (intention du 30/08, ci-dessus) | `3d` → `3d` | l'hôte Blender ; `3mf` manque à `OBJECT3D_EXTENSIONS` |
@@ -6960,7 +6960,17 @@ objet sans squelette […] ne faut-il pas distinguer mouvant et animable de stat
     est donc un attribut de plus. Passer d'une photo à un corps RÉGLABLE est un autre modèle (piste : SAM 3D Body), pas un autre domaine.
   Un domaine unique est quand même déclaré et nommé (`app_modes.py`), mais aucun onglet ne s'affiche : `conversion`,
   `composition`, `lecture`… Ici : clé `modeling`, libellé « Modélisation », à la place de `character` / « Personnages ».
-  ⏳ `decision:modeler-domaine-unique` l'appliquer avant la promotion du Modeler ? (remplace l'idée « Sur mesure » du même jour, abandonnée.)
+  ✅ Accepté et appliqué (Fabien, 2026-12-28 : *« applique le domaine unique Modélisation avec l'entrée photo »*). Au brouillon
+  `manifests/app_drafts/modeler.json`, jumelle régénérée, rien d'écrit à la main :
+  · la card ne demande rien : ses réglages suffisent, une photo est facultative. Une photo déposée grise MakeHuman avec son motif ;
+    sans photo, tous les modèles restent offerts ;
+  · « auto » tire un modèle qui LIT ce qui est donné ; un modèle nommé qui ne le peut pas est refusé avant tout calcul, avec l'issue ;
+  · un lot mêle les deux : une ligne peut donner un fichier, des réglages, ou les deux ;
+  · ✅ joué le jour même, de la photo à l'objet (96 412 faces), sur la voiture VICTOR NON détourée : reconnaissable de face, mais les arbres et la
+    voiture voisine sont soudés derrière. Le détourage d'abord n'est pas un confort ;
+  · plusieurs photos déposées font plusieurs cards. ⏳ Plusieurs VUES d'un même objet (`other_views` du contrat) attendent un moteur
+    qui les lise ; ⏳ le détourage avant l'objet reste une étape à part (`studio.cut_out`), le futur Detector le portera.
+  Le générateur l'a appris pour toute app : `ROUTE §10.5`, « réglages suffisants, entrée facultative ».
 - **Un objet par card, et la frontière est là.** Le Modeler rend UN objet ; une vidéo d'un LIEU rend plusieurs objets placés, donc une
   scène : elle sort du Modeler. Un lot de cards sert à fabriquer (organisation, variations), il n'est pas la scène : la même voiture
   garée douze fois est UN objet EMPLOYÉ douze fois (`WAMA_CONCEPTS`, « emploi » : une source, des pointages, jamais une copie).
@@ -7029,8 +7039,33 @@ téléchargeables (format, qualité), des thèmes, des mots-clés, et des champs
 · leurs versions par élément valent nos versions et variantes (`WAMA_COLLABORATION §7`), leurs champs par catégorie nos attributs ;
 · une API y était PRÉVUE : rien ne dit qu'elle existe. Une partie des objets a été ACHETÉE : leur licence (plusieurs utilisateurs) se lit avant
   toute copie dans WAMA. Nos fournisseurs ne savent que chercher et télécharger (`BaseProvider`) : déposer reste à écrire.
-⏳ `decision:nature-matiere` une nature « Matière » à la médiathèque, et sous quelle forme (plusieurs fichiers, ou un seul `.glb` qui la contient) ?
-⏳ `decision:virtualib-acces` le service tourne-t-il encore, a-t-il une API, qui en décide l'accès ?
+✅ **La nature « Matière 3D » (`material`)** — accord de Fabien le 2026-12-28. Un seul fichier `.glb` : le format décrit une matière en toutes
+lettres, Blender et Unreal le lisent, et la sphère qui la porte la montre dans la visionneuse. On dépose l'archive d'images telle que les
+banques la publient (noms d'ambientCG et de Poly Haven reconnus) ; WAMA la range (`common/utils/material3d.py`) et lit ses cartes et sa définition ;
+la largeur réelle couverte se dit à l'ajout. Elle se CHOISIT (`Nature.chosen_only`) : un `.glb` reste proposé comme objet, une app
+qui attend un objet ne liste pas de matières. ⏳ Restent : les cartes `.exr` (refusées en le disant), la mesure du raccord entre les
+bords, ambientCG et Poly Haven comme fournisseurs, et POSER une matière sur un objet (l'étape « Retoucher » du Modeler).
+
+**Quelle médiathèque connecter ? Investigation du 2026-12-28** (Fabien : Virtualib tourne encore, sans API, qui serait à construire ; *« voir s'il vaut
+vraiment le coup d'utiliser Virtualib plutôt qu'un projet vivant communautaire et maintenu […] un projet qui gère tout type de média […]
+sinon, on peut aussi connecter plusieurs médiathèques »*). Dépôts relus le jour même ; **aucun installé ni essayé**.
+**Aucun projet libre trouvé ne tient image, vidéo, audio, 3D et rushs à la fois.**
+
+| projet | tient | ne tient pas | état, licence | API |
+|---|---|---|---|---|
+| **[ResourceSpace](https://github.com/resourcespace/resourcespace)** | image, vidéo dont MXF, AAF, MOV (copies légères), audio ; LDAP et SAML ; modules Whisper, découpe en plans, recherche par image | la 3D : aucune extension 3D dans sa configuration | actif, BSD | [complète](https://www.resourcespace.com/knowledge-base/api/) : chercher, déposer, métadonnées, fichiers alternatifs ; webhooks par module |
+| **[Manyfold](https://github.com/manyfold3d/manyfold)** | la 3D, et elle seule | matières, sons, annuaire LDAP (OIDC oui) ; pensé pour l'impression 3D | 0.156.0 du 20/12, AGPL 3 | [lecture et écriture](https://github.com/manyfold3d/manyfold/blob/main/app/api/v0/openapi.json), encore en version 0 |
+| **[Phrasea](https://github.com/alchemy-fr/phrasea)** | image, vidéo, audio | la 3D par défaut ; lourd à héberger | 5.1.1 du 23/12, MIT | complète |
+| **[CollectiveAccess](https://github.com/collectiveaccess/providence)** | tout, du point de vue d'un musée ; OBJ, PLY, STL visibles | GLB non reconnu | 2.0.14 du 27/12, GPL 3 | GraphQL |
+| **[Kitsu / Zou](https://github.com/cgwire/zou)** | le SUIVI d'une production | n'est pas une médiathèque | actif, AGPL 3 | complète |
+| **Virtualib** | objets 3D, matières ET sons, avec leurs versions ; déjà remplie par le labo | la vidéo, les rushs ; mainteneur à trouver | 2022, propre au labo | à construire |
+
+Recommandation : **deux médiathèques, pas une.** ResourceSpace pour l'image, la vidéo, l'audio et les rushs. Pour la 3D, garder Virtualib
+et lui donner une API courte (chercher, lire une fiche, télécharger, déposer, une clé par personne) : c'est la seule à tenir matières et
+versions, et ses objets y sont déjà. Manyfold si personne ne peut l'entretenir. Ne pas étendre Virtualib à la vidéo. Côté WAMA, UN contrat de
+connecteur quel que soit le produit : `BaseProvider` cherche et télécharge déjà, il lui manque le dépôt.
+⚠ Non vérifié : tenue avec de gros rushs, timecode, temps d'installation, nombre d'objets réels de Virtualib et leurs licences d'achat.
+⏳ `decision:virtualib-acces` avant toute connexion : essayer ResourceSpace et Manyfold côte à côte sur les mêmes éléments réels, et qui entretiendrait Virtualib ?
 
 **Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
 (plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples

@@ -55,11 +55,12 @@ class _AttributesMixin:
 # `.filter(asset_type=asset_type)` littéral sur ces alias ne matchait donc JAMAIS rien (recherche
 # toujours vide, quel que soit le texte tapé). Résolu ici, en un seul endroit, consommé par
 # `views.py::api_list` — toute app appelant `MediaPicker.open({type: 'audio'|'image'|'all'|…})`
-# en profite sans rien changer côté app. Clés = catégories de MEDIA_CATEGORIES (pas un 2e
+# en profite sans rien changer côté app. Une nature qu'on CHOISIT (`Nature.chosen_only`) n'y entre pas : un port
+# `3d` attend un objet, jamais une matière. Clés = catégories de MEDIA_CATEGORIES (pas un 2e
 # vocabulaire local) ; 'all' reste le seul alias propre à Media Library (pas de filtre).
 TYPE_GROUPS = {'all': None}
 for _cat in MEDIA_CATEGORIES:
-    _members = [t for t, c in ASSET_TYPE_CATEGORY.items() if c == _cat]
+    _members = [t for t, c in ASSET_TYPE_CATEGORY.items() if c == _cat and not ASSET_NATURES[t].chosen_only]
     if _members:
         TYPE_GROUPS[_cat] = _members
 del _cat, _members

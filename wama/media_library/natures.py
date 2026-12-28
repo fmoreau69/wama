@@ -79,6 +79,13 @@ class Nature:
     #: de partage commun le lit par `UserAsset.share_consent_subject()`, jamais par nature.
     personal: str = ''
     attributes: Dict[str, Attr] = field(default_factory=dict)
+    #: Une nature qu'on CHOISIT (2026-12-28, la matière) : son fichier ressemble à celui d'une autre nature — un
+    #: `.glb` est un objet 3D — et rien ne la propose d'après une extension ou une catégorie (rôle d'une
+    #: sortie, fenêtre d'un port `3d`). L'onglet ouvert, le rôle demandé la nomment.
+    chosen_only: bool = False
+    #: Qui lit ses attributs dans le fichier (`media_library.services.ATTRIBUTE_READERS`) — '' : la sonde
+    #: commune, d'après l'extension.
+    reader: str = ''
     #: Lien INTER-MONDES facultatif : le `DataType` (monde Data) qu'un port studio attendrait
     #: pour cette nature. Déclaré, jamais deviné (`ROADMAP §17ter`, trou 3).
     data_type: str = ''
@@ -248,6 +255,25 @@ ASSET_NATURES: Dict[str, Nature] = {
         # nature est `3d`. Le champ reste pour les natures qui portent VRAIMENT une donnée du
         # monde Data (un `.csv` rangé en médiathèque → `table`), jamais pour créer un jumeau.
     ),
+    # Matières 3D (2026-12-28, accord de Fabien, ROADMAP §17ter.1) : ce qui HABILLE un objet — un jeu d'images
+    # (couleur, normales, rugosité, métal…) que les banques publient en archive. Une archive s'ajoute et se
+    # range en UN `.glb` qui porte la matière en toutes lettres (`common/utils/material3d`) ; un `.glb` qui
+    # n'en est pas une est refusé, il a sa nature.
+    'material': Nature(
+        label='Matière 3D', category='3d', icon='fa-fill-drip', pivot='glb',
+        extensions=('glb',), to_pivot=('zip',), chosen_only=True, reader='material',
+        attributes={
+            'maps':       Attr('list', "cartes présentes : 'color', 'normal', 'roughness', 'metalness', "
+                                       "'occlusion', 'height', 'opacity', 'emission'", label='Cartes',
+                               labels={'color': 'couleur', 'normal': 'normales', 'roughness': 'rugosité',
+                                       'metalness': 'métal', 'occlusion': 'occlusion', 'height': 'hauteur',
+                                       'opacity': 'opacité', 'emission': 'émission'}),
+            'definition': Attr('str', 'définition de la carte de couleur, en pixels', label='Définition'),
+            # Ce que l'archive ne dit pas : sans elle, un mur de briques peut sortir à l'échelle d'un jouet.
+            'tile_size':  Attr('float', 'largeur réelle que couvre une image, en mètres', on_add=True,
+                               label='Largeur réelle couverte (m)'),
+        },
+    ),
     # Partitions (2026-10-01) — la musique NOTÉE : ABC, MIDI, MusicXML. Extensions ⊂
     # `app_registry.SCORE_EXTENSIONS` (sans point). Pas une nature audio : une partition n'a pas
     # de son, un modèle l'INTERPRÈTE (YuE2, port `reference_score`).
@@ -279,6 +305,8 @@ CATEGORY_DEFAULT: Dict[str, str] = {
     'document': 'document', '3d': 'object3d', 'score': 'score',
 }
 for _c, _t in CATEGORY_DEFAULT.items():
+    if _t in ASSET_NATURES and ASSET_NATURES[_t].chosen_only:
+        raise ValueError(f"CATEGORY_DEFAULT[{_c!r}] = {_t!r} : une nature qu'on choisit ne se prend pas par défaut")
     if _t not in ASSET_NATURES or ASSET_NATURES[_t].category != _c:
         raise ValueError(f"CATEGORY_DEFAULT[{_c!r}] = {_t!r} n'est pas une nature de cette catégorie")
 del _c, _t
@@ -296,7 +324,7 @@ def resolve_asset_type(value: str, filename: str = '') -> str:
         defaut = CATEGORY_DEFAULT[v]
         ext = filename.rsplit('.', 1)[-1].lower() if '.' in (filename or '') else ''
         if ext:
-            for k in [defaut] + [k for k in ASSET_NATURES if k != defaut]:
+            for k in [defaut] + [k for k in ASSET_NATURES if k != defaut and not ASSET_NATURES[k].chosen_only]:
                 n = ASSET_NATURES[k]
                 if n.category == v and ext in n.extensions:
                     return k
@@ -355,7 +383,7 @@ def natures_as_json() -> Dict[str, Dict[str, Any]]:
 _COERCE = {
     'str':   lambda v: str(v).strip(),
     'int':   lambda v: int(v),
-    'float': lambda v: float(v),
+    'float': lambda v: float(v.replace(',', '.') if isinstance(v, str) else v),   # « 2,5 » se tape ainsi
     'bool':  lambda v: v if isinstance(v, bool) else str(v).strip().lower() in ('1', 'true', 'yes', 'oui'),
     'list':  lambda v: list(v) if isinstance(v, (list, tuple)) else [s.strip() for s in str(v).split(',') if s.strip()],
 }

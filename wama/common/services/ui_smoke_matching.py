@@ -1327,6 +1327,8 @@ def check_media_library_natures_3d(url_path: str = '/media-library/'):
     a.file.save('wama_temoin_cube_3d.glb', ContentFile(witness_glb()), save=False)
     enrich_asset_from_file(a)
     a.save()
+    for old in UserAsset.objects.filter(user=user, name='wama_temoin_matiere'):
+        _retirer(old)
     verdicts = [(a.attributes.get('polygons') == 12 and a.attributes.get('rigged') is True,
                  f'sonde : attributs lus du fichier {a.attributes}')]
     try:
@@ -1370,13 +1372,65 @@ def check_media_library_natures_3d(url_path: str = '/media-library/'):
                     page.wait_for_timeout(900)
                     verdicts.append((page.evaluate("() => !document.querySelector('#wamaMediaPreviewModal [data-wama-3d] canvas')"),
                                      'canvas retiré à la fermeture'))
+                verdicts += _add_a_material_on_the_page(page, url_path, a.pk)
                 keep = [x for x in erreurs if not any(tok in x for tok in IGNORED_CONSOLE)]
                 verdicts.append((not keep, f'console : {len(keep)} erreur(s) {keep[:1]}'))
             finally:
                 browser.close()
     finally:
         _retirer(a)
+        for made in UserAsset.objects.filter(user=user, name='wama_temoin_matiere'):
+            _retirer(made)
     return _bilan(verdicts, 'constats')
+
+
+def _add_a_material_on_the_page(page, url_path, object_pk) -> list:
+    """Une matière s'ajoute comme une personne le fait (2026-12-28) : son onglet, une archive d'images déposée,
+    sa largeur réelle dite, sa card, ses cartes nommées, la sphère qui la montre — et l'objet voisin, lui,
+    n'est pas dans cet onglet."""
+    import io
+    import zipfile
+
+    from PIL import Image
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as out:
+        for name, color in (('Temoin_Color.png', (170, 90, 50)), ('Temoin_NormalGL.png', (128, 128, 255)),
+                            ('Temoin_Roughness.png', (90, 90, 90))):
+            data = io.BytesIO()
+            Image.new('RGB', (64, 64), color).save(data, 'PNG')
+            out.writestr(name, data.getvalue())
+    page.goto(BASE_URL + url_path + '?tab=material', wait_until='networkidle')
+    page.wait_for_timeout(1200)
+    said = [(page.query_selector(f'.asset-card[data-id="{object_pk}"]') is None, "l'objet n'est pas une matière")]
+    width = page.query_selector('[data-attr="tile_size"]')
+    if width is None or page.query_selector('input[type="file"][accept*=".zip"]') is None:
+        return said + [(False, "onglet Matière : ni archive acceptée ni largeur demandée")]
+    if not width.is_visible():                      # la card d'ajout, repliée quand la médiathèque est garnie
+        page.click('[data-library-add] [data-nic-toggle]')
+        page.wait_for_timeout(500)
+    width.fill('2,5')
+    page.set_input_files('input[type="file"][accept*=".zip"]',
+                         {'name': 'wama_temoin_matiere.zip', 'mimeType': 'application/zip',
+                          'buffer': archive.getvalue()})
+    try:
+        page.wait_for_selector('.asset-card:has-text("wama_temoin_matiere")', timeout=15000)
+    except Exception:
+        return said + [(False, 'la matière déposée ne donne aucune card')]
+    card = page.query_selector('.asset-card:has-text("wama_temoin_matiere")')
+    read = ' '.join(e.text_content().strip() for e in card.query_selector_all('.asset-attr'))
+    said.append(('couleur, normales, rugosité' in read and '64 × 64' in read and '2.5' in read,
+                 f'ses attributs, en clair : « {read} »'))
+    card.hover()
+    card.query_selector('.preview-btn').click()
+    try:
+        page.wait_for_selector('#wamaMediaPreviewModal [data-wama-3d] canvas', timeout=15000)
+        shown = True
+    except Exception:
+        shown = False
+    said.append((shown, 'la sphère qui la porte se montre'))
+    page.click('#wamaMediaPreviewModal [data-bs-dismiss="modal"]')
+    page.wait_for_timeout(600)
+    return said
 
 
 def _png_sample() -> bytes:

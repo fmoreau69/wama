@@ -5047,7 +5047,9 @@ MECHANISMS = (
               "Décision Fabien 2026-09-13 — ni colonnes ni table par nature, ni `tags`",
               'wama/media_library/natures.py', 'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md §9',
               annexes=('wama/media_library/models.py',
-                       'wama/media_library/tests/tests_natures.py')),
+                       'wama/media_library/tests/tests_natures.py',
+                       # Une nature dont le fichier se FABRIQUE à l'ajout : la matière 3D (2026-12-28).
+                       'wama/common/utils/material3d.py')),
     Mechanism('voice_refs', 'Voix de référence (médiathèque) et voix de clonage',
               "LA brique TTS des voix : `speaker_wav_for` (décidée par la CAPACITÉ du moteur, "
               "jamais par un nom de moteur, et qui TRANSMET la langue depuis le 2026-09-27), "

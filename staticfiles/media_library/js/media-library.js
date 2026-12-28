@@ -426,7 +426,7 @@
             const spec = declared[key];
             const value = held[key];
             return { label: spec.label || key,
-                     value: (spec.labels && spec.labels[value]) || String(value) };
+                     value: [].concat(value).map(v => (spec.labels && spec.labels[v]) || String(v)).join(', ') };
         });
     }
 
