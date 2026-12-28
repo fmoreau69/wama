@@ -3390,6 +3390,12 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     Limites relevées : une part recoupée garde l'orateur du segment de 30 s, même si un autre parle ; un
 >     passage reste long quand aucune version n'y change de segment (39 s sur le témoin) ; la ponctuation
 >     de deux versions peut se heurter (« de l'est. de l'État. »).
+>     ⏳ **La file GPU s'est arrêtée pendant l'essai** (28/12, de 14:33 à la relance de 14:55) : mesuré à
+>     14:50, 22,6 Go pris, environ 10 Go de modèles déclarés, aucune tâche en cours, et chaque card
+>     redemandait sa place toutes les 45 s. Cause PROBABLE, non prouvée : le worker garde le cache CUDA
+>     d'un calcul réussi (`task_skeleton`, `release_cached_vram` n'est appelé qu'après un échec), puis
+>     attend la place qu'il tient lui-même. À faire : mesurer mémoire réservée et allouée du worker après
+>     une réussite, puis vider ce cache avant de différer une card (`_differer_faute_de_vram`).
 >     ⚠ D'anciennes cards de `008a_EARH`, réunion ÉCARTÉE (§ ci-dessus), portent encore des mesures.
 >   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
 >     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` *(remplacée le jour
