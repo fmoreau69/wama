@@ -31,6 +31,7 @@ d'import, le contexte par ce que le squelette y a posé ; le retour de la glu (`
 from __future__ import annotations
 
 import json
+import sys
 import logging
 
 logger = logging.getLogger(__name__)
@@ -331,7 +332,8 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
     wait = answer.get('wait')
     if wait:
         raise ServiceNotReady(wait['message'], countdown=wait['countdown'],
-                              max_attempts=wait['max_attempts'], gave_up=wait['gave_up'])
+                              max_attempts=wait['max_attempts'], gave_up=wait['gave_up'],
+                              room_gb=wait.get('room_gb') or 0.0)
     # L'élément supprimé ou relancé pendant le travail : la tâche se retire, comme ici.
     ctx.check_current(force=True)
     # La glu a pu écrire l'élément là-bas : la suite du squelette lit la base, pas l'ancienne copie.
@@ -385,6 +387,7 @@ def glue_handler(payload: dict, job) -> dict:
     from django.apps import apps
     from django.db import close_old_connections
 
+    from wama.common.services.resource_governor import release_cached_vram
     from wama.common.services.service_jobs import JobCancelled
     from wama.common.utils import model_loads
     from wama.common.utils.task_skeleton import (LaunchSuperseded, ServiceNotReady,
@@ -405,8 +408,12 @@ def glue_handler(payload: dict, job) -> dict:
         raise JobCancelled() from None
     except ServiceNotReady as wait:
         return {'wait': {'message': str(wait), 'countdown': wait.countdown,
-                         'max_attempts': wait.max_attempts, 'gave_up': wait.gave_up}}
+                         'max_attempts': wait.max_attempts, 'gave_up': wait.gave_up,
+                         'room_gb': wait.room_gb}}
     finally:
+        # La mémoire du calcul est dans CE processus : le squelette, à la fin du process, ne vide que celle
+        # du worker (relecture à neuf du 2026-12-28).
+        release_cached_vram(sys.exc_info()[1])
         close_old_connections()
     if isinstance(result, dict) and result.get('fields'):
         try:

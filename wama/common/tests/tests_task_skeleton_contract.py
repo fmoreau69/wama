@@ -1039,6 +1039,11 @@ def _glue_loading_a_model(element, ctx):
     return {}
 
 
+def _glue_short_of_room(item, ctx):
+    from wama.common.utils.task_skeleton import ServiceNotReady
+    raise ServiceNotReady('loaded by halves', room_gb=4.0, gave_up='twice')
+
+
 #: The clock of the loads while `_glue_loading_a_model` runs (`model_loads._now`).
 LOAD_CLOCK = [1000.0]
 
@@ -1132,10 +1137,26 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
         from wama.common.utils import model_loads
         app, model = _adopters()[0]
         SEEN_THERE.clear()
-        with mock.patch.object(model_loads, '_now', lambda: LOAD_CLOCK[0]):
+        from wama.common.services import environment_runner, resource_governor
+        released = []
+        with mock.patch.object(model_loads, '_now', lambda: LOAD_CLOCK[0]), \
+                mock.patch.object(resource_governor, 'release_cached_vram',
+                                  side_effect=lambda *_: released.append(environment_runner._THERE)):
             item = self._run(app, model, _glue_loading_a_model)
         self.assertEqual('SUCCESS', item.status)
+        self.assertIn(True, released, 'the memory of the computation is held over there, not by the worker')
         self.assertEqual((model_loads.note, 3.0), SEEN_THERE['relay'])
+
+    def test_the_room_missed_over_there_is_said_to_the_worker(self):
+        from django.contrib.auth import get_user_model
+
+        from wama.common.services import environment_runner
+        from wama.common.utils.task_skeleton import ServiceNotReady, TaskContext
+        app, model = _adopters()[0]
+        item = _instance(model, get_user_model().objects.create_user('elsewhere_room', password='x'))
+        with _in_another_environment(), self.assertRaises(ServiceNotReady) as wait:
+            environment_runner.run_glue('flux', _glue_short_of_room, item, TaskContext(app, model, item))
+        self.assertEqual((4.0, 'twice'), (wait.exception.room_gb, wait.exception.gave_up))
 
     def test_a_stop_seen_over_there_withdraws_the_task_without_writing(self):
         app, model = _adopters()[0]

@@ -1722,7 +1722,7 @@ def _line_ttl(line: dict) -> float:
     return float(ttl) if ttl is not None else float(TASK_DEFAULT_MAX_S)
 
 
-def release_cached_vram() -> bool:
+def release_cached_vram(error=None) -> bool:
     """Rend à la carte ce que l'allocateur CUDA de CE process garde en cache sans s'en servir —
     les activations d'un calcul fini ou interrompu. Les poids des modèles gardés chargés restent :
     seuls les blocs LIBRES repartent. Rend True quand le cache a été vidé.
@@ -1734,7 +1734,8 @@ def release_cached_vram() -> bool:
     memory » laissait 22 Go au worker GPU, sans tâche en cours — la carte restait pleine pour tous
     jusqu'à une demande de libération. Chaque backend vidait le cache à sa façon après SON travail,
     rien ne le faisait après un échec. `gc.collect()` d'abord : les cadres d'une trace d'erreur
-    forment des cycles qui retiennent encore les tenseurs.
+    forment des cycles qui retiennent encore les tenseurs. `error` : l'erreur du calcul, encore en vol —
+    ses cadres sont vidés, et ceux de ce qu'elle enveloppe (`raise … from exc`).
 
     N'importe jamais torch : un process qui n'a pas initialisé CUDA n'a rien à rendre. Chaque carte
     du process est vidée. LE geste de WAMA pour vider ce cache (revérification du 2026-12-16) : la
@@ -1749,6 +1750,10 @@ def release_cached_vram() -> bool:
         if not torch.cuda.is_initialized():
             return False
         import gc
+        import traceback
+        while error is not None:
+            traceback.clear_frames(error.__traceback__)
+            error = error.__cause__ or error.__context__
         gc.collect()
         for index in range(torch.cuda.device_count()):
             with torch.cuda.device(index):

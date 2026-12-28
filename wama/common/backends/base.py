@@ -115,8 +115,10 @@ _GOV_ALLOC = "_wama_governor_allocated"
 # En dessous, la mesure est jugée non concluante (chargement paresseux) et l'on
 # retombe sur `recommended_vram_gb`.
 _MEASURE_FLOOR_GB = 0.1
-#: Ce qu'un modèle garde de la carte pour CALCULER : à moins de cette marge du total, il est réparti exprès.
-_SPILL_MARGIN_GB = 2.0
+#: La place libre qu'exige, EN PLUS de ses poids, un modèle réparti de lui-même (`device_map="auto"`) pour
+#: entrer en entier : transformers ne lui offre que 90 % du libre, accelerate en réserve la plus grosse
+#: couche. Au moins `_SPILL_ROOM_GB`, sinon cette part des poids.
+_SPILL_ROOM_GB, _SPILL_ROOM_SHARE = 4.0, 0.15
 
 
 # ── Registre des backends RÉSIDENTS (source du reclaim VRAM cross-app) ───────────
@@ -407,10 +409,15 @@ def weights_loading(instance=None, *, model=None, keys=None):
         _learn_switch_time(instance, 'load', model_loads._now() - started, model=model, keys=keys)
 
 
+def _spill_room_gb(size_gb: float) -> float:
+    return max(_SPILL_ROOM_GB, size_gb * _SPILL_ROOM_SHARE)
+
+
 def _spilled_gb(instance) -> Optional[float]:
     """La taille (Go) d'un modèle que son chargement vient de RÉPARTIR entre la carte et la mémoire
     centrale (`device_map="auto"`) alors qu'il tient seul sur la carte : un autre lui a pris sa place entre
-    la vérification et le chargement. None s'il est entier, ou plus grand que la carte (réparti exprès)."""
+    la vérification et le chargement. None s'il est entier, ou si la carte vide ne l'aurait pas pris entier
+    (réparti exprès)."""
     try:
         for value in list(vars(instance).values()):
             spread = getattr(value, 'hf_device_map', None)
@@ -418,7 +425,7 @@ def _spilled_gb(instance) -> Optional[float]:
                 continue
             from wama.common.services.resource_governor import total_vram_gb
             size = value.get_memory_footprint() / 1024 ** 3
-            if size < total_vram_gb() - _SPILL_MARGIN_GB:
+            if size + _spill_room_gb(size) < total_vram_gb():
                 return size
     except Exception:
         logger.debug("Répartition du modèle illisible", exc_info=True)
@@ -453,10 +460,15 @@ def _wrap_load(func):
         if spilled:
             # Gardé ainsi, il servait à moitié sur le processeur toutes les cards suivantes, et son
             # empreinte s'apprenait trop petite (2026-12-28, VibeVoice : 11 Go sur 20, une heure par card).
+            from wama.common.services.resource_governor import release_cached_vram
             from wama.common.utils.task_skeleton import ServiceNotReady
             self.unload()
-            raise ServiceNotReady(f"la place du modèle ({spilled:.0f} Go) a été prise sur la carte pendant "
-                                  "son chargement : la tâche l'attend", countdown=60)
+            # Un modèle réparti forme des cycles (les crochets d'accelerate) : le cache que `unload` vient
+            # de vider ne contenait pas encore ses poids.
+            release_cached_vram()
+            said = f"la carte n'avait plus la place du modèle entier ({spilled:.0f} Go) : chargé à moitié, il a été rendu"
+            raise ServiceNotReady(said, countdown=60, room_gb=_spill_room_gb(spilled),
+                                  gave_up=f'{said}, deux fois de suite (out of memory)')
         if result is not False and not no_local:
             _learn_switch_time(self, 'load', time.monotonic() - started, held_before,
                                noted=outermost)

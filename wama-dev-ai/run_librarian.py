@@ -109,13 +109,18 @@ def propose_apart(dist, version):
     proposée sans modèle de langage : tout y est un fait (`library.apart_manifests`)."""
     from wama.common.manifests.builtin.library import apart_manifests
     from wama.common.manifests.ingest import validate
-    from wama.common.manifests.proposals import propose
+    from wama.common.manifests.proposals import judge, propose
     manifests, notes = apart_manifests(f'{dist}=={version}')
     for note in notes:
         print(f'[librarian] canal : {note}')
     if not manifests:
         raise SystemExit(f"{dist} {version} : aucun environnement à part ne se propose — "
                          + ' ; '.join(notes))
+    # « Valider » refuserait l'un d'eux : rien ne se dépose, la route s'arrête en disant pourquoi au lieu
+    # d'attendre une validation impossible.
+    refused = [f"{item['key']} : {error}" for item in manifests for error in judge(item)]
+    if refused:
+        raise SystemExit(f"{dist} {version} : pile refusée — " + ' ; '.join(refused))
     manifest, companions = manifests[0], manifests[1:]
     OUTPUTS.mkdir(exist_ok=True)
     stamp = datetime.now().strftime('%Y-%m-%d_%H-%M')

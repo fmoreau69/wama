@@ -1031,7 +1031,8 @@ class ProcessOrdersShellTest(SimpleTestCase):
         self.assertEqual('DOWN\nGPU\n', self._run(body).stdout)
         out = self._run(body + 'start_celery_worker beat; wait').stdout
         self.assertIn('PKILL', out)
-        self.assertFalse(sign.exists(), 'its sign leaves with it')
+        self.assertEqual('ALIVE\nGPU\n', self._run(body).stdout, 'its delay starts again with it')
+        self.assertTrue(sign.exists(), 'one that never sends anything is seen too')
 
     def test_starting_the_schedule_with_none_to_stop_does_not_end_the_start_of_wama(self):
         """The start scripts are in `set -e` and have just stopped everything : `pkill` finds nothing."""

@@ -763,14 +763,19 @@ class ServiceNotReady(Exception):
     Extrait le 2026-10-03 (P6) : synthesizer et avatarizer tenaient chacun cette politique
     (60 × 10 s) à la main autour de `self.retry()` — et avec `exc=` passé à `retry`, Celery
     relève l'exception d'ORIGINE à l'épuisement, pas `MaxRetriesExceededError` : la branche
-    « abandon » n'était jamais prise, l'élément restait « en cours » pour toujours."""
+    « abandon » n'était jamais prise, l'élément restait « en cours » pour toujours.
+
+    `room_gb` : ce qui a manqué est de la PLACE sur la carte, autant de Go en plus du besoin connu — le
+    lancement la retient (`OOM_ROOM`) et la tâche ne repart qu'avec elle, UNE fois par process, comme
+    après une carte épuisée (`_retry_with_room`)."""
 
     def __init__(self, message: str, *, countdown: int = 10, max_attempts: int = 60,
-                 gave_up: str = ''):
+                 gave_up: str = '', room_gb: float = 0.0):
         super().__init__(message)
         self.countdown = int(countdown)
         self.max_attempts = int(max_attempts)
         self.gave_up = gave_up
+        self.room_gb = float(room_gb or 0.0)
 
     def abandon_message(self) -> str:
         """Ce que dit l'échec quand l'attente s'épuise — le squelette et `redeliver_later`."""
@@ -1310,8 +1315,6 @@ def _retry_with_room(task, ctx, item, model, item_id, app_id, error_field, exc, 
     transcription qui en annonçait 2,5, derrière 20 Go de modèles inutilisés). Le lancement retient la place
     qui a manqué et la tâche repart en l'attendant (`_differer_faute_de_vram`) — UNE fois par process : le
     second échec est celui du calcul. Rend la main quand ce n'est pas le cas."""
-    import traceback
-
     from wama.common.services import resource_governor as gov
     asked = oom_room_gb(exc)
     known = dict(ctx.recall(OOM_ROOM) or {})
@@ -1324,12 +1327,7 @@ def _retry_with_room(task, ctx, item, model, item_id, app_id, error_field, exc, 
         logger.warning("[%s] item #%s : place après une carte épuisée illisible", app_id, item_id, exc_info=True)
         return
     ctx.remember(OOM_ROOM, {**known, process_key: asked})
-    # L'erreur retient les tenseurs du calcul, donc la mémoire que les autres attendent.
-    held = exc
-    while held is not None:               # un moteur l'enveloppe parfois (`raise … from exc`)
-        traceback.clear_frames(held.__traceback__)
-        held = held.__cause__ or held.__context__
-    gov.release_cached_vram()
+    gov.release_cached_vram(exc)          # l'erreur retient les tenseurs du calcul, que les autres attendent
     try:
         _wait_for_room(task, ctx, item, model, item_id, app_id, error_field, node=node, process_key=process_key,
                        msg=(f"La carte était trop pleine pour ce calcul ({asked:.1f} Go de plus demandés) : il "
@@ -2574,6 +2572,11 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                    else _deliveries_so_far(task) + 1)
         if ctx.launch:
             ctx.remember(SERVICE_WAITS, attempt)
+            if wait.room_gb:
+                missed = dict(ctx.recall(OOM_ROOM) or {})
+                if process_key in missed:          # reparti avec cette place, il en a manqué encore
+                    attempt = wait.max_attempts + 1
+                ctx.remember(OOM_ROOM, {**missed, process_key: wait.room_gb})
         msg = (f"{wait} — nouvelle tentative dans {wait.countdown} s "
                f"({attempt}/{wait.max_attempts})")
         if _has_field(model, error_field):

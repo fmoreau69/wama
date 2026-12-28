@@ -705,10 +705,10 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
             who = 'queue'
             self.assertEqual('SUCCESS', self._run(self._element('person'), _task('gpu')[0]).status)
 
-    def _exhausted(self, name, *, others, foreign=False, free=20.0, deliveries=1, rises=9):
+    def _exhausted(self, name, *, others, foreign=False, free=20.0, deliveries=1, rises=9, spilled=False):
         """A step whose computation finds the card full (12.5 GB refused), `rises` times ; `others` : the GB
-        other models hold. Rend l'élément, les re-livraisons et le nombre de calculs."""
-        from wama.common.utils.task_skeleton import run_item_task
+        other models hold ; `spilled` : its model was loaded by halves instead. Rend l'élément, les re-livraisons et le nombre de calculs."""
+        from wama.common.utils.task_skeleton import ServiceNotReady, run_item_task
         self.pipeline = AppPipeline(self.app, (
             ProcessSpec('diarize', gpu=True, card_model=not foreign),), label='Demo')
         item, (task, sent) = self._element(name), _task('gpu')
@@ -719,6 +719,8 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
                 ctx.ensure_model('pyannote:diarization-test')
             computed.append(1)
             if len(computed) <= rises:
+                if spilled:
+                    raise ServiceNotReady('loaded by halves', room_gb=12.5, gave_up='twice (out of memory)')
                 raise RuntimeError('CUDA out of memory. Tried to allocate 12.50 GiB. GPU 0 has a total capacity')
             return {}
         frees = list(free) if isinstance(free, (list, tuple)) else [free] * deliveries
@@ -755,6 +757,14 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertEqual(('FAILURE', 1, 2), (item.status, len(sent), computed), 'once per step')
         item, sent, computed = self._exhausted('oom_alone', others=0.0)
         self.assertEqual(('FAILURE', 0, 1), (item.status, len(sent), computed), 'no one to wait for')
+
+    def test_a_model_loaded_by_halves_starts_again_with_the_room_it_missed_once(self):
+        """Fresh reading of 2026-12-28 : it waited for the same room, too short by what `device_map="auto"` keeps
+        out, so it could load by halves sixty times. The one that took its place may be gone (`others` = 0)."""
+        item, sent, computed = self._exhausted('spill_room', others=0.0, free=(20.0, 14.0, 16.0), rises=1, spilled=True)
+        self.assertEqual(('SUCCESS', 2, 2), (item.status, len(sent), computed), '14 GB is not enough, 16 is')
+        item, sent, computed = self._exhausted('spill_twice', others=0.0, deliveries=2, spilled=True)
+        self.assertEqual(('FAILURE', 1, 2), (item.status, len(sent), computed), 'once per step')
 
     def test_a_remote_model_named_by_the_glue_waits_for_no_room(self):
         processes = self._step_naming(self.REMOTE)

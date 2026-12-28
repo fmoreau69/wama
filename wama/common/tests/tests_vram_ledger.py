@@ -454,18 +454,23 @@ class EnveloppeTest(_AvecRegistre):
             self.b.network = SimpleNamespace(hf_device_map=places,
                                              get_memory_footprint=lambda: size_gb * 1024 ** 3)
             with mock.patch.object(gov, 'total_vram_gb', return_value=24.0), \
+                    mock.patch.object(gov, 'release_cached_vram') as given, \
                     mock.patch.object(gov, 'record_measured_vram') as learned:
                 try:
                     return self._charger(0, 11.0), learned.called
                 except ServiceNotReady as wait:
                     self.assertIn('16 Go', str(wait))
+                    self.assertEqual(4.0, wait.room_gb, 'what `device_map="auto"` leaves out of the free room')
+                    given.assert_called_once_with()
                     return 'waits', learned.called
         self.assertEqual(('waits', False), load(16.0, encoder=0, decoder='cpu'))
         self.assertFalse(self.b.is_loaded)
         self.assertEqual({}, self._ligne())
         self.assertEqual((True, True), load(16.0, encoder=0, decoder=0))
         self.b.unload()
-        self.assertEqual((True, True), load(38.0, encoder=0, decoder='cpu'))
+        for size in (21.0, 38.0):            # the empty card would not take 21 GB whole either
+            self.assertEqual((True, True), load(size, encoder=0, decoder='cpu'))
+            self.b.unload()
 
     def test_la_valeur_declaree_est_publiee_comme_ANNONCE(self):
         self.b.device = 'cuda'

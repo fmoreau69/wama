@@ -125,15 +125,18 @@ ENTRY_RETRY_DAYS = 7
 
 
 def _unsettled(error) -> bool:
+    """Ne dit pas s'il vient du modèle ou de la machine : `UNSETTLED`, et le délai d'un modèle local — carte
+    chargée, ou modèle trop lent, qui se rejouait sans borne (relecture à neuf du 2026-12-28)."""
     from wama.common.services.process_supervision import UNSETTLED
-    return bool(UNSETTLED.search(str(error or '')))
+    from wama.common.utils.network_retry import LOCAL_TIMEOUT_TEXT
+    return bool(UNSETTLED.search(str(error or ''))) or LOCAL_TIMEOUT_TEXT in str(error or '')
 
 
 def held_by_the_machine(entry: dict) -> bool:
     """L'échec de cette entrée vient-il d'ailleurs que du modèle (2026-12-28, Fabien : « pourquoi ne pas
     les faire passer dès que le GPU est disponible ») ? La carte occupée, une panne passagère
-    (`process_supervision.failure_class`) : oui. Coupée avec son worker, ou mémoire de la carte épuisée :
-    oui, une fois — reprise et retombée (`again`), c'est elle."""
+    (`process_supervision.failure_class`) : oui. Coupée avec son worker, mémoire de la carte épuisée,
+    modèle local en délai : oui, une fois — reprise et retombée (`again`), c'est elle."""
     from wama.common.services.process_supervision import TRANSIENT, failure_class
     error = entry.get('own_error') or ''
     if _unsettled(error):

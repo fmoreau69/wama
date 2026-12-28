@@ -5857,7 +5857,8 @@ débruitage, génération de texte (une seule note de code).
    l'agrandissement, le débruitage et le code.
 7. ⏳ Une card RÉUSSIE sans aucune mesure tient encore la place de son modèle sans être dite (aucun cas en base) ; le rapport d'une
    nuit complétée garde dans `planned.minutes` la durée du premier plan (aucun lecteur).
-8. ⏳ Cohere Transcribe 2.0 est installé sans moteur déclaré : à mener par `/route-modele`, ou à retirer.
+8. 🔄 Cohere Transcribe 2.0, installé sans moteur : la route est menée depuis le 2026-12-28 ; elle attend « Valider » sur les onze
+   librairies de l'environnement à part « transformers_2 » (`INFRA_WSL_VS_WINDOWS`), puis son manifeste, son backend et son essai.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de
@@ -5897,6 +5898,15 @@ débruitage, génération de texte (une seule note de code).
      chargement, 11 Go sur 15,5, le reste sur le processeur). L'enveloppe commune des chargements le rend désormais et la tâche attend sa
      place (`common/backends/base._spilled_gb`), sauf s'il est plus grand que la carte ; son empreinte ne s'apprend plus trop petite.
      Garde : `tests_vram_ledger`. ⚠ Limite : seul un modèle réparti par `device_map` se voit ; un moteur qui déborde autrement, non.
+     **Relu à neuf le soir même, corrigé** : sa mémoire n'était pas rendue (un modèle réparti forme des cycles, et le squelette vidait le
+     cache du worker, pas celui du service de l'environnement où il tourne : `environment_runner.glue_handler` le fait désormais) ; il
+     attendait la même place, trop courte de ce que `device_map="auto"` laisse de côté (10 % du libre et une couche), donc pouvait se
+     recharger à moitié soixante fois : le lancement retient la place qui a manqué (`ServiceNotReady.room_gb`), une fois par process.
+  9. *Une mesure en échec se reprend quand on la demande* (même jour) : « Mesurer » (bouton, outil `measure_model`, `measure_models
+     --enroll`) refusait sept jours une mesure en échec, sa cause corrigée ou non. Une demande explicite la rejoue sur sa card
+     (`model_evaluation.enroll`, `retry`) ; une entrée en file, jamais. Un modèle local en délai, lui, ne se reprend plus de lui-même
+     qu'une fois (il rejouait son banc toutes les heures sans borne). ⏳ Une mesure reprise de jour part sans échéance : commencée, elle
+     garde la carte jusqu'à sa fin, même si une personne arrive juste après.
 
 ---
 

@@ -118,6 +118,7 @@ class BenchEntryTest(TestCase):
 
         from django.utils import timezone
 
+        from wama.common.utils.network_retry import LOCAL_TIMEOUT_TEXT
         from wama.common.services.process_supervision import CARD_HELD_TEXT
         key, model = self._set().key, 'test:up-new'
 
@@ -130,7 +131,7 @@ class BenchEntryTest(TestCase):
             return not cell['pending']
         for error, expected in ((CARD_HELD_TEXT, [True, True]), ('HTTP 503', [True, True]),
                                 ('shapes do not match', [False, False]),
-                                ('CUDA out of memory', [True, False]),
+                                ('CUDA out of memory', [True, False]), (LOCAL_TIMEOUT_TEXT, [True, False]),
                                 ("Traitement interrompu (worker arrêté)", [True, False])):
             with self.subTest(error), mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
                 evaluation.forget_entry(model, key)
