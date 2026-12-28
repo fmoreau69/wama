@@ -9,6 +9,7 @@ Trois familles de gardes :
 - l'export iCalendar et les routes (menu du profil, connexion exigée).
 """
 import os
+import pickle
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -262,7 +263,6 @@ class NightChainTest(TestCase):
                          'everything is saved before anything is purged, then the tests')
 
     def test_beat_itself_never_starts_a_chained_step_and_can_store_it(self):
-        import pickle
         long_ago = datetime(2026, 1, 1, tzinfo=PARIS)
         step = settings.CELERY_BEAT_SCHEDULE['purge-expired-media']['schedule']
         tests = settings.CELERY_BEAT_SCHEDULE['nightly-tests']['schedule']
@@ -271,6 +271,29 @@ class NightChainTest(TestCase):
         for planned in (step, tests):
             self.assertEqual(planned, pickle.loads(pickle.dumps(planned)))
         self.assertNotEqual(step, tests)
+
+    def test_a_chained_step_never_stops_the_clock_behind_it(self):
+        """Beat itself, on the real schedule, for more than a day: it only waits for the HEAD of its list, so a
+        step that is never due and gets there stops every other one (2026-12-28: one hour after its start)."""
+        from collections import Counter
+
+        from celery import current_app
+        from celery.beat import Scheduler
+        entries = {name: {**entry, 'schedule': pickle.loads(pickle.dumps(entry['schedule']))}
+                   for name, entry in settings.CELERY_BEAT_SCHEDULE.items()}
+        sent, clock = Counter(), [datetime(2026, 12, 28, 13, 27, 47, tzinfo=PARIS)]
+        with mock.patch.object(type(current_app._get_current_object()), 'now', lambda _app: clock[0]), \
+                mock.patch.object(Scheduler, 'apply_entry', lambda _s, entry, producer=None: sent.update([entry.name])), \
+                mock.patch.object(Scheduler, 'producer', None):
+            beat = Scheduler(current_app, lazy=True)
+            beat.update_from_dict(entries)
+            end = clock[0] + timedelta(hours=26)
+            while clock[0] < end:
+                clock[0] += timedelta(seconds=max(beat.tick(), 0.02))
+        self.assertEqual(1, sent[self.PATH[0]], 'the first step of the night')
+        self.assertGreater(sent['dispatch-scheduled-actions'], 25 * 60, 'every minute, to the end')
+        chained = {n for n, e in entries.items() if isinstance(e['schedule'], self.chain.after)}
+        self.assertEqual({'nightly-tests'}, chained & set(sent), 'only the one that keeps a beat')
 
     def test_the_end_of_each_step_starts_the_next_one_once(self):
         for position, name in enumerate(self.PATH[:-1]):
@@ -417,6 +440,13 @@ class NightChainTest(TestCase):
         from wama.common.services.notification_panel import STYLE_BY_KIND
         self.assertIn(kind, STYLE_BY_KIND)
         self.assertEqual('common.purge_expired_media', self.sent[-1][0])
+        self.assertIn('purge des médias expirés est reportée', body)
+        # A copy of the models keeps nothing the purge deletes: it does not hold it.
+        self.sent.clear()
+        with mock.patch('wama.common.utils.notifications.notify_admins') as told, \
+                mock.patch('wama.common.utils.network_retry.failed_retries', return_value=0):
+            self._backups({'backup-models-daily': ['NAS down']})
+        self.assertNotIn('reportée', told.call_args.args[2])
 
     def test_the_purge_deletes_nothing_while_a_backup_is_missing(self):
         """Fabien, 2026-12-28 : « Oui, reporte la purge à la nuit suivante dans ce cas » — whatever it deletes ;
@@ -431,12 +461,13 @@ class NightChainTest(TestCase):
         # Traced as in a worker: `apply` does not put the headers where a message carries them.
         run = build_tracer(purge.name, purge, app=current_app, eager=True)
         message = self._message('purge-expired-media')
-        media, late = 'backup-media-daily', {'missing': '', 'ended': None}
-        for case, state, planned, held in (
-                ('still missing', {}, True, True), ('by hand', {}, False, False),
-                ('still running past its ceiling', late, True, True),
-                ('all saved', {'missing': '', 'ended': 'z'}, True, False)):
-            self.chain._note(media, **state)
+        media, late, saved = 'backup-media-daily', {'missing': '', 'ended': None}, {'missing': '', 'ended': 'z'}
+        for case, step, state, planned, held in (
+                ('still missing', media, {}, True, True), ('by hand', media, {}, False, False),
+                ('still running past its ceiling', media, late, True, True),
+                ('all saved', media, saved, True, False),
+                ('only the models are missing', 'backup-models-daily', {'missing': 'x', 'ended': 'z'}, True, False)):
+            self.chain._note(step, **state)
             request = {**(message if planned else {'id': 'hand'}), 'args': (), 'kwargs': {}, 'task': purge.name}
             with self.subTest(case), \
                     mock.patch(retention + 'purge_expired_media', side_effect=lambda dry_run: {}) as cards, \

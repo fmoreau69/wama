@@ -325,3 +325,13 @@ class DatabaseCopyTest(SimpleTestCase):
                 self.assertEqual(1, dumped.call_count)
                 with self.assertRaises(backup_db.CommandError):
                     backup_db_task(dump='gone.dump')
+
+                def cut(command, **_options):
+                    Path(command[-1]).write_bytes(b'half')
+                    raise backup_db.subprocess.TimeoutExpired(command, 3600)
+                dumped.side_effect = cut
+                for old in local.iterdir():
+                    old.rename(local.parent / old.name)
+                with self.assertRaises(backup_db.CommandError):
+                    backup_db_task()
+                self.assertEqual([], list(local.iterdir()), 'a truncated dump takes no place in the rotation')

@@ -248,7 +248,7 @@ def queued_work(now=None) -> list:
         seconds = eval_set.entry_seconds
         units.append(Work(work_id(cell['model'], eval_set.key),
                           None if seconds is None else seconds / 60.0, min(since, today),
-                          resumable=eval_set.protocol in STOPS_AT_DEADLINE))
+                          resumable=eval_set.protocol in STOPS_AT_DEADLINE, last=bool(eval_set.night_only)))
     return units
 
 
@@ -425,10 +425,11 @@ def bench_queue_entry(protocol, benchmark, model_key, *_, entry: str = '', **__)
     modèle, ce qu'il passe, et la durée MESURÉE d'une entrée de ce banc quand il y en a une."""
     from django.core.cache import cache
     from wama.model_manager.models import AIModel, ModelTask
+    from wama.model_manager.services.code_bench import CODE_FIX_TASK
     durations = cache.get_or_set('model_manager:entry_durations', lambda: dict(entry_durations()),
                                  DURATIONS_CACHE_S)
     seconds = durations.get(entry)
     name = (AIModel.objects.filter(model_key=model_key).values_list('name', flat=True).first()
             or model_key)
-    task = dict(ModelTask.choices).get(protocol, protocol)
+    task = {**dict(ModelTask.choices), CODE_FIX_TASK: 'correction de code'}.get(protocol, protocol)
     return f'Mesure de {name} : {task} ({benchmark})', statistics.median(seconds) if seconds else None

@@ -219,9 +219,11 @@ class BenchEntryTest(TestCase):
         each. The app DECLARES how its task shows ; the queue reads the arguments of the message."""
         import base64
         import json
+        from datetime import timedelta
         from types import SimpleNamespace
 
         from django.core.cache import cache
+        from django.utils import timezone
 
         from wama.common.services import global_queue
         key = self._set().key
@@ -241,6 +243,17 @@ class BenchEntryTest(TestCase):
         running, = global_queue.snapshot(running=[], queued=[],
                                          held=global_queue.held_messages('gpu', client=client))
         self.assertEqual(('running', waiting.title), (running.state, running.title))
+        # It stops at its deadline : what waits behind does not wait for its whole duration.
+        now = timezone.now()
+        measure, behind = global_queue.snapshot(now=now, running=[], held=[], queued=[
+            {**rows['queued'][0], 'kwargs': {'entry': key, 'deadline': (now + timedelta(minutes=10)).isoformat()}},
+            {'task_id': 'next', 'task_name': 'unknown.task'}])
+        self.assertEqual(now + timedelta(minutes=10), measure.expected_end)
+        self.assertEqual(measure.expected_end, behind.expected_start)
+        self.assertIn(' : correction de code (', evaluation.bench_queue_entry('code-fix', 'b', 'test:up-a')[0])
+        with mock.patch.object(global_queue, '_system_task', wraps=global_queue._system_task) as described:
+            global_queue.snapshot(running=[], held=[], **rows)
+        self.assertEqual(1, described.call_count, 'described once a reading')
         # Unreadable arguments, or a task nobody declares : the queue still answers.
         for task, title in (('model_manager.assess_proposed', 'Évaluation de modèles'),
                             ('unknown.task', 'Tâche système'),
@@ -269,11 +282,17 @@ class BenchEntryTest(TestCase):
     def test_a_night_bench_entry_resumes_from_one_night_to_the_next(self):
         """Decision C8: a bench that knows how to stop (`bench.STOPS_AT_DEADLINE`) does so before the
         deadline and resumes the next night — its entry is declared RESUMABLE, so the planner gives it
-        what is left."""
+        what is left. Going LAST is another fact, the one of a bench played at night only."""
+        from dataclasses import replace
+
         from wama.model_manager.services import bench
         with mock.patch.object(bench, 'STOPS_AT_DEADLINE', ('upscale',)):
             units = {u.id: u for u in evaluation.queued_work()}
-        self.assertTrue(units[evaluation.work_id('test:up-new', self._set().key)].resumable)
+        unit = units[evaluation.work_id('test:up-new', self._set().key)]
+        self.assertEqual((True, False), (unit.resumable, unit.last), 'it stops ; it does not go last')
+        night = replace(self._set(), night_only='joué la nuit')
+        with mock.patch.object(evaluation, 'evaluation_sets', return_value=[night]):
+            self.assertTrue(evaluation.queued_work()[0].last)
 
     def test_an_installed_model_enters_the_measures_at_once(self):
         """Decision of Fabien, 2026-12-19 (n° 4), restated on 2026-12-21: the install is one of the

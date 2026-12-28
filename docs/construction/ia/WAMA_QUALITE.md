@@ -5810,8 +5810,13 @@ débruitage, génération de texte (une seule note de code).
    non plus (`network_retry.retry_rounds(deadline=)`) ; rien de partiel ne se range, l'entrée est reprise la nuit
    suivante là où elle s'était arrêtée. Une traduction arrêtée avant sa PREMIÈRE note garde aussi ses paires finies en
    attente : rangées, elles auraient sorti le modèle des entrées dues.
+   ✅ *Savoir s'arrêter n'est pas passer en dernier* (même jour, relecture à neuf) : ces mesures passaient derrière tous les
+   tests, même en retard. `Work.last` (le banc du code, C8) est séparé de `Work.resumable`. Plan réel sur sept nuits, avant : aucune
+   mesure la première nuit, 16 dues reportées, 2 encore la septième ; après : 6 mesures (212 min) la première, plus rien
+   en retard à la quatrième, tests compris.
    ✅ *Les mesures se nomment dans la file* : quatorze s'y appelaient « Tâche système », cinq minutes chacune. L'app déclare
-   sa tâche (`global_queue.register_system_task`), la file en lit les arguments : le modèle, la tâche, la durée mesurée.
+   sa tâche (`global_queue.register_system_task`), la file en lit les arguments : le modèle, la tâche, la durée mesurée,
+   bornée par son échéance (`_within_deadline`) : ce qui attend derrière n'attend pas une durée qu'elle ne fera pas.
 2. ⏳ ② cases périmées : aucune note ne garde la révision du modèle mesuré (§10.13).
 3. ⏳ T4 : ce qui reste à mesurer et la campagne dans la supervision ; rien à l'écran ne montre une évaluation bloquée.
 4. ⏳ `decision:mesures-taches-sans-ensemble` : 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7),

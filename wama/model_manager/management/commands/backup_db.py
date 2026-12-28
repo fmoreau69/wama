@@ -105,6 +105,7 @@ class Command(BaseCommand):
         except FileNotFoundError:
             raise CommandError("pg_dump introuvable (installer postgresql-client côté exécution)")
         except subprocess.TimeoutExpired:
+            local_file.unlink(missing_ok=True)      # tronqué, il prendrait une place dans la rotation
             raise CommandError("pg_dump : délai dépassé (1 h)")
 
         if proc.returncode != 0:

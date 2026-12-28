@@ -392,11 +392,22 @@ class PlacementTest(SimpleTestCase):
         self.assertEqual([], plan.work)
         self.assertIn('u.due', [r.id for r in plan.deferred])
 
+    def test_a_due_unit_that_can_stop_keeps_its_rank_among_the_due_tests(self):
+        """Knowing how to stop is not going last (2026-12-28): a late page-reading measure went behind every
+        test, night after night. It takes its turn, and what the night has left at that turn."""
+        from datetime import date
+        late = self.plan.Work('u.late', 300.0, date(2026, 11, 1), resumable=True)
+        closing, first = self._queuing([late]), _scenario('t.first')
+        plan = self._plan([closing, first], {closing.id: 1.0, first.id: 20.0},
+                          {closing.id: date(2026, 12, 1), first.id: date(2026, 12, 1)}, budget=60)[0]
+        self.assertEqual([('u.late', 59.0)], [(r.work.id, r.minutes) for r in plan.work])
+        self.assertEqual(['t.first'], [r.id for r in plan.deferred])
+
     def test_a_resumable_unit_takes_what_is_left_last_and_keeps_its_remainder(self):
         """Decision C8 (the code bench): it stops before the deadline and resumes the next night —
         it takes what the night leaves, after everything else, and the next nights its remainder."""
         from datetime import date
-        bench = self.plan.Work('u.bench', 120.0, date(2026, 12, 1), resumable=True)
+        bench = self.plan.Work('u.bench', 120.0, date(2026, 12, 1), resumable=True, last=True)
         closing = self._queuing([bench])
         first, second = _scenario('t.first'), _scenario('t.second')
         scenarios = [closing, first, second]

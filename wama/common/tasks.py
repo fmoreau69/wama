@@ -64,13 +64,16 @@ def backup_config_task(keep: int = 10):
 
 #: L'étape qui refait les sauvegardes incomplètes ; ce qui la précède est ce que la purge attend.
 BACKUPS_RETRY_ENTRY = 'retry-backups-daily'
+#: Les sauvegardes qui gardent ce que la purge efface : des fichiers de `media/` et des lignes de la base.
+#: Une copie de modèles ou de configuration incomplète ne la retient pas (relecture à neuf du 2026-12-28).
+PURGE_NEEDS = ('backup-media-daily', 'backup-db-daily')
 
 
 @shared_task(name='common.retry_backups')
 def retry_backups_task():
     """Refait les sauvegardes de la nuit qui n'ont pas abouti, avant la purge (entrée beat
     `retry-backups-daily`, `beat_chain.redo_incomplete`). Ce qui manque encore après les relances se dit
-    aux administrateurs, et la purge de cette nuit n'efface rien (`purge_expired_media_task`)."""
+    aux administrateurs ; la purge attend la nuit suivante si elle en dépend (`PURGE_NEEDS`)."""
     from wama.common.services.beat_chain import redo_incomplete
     from wama.common.services.calendar import BEAT_WINDOWS
 
@@ -81,12 +84,13 @@ def retry_backups_task():
         from wama.common.utils.notifications import notify_admins
         lines = [f"{BEAT_WINDOWS[step]['label']} : {lack}" for step, lack in result['missing'].items()]
         logger.error("[retry_backups] toujours incomplètes : %s", ' | '.join(lines))
+        held = any(step in PURGE_NEEDS for step in result['missing'])
         notify_admins('backup_incomplete',
                       f"{len(lines)} sauvegarde(s) incomplète(s) cette nuit",
                       f"Après {result['rounds']} relance(s), il manque encore :\n" + '\n'.join(lines)
-                      + "\n\nLa purge des médias expirés est reportée à la nuit suivante ; les tests continuent. "
-                        "La sauvegarde repart d'elle-même cette nuit-là, ou depuis le gestionnaire de "
-                        "modèles une fois la cause levée.")
+                      + ("\n\nLa purge des médias expirés est reportée à la nuit suivante." if held else '')
+                      + "\n\nLe reste de la nuit continue. La sauvegarde repart d'elle-même la nuit suivante, ou "
+                        "depuis le gestionnaire de modèles une fois la cause levée.")
     return result
 
 
@@ -565,16 +569,18 @@ def purge_expired_media_task(self, dry_run=False):
     Purge des médias expirés selon la rétention par utilisateur. Planifiée par Celery beat (quotidien).
     Avant la purge, envoie un pré-avis aux utilisateurs dont des médias expirent sous peu.
 
-    REPORTÉE à la nuit suivante quand une sauvegarde de la nuit manque encore après ses relances
-    (2026-12-28, décision de Fabien) : elle effacerait ce qui n'est archivé nulle part. Les préavis
+    REPORTÉE à la nuit suivante quand la sauvegarde des médias ou de la base (`PURGE_NEEDS`) manque
+    encore après ses relances (2026-12-28, décision de Fabien) : elle effacerait ce qui n'est archivé nulle part. Les préavis
     partent, rien n'est supprimé ni cédé, et la suite de la nuit continue.
     """
     from wama.common.services.beat_chain import incomplete_before, is_planned_run
     from wama.common.services.retention import purge_expired_media, upcoming_expirations
     from django.conf import settings
 
-    unsaved = (incomplete_before(BACKUPS_RETRY_ENTRY, running=True)
-               if is_planned_run(self.request) else {})
+    unsaved = {}
+    if is_planned_run(self.request):
+        unsaved = {step: lack for step, lack in incomplete_before(BACKUPS_RETRY_ENTRY, running=True).items()
+                   if step in PURGE_NEEDS}
     if unsaved:
         logger.warning("[retention] purge reportée à la nuit suivante, sauvegardes incomplètes : %s", unsaved)
 

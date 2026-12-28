@@ -20,8 +20,9 @@ TROIS RÈGLES :
      le même travail lancé par un bouton n'enchaîne rien ;
   2. rien ne BLOQUE : une étape morte avec son worker, ou plus longue que son plafond
      (`ceiling_minutes`), laisse partir la suivante (`resume`, toutes les dix minutes) ;
-  3. chaque passage réussi APPREND sa durée, par la moyenne mobile des ETA (`eta_estimator`). Elle ne
-     sert qu'à PRÉVOIR (calendrier, plan des nuits) ; le départ réel, lui, suit la fin réelle.
+  3. chaque passage réussi APPREND sa durée, par la moyenne mobile des ETA (`eta_estimator`). Elle
+     sert à PRÉVOIR (calendrier, plan des nuits) et relève le plafond de la règle 2 quand elle le
+     dépasse ; le départ réel, lui, suit la fin réelle.
 
 CE QUI N'A PAS ABOUTI SE REFAIT AVANT LA PURGE (même jour, Fabien : *« relancer automatiquement les
 sauvegardes manquantes en cas d'échec avant la purge »*). Une étape dit ce qui lui manque (`shortfall`) ;
@@ -54,6 +55,11 @@ LAUNCHED_S = 48 * 3600
 MARGIN = 1.5
 ROUND_MINUTES = 5
 
+#: Le prochain rendez-vous d'une étape sans heure. `beat` n'attend que la TÊTE de sa liste, triée par
+#: rendez-vous : une étape jamais due qui y arrive arrête tout le planning derrière elle. Dix ans l'en
+#: tiennent loin (3 600 s jusqu'au 2026-12-28 : le planning entier s'arrêtait une heure après son départ).
+NEVER_S = 10 * 365 * 24 * 3600.0
+
 
 class after(schedule):
     """Le planning d'une étape qui part à la fin de l'entrée `entry`. `every` : elle a AUSSI un
@@ -64,7 +70,7 @@ class after(schedule):
         super().__init__(run_every=every or 24 * 3600)
 
     def is_due(self, last_run_at):
-        return super().is_due(last_run_at) if self.every else schedstate(False, 3600.0)
+        return super().is_due(last_run_at) if self.every else schedstate(False, NEVER_S)
 
     def __eq__(self, other):
         return isinstance(other, after) and (self.entry, self.every) == (other.entry, other.every)

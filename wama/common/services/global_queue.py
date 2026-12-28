@@ -363,21 +363,22 @@ def _running_entry(row, src_obj, started, now, cache):
     derrière le dit (`_start_unknown`), et l'assistant ne donne plus d'heure."""
     from .calendar import _progress_of, predicted_end
 
+    title = ''
     if src_obj:
         seconds, source = typical_seconds(src_obj[0].model, cache)
     elif row.get('task_name'):
-        _title, seconds, source = _system_task(row)
+        title, seconds, source = _system_task(row)
     else:
         seconds, source = float(DEFAULT_TASK_SECONDS), 'declared'
     end = predicted_end(started, _progress_of(src_obj[0].app, src_obj[1]), now) if src_obj else None
     overrun = False
     if end is None:
-        typical_end = started + timedelta(seconds=seconds)
+        typical_end = _within_deadline(row, started, started + timedelta(seconds=seconds))
         overrun = typical_end < now
         end = max(now + timedelta(minutes=1), typical_end)
     else:
         source = 'measured'
-    entry = _entry(0, 'running', row, src_obj, started, end, source, started_at=started)
+    entry = _entry(0, 'running', row, src_obj, started, end, source, started_at=started, title=title)
     if overrun:
         entry.extra['overrun'] = True
     return entry
@@ -440,12 +441,13 @@ def snapshot(now=None, *, running=None, queued=None, held=None, ready_at=None) -
             message, start = ready.pop(0), cursor
         position += 1
         src_obj = by_task.get(message['task_id'])
+        title = ''
         if src_obj:
             seconds, source = typical_seconds(src_obj[0].model, cache)
         else:
-            _title, seconds, source = _system_task(message)
-        end = start + timedelta(seconds=seconds)
-        entry = _entry(position, 'queued', message, src_obj, start, end, source)
+            title, seconds, source = _system_task(message)
+        end = _within_deadline(message, start, start + timedelta(seconds=seconds))
+        entry = _entry(position, 'queued', message, src_obj, start, end, source, title=title)
         if message.get('eta') and message['eta'] > now:
             entry.extra['deferred_until'] = message['eta']
         entries.append(entry)
@@ -482,7 +484,18 @@ def _system_task(row) -> tuple:
             'measured' if seconds else 'declared')
 
 
-def _entry(position, state, row, src_obj, start, end, source, started_at=None):
+def _within_deadline(row, start, end):
+    """La fin prévue d'une tâche qui porte une ÉCHÉANCE (`deadline`, une mesure de nuit) : elle s'arrête à
+    cette heure-là et reprend la nuit suivante, ce qui attend derrière n'attend pas sa durée entière."""
+    from django.utils.dateparse import parse_datetime
+    try:
+        deadline = parse_datetime(str((row.get('kwargs') or {}).get('deadline') or ''))
+    except ValueError:
+        deadline = None
+    return end if deadline is None else max(start, min(end, deadline))
+
+
+def _entry(position, state, row, src_obj, start, end, source, started_at=None, title=''):
     src, obj = src_obj if src_obj else (None, None)
     return QueueEntry(
         position=position, state=state,
@@ -491,7 +504,7 @@ def _entry(position, state, row, src_obj, start, end, source, started_at=None):
         duration_source=source, app=src.app if src else (row.get('app') or ''),
         item_id=obj.pk if obj is not None else None,
         user_id=getattr(obj, f'{src.champ_user}_id', None) if src else None,
-        title=str(obj) if obj is not None else _system_task(row)[0],
+        title=str(obj) if obj is not None else title or _system_task(row)[0],
         started_at=started_at,
         model_label=obj._meta.label_lower if obj is not None else '')
 

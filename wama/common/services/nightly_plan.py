@@ -275,12 +275,15 @@ class Work:
     `WAMA_QUALITE §10.13` : « l'évaluation dit ce qui est dû et ce que ça coûte, la campagne décide
     quand »). `minutes` : sa durée MESURÉE, None quand rien ne la mesure ; `since` : la nuit depuis
     laquelle elle est due (None : jamais posée, comme un test jamais joué) ; `resumable` : elle
-    s'arrête avant l'échéance et reprend la nuit suivante (le banc du code) — elle prend alors ce que
-    la plage laisse, au lieu d'attendre une nuit où elle tiendrait entière."""
+    s'arrête avant l'échéance et reprend la nuit suivante — elle prend alors ce que la plage laisse à son
+    tour, au lieu d'attendre une nuit où elle tiendrait entière ; `last` : elle passe après tout le reste,
+    due ou non (le banc du code, décision C8 du 2026-12-21). Deux faits : savoir s'arrêter ne fait pas
+    passer en dernier (2026-12-28)."""
     id: str
     minutes: Optional[float]
     since: Optional[date] = None
     resumable: bool = False
+    last: bool = False
 
 
 @dataclass
@@ -362,7 +365,7 @@ def queued_work(sc) -> list:
         return []
     known = [u.minutes for u in units if u.minutes]
     fallback = statistics.median(known) if known else (sc.timeout_s or 300) / 60.0
-    return [u if u.minutes else Work(u.id, fallback, u.since, u.resumable) for u in units]
+    return [u if u.minutes else replace(u, minutes=fallback) for u in units]
 
 
 def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, minutes=None,
@@ -385,7 +388,8 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
     tests d'évaluation doit être gérée automatiquement par le gestionnaire de l'ensemble des
     tests ») : sa durée mesurée, l'intervalle de la criticité de son scénario, sa nuit d'échéance
     (`Work.since`) — due, elle concourt avec les tests dus à l'étape 2 ; une unité qui se reprend
-    (`Work.resumable`) prend ce qui reste plutôt que d'attendre une nuit où elle tiendrait entière.
+    (`Work.resumable`) prend ce qui reste à son tour plutôt que d'attendre une nuit où elle tiendrait
+    entière ; celle qui passe en dernier (`Work.last`) prend ce que tout le reste a laissé.
     Son scénario, qui la met en file, est placé avec elle. Aucune part n'est réservée d'avance : un
     soir où rien n'attend, le travail ne prend rien.
     Les nuits suivantes tiennent compte de ce que les précédentes ont placé.
@@ -470,7 +474,7 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
 
         for row in due:
             if row.work is not None:
-                if not row.work.resumable and not place_work(row):
+                if not row.work.last and not place_work(row):
                     plan.deferred.append(row)
                 continue
             if row.scenario.id in placed_ids:
@@ -487,13 +491,13 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
             if row.scenario.id not in placed_ids and \
                     state['used'] + row.minutes <= min(budget, target):
                 place(row)
-        # Le travail qui n'était pas encore dû prend le temps qui reste ; celui qui se reprend
-        # (`Work.resumable`, le banc du code) vient EN DERNIER, dû ou non : il prend le reste de la
-        # nuit (décision C8 du 2026-12-21), sans priver de place ce qui passe avant lui.
-        for row in sorted((r for r in units if r.urgency < 1 and not r.work.resumable),
+        # Le travail qui n'était pas encore dû prend le temps qui reste ; le banc du code
+        # (`Work.last`) vient EN DERNIER, dû ou non : il prend le reste de la nuit (décision C8 du
+        # 2026-12-21), sans priver de place ce qui passe avant lui.
+        for row in sorted((r for r in units if r.urgency < 1 and not r.work.last),
                           key=lambda r: (-r.urgency, r.minutes)):
             place_work(row)
-        for row in sorted((r for r in units if r.work.resumable),
+        for row in sorted((r for r in units if r.work.last),
                           key=lambda r: (-r.urgency, r.minutes)):
             if not place_work(row) and row.urgency >= 1:
                 plan.deferred.append(row)
@@ -503,7 +507,7 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
             left = row.work.minutes - row.minutes
             waiting = pending[row.scenario.id]
             if left > 0.01:
-                waiting[row.work.id] = Work(row.work.id, left, row.work.since, row.work.resumable)
+                waiting[row.work.id] = replace(row.work, minutes=left)
             else:
                 waiting.pop(row.work.id, None)
         plans.append(plan)
