@@ -127,6 +127,33 @@ class LiveTargetFilterTest(SimpleTestCase):
                     "JSON.stringify(listed.map(function (e) {"
                     " return e.classList.contains('wama-f-hors-filtre'); }))")))
 
+    def test_a_late_translation_never_joins_the_word_typed_since(self):
+        """A list served by the server is submitted once its word is translated : a word typed while waiting has its
+        own submission (2026-12-29, fresh review — « tree » left with « maison », and was then remembered for it)."""
+        import json
+        for typed_since, expected in (('arbre', [['arbre', 'tree']]), ('maison', [])):
+            with self.subTest(typed_since=typed_since):
+                ctx = self._mount(live=False)
+                ctx.eval("""
+                  bar.attrs['data-mode'] = 'server'; var sent = [], fields = [], typed = [], answer;
+                  setTimeout = function (fn, ms) { if (ms < 1000) { fn(); } return 1; };
+                  window.location = { search: '' };
+                  var URLSearchParams = function () { this.getAll = function () { return []; }; };
+                  document.createElement = function () { return {}; };
+                  var input = { value: '', focus: function () {}, setAttribute: function () {}, getAttribute: function () { return null; },
+                                addEventListener: function (ev, fn) { if (ev === 'input') { typed.push(fn); } } };
+                  var form = { querySelector: function () { return null; }, querySelectorAll: function () { return []; },
+                               addEventListener: function () {}, appendChild: function (f) { fields.push(f.value); },
+                               submit: function () { sent.push([input.value].concat(fields)); } };
+                  bar.closest = function (sel) { return sel === 'form' ? form : null; };
+                  bar.querySelector = function (sel) { return sel === '[data-f-role="recherche"]' ? input : null; };
+                  bar.addEventListener = function () {};
+                  WamaSearch.terms = function () { return new Promise(function (done) { answer = done; }); };""")
+                ctx.eval('WamaFilterBar.init({ bar: bar });')
+                ctx.eval("input.value = 'arbre'; typed.forEach(function (fn) { fn({ target: input }); });")
+                ctx.eval(f"input.value = '{typed_since}'; answer(['tree']);")
+                self.assertEqual(expected, json.loads(ctx.eval('JSON.stringify(sent)')))
+
     def test_the_served_copy_is_the_source(self):
         self.assertEqual(SERVED.read_text(encoding='utf-8'), SOURCE.read_text(encoding='utf-8'),
                          'staticfiles/ sert une autre version de la brique')

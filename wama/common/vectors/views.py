@@ -22,10 +22,12 @@ def _payload(request) -> dict:
 @login_required
 @require_POST
 def api_search_terms(request):
-    """POST `{q}` → `{also: [...]}` : ce que le moteur commun (`common/js/wama-search.js`) cherche en plus de ce
-    qui est tapé — sa traduction par le service commun, pour le compte (`search_terms.also_searched`)."""
+    """POST `{q}` → `{also: [...], unanswered}` : ce que le moteur commun (`common/js/wama-search.js`) cherche en plus de ce
+    qui est tapé — sa traduction par le service commun, pour le compte (`search_terms.also_searched`). `unanswered` :
+    le service n'a pas répondu, la page ne retient rien et redemandera."""
     from wama.common.utils.search_terms import also_searched
-    return JsonResponse({'also': also_searched(str(_payload(request).get('q') or ''), request.user)})
+    also = also_searched(str(_payload(request).get('q') or ''), request.user)
+    return JsonResponse({'also': also or [], 'unanswered': also is None})
 
 
 @login_required

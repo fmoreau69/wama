@@ -4968,7 +4968,7 @@ JavaScript, et la traduction pour le seul contenu des images des files.
 1. ce qui est **tapé** répond par morceaux, sans casse ni accents, mots dans n'importe quel ordre ;
 2. sa **traduction** (français et anglais, par `TranslatorService`, langue du compte comme langue d'origine) s'y AJOUTE, par mots entiers —
    sans quoi « cat » répondrait à « catalogue » — et se dit : « aussi : tree ». Elle ne retire jamais une réponse, et une traduction qui
-   échoue ou tarde laisse la recherche d'avant ;
+   échoue ou tarde laisse la recherche d'avant (un service muet n'est pas « rien à ajouter » : la page redemandera) ;
 3. une page à liste filtrée par le serveur reçoit la traduction dans l'adresse (`?also=`) ; un visiteur sans compte n'en a pas.
 
 | la brique | ce qu'elle cherche |
@@ -4988,8 +4988,15 @@ Pages d'aucun des deux menus, qu'on atteint donc aussi par là : celles de l'acc
 archives), les constellations (ouvertes depuis leur registre), les notifications (la cloche), « Accès aux applications » (depuis la gestion des
 utilisateurs).
 
-**Ne part pas à la traduction, volontairement** : une liste de PERSONNES (comptes, limites — `data-f-translate="0"`), les noms de modèles
-cherchés chez leurs fournisseurs, les lieux du cam_analyzer.
+**Ne part pas à la traduction, volontairement** : une liste de PERSONNES (comptes, limites, partages, projets — `data-f-translate="0"`, exigé de
+toute barre dont l'invite parle de personnes), la complétion d'une personne à qui partager (règle du moteur, sans accents, côté serveur :
+`card_transfer.suggest_recipients`), les noms de modèles cherchés chez leurs fournisseurs, les lieux du cam_analyzer (sa liste de résultats, elle,
+se traduit).
+
+⏳ **Relevé à la relecture à neuf du 2026-12-29, non corrigé** : les recherches de l'ASSISTANT (`find_user_files`, `list_my_rag`, `list_my_items`,
+la médiathèque) suivent la règle sans la traduction, le modèle choisissant lui-même ses mots ; un mot traduit fait parcourir deux fois les fichiers
+à l'explorateur ; une file demande la même traduction par deux routes ; aux banques, « Charger plus » attend la traduction ; « ß » ne se compare pas
+pareil des deux côtés.
 
 **L'aperçu rapide d'une card de la médiathèque** : le bouton de lecture joue le son, la vidéo ou l'objet 3D DANS la card
 (`WamaMediaPreview.quickPreview`, le même rendu que la modale) ; un seul à la fois, et la modale reste au clic sur l'image.

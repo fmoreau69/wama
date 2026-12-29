@@ -2218,6 +2218,15 @@ class PeopleSuggestionTest(TestCase):
         self.assertEqual(['cdupont'], self._names('claire dup'))
         self.assertEqual(['pmartin'], self._names('pmar'))
 
+    def test_a_name_is_found_without_its_accents_and_never_leaves_for_the_translator(self):
+        from unittest import mock
+        User.objects.create_user('hlg', password='x', first_name='Hélène', last_name='Legrand')
+        with mock.patch('wama.common.utils.translator.TranslatorService.translate') as translate:
+            for typed in ('helene', 'HÉLÈNE', 'legrand hel'):
+                with self.subTest(typed=typed):
+                    self.assertEqual(['hlg'], self._names(typed))
+        translate.assert_not_called()
+
     def test_the_email_is_never_searched(self):
         self.assertEqual([], self._names('claire.dupont@'))
         self.assertEqual([], self._names('ex.org'))

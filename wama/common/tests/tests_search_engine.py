@@ -73,14 +73,32 @@ class OneRuleTest(SimpleTestCase):
         self.assertEqual('', ctx.eval("s.set('arbres verts'); s.said()"), 'never the translation of another word')
         self.assertEqual('aussi : tree', ctx.eval("s.set('ARBRE'); s.said()"), 'a known word is not asked again')
         self.assertEqual(2, ctx.eval('asked.length'))
+        # A word that is also the name of an inherited property is a word like another.
+        self.assertEqual(['', False], json.loads(ctx.eval(
+            "s.set('constructor'); JSON.stringify([s.said(), s.answers('Pine Tree')])")))
+
+    def test_a_service_that_did_not_answer_is_asked_again(self):
+        ctx = _v8()
+        ctx.eval("""
+          var asked = 0, up = false;
+          window.WamaApp = {csrfToken: function () { return 't'; }, csrfFetch: function () { asked++;
+            return Promise.resolve({ok: true, json: function () { return up ? {also: ['tree']} : {also: [], unanswered: true}; }}); }};
+          var got; WamaSearch.terms('arbre'); """)
+        ctx.eval("up = true; WamaSearch.terms('arbre').then(function (also) { got = also; });")
+        self.assertEqual([2, ['tree']], json.loads(ctx.eval('JSON.stringify([asked, got])')))
 
     def test_a_list_of_people_sends_no_name_to_the_translator(self):
         ctx = _v8()
         ctx.eval("var s = WamaSearch.session({translate: false}); s.set('Dupont');")
         self.assertEqual(0, ctx.eval('timers.length'))
-        for page in ('user_management', 'usage_limits'):
-            source = (BASE / f'wama/accounts/templates/accounts/{page}.html').read_text(encoding='utf-8')
-            self.assertIn("translate='0'", source, page)
+        # Read where a bar INVITES a person's name, in every page (2026-12-29) : a list of two pages missed two others.
+        invites = re.compile(r"{% include 'common/_(?:filter_bar|toolbar)\.html'[^%]*placeholder='[^']*"
+                             r"(?:personne|propriétaire|membre|un compte|utilisateur)[^']*'[^%]*%}")
+        bars = [(path.name, bar) for root in ('wama', 'wama_lab', 'wama_data')
+                for path in (BASE / root).rglob('*.html') for bar in invites.findall(path.read_text(encoding='utf-8'))]
+        self.assertLessEqual({'user_management.html', 'usage_limits.html', 'shares.html', 'projects.html'},
+                             {name for name, _ in bars})
+        self.assertEqual([], [name for name, bar in bars if "translate='0'" not in bar])
         toolbar = (BASE / 'wama/common/templates/common/_toolbar.html').read_text(encoding='utf-8')
         self.assertIn('data-f-translate="{{ translate }}"', toolbar)
 
@@ -127,10 +145,15 @@ class TranslatedQueryTest(TestCase):
             self.assertEqual(['voiture'], search_terms.also_searched('car', self.user))
         self.assertEqual(('car', 'en', 'fr'), translate.call_args.args)
 
-    def test_nothing_is_added_when_the_translator_fails_or_repeats_the_word(self):
-        for said in ({'ok': False, 'error': 'down'}, {'ok': True, 'text': 'Virtualib', 'cached': False}):
-            with self.subTest(said=said), mock.patch(TRANSLATE, return_value=said):
-                self.assertEqual([], search_terms.also_searched('virtualib', self.user))
+    def test_nothing_is_added_when_the_translator_repeats_the_word_and_a_silence_is_told_apart(self):
+        with mock.patch(TRANSLATE, return_value={'ok': True, 'text': 'Virtualib', 'cached': False}):
+            self.assertEqual([], search_terms.also_searched('virtualib', self.user))
+        # A silent service is « not answered », never « nothing to add » : the page asks again (2026-12-29).
+        for word in ('arbre', 'car'):
+            with self.subTest(word=word), mock.patch(TRANSLATE, return_value={'ok': False, 'error': 'down'}) as translate:
+                self.assertIsNone(search_terms.also_searched(word, self.user))
+                self.assertEqual(1, translate.call_count, 'asked once, not in both directions')
+                self.assertEqual(word, search_terms.english_query(word, self.user), 'the search itself goes on')
         with mock.patch(TRANSLATE) as translate:
             self.assertEqual([], search_terms.also_searched('2026-12', self.user))
         translate.assert_not_called()
@@ -141,7 +164,10 @@ class TranslatedQueryTest(TestCase):
         self.client.force_login(self.user)
         with mock.patch(TRANSLATE, return_value={'ok': True, 'text': 'tree', 'cached': False}):
             said = self.client.post(url, '{"q": "arbre"}', content_type='application/json')
-        self.assertEqual({'also': ['tree']}, said.json())
+        self.assertEqual({'also': ['tree'], 'unanswered': False}, said.json())
+        with mock.patch(TRANSLATE, return_value={'ok': False, 'error': 'down'}):
+            said = self.client.post(url, '{"q": "arbre"}', content_type='application/json')
+        self.assertEqual({'also': [], 'unanswered': True}, said.json())
 
     def test_a_served_list_applies_the_translations_it_is_sent(self):
         """The journal, the RAG and the files of the user : `also` in the address, the rule of the engine."""

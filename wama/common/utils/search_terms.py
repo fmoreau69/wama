@@ -113,6 +113,15 @@ def _translated(query, source, target, user) -> str:
     return text.lower() if query == query.lower() else text
 
 
+def _in_english(query: str, user) -> str:
+    """`query` dans la langue de la recherche, '' si le service n'a pas répondu."""
+    from .detection_attributes import already_english
+    if already_english(query):
+        return query
+    language = account_language(user)
+    return _translated(query, 'auto' if language == SEARCH_LANGUAGE else language, SEARCH_LANGUAGE, user)
+
+
 def english_query(query: str, user=None) -> str:
     """`query` dans la langue de la recherche, la requête telle quelle si rien ne la traduit : la recherche
     dégrade, elle n'échoue pas.
@@ -124,26 +133,26 @@ def english_query(query: str, user=None) -> str:
 
     Ce qui n'est fait que de mots anglais CONNUS ne se traduit pas (`already_english`) : « car » relu comme
     du français devenait « because » (mesuré le 2026-12-04, et le 2026-12-19)."""
-    from .detection_attributes import already_english
-    if already_english(query):
-        return query
-    language = account_language(user)
-    return _translated(query, 'auto' if language == SEARCH_LANGUAGE else language, SEARCH_LANGUAGE, user) or query
+    return _in_english(query, user) or query
 
 
-def also_searched(query: str, user=None) -> list:
+def also_searched(query: str, user=None) -> list | None:
     """Ce qu'une recherche cherche EN PLUS de `query` : sa traduction en anglais — ou, si elle est déjà
     anglaise, dans la langue du compte : les catalogues de WAMA disent « arbre », les fichiers et les banques
-    disent « tree ». [] quand rien ne s'ajoute."""
+    disent « tree ». [] quand rien ne s'ajoute, None quand le service n'a pas répondu : la page redemandera."""
     query = (query or '').strip()
     if not worth_translating(query):
         return []
-    language, english = account_language(user), english_query(query, user)
+    language, english = account_language(user), _in_english(query, user)
+    if not english:
+        return None
     other = english
     if fold(english) == fold(query):
         if language == SEARCH_LANGUAGE:
             return []
         other = _translated(query, SEARCH_LANGUAGE, language, user)
+        if not other:
+            return None
     kept = ' '.join(w for w in re.split(r"[\s'’]+", other) if fold(w) not in _TOOL_WORDS)
     if not kept or len(kept) > MAX_CHARS or set(words(kept)) <= set(words(query)):
         return []

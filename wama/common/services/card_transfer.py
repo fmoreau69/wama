@@ -101,10 +101,10 @@ def suggest_recipients(user, query: str = '', limit: int = SUGGESTION_LIMIT) -> 
     visiteurs, ni les comptes de test — `find_recipient` accepte encore l'identifiant EXACT d'un
     compte de test (les gestes nocturnes en dépendent), la liste ne le propose pas."""
     from django.contrib.auth import get_user_model
-    from django.db.models import Q
 
     from wama.accounts.permissions import (ANONYMOUS_USERNAME, TEST_ACCOUNT_PREFIX,
                                            is_guest_account)
+    from wama.common.utils.search_terms import answers
     if not getattr(user, 'pk', None) or is_guest_account(user):
         return []
     people = (get_user_model().objects.filter(is_active=True)
@@ -114,10 +114,9 @@ def suggest_recipients(user, query: str = '', limit: int = SUGGESTION_LIMIT) -> 
     if words:
         if len(''.join(words)) < 2:
             return []
-        for word in words:
-            people = people.filter(Q(username__icontains=word) | Q(first_name__icontains=word)
-                                   | Q(last_name__icontains=word))
-        found = list(people.order_by('last_name', 'first_name', 'username')[:limit])
+        # La règle du moteur commun, sans accents (« helene » trouve « Hélène ») et sans traduction.
+        named = people.order_by('last_name', 'first_name', 'username').only('username', 'first_name', 'last_name')
+        found = [p for p in named if answers(f'{p.first_name} {p.last_name} {p.username}', query)][:limit]
     else:
         from wama.common.models import ObjectGrant, ProjectMembership, user_projects
         recent = list(dict.fromkeys(

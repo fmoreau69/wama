@@ -189,6 +189,43 @@ class ObjectIsPreparedTest(TestCase):
         self.assertEqual({'source.obj', 'out.jpg'}, {p.name for p in folder.iterdir()})
         self.assertEqual({'a.zip', 'in'}, {p.name for p in self.folder.iterdir()})
 
+    def test_an_archive_made_to_hang_or_fill_the_server_is_stopped_at_once(self):
+        """2026-12-29, fresh review: it is read by the web server, before Blender and its confinement."""
+        from time import perf_counter
+        from unittest import mock
+
+        from wama.common.utils import object3d
+        source, folder = self.folder / 'a.zip', self.folder / 'in'
+        folder.mkdir()
+        blanks = self._archive(a_obj=self.LYING, a_mtl=b'\n' * 200_000 + b'map_Kd ' + b' ' * 200_000 + b'a/wood.jpg x')
+        source.write_bytes(blanks)
+        start = perf_counter()
+        object3d._unpack(source, folder)
+        self.assertLess(perf_counter() - start, 5, 'the time follows the size, not its square')
+        for content, said in ((self._archive(a_obj=b'v ' + b'1' * (3 << 20)), 'lignes est démesurée'),
+                              (self._archive(a_obj=self.LYING, a_mtl=b'#' * (2 << 20)), 'matière')):
+            source.write_bytes(content)
+            with self.subTest(said=said), self.assertRaisesRegex(object3d.Object3dError, said):
+                object3d._unpack(source, folder)
+        for content in (self.LYING * 40, b'mtllib a.mtl\n' * 400):           # what is left out is counted too
+            source.write_bytes(self._archive(a_obj=content))
+            with self.subTest(content=content[:8]), mock.patch.object(object3d, 'MOST_BYTES', 4000), \
+                    self.assertRaisesRegex(object3d.Object3dError, 'dépasse'):
+                object3d._unpack(source, folder)
+        # A `mtllib` straddling the bound of a line does not slip through, archive or not.
+        (self.folder / 'a.obj').write_bytes(b' ' * (object3d.MOST_LINE - 3) + b'mtllib /etc/x.mtl\n')
+        with self.assertRaises(object3d.Object3dError):
+            object3d._copy_alone(self.folder / 'a.obj', self.folder / 'b.obj')
+
+    def test_a_material_names_the_picture_beside_it(self):
+        from wama.common.utils.object3d import _named_beside
+        for line, expected in (('map_Kd C:\\maps\\Wood 01.JPG', 'map_Kd Wood 01.JPG'),
+                               ('  map_Kd -s 1 1 1 -o 0.5 -0.5 maps/a.png ', 'map_Kd -s 1 1 1 -o 0.5 -0.5 a.png'),
+                               ('bump -bm 0.3 ../../x/n.png', 'bump -bm 0.3 n.png'), ('map_Kd -1', 'map_Kd -1'),
+                               ('Kd 1 1 1', 'Kd 1 1 1'), ('newmtl map/wood', 'newmtl map/wood'), ('map_Kd', 'map_Kd')):
+            with self.subTest(line=line):
+                self.assertEqual(expected, _named_beside(line))
+
     def test_an_open_shape_is_measured_open_then_closed(self):
         from wama.common.services.ui_smoke import witness_geometry
         opened = b'\n'.join(witness_geometry('.obj').strip().split(b'\n')[:-2]) + b'\n'    # two faces less

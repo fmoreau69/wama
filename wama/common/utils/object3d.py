@@ -6,6 +6,7 @@ WAMA (`blender_host`), un passage par objet, et rend ce qui a été MESURÉ de l
 """
 from __future__ import annotations
 
+import io
 import re
 import shutil
 import zipfile
@@ -29,6 +30,9 @@ ARCHIVE = 'zip'
 ARCHIVE_ORDER = ('glb', 'fbx', 'obj', 'stl', 'ply')
 #: Bornes de lecture d'une archive : elle vient de n'importe qui, et la taille qu'elle annonce peut mentir.
 MOST_MEMBERS, MOST_BYTES = 300, 512 * 1024 * 1024
+#: Une ligne d'OBJ, et sa matière entière : des octets, jamais des Mo. Une ligne sans fin entrerait d'un bloc en
+#: mémoire AVANT d'être comptée (900 Mo dans un zip de 1 Mo), une matière sans fin occuperait le serveur (2026-12-29).
+MOST_LINE, MOST_MATERIAL = 1 << 20, 1 << 20
 NEIGHBOUR_IMAGES = ('.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.bmp', '.tga')
 
 _NO_SURFACE = ("Cet objet n'a pas de surface : un nuage de points ou des gaussiennes ne se convertissent pas "
@@ -58,6 +62,34 @@ def _linked_files(document) -> bool:
     return False
 
 
+def _lines_of(handle):
+    """Les lignes d'un OBJ. Lève `Object3dError` pour une ligne qui dépasse `MOST_LINE` : la couper laisserait
+    passer un `mtllib` à cheval sur deux morceaux."""
+    while line := handle.readline(MOST_LINE):
+        if len(line) == MOST_LINE and not line.endswith(b'\n'):
+            raise Object3dError("Ce fichier .obj n'est pas un objet lisible : une de ses lignes est démesurée.")
+        yield line
+
+
+def _without_library(lines):
+    """Ces lignes, sauf celles qui désignent une bibliothèque de matières."""
+    return (line for line in lines if not line.lstrip(bytes(range(33))).lower().startswith(b'mtllib'))
+
+
+def _named_beside(line: str) -> str:
+    """Une ligne de matière, l'image qu'elle désigne ramenée à son nom seul (`map_Kd -s 1 1 1 C:\\maps\\bois.jpg`).
+    Des mots comptés un à un : l'expression régulière d'avant relisait la suite à chaque blanc (52 s pour 40 Ko)."""
+    words = line.split()
+    if len(words) < 2 or not re.fullmatch(r'map_\w+|bump|disp|decal|refl|norm', words[0], re.IGNORECASE):
+        return line
+    at = 1
+    while at < len(words) - 1 and re.fullmatch(r'-\w+', words[at]):
+        at += 1
+        while at < len(words) - 1 and re.fullmatch(r'[-\d.]+', words[at]):
+            at += 1
+    return ' '.join([*words[:at], _plain_name(line.split(None, at)[at].strip())])
+
+
 def _copy_alone(source: Path, alone: Path) -> None:
     """Copie l'objet dans son dossier. Un OBJ y perd ses `mtllib` : un fichier voisin n'est jamais déposé
     avec lui, et l'adresse, libre, ferait ouvrir n'importe quoi au serveur."""
@@ -65,8 +97,7 @@ def _copy_alone(source: Path, alone: Path) -> None:
         shutil.copyfile(source, alone)
         return
     with open(source, 'rb') as read, open(alone, 'wb') as written:
-        written.writelines(line for line in read
-                           if not line.lstrip(bytes(range(33))).lower().startswith(b'mtllib'))
+        written.writelines(_without_library(_lines_of(read)))
 
 
 def _plain_name(name: str) -> str:
@@ -95,33 +126,40 @@ def _unpack(archive_path: Path, folder: Path) -> tuple[Path, str]:
             raise Object3dError(f"Cette archive contient {len(by_format[fmt])} objets .{fmt} : en déposer un à la fois.")
         budget = MOST_BYTES
 
-        def lines_or_blocks(member, by_line):
+        def counted(blocks):
             nonlocal budget
+            for block in blocks:
+                budget -= len(block)
+                if budget < 0:
+                    raise Object3dError(f"Cette archive dépasse {MOST_BYTES >> 20} Mo une fois ouverte.")
+                yield block
+
+        def blocks_of(member):
             with archive.open(member) as handle:
-                for block in handle if by_line else iter(lambda: handle.read(1 << 20), b''):
-                    budget -= len(block)
-                    if budget < 0:
-                        raise Object3dError(f"Cette archive dépasse {MOST_BYTES >> 20} Mo une fois ouverte.")
-                    yield block
+                yield from counted(iter(lambda: handle.read(1 << 20), b''))
 
         model, materials = folder / f'source.{fmt}', by_format.get('mtl', []) if fmt == 'obj' else []
         try:
             with open(model, 'wb') as written:
                 if materials:                                # la matière d'à côté, et elle seule
                     written.write(b'mtllib source.mtl\n')
-                for block in lines_or_blocks(by_format[fmt][0], fmt == 'obj'):
-                    if fmt != 'obj' or not block.lstrip(bytes(range(33))).lower().startswith(b'mtllib'):
-                        written.write(block)
+                if fmt == 'obj':
+                    with archive.open(by_format[fmt][0]) as packed, io.BufferedReader(packed, 1 << 20) as handle:
+                        written.writelines(_without_library(counted(_lines_of(handle))))   # comptées, puis écartées
+                else:
+                    written.writelines(blocks_of(by_format[fmt][0]))
             for member in materials[:1]:
-                text = b''.join(lines_or_blocks(member, False)).decode('utf-8', 'replace')
-                (folder / 'source.mtl').write_text(re.sub(
-                    r'(?im)^(\s*(?:map_\w+|bump|disp|decal|refl|norm)\b(?:\s+-\w+(?:\s+[-\d.]+)*)*\s+)(.+?)\s*$',
-                    lambda found: found.group(1) + _plain_name(found.group(2)), text), encoding='utf-8')
+                with archive.open(member) as handle:
+                    text = handle.read(MOST_MATERIAL + 1)
+                if len(text) > MOST_MATERIAL:
+                    raise Object3dError("La matière (.mtl) de cette archive est démesurée.")
+                (folder / 'source.mtl').write_text('\n'.join(
+                    _named_beside(line) for line in text.decode('utf-8', 'replace').splitlines()), encoding='utf-8')
             for member in members:
                 name = _plain_name(member.filename)
                 if PurePosixPath(name).suffix.lower() in NEIGHBOUR_IMAGES and not (folder / name).exists():
                     with open(folder / name, 'wb') as written:
-                        written.writelines(lines_or_blocks(member, False))
+                        written.writelines(blocks_of(member))
         except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:   # chiffrée, abîmée, nom impossible
             raise Object3dError('Cette archive .zip est illisible (abîmée ou protégée).') from exc
     return model, fmt

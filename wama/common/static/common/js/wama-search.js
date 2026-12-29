@@ -68,8 +68,9 @@
 
     // ── Les traductions ──────────────────────────────────────────────────────────────────────────
     // Gardées le temps de l'onglet : revenir sur un mot, ou changer de page d'une liste, ne redemande rien.
-    var known = {};
-    try { known = JSON.parse(global.sessionStorage.getItem(KEPT)) || {}; } catch (e) { /* onglet privé */ }
+    // Sans prototype : « constructor » est un mot qu'on cherche, pas une propriété héritée.
+    var known = Object.create(null);
+    try { Object.assign(known, JSON.parse(global.sessionStorage.getItem(KEPT))); } catch (e) { /* onglet privé */ }
     function remember(query, also) {
         known[fold(query)] = also;
         var keys = Object.keys(known);
@@ -77,7 +78,7 @@
         try { global.sessionStorage.setItem(KEPT, JSON.stringify(known)); } catch (e) { /* idem */ }
     }
 
-    var asking = {};
+    var asking = Object.create(null);
     /** Ce que la recherche cherche EN PLUS de `query` — promesse d'une liste, vide si rien ne s'ajoute. */
     function terms(query) {
         var key = fold(query), app = global.WamaApp;
@@ -89,7 +90,7 @@
                 body: JSON.stringify({ q: String(query).trim() }),
             }).then(function (r) { return r.ok ? r.json() : null; }).then(function (said) {
                 delete asking[key];
-                if (!said) { return []; }          // échec : rien n'est retenu, la prochaine recherche redemande
+                if (!said || said.unanswered) { return []; }          // échec : rien n'est retenu, la prochaine recherche redemande
                 remember(query, said.also || []);
                 return said.also || [];
             }).catch(function () { delete asking[key]; return []; });

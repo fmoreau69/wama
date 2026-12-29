@@ -1593,7 +1593,7 @@ def translation_candidates(sample: str) -> list:
 
 
 def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, limit: int = 0,
-                       user=None, pairs=(), deadline=None, **_) -> dict:
+                       user=None, pairs=(), deadline=None, alone=False, **_) -> dict:
     """Les phrases d'une référence de traduction passées par UN modèle (cf. `TRANSLATION_PROTOCOL`).
     `user` : le compte dont la clé et le profil de confidentialité servent un modèle distant. Une
     phrase refusée ou en erreur est un résultat : une traduction vide, donc un chrF nul.
@@ -1603,6 +1603,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     traductions ») : la note du modèle se COMPLÈTE paire par paire (`_merged_translation_line`) ;
     sa population est l'ensemble des phrases mesurées, donc deux modèles ne se comparent que sur les
     mêmes paires (`internal_quality`, une population = une empreinte).
+    `alone` : ce modèle et lui seul, sans passer à son jumeau — ce qui s'apprend de lui (`_clock`) est à lui.
     `deadline` : l'échéance de la nuit (`STOPS_AT_DEADLINE`) — une phrase ne part que si elle finirait
     avant (la durée de la précédente) ; les autres attendent la nuit suivante. Une PREMIÈRE note arrêtée
     ainsi ne range aucune paire : le modèle ne serait plus dû, et ses paires seules deviendraient celles
@@ -1643,7 +1644,7 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     # Un banc qui RANGE mesure SA ligne ; sans ranger, un modèle choisi passe au même modèle servi
     # ailleurs quand sa source refuse (2026-12-23, les vagues ILaaS → Albert de Fabien), et
     # `served_by` dit qui a traduit quoi.
-    service = TranslatorService(model=entry.model_key, user=user, use_cache=False, twins=not record)
+    service = TranslatorService(model=entry.model_key, user=user, use_cache=False, twins=not (record or alone))
     chrf = CHRF()
     per_item, failures, by_pair, chars, served_by = {}, {}, {}, 0, {}
     # La durée de la réponse RETENUE de chaque phrase (relecture du 2026-12-25) : une tentative
@@ -2248,7 +2249,7 @@ def _clock(entry, task: str, protocol, sample: str, options: dict) -> bool:
     from .eta_estimator import learned_speed, record_run
     if task not in CLOCKED or learned_speed(entry.model_key) is not None:
         return False
-    played = protocol(entry, sample, **{**options, 'record': False, 'limit': CLOCK_ITEMS})
+    played = protocol(entry, sample, **{**options, 'record': False, 'limit': CLOCK_ITEMS, 'alone': True})
     size, unit, seconds = played.get('clock') or (0, '', 0)
     if not (size and seconds):
         return False
@@ -2306,9 +2307,12 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasur
                 measure = {'outputs': None, 'mean_confidence': None, 'load_s': None, 'inference_s': None,
                            'saturated': False, 'measured_on': holder,
                            'error': MEASURED_ELSEWHERE_TEXT.format(holder=holder)}
-                with in_background():
-                    if _clock(m, task, protocol, sample, options):
-                        measure['error'] += ' Sa vitesse, propre à ce fournisseur, est apprise.'
+                try:
+                    with in_background():
+                        if _clock(m, task, protocol, sample, options):
+                            measure['error'] += ' Sa vitesse, propre à ce fournisseur, est apprise.'
+                except Exception:            # le refus reste la réponse ; la vitesse s'apprendra une autre fois
+                    logger.warning('[bench:%s] vitesse de %s non apprise', task, m.model_key, exc_info=True)
             else:
                 with in_background():
                     measure = protocol(m, sample, **options)

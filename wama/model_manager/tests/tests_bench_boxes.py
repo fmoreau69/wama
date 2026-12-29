@@ -913,15 +913,20 @@ class MeasuredElsewhereTest(TestCase):
         asked = []
 
         def protocol(m, sample, **options):
-            asked.append((options['record'], options['limit']))
+            asked.append((options['record'], options['limit'], options['alone']))
             return {'outputs': 40, 'clock': (1000, bench.TRANSLATION_UNIT, 5.0)}
         with mock.patch.dict(bench.CANDIDATES, {'translation': lambda s: list(AIModel.objects.filter(name='two:m'))}), \
                 mock.patch.dict(bench.PROTOCOLS, {'translation': protocol}):
             said = [bench.run_bench('translation', __file__, models=['two:m'], record=True)[0] for _ in range(2)]
-        self.assertEqual([(False, bench.CLOCK_ITEMS)], asked)
+        self.assertEqual([(False, bench.CLOCK_ITEMS, True)], asked, 'its twin never answers for it')
         self.assertEqual((bench.TRANSLATION_UNIT, 0.005, 1), learned_speed('two:m'))
         self.assertEqual([True, False], ['Sa vitesse' in m['error'] for m in said])
         self.assertEqual(1, ResultEvaluation.objects.count(), 'nothing is noted')
+        # A speed that cannot be taken (a daily limit) leaves the refusal as it is, and says why the note is refused.
+        with mock.patch.dict(bench.CANDIDATES, {'translation': lambda s: list(AIModel.objects.filter(name='two:m'))}), \
+                mock.patch.object(bench, '_clock', side_effect=RuntimeError('limit')):
+            said = bench.run_bench('translation', __file__, models=['two:m'], record=True)[0]
+        self.assertEqual(('one:m', False), (said.get('measured_on'), 'limit' in said['error']))
         # Measured by explicit choice : from then on it completes its OWN note.
         noted(2, 'two:m')
         self.assertEqual('played', self._played('two:m', record=True))
@@ -1015,11 +1020,12 @@ class TranslationBenchTest(TestCase):
         from wama.model_manager.services.internal_quality import PER_ITEM_KEY
         answers = {'Le chat dort.': 'The cat is sleeping.', 'The cat is sleeping.': 'Le chat dort.',
                    'It is raining in Paris.': 'Il pleut à Paris.'}
-        built = []
+        built, passes = [], []
 
         class Service:
-            def __init__(self, model='', user=None, use_cache=True, **_):
+            def __init__(self, model='', user=None, use_cache=True, twins=True, **_):
                 built.append((model, user, use_cache))
+                passes.append(twins)
 
             def translate(self, text, source_lang, target_lang, **_):
                 if text not in answers:
@@ -1034,6 +1040,8 @@ class TranslationBenchTest(TestCase):
             measure = bench._bench_translation(entry, self.reference, user=account)
             speed.assert_not_called()          # without --record, the draw reads nothing new
             bench._bench_translation(entry, self.reference, record=True, user=account)
+            bench._bench_translation(entry, self.reference, user=account, alone=True)
+        self.assertEqual([True, False, False], passes, 'a note, or a speed, is never the one of its twin')
         self.assertEqual(('ollama:translator', account, False), built[0],
                          'the designated model, for the account, without the cache')
         self.assertEqual(['fr-en/2'], list(measure['failures']), 'a refused sentence is a result')

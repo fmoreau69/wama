@@ -515,7 +515,7 @@ les deux décisions du matin y sont refermées.
   `tests_identifier_language` 135 OK, `tests_notifications` et `tests_docs_catalog` 107 OK ; outils de l'assistant 239, arguments 868.
   Les rouges d'autres sessions sont nommés au palier « LEVER LA PROTECTION D'UN AUTRE » ci-dessus.
 
-## §PALIER — 2026-12-29 (soir), « UNE SEULE RECHERCHE PARTOUT, TRADUITE ; LA RECHERCHE DANS LES MENUS ; L'APERÇU RAPIDE DANS LA CARD » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web, workers) — 🔚 session neuve : reprendre Virtualib (`ROADMAP §17ter.1`)
+## §PALIER — 2026-12-29 (soir), « UNE SEULE RECHERCHE PARTOUT, TRADUITE ; LA RECHERCHE DANS LES MENUS ; L'APERÇU RAPIDE DANS LA CARD » — ✅ commité, relancé et joué en service (`common.nav_search` 18/18), relu à neuf — 🔴 relancer WAMA pour les corrections de la relecture (web, workers, Discord, MCP) — 🔚 session neuve : reprendre Virtualib (`ROADMAP §17ter.1`)
 
 **Demande de Fabien** : brancher toutes les recherches sur la traduction, un seul moteur commun, chercher une page depuis les menus Applications et Profil,
 un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WAMA_VOLETS §10`.
@@ -527,7 +527,14 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - ✅ **Un test sauté coupait les suivants** : sans Blender installé, `ObjectIsPreparedTest` fermait la connexion (147 erreurs en cascade).
 - **Preuves** : 13 tests du moteur, 11 contre-épreuves rouges ; gestes joués sur serveur d'essai : `common.nav_search` 14/14, classeurs et explorateur
   25/25, barre de la médiathèque et aperçu rapide 10/10, banques 5/5, recherche d'une file, `common.nav_sandbox_keyboard` 4/4 (son instrument lisait
-  le mauvais sous-menu depuis le 2026-11-12, corrigé). ⚠ Pas de relecture à neuf.
+  le mauvais sous-menu depuis le 2026-11-12, corrigé).
+- ✅ **Relu à neuf le même soir** (deux relecteurs : la recherche et les bancs ; le chantier 3D depuis le 26/12), écarts ouverts un à un et corrigés :
+  · *archives 3D, bloquant* : un zip de 300 octets pouvait tenir un worker web 52 s et plus, une ligne sans fin prendre 1,8 Go ; lecture bornée ;
+  · *recherche* : une traduction tardive partait avec le mot retapé, puis restait retenue pour lui ; un service muet passait pour « rien à ajouter » ;
+    « constructor » arrêtait la recherche ; partages et projets envoyaient des noms de personnes au traducteur ; la complétion d'une personne exigeait
+    les accents ;
+  · *bancs* : la vitesse apprise d'un modèle pouvait être celle de son jumeau ; une vitesse impossible à prendre effaçait la raison du refus.
+  Gardé, non corrigé : `WAMA_VOLETS §10` et `ROADMAP §17ter.1`. ⚠ Ces corrections ne sont pas relues à neuf ; tests et contre-épreuves les couvrent.
 - **Rouges à d'autres**, présents avant ce travail : `tests_volet` ×3, `tests_tool_api_coverage` (95 routes contre 94, `add_to_avatarizer`),
   `tests_preview_entry`, `tests_preview_navigation`, `tests_domain_page` (volet montré), `tests_touch`, `tests_account_tier`, `tests_auto_model` (curseur).
 

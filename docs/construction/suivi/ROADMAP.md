@@ -7020,7 +7020,12 @@ corrigés : de la mémoire partagée ou un fichier effacé mais ouvert échappai
 rendu illisible ne s'effaçait plus. Le noyau arrête un passage avant WAMA quand la mémoire manque (`oom_score_adj`).
 ⏳ Limite connue : le contrôle passe une fois par seconde, un vrai plafond du noyau (cgroup) demanderait de le déléguer à
 WAMA sous WSL ; seccomp reste une liste de refus. Non éprouvé : sous un autre compte que celui de WAMA, ou root.
-⏳ Un passage de Blender peut demander 20 Go : rien ne limite combien se jouent à la fois. Pas couvert : un fichier creux
+⏳ Un passage de Blender peut demander 20 Go : rien ne limite combien se jouent à la fois. Même manque côté page (relecture du 2026-12-29) : une
+archive ajoutée à la médiathèque se convertit PENDANT la requête (`media_library/services.py`, `OBJECT_SECONDS` = 90 s), un fil du serveur web tenu
+par ajout. Proposé : la voie de fond des dossiers connectés (`LibraryAddQueued`), et une borne de passages simultanés. ✅ Le même jour, la lecture
+d'une archive est bornée avant Blender : une ligne d'OBJ ou une matière de plus d'1 Mo est refusée (un zip de 300 octets tenait un worker 52 s).
+⏳ Aussi : deux images de même nom dans deux dossiers d'une archive se confondent ; les cartes d'une matière sont toutes en mémoire à la fois.
+Pas couvert : un fichier creux
 que Blender rendrait serait recopié à sa taille annoncée (4 Go au plus).
 ⏳ Restes : la collision d'un objet animé sans squelette ne suit pas son mouvement ; l'aperçu ne dit pas POURQUOI un
 fichier ne se dessine pas ; la file des images fixes dessine encore une card retirée.
@@ -7091,7 +7096,8 @@ objet sans squelette […] ne faut-il pas distinguer mouvant et animable de stat
   Un domaine unique est quand même déclaré et nommé (`app_modes.py`), mais aucun onglet ne s'affiche : `conversion`,
   `composition`, `lecture`… Ici : clé `modeling`, libellé « Modélisation », à la place de `character` / « Personnages ».
   ✅ Accepté et appliqué (Fabien, 2026-12-28 : *« applique le domaine unique Modélisation avec l'entrée photo »*). Au brouillon
-  `manifests/app_drafts/modeler.json`, jumelle régénérée, rien d'écrit à la main :
+  `manifests/app_drafts/modeler.json`, jumelle régénérée ; seuls écrits à la main, deux noms de table et de colonne d'avant le renommage
+  (`modeler_01/models.py`), à retirer par `app_sandbox substitute modeler_01 models` avant la promotion :
   · la card ne demande rien : ses réglages suffisent, une photo est facultative. Une photo déposée grise MakeHuman avec son motif ;
     sans photo, tous les modèles restent offerts ;
   · « auto » tire un modèle qui LIT ce qui est donné ; un modèle nommé qui ne le peut pas est refusé avant tout calcul, avec l'issue ;
@@ -7276,8 +7282,8 @@ reste à Blender.
 **Noms** : un module Python ne peut pas commencer par un chiffre (`3d_modeler` ne s'importe pas) — « 3d » se met
 donc APRÈS (Fabien, 2026-12-27) : clés `modeler_3d`, `animator_3d`, `printer_3d`, affichage « 3D Modeler »… à poser au
 moment de la promotion, où le nom du module se choisit de toute façon. Le menu ne trie pas par ordre alphabétique, il
-range par nature d'opération : pour les voir ensemble, un sous-menu 3D quand il y en aura plusieurs. Promouvoir le Modeler tel qu'il est ne ferme rien : son domaine est
-déjà nommé, les deux autres s'ajouteront à côté.
+range par nature d'opération : pour les voir ensemble, un sous-menu 3D quand il y en aura plusieurs. Promouvoir le Modeler tel qu'il est ne ferme rien : il garde
+UN domaine, « Modélisation » (accepté le 2026-12-28, plus haut) ; ce qu'il sait fabriquer s'ajoute par ses modèles et ses entrées, pas par des onglets.
 
 **Jouer un avatar, en direct ou depuis une vidéo : deux captures, UN mouvement.** Ce qu'on garde est le MOUVEMENT (la
 pose du squelette et du visage dans le temps), pas la vidéo ; il se rejoue sur n'importe quel personnage, et part en
@@ -7302,11 +7308,12 @@ dépendances, à relire AU FICHIER avant tout manifeste) :
 |---|---|---|---|
 | **FlowHMR** (`flowhmr/flowhmr`) | vidéo → mouvement 3D d'une personne, choisi parmi plusieurs ; jugé par un simulateur physique | Apache 2.0 ; dépend de SAM 3D Body et du corps SMPL-H (inscription, licence à lire) | **Animator**, vidéo. 6 à 11 Go en caméra fixe, 17 à 32 Go en caméra mobile (leurs mesures, A100) |
 | **SAM 3D Body** | image → corps entier, mains et pieds | SAM License | brique de FlowHMR ; pose d'un piéton sur une photo |
-| **MAVE** | plan filmé → `.blend` ÉDITABLE en volumes simples : mesurer, construire par un agent, vérifier | MIT | **la méthode du domaine Scènes** : c'est notre document de scène, et l'assistant a déjà Blender et le regard à quatre vues |
-| **UniForge3D** | quelques photos sans pose → objet complet | MIT (`xibushu/UniForge3D`, l'original ; le lien donné en est une copie) | **Modeler, Objets**, à plusieurs photos ; bâti sur TRELLIS.2 |
+| **MAVE** | plan filmé → `.blend` ÉDITABLE en volumes simples : mesurer, construire par un agent, vérifier | MIT | **la méthode des Scènes** (marche ⑥) : c'est notre document de scène, et l'assistant a déjà Blender et le regard à quatre vues |
+| **UniForge3D** | quelques photos sans pose → objet complet | MIT (`xibushu/UniForge3D`, l'original ; le lien donné en est une copie) | **Modeler**, étape ① à plusieurs photos ; bâti sur TRELLIS.2 |
 | **Idol** | une photo → gaussiennes, 7,2 Go, moins de 2 s annoncés | Apache 2.0 ; emploie le VAE de FLUX.2-dev et DINOv3, à accès contrôlé | aperçu ou décor ; pas de maillage |
-| **InfiniSplat v3** | N images, rues comprises → gaussiennes, points et caméras | licence à ENREGISTREMENT : libre pour la recherche ; projet d'un organisme à déclarer | **Modeler, Scènes** : le décor autour d'une situation |
-| **Hi3D v1.0** | affine un maillage grossier d'après une photo | licence propre, usage commercial sous conditions | étape facultative d'Objets ; validé sur une carte de 96 Go, le reste n'est pas mesuré |
+| **InfiniSplat v3** | N images, rues comprises → gaussiennes, points et caméras | licence à ENREGISTREMENT : libre pour la recherche ; projet d'un organisme à déclarer | Scènes (marche ⑥) : le décor autour d'une situation |
+| **Hi3D v1.0** | affine un maillage grossier d'après une photo | licence propre, usage commercial sous conditions | **Modeler**, étape ② ; validé sur une carte de 96 Go, le reste n'est pas mesuré |
+| **Direct3D-V3** (`DreamTechAI/Direct3D-V3`, vu par Fabien le 2026-12-29) | affine un maillage grossier d'après une photo : le sien (VecShape) ou un maillage EXISTANT (`--coarse-mesh`) ; couleur en 1.1, matières « à venir » | MIT, code et poids ; ⚠ les normales par défaut passent par Qwen-Image-2.1-Turbo, NON COMMERCIAL ; DINOv3 à accès contrôlé ; nvdiffrast pour la couleur ; VecShape non lue | **Modeler**, étape ② : affiner l'objet de TripoSR ou de TRELLIS.2, sur le même banc que Hi3D. Leurs mesures (A800) : 5,7 Go en 512³, 24,2 Go en 1536³, donc 1024³ sur notre carte. ⚠ torch 2.14 et CUDA 13 annoncés, trois extensions à compiler : à essayer d'abord dans l'environnement existant |
 | **HairDeck** | image → cheveux animables, style ANIME, sortie VRM | Apache 2.0 ; DINOv3 et SAM 3 | coiffures stylisées ; ne règle pas la mèche de nos personnages réalistes |
 | **Open Reality View** | caméras autour d'une voiture → monde 3D | NON COMMERCIAL ; LiDAR et boîtes du jeu de données ; 55 à 60 Go ; 0,2 image/s | à LIRE pour le cam_analyzer (même montage), pas à intégrer |
 | **WeVisOne-VL 4B** | détecte, désigne, compte, détoure sur consigne | Apache 2.0 | pas de la 3D : le Detector (§17bis), et le détourage AVANT photo → objet |
@@ -7330,8 +7337,8 @@ traduire « la voiture blanche » : le worker GPU est tenu pendant qu'un modèle
 long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — ses vraies dimensions sont à lui imposer —, et elle sort penchée de 7° et
 tournée comme sur la photo.
 
-**Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② le
-domaine Objets, essayé sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du
+**Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② les
+objets d'après photo, essayés sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du
 cam_analyzer rejouée, d'abord avec des boîtes aux bonnes dimensions, puis avec les véhicules de ② ; ④ Animator,
 en commençant par « jouer un avatar » ;
 ⑤ Printer ; ⑥ vidéo d'un lieu → scène 3D, le plus proche de la recherche (hors du Modeler si le domaine unique est retenu). ③ ne dépend que de ① pour ses formats : elle peut

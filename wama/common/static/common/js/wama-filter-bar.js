@@ -481,7 +481,10 @@
             if (!q || bar.getAttribute('data-f-translate') === '0') { form.submit(); return; }
             var search = global.WamaSearch;
             Promise.race([search.terms(q), new Promise(function (late) { setTimeout(function () { late([]); }, SERVER_WAIT_MS); })])
-                .then(function (also) { submitWith(also); });
+                .then(function (also) {
+                    // Un mot retapé pendant l'attente a sa propre soumission : cette traduction n'est pas la sienne.
+                    if (recherche.value.trim() === q) { submitWith(also); }
+                });
         }
         /** Soumet la liste avec les traductions de sa requête (`also`). */
         function submitWith(also) {
