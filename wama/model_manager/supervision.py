@@ -58,6 +58,7 @@ def pending_manifests(user) -> list:
         rows.append({'id': found['id'], 'by': found.get('origin') or '',
                      'label': f"{PROPOSAL_NOUNS.get(kind, kind)} « {found.get('key') or '?'} »",
                      'detail': (f"{len(found.get('filled') or [])} champ(s) comblé(s), "
+                                f"{len(found.get('revised') or [])} valeur(s) remplacée(s), "
                                 f"{len(found.get('divergences') or [])} divergence(s), "
                                 f"{len(found.get('errors') or [])} erreur(s)"),
                      'inspect_url': proposals_page(kind), 'can_decide': is_admin_tier(user),

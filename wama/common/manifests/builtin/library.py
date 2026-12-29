@@ -813,6 +813,36 @@ def set_environment_spec(install: dict, environment: str, spec: str, absent: boo
         install['environments'] = declared
 
 
+def revise_environments(current: dict, proposed: dict) -> tuple:
+    """Le crochet `ManifestKind.revise` d'une librairie : la version qu'un environnement À PART déclare
+    déjà y est remplacée par celle que la route a mesurée pour lui (`apart_manifests`, l'environnement
+    existant qui se met à jour) — `(corps révisé, [{path, current, proposed}])`, par le geste des mises à
+    jour (`set_environment_spec`). Jamais la RÉFÉRENCE, qui ne se met pas à jour ainsi, ni une autre
+    distribution que celle déclarée : ces écarts restent des divergences, montrées et non appliquées.
+
+    Le manque vécu (2026-12-29, Cohere) : l'environnement existant porte `transformers==5.22.2`, la pile
+    mesurée 5.27.1 ; valider ne comblait que des vides, et la file n'offrait pas « Valider »."""
+    import copy
+
+    from wama.common.utils.service_supervision import reference_environment
+    revised = copy.deepcopy(current)
+    install = revised.get('install') if isinstance(revised.get('install'), dict) else {}
+    wanted = (proposed.get('install') or {}).get('environments') or {}
+    before = copy.deepcopy(install)
+    for name, spec in wanted.items():
+        declared = (install.get('environments') or {}).get(name)
+        if (declared and spec and declared != spec and name != reference_environment()
+                and spec_distribution(declared) == spec_distribution(spec)):
+            set_environment_spec(install, name, spec)
+
+    def facts(body: dict) -> dict:
+        return {'body.install.pip': body.get('pip'),
+                **{f'body.install.environments.{n}': s for n, s in (body.get('environments') or {}).items()}}
+    was, now = facts(before), facts(install)
+    return revised, [{'path': path, 'current': was.get(path), 'proposed': value}
+                     for path, value in now.items() if value != was.get(path)]
+
+
 def companion_manifests(settled: dict) -> tuple:
     """Les manifestes des AUTRES librairies de la pile d'un environnement à part — neuf, ou existant
     qui se met à jour (`environment_answer`, `companions`) — chacune déclarée dans cet environnement, à
@@ -989,6 +1019,7 @@ register_kind(ManifestKind(
     write_back=write_back_library,
     un_write_back=un_write_back_library,
     accepts=library_acceptances,
+    revise=revise_environments,
     description="Brique logicielle externe (dépôt/licence/version/install/entry points). "
                 "Extraite des métadonnées du paquet installé ; les contraintes fines "
                 "relèvent du rôle wama-dev-ai (SPEC §7.4-4). PROJECTION → registre `Library` "

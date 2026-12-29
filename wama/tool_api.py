@@ -3570,8 +3570,8 @@ def get_model_evaluation_progress(user, kind: str = 'assess') -> dict:
 def list_model_proposals(user, kind: str = '') -> dict:
     """
     The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
-    manifests proposed by the development roles, each with its plan (fields filled, divergences,
-    errors), and BACKENDS proposed by the `backend` role, each with what « Valider » would say
+    manifests proposed by the development roles, each with its plan (fields filled, values
+    revised, divergences, errors), and BACKENDS proposed by the `backend` role, each with what « Valider » would say
     now (`checks.errors`). `can_decide` says whether the caller may decide (administrators only),
     with decide_pending: kind 'manifest' and the proposal's id, or kind 'backend' and its file.
     Reserved to developers and administrators.

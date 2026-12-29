@@ -10,7 +10,7 @@ Ce module RELIE ce qui existait ; il n'ajoute ni état ni kind.
 
   propose()  → le manifeste d'un rôle entre au magasin, en bac à sable (jamais projeté), avec
                sa DEMANDE de promotion ;
-  plan()     → ce que l'application FERAIT : champs comblés, divergences, dry-run du write-back ;
+  plan()     → ce que l'application FERAIT : champs comblés, valeurs remplacées, divergences, dry-run du write-back ;
   apply()    → superposition, write-back RÉEL, promotion AU SYSTÈME, export au corpus ;
   reject()   → la demande est close, rien n'est défait (rien n'avait été fait) ; la proposition
                d'un rôle, qui n'est à personne, sort du magasin.
@@ -26,7 +26,9 @@ le manifeste brut d'un LLM EFFAÇAIT des valeurs curées : `_CHAMPS_PROJETES` (k
 proposition complète donc l'EXTRACTION courante — la règle que `provenance.set_identity` applique
 déjà aux faits de la carte. Une valeur proposée qui CONTREDIT une valeur établie n'est pas
 appliquée : elle est montrée dans le plan (`divergences`), et c'est l'humain qui tranche en
-corrigeant la source.
+corrigeant la source. SEULE EXCEPTION, déclarée par le kind (`ManifestKind.revise`, 2026-12-29) : les
+valeurs que la route mesure POUR les changer — la version d'une librairie dans un environnement à
+part. Le plan les montre à part (`revised`, établi → proposé), et valider les remplace.
 
 `reject()` ne passe PAS par `un_ingest` : celui-ci appelle `un_write_back`, qui VIDE les champs
 projetés du registre — sur une proposition jamais appliquée, il effacerait ce qu'elle n'a pas
@@ -166,7 +168,7 @@ def pending(kind: str = None):
 
 
 def _merged(obj) -> tuple:
-    """(manifeste superposé, comblés, divergences) — la proposition sur l'extraction courante."""
+    """(manifeste superposé, comblés, remplacés, divergences) — la proposition sur l'extraction courante."""
     return _superposed(obj.as_manifest(), obj.manifest_kind, obj.key)
 
 
@@ -178,11 +180,14 @@ def _superposed(proposal: dict, kind: str, key: str) -> tuple:
         current = None
     if not current:
         # Rien à préserver (l'objet n'existe pas encore au registre) : la proposition entière.
-        return proposal, ['body'], []
-    body, filled, diverged = fill_empty(current.get('body') or {}, proposal.get('body') or {},
-                                        'body')
+        return proposal, ['body'], [], []
+    from .kinds import MANIFEST_KINDS
+    established, wanted = current.get('body') or {}, proposal.get('body') or {}
+    revise = getattr(MANIFEST_KINDS.get(kind), 'revise', None)
+    established, revised = revise(established, wanted) if revise else (established, [])
+    body, filled, diverged = fill_empty(established, wanted, 'body')
     merged = {**current, 'body': body}
-    return merged, filled, diverged
+    return merged, filled, revised, diverged
 
 
 def _errors(merged) -> list:
@@ -206,7 +211,7 @@ def judge(manifest: dict) -> list:
     Pour le rôle qui l'écrit (2026-11-07, ACE-Step par l'assistant) : le rôle `model` ne jugeait
     que la FORME et se disait « VALIDE » d'une anatomie que « Valider » refusait, sans pouvoir se
     reprendre — la chaîne s'arrêtait dans la file, au jugement d'un humain sur un défaut mécanique."""
-    merged, _, _ = _superposed(manifest, manifest.get('manifest_kind') or '',
+    merged, _, _, _ = _superposed(manifest, manifest.get('manifest_kind') or '',
                                manifest.get('key') or '')
     return _errors(merged)
 
@@ -214,7 +219,7 @@ def judge(manifest: dict) -> list:
 def plan(obj) -> dict:
     """Ce que `apply()` FERAIT — sans rien écrire. `write_back` est le dry-run du kind."""
     from .ingest import write_back
-    merged, filled, diverged = _merged(obj)
+    merged, filled, revised, diverged = _merged(obj)
     errors = _errors(merged)
     try:
         projection = write_back(merged, apply=False) if not errors else None
@@ -223,7 +228,7 @@ def plan(obj) -> dict:
     from .kinds import MANIFEST_KINDS
     accepts = getattr(MANIFEST_KINDS.get(obj.manifest_kind), 'accepts', None)
     return {'kind': obj.manifest_kind, 'key': obj.key, 'origin': (obj.source or {}).get('ref'),
-            'filled': filled, 'divergences': diverged, 'errors': errors,
+            'filled': filled, 'revised': revised, 'divergences': diverged, 'errors': errors,
             'accepts': list(accepts(merged) or []) if accepts else [],
             'projection': projection}
 
@@ -235,7 +240,7 @@ def apply(obj, user=None) -> dict:
     Refuse — sans rien écrire — un manifeste superposé invalide, ou une projection qui signale
     sa cible absente (un modèle se DÉCOUVRE, il ne se crée pas depuis un manifeste)."""
     from .ingest import promote, write_back
-    merged, filled, diverged = _merged(obj)
+    merged, filled, revised, diverged = _merged(obj)
     errors = _errors(merged)
     if errors:
         return {'applied': False, 'errors': errors}
@@ -259,7 +264,7 @@ def apply(obj, user=None) -> dict:
     except Exception as e:                       # le corpus est un miroir : il se rattrape
         corpus = f"échec : {type(e).__name__}: {e}"
         logger.warning("[proposals] export au corpus impossible pour %s : %s", obj.key, e)
-    return {'applied': True, 'filled': filled, 'divergences': diverged,
+    return {'applied': True, 'filled': filled, 'revised': revised, 'divergences': diverged,
             'projection': projection, 'corpus': corpus}
 
 

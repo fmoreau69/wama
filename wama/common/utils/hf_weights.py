@@ -21,6 +21,10 @@ de `cache_dir=` », était vraie et a masqué pendant 3 semaines qu'il acceptait
                                           variable aussi, mais deux familles (MusicGen,
                                           AudioGen) : une variable de processus n'en sert
                                           qu'une — B les sert toutes deux.
+                                          `USE_HUB_KERNELS=NO` est du même idiome : non pas OÙ
+                                          la lib range, mais ce qu'elle n'a pas à tirer (du code
+                                          d'accélération, à chaque chargement). Un processus sans
+                                          Django la pose dans son amorce (`common/tts/service.py`).
     D. elle n'offre AUCUN levier       →  `common/utils/hf_cache.hf_cache_scope`, DERNIER
                                           RECOURS, à déclarer dans `RECOURS_ASSUMES`
                                           (`tests_hf_cache_routing`)

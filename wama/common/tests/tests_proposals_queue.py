@@ -97,6 +97,18 @@ class ServedQueueRendersThePlanTest(SimpleTestCase):
         self.assertNotIn('disabled', self._html(ctx, proposal))
         self.assertIn('d-flex gap-1 mt-1 d-none', self._html(ctx, proposal, hidden=True))
 
+    def test_a_proposal_that_only_replaces_a_version_can_be_validated(self):
+        """2026-12-29: nothing to fill, a version to replace — the button stayed disabled. Counter-check:
+        a proposal that would change nothing still offers none."""
+        ctx = self._ctx()
+        proposal = {'id': 6, 'kind': 'library', 'key': 'probe', 'filled': [], 'errors': [],
+                    'revised': [{'path': 'body.install.environments.x', 'current': 'l==1', 'proposed': 'l==2'}]}
+        html = self._html(ctx, proposal)
+        self.assertNotIn('disabled', html)
+        self.assertIn('l==1', html)
+        self.assertIn('l==2', html)
+        self.assertIn('data-decision="apply" disabled', self._html(ctx, dict(proposal, revised=[])))
+
     def test_what_validating_accepts_is_listed_as_text_and_absent_when_nothing_is_accepted(self):
         """2026-12-24 (« J'ai validé onnx2torch, mais je n'ai rien eu à accepter ») : le plan porte
         `accepts`, la file le montre — en texte, et rien quand il est vide."""

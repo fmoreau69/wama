@@ -89,6 +89,63 @@ class ManifestProposalTest(TestCase):
         self.row.refresh_from_db()
         self.assertEqual('apache-2.0', self.row.license)
 
+    def test_a_version_measured_for_an_environment_apart_replaces_the_current_one(self):
+        """2026-12-29 (Cohere): the existing environment moves from one version to another; validating only
+        filled gaps, so nothing could be validated. Only what the kind names is replaced: the reference
+        environment, another distribution and the licence keep the established value, shown as a divergence."""
+        import importlib
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from wama.common.models import Library
+        from wama.common.utils.service_supervision import environment_services, reference_environment
+        ingest = importlib.import_module('wama.common.manifests.ingest')     # the package exports a function of that name
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        corpus = mock.patch('wama.common.manifests.corpus.corpus_folder', return_value=Path(folder.name))
+        corpus.start()
+        self.addCleanup(corpus.stop)
+        apart = sorted(set(environment_services().values()) - {reference_environment()})[0]
+        key = 'wama-probe-lib'
+
+        def manifest(pip, environments, licence='mit'):
+            return {'manifest_kind': 'library', 'key': key, 'name': key, 'schema_version': '1.0',
+                    'world': 'transverse', 'visibility': 'public', 'projects': [],
+                    'body': {'identity': {'version': '1.0', 'license': licence, 'role': 'engine'},
+                             'install': {'pip': pip, 'environments': environments}}}
+
+        def validate(established, proposed):
+            Library.objects.filter(key=key).delete()
+            ingest.write_back(established, apply=True)
+            (Path(folder.name) / f'{key}.json').unlink(missing_ok=True)
+            with mock.patch.object(ingest, 'extract', return_value=established):
+                obj = proposals.propose(proposed, origin='probe')
+                seen = proposals.plan(obj)
+                self.assertTrue(proposals.apply(obj)['applied'])
+            lib = Library.objects.get(key=key)
+            return seen, lib.pip_spec, lib.environment_specs
+
+        # The library lives in the reference too: only the environment apart moves, the licence stays.
+        path = f'body.install.environments.{apart}'
+        seen, pip, declared = validate(manifest(f'{key}==1.0', {apart: f'{key}==2.0'}),
+                                       manifest(f'{key}==1.0', {apart: f'{key}==3.0'}, licence='gpl'))
+        self.assertEqual([{'path': path, 'current': f'{key}==2.0', 'proposed': f'{key}==3.0'}], seen['revised'])
+        self.assertEqual(['body.identity.license'], [d['path'] for d in seen['divergences']])
+        self.assertTrue(any(f'{key}==3.0' in said for said in seen['accepts']), seen['accepts'])
+        self.assertEqual((f'{key}==1.0', {apart: f'{key}==3.0'}), (pip, declared))
+        # It lives only there: its own version follows.
+        seen, pip, declared = validate(manifest(f'{key}==2.0', {apart: f'{key}==2.0'}),
+                                       manifest(f'{key}==3.0', {apart: f'{key}==3.0'}))
+        self.assertEqual({path, 'body.install.pip'}, {r['path'] for r in seen['revised']})
+        self.assertEqual((f'{key}==3.0', {apart: f'{key}==3.0'}, []), (pip, declared, seen['divergences']))
+        # Never the reference environment, never another distribution.
+        held = {reference_environment(): f'{key}==1.0', apart: f'{key}==2.0'}
+        seen, pip, declared = validate(manifest(f'{key}==1.0', held), manifest(
+            f'{key}==1.0', {reference_environment(): f'{key}==9.0', apart: 'another-lib==3.0'}))
+        self.assertEqual(([], 2), (seen['revised'], len(seen['divergences'])))
+        self.assertEqual((f'{key}==1.0', held), (pip, declared))
+
     def test_rejecting_undoes_nothing(self):
         obj = proposals.propose(_llm_manifest())
         self.assertTrue(proposals.reject(obj))
@@ -162,11 +219,12 @@ class ManifestProposalTest(TestCase):
             self.assertEqual({'type': 'authored', 'ref': 'outputs/library_x.json'}, written['source'],
                              'authored, and no account in the published repository')
             self.export.assert_not_called()
-            # Contre-épreuve : nothing measured, the export remains the gesture.
+            # Counter-check: nothing measured, but not INSTALLED yet — the export would extract nothing, so the
+            # validated manifest is written as it is (2026-12-27, trimesh and PyMCubes).
             proposals.apply(proposals.propose(library('probe-plain', {})), user=admin)
-            self.export.assert_called_once_with('manifest_export', 'probe-plain', kind='library',
-                                                verbosity=0)
-            self.assertFalse((Path(folder) / 'probe-plain.json').exists())
+            self.export.assert_not_called()
+            plain = json.loads((Path(folder) / 'probe-plain.json').read_text(encoding='utf-8'))
+            self.assertFalse(plain['body'].get('constraints'))
 
     def test_a_proposal_for_an_uncatalogued_model_is_refused_without_writing(self):
         m = _llm_manifest()

@@ -4850,6 +4850,7 @@ load/save, datasets Audio, pyannote, transformers, Coqui, Demucs) 3/8 → 8/8, 5
 `vendor_state` conforme, `import sam_audio` vérifié sans correctif. ⚠ La route de validation n'applique
 pas une VERSION proposée qui contredit la version installée (elle ne comble que des vides,
 `proposals.py:23-29`) : une librairie PyPI dont on fixe la version passe par un manifeste AUTORÉ.
+→ *Depuis le 2026-12-29, elle l'applique dans un environnement À PART (`ManifestKind.revise`) ; vrai encore pour le venv principal.*
 
 ✅ **SAM Audio INTÉGRÉ** (2026-11-14) : backend `common/backends/sam_audio_backend.py` (contrat
 `SourceSeparationBackend`, élargi d'un paramètre `stems` — les sources DEMANDÉES, ignoré par un modèle

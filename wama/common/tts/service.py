@@ -70,6 +70,8 @@ torch.load = _patched_torch_load
 from wama.common.backends.tts_base import speech_dir as _speech_dir
 os.environ.setdefault("TTS_HOME", str(_speech_dir("coqui")))
 os.environ.setdefault("COQUI_TOS_AGREED", "1")
+# Aucun code tiré du Hub au chargement d'un modèle — le jumeau de la ligne de `settings.py` (2026-12-29).
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
 
 # ---------------------------------------------------------------------------

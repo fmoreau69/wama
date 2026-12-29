@@ -33,6 +33,10 @@ PROBE = [
      'accepts': [MARKUP_SENTENCE, "installée sans ses dépendances (`no_deps`)"]},
     {'id': 0, 'kind': 'library', 'key': 'wama-probe-plain', 'origin': 'ui_smoke_proposals',
      'filled': ['body'], 'divergences': [], 'errors': [], 'accepts': []},
+    # Rien à combler, une version REMPLACÉE (`ManifestKind.revise`, 2026-12-29) : elle se valide.
+    {'id': 0, 'kind': 'library', 'key': 'wama-probe-revised', 'origin': 'ui_smoke_proposals', 'filled': [],
+     'revised': [{'path': 'body.install.environments.probe', 'current': 'lib==1.0', 'proposed': 'lib==2.0'}],
+     'divergences': [], 'errors': [], 'accepts': []},
 ]
 
 JS_RENDERED = """() => [...document.querySelectorAll('[data-wama-proposals-list] > div')].map(item => {
@@ -42,6 +46,8 @@ JS_RENDERED = """() => [...document.querySelectorAll('[data-wama-proposals-list]
         block: !!block,
         lines: block ? [...block.querySelectorAll('li')].map(li => li.textContent) : [],
         markup: block ? block.querySelectorAll('li b').length : 0,
+        text: item.textContent,
+        offered: !!item.querySelector('[data-decision="apply"]:not([disabled])'),
     };
 })"""
 
@@ -102,6 +108,14 @@ def check_proposals_accepts():
                     faults.append("une proposition qui n'accepte rien affiche un bloc d'acceptation")
                 else:
                     steps.append('aucun bloc sans acceptation')
+
+                revised = rendered.get('wama-probe-revised') or {}
+                if not revised.get('offered'):
+                    faults.append("une version remplacée n'offre pas « Valider »")
+                elif 'lib==1.0' not in revised['text'] or 'lib==2.0' not in revised['text']:
+                    faults.append(f"le remplacement n'est pas montré : {revised['text'][:160]}")
+                else:
+                    steps.append('version remplacée montrée et validable')
             finally:
                 browser.close()
     finally:

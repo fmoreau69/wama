@@ -182,7 +182,9 @@ cette machine à états n'était appelée par aucun code : un rôle LLM déposai
 comblés, divergences, dry-run du write-back), « Promoted » = `proposals.apply`, derrière le geste
 « Valider » du model manager. ⚠ Deux écarts ASSUMÉS au diagramme : l'application SUPERPOSE la
 proposition à l'extraction courante en ne comblant que des vides (un manifeste brut effaçait la
-licence — les champs projetés rendent `''` pour une clé absente) ; et « Rejeter » ne passe PAS par
+licence — les champs projetés rendent `''` pour une clé absente), sauf les valeurs que le kind déclare
+remplaçables (`ManifestKind.revise`, 2026-12-29 : la version d'une librairie dans un environnement à part, que
+la route mesure pour la changer ; le plan les montre, `revised`) ; et « Rejeter » ne passe PAS par
 `un_ingest`, qui défait une projection que la proposition n'a jamais faite.
 
 ✅ **Deux axes séparés le 2026-10-18** (`ROADMAP §29`, étape 2 du chantier PROVENANCE). Jusque-là

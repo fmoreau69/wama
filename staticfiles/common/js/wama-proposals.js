@@ -77,12 +77,19 @@
     /** Un manifeste proposé, avec son plan. */
     function manifestHtml(p, waiting, hidden) {
         var errors = p.errors || [], filled = p.filled || [], div = p.divergences || [];
+        // Les valeurs établies que valider REMPLACE (`ManifestKind.revise`, 2026-12-29).
+        var revised = p.revised || [], applies = filled.length || revised.length;
         var title = errors.length ? 'Invalide : corriger la proposition'
-            : (filled.length ? 'Appliquer au registre et au corpus' : 'Rien à combler');
+            : (applies ? 'Appliquer au registre et au corpus' : 'Rien à combler');
         return '<div class="border-top border-secondary pt-1 mt-1 small">'
             + '<div class="text-body-emphasis text-break">' + esc(p.kind || '') + ' · <code>' + esc(p.key || '') + '</code></div>'
             + '<div class="text-muted text-break">' + (p.origin ? 'Origine : ' + esc(p.origin) : '') + '</div>'
             + (filled.length ? '<div class="text-success">Comblé : ' + filled.map(esc).join(', ') + '</div>' : '')
+            + revised.map(function (d) {
+                return '<div class="text-success text-break">Remplacé ' + esc(d.path) + ' : <code>'
+                    + esc(JSON.stringify(d.current)) + '</code> devient <code>' + esc(JSON.stringify(d.proposed))
+                    + '</code></div>';
+            }).join('')
             + div.map(function (d) {
                 return '<div class="text-warning text-break">Divergence ' + esc(d.path) + ' : établi <code>'
                     + esc(JSON.stringify(d.current)) + '</code>, proposé <code>' + esc(JSON.stringify(d.proposed))
@@ -95,7 +102,7 @@
                   + p.accepts.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></div>'
                 : '')
             + waiting
-            + decisionButtons('data-proposal', p.id, errors.length || !filled.length, title, hidden)
+            + decisionButtons('data-proposal', p.id, errors.length || !applies, title, hidden)
             + '</div>';
     }
 

@@ -514,6 +514,14 @@ class HubKernelsStayOffTest(SimpleTestCase):
         # The values transformers reads as "enabled" (`is_env_variable_true`).
         self.assertNotIn(os.environ.get('USE_HUB_KERNELS', 'YES').lower(), ('true', '1', 'y', 'yes', 'on'))
 
+    def test_the_voice_service_which_does_not_start_django_sets_it_too(self):
+        source = (_racine() / 'wama' / 'common' / 'tts' / 'service.py').read_text(encoding='utf-8')
+        calls = [[a.value for a in n.value.args] for n in ast.parse(source).body
+                 if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                 and getattr(n.value.func, 'attr', None) == 'setdefault'
+                 and all(isinstance(a, ast.Constant) for a in n.value.args)]
+        self.assertIn(['USE_HUB_KERNELS', 'NO'], calls)
+
 
 class CoquiWeightsHomeTest(SimpleTestCase):
     """Coqui reads its weights from `<TTS_HOME>/tts` — set ONCE per process, never in a backend.

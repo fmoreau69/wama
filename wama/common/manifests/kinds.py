@@ -64,6 +64,11 @@ class ManifestKind:
     # humaines que la proposition porte (une épingle non tenue d'une librairie…) — montrées par la
     # file à côté du plan, pour qu'on ne les accepte pas sans les voir.
     accepts: Optional[Callable[[dict], list]] = None
+    # Les valeurs ÉTABLIES qu'une proposition REMPLACE (facultatif, 2026-12-29) : (corps établi, corps
+    # proposé) -> (corps révisé, [{path, current, proposed}]). Sans lui, valider ne comble que des vides
+    # (`proposals.fill_empty`) ; il nomme les seules valeurs que la route MESURE pour les changer — la
+    # version d'une librairie dans un environnement à part —, montrées une à une par le plan.
+    revise: Optional[Callable[[dict, dict], tuple]] = None
     description: str = ''
 
 
