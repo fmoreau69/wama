@@ -490,8 +490,14 @@ def _writing(ed, checks, seed):
     checks.append((bool(wanted) and any(a <= 51 and b >= 59 for a, b in wanted),
                    f"Complément demande le silence devant la tête ({wanted})"))
     ed.write_mode('touch')
+    # La page ne prend que ce qui arrive APRÈS sa première réponse (`since=-1`), et la première d'un processus
+    # web neuf attend le chargement des moteurs (25 à 42 s mesurées le 2026-12-29) : attendre la page, pas une durée.
+    with ed.page.expect_response(lambda r: '/write-results/' in r.url and 'since=-1' not in r.url, timeout=90000):
+        pass
     seed({'id': 0, 'mode': 'touch', 'start': 5.0, 'end': 8.0,
           'words': [{'word': ' bonjour', 'start': 5.0, 'end': 6.0}], 'text': 'bonjour'})
+    with ed.page.expect_response(lambda r: '/write-results/' in r.url and 'since=-1' not in r.url, timeout=20000):
+        pass
     ed.page.wait_for_timeout(1600)
     s = ed.state()
     checks.append((s['proposals'] == 1, f"une proposition reçue s'affiche ({s['proposals']})"))
@@ -636,6 +642,15 @@ def _agreement(ed, checks):
                    "trois couleurs de liseré, dont deux verts"))
     checks.append((seen['marked'] == [['trois'], [], []], f"mots soulignés ({seen['marked']})"))
     checks.append(('(2)' in seen['left'], f"un verbatim compte le petit écart ({seen['left'].strip()})"))
+    page.click('.seg-row[data-i="2"] .seg-text')
+    page.keyboard.press('End')
+    page.keyboard.type('x')
+    page.keyboard.press('Backspace')                # annulée avant que l'accord soit relu (700 ms)
+    page.wait_for_timeout(1500)
+    checks.append((page.evaluate(JS_AGREEMENT)['rows'] == seen['rows'], "une frappe annulée aussitôt garde les couleurs"))
+    ed.key('Escape')
+    page.click('.seg-row[data-i="2"] .seg-review')   # la frappe l'a marqué revu : le remettre à revoir
+    ed.release_focus()
     ed.goto('0:01')
     first, second, third = ed.key('n'), ed.key('n'), ed.key('Shift+N')
     checks.append(([s['selected'] for s in (first, second, third)] == [1, 2, 1] and _near(second['t'], 40, 0.6),
@@ -694,6 +709,16 @@ def _proposals(ed, checks):
     page.wait_for_timeout(SETTLE_MS)
     texts = ' '.join(ed.state()['texts'])
     checks.append(('euh' not in texts and 'treize' in texts, f"« Tout accepter » laisse le masqué ({texts})"))
+    page.select_option(box, 'all')
+    page.wait_for_timeout(SETTLE_MS)
+    page.click('.wama-proposals-tools .btn-outline-success')
+    try:                                  # la liste suit l'édition à distance : attendre l'état, pas une durée
+        page.wait_for_function("() => !document.querySelector('.wama-proposal')", timeout=8000)
+    except Exception:
+        pass                              # le contrôle ci-dessous dira ce qui reste
+    left = read()
+    checks.append((not left['rows'] and len(left['offered']) == 3,
+                   f"tout décidé, le filtre reste : « À revoir » suit son cran ({left})"))
 
 
 def _with_proposals(transcript):
@@ -712,6 +737,7 @@ def _with_a_fusion(transcript):
     mot pour « trois ». Rend le chemin de l'analyse, à retirer."""
     import json
     from django.conf import settings
+    from django.utils import timezone
     from wama.common.models import JOB_SUCCESS, ProcessRun
     from wama.common.services.fusion_process import FUSION_KEY
     from wama.common.services.process_runs import address
@@ -725,7 +751,7 @@ def _with_a_fusion(transcript):
     with open(target, 'w', encoding='utf-8') as handle:
         json.dump(vote_timed_text({'a': value, 'b': other}), handle)
     ProcessRun.objects.create(**address(transcript), node_id=FUSION_KEY, process_key=FUSION_KEY,
-                              status=JOB_SUCCESS, output_ref=rel)
+                              status=JOB_SUCCESS, output_ref=rel, finished_at=timezone.now())
     return target
 
 

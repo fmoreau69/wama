@@ -412,8 +412,8 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
 def best_versions(items) -> set:
     """Les pk des éléments qui portent la MEILLEURE VERSION de leurs variations (`WAMA_QUALITE
     §10.12.1`, marche 7 de l'ordonnanceur de lot) : la dernière ligne réussie de leur process de fusion
-    (`ProcessSpec.fuses_variations`), qu'aucune étape EN AMONT n'a rejouée depuis — une source revenue à
-    une seule valeur et relancée porte de nouveau le résultat d'un modèle. Une VERSION (`revisions.item_at`)
+    (`ProcessSpec.fuses_variations`), qu'aucune étape EN AMONT n'a rejouée depuis
+    (`AppPipeline.fusion_stands`). Une VERSION (`revisions.item_at`)
     se lit par les lignes de son passage, que l'élément porte (`PRELOADED`). Une requête par type
     d'élément au plus ; aucune pour une app qui ne fusionne rien."""
     from wama.common.models import JOB_SUCCESS
@@ -424,30 +424,22 @@ def best_versions(items) -> set:
         if item is None or getattr(item, 'pk', None) is None:
             continue
         pipeline = pipeline_of(item)
-        fusing = {spec.key for spec in pipeline.specs if spec.fuses_variations} if pipeline else set()
-        if fusing:
-            candidates.append((item, pipeline, fusing))
+        if pipeline and pipeline.from_fusion():
+            candidates.append((item, pipeline))
     by_type = {}
-    for item, _pipeline, _fusing in candidates:
+    for item, _pipeline in candidates:
         if getattr(item, PRELOADED, None) is None:
             by_type.setdefault(type(item), []).append(item)
     loaded = {}
     for model, members in by_type.items():
         loaded.update({(model, pk): rows for pk, rows in lines_by_item(members).items()})
     found = set()
-    for item, pipeline, fusing in candidates:
+    for item, pipeline in candidates:
         rows = getattr(item, PRELOADED, None)
         if rows is None:
             rows = loaded.get((type(item), str(item.pk)), [])
-        done = [row for row in rows if row.instance_key == '' and row.status == JOB_SUCCESS
-                and row.finished_at is not None]
-        fused_at = max((row.finished_at for row in done if row.node_id in fusing), default=None)
-        if fused_at is None:
-            continue
-        beyond = pipeline.from_fusion()
-        if any(row.finished_at > fused_at for row in done if row.node_id not in beyond):
-            continue
-        found.add(item.pk)
+        if pipeline.fusion_stands(rows, {JOB_SUCCESS}):
+            found.add(item.pk)
     return found
 
 

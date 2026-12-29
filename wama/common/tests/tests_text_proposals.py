@@ -225,9 +225,10 @@ class MinorDifferencesTest(SimpleTestCase):
             ('variation', '. Non,', 'non', 'fr'), ('variation', 'civis,', '« civis »', 'fr'),   # the same word
             ('variation', 'ne vient pas', 'ne vient', 'fr'),       # a lost « pas » turns the meaning round
             ('variation', 'oui', '', 'fr'),                        # a « oui » may be an answer
+            ('variation', 'euh', 'treize', 'fr'),                  # a real word, where the text hesitates
             ('coherence', 'euh je pense', 'je pense', 'fr'),       # a reasoned correction, not a disagreement
             ('variation', 'je pense', 'euh je pense', 'xx'), ('variation', 'je pense', 'euh je pense', ''))]
-        self.assertEqual([True] * 5 + [False] * 5, said)
+        self.assertEqual([True] * 5 + [False] * 6, said)
 
     def test_every_disagreement_source_is_a_known_producer(self):
         self.assertLessEqual(set(tp.DISAGREEMENTS), set(tp.SOURCES))
@@ -262,6 +263,8 @@ class StoredProposalsTest(TestCase):
 
     def test_accepting_is_an_edit_noted_at_save_and_undone_by_one(self):
         self.assertEqual(['fautif', 'douteux'], self._open())
+        # A card without the « Fidélité » setting has no fidelity of its usage : its page reads the strictest.
+        self.assertNotIn('usage_fidelity', self.client.get(self.url + 'data/').json()['context'])
         before = self.item.result_text
         self.assertEqual(200, self._save(before.replace('fautif', 'juste')).status_code)
         self.assertEqual(['douteux'], self._open())

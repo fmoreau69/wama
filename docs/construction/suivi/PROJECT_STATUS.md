@@ -398,8 +398,14 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - ⚠ **Ce qui change à l'écran** : la ligne « Évaluation » d'un lot met en avant la cohérence sauf pour un entretien (58 lots réels sur 80 ; les 22 autres n'ont pas
   ce taux pour toutes leurs cards). Sur ces 80 lots, aucune valeur ni aucun ordre n'a bougé. « Usage » se montre toujours.
 - **Preuves** : 1 803 tests joués sur la branche rebasée (`b2d350d7f`), 14 rouges, les mêmes, un par un, sur dev seul ; `wama.transcriber.tests` entier vert (229) ;
-  neuf contre-épreuves rouges ; `transcriber.editor_parity` rejoué le 28, seul rouge « Modes d'écriture », antérieur.
-- 🔄 **Écrit, pas joué dans un navigateur** : la ligne « Évaluation » d'un lot qui suit la fidélité (`transcriber.batch_actions`), à jouer après la relance.
+  neuf contre-épreuves rouges. Au navigateur, en service, machine au calme (29/12, 13:36) : `transcriber.batch_actions` (la ligne
+  « Évaluation » suit la fidélité) et `transcriber.editor_parity` verts. Le rouge « Modes d'écriture » du 28 n'était pas
+  « antérieur », comme écrit ici d'abord, ni dû à la charge : le premier appel d'un processus web neuf charge les moteurs (25 à 42 s) ;
+  les demandes de la page s'empilaient et l'une d'elles, en retard, perdait la prise. Corrigé (`brick-playback-writing.js`, une demande
+  à la fois) ; la lenteur du premier appel reste consignée (`TRANSCRIBER_CORRECTION §8.5`).
+- ✅ **Revérifié à neuf, la correction aussi** : dix écarts confirmés et ramenés, quatre restes consignés (`TRANSCRIBER_CORRECTION §8.5`).
+- 🔚 **Après la relance** : `measure_checks --natures`, puis `--apply` (425 mesures gardées sous `speech_v1`), puis régénérer le rapport
+  de transcription si ses nombres bougent.
 - La migration `transcriber/0044` (additive) était jouée avant le commit.
 - ⏳ Le manifeste `apps/transcriber.json` reste périmé : `decision:transcriber-manifeste-translategemma`, déclarée dans `WAMA_QUALITE`.
 - **Cohere Transcribe 2** : confié par Fabien à une autre session.

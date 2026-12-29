@@ -110,9 +110,40 @@ class ErrorNatureTest(SimpleTestCase):
                 ('les tables rouges', 'les table rouges', {'spelling': 1}),
                 ('bonjour alors demain matin nous partirons ensemble vers Paris', 'bonjour',
                  {'missing_passage': 8}),
-                ('je crois', 'euh je crois', {'hesitation': 1})):
+                ('je crois', 'euh je crois', {'hesitation': 1}),
+                # A real word facing a hesitation is that word, lost or added (2026-12-29).
+                ('il y en a treize', 'il y en a euh', {'content': 1}), ('il euh va', 'il la va', {'link': 1}),
+                ('oui je crois', 'euh je crois', {'acknowledgement': 1}),
+                ('euh je crois', 'hum je crois', {'hesitation': 1}),
+                # A hesitation elsewhere, or next to the word that differs, stays a hesitation.
+                ('euh non je crois', 'non hum je crois', {'hesitation': 2}),
+                ('il est euh sorti hier', 'il est parti hier', {'hesitation': 1, 'content': 1}),
+                ('il est parti hier', 'il est euh sorti hier', {'hesitation': 1, 'content': 1}),
+                # Said twice and lost both times : one word lost, one repetition.
+                ('il a dit non non', 'il a dit', {'content': 1, 'repetition': 1}),
+                ('je euh je pense', 'je pense', {'hesitation': 1, 'repetition': 1}),
+                ('un chat dort sur le toit', 'un euh', {'missing_passage': 5})):
             with self.subTest(reference=reference):
                 self.assertEqual(expected, self._errors(reference, result)[1])
+
+    def test_a_nature_that_coherence_counts_is_never_a_minor_one(self):
+        """One rule on both sides : what « cohérence » still counts is not a small gap."""
+        import random
+        from wama.common.services.error_nature import only_minor
+        for reference, result in (('il y en a treize', 'il y en a euh'), ('il y en a euh', 'il y en a treize'),
+                                  ('il a dit non non', 'il a dit')):
+            with self.subTest(reference=reference):
+                self.assertGreater(self._errors(reference, result)[0]['coherence']['errors'], 0)
+                self.assertFalse(only_minor(reference, result, 'fr'))
+        # An acknowledgement said once less is information, whatever « cohérence » folds.
+        self.assertFalse(only_minor('oui oui je crois', 'oui je crois', 'fr'))
+        drawn, words = random.Random(29), ('euh', 'hum', 'je', 'non', 'chat', 'dort')
+        for _ in range(1000):
+            reference, result = (' '.join(drawn.choices(words, k=drawn.randint(1, 6))) for _side in range(2))
+            found, counts = self._errors(reference, result)
+            self.assertEqual(word_error_rate(reference, result, language='fr').errors, sum(counts.values()),
+                             (reference, result))
+            self.assertEqual(found['coherence']['errors'] == 0, only_minor(reference, result, 'fr'), (reference, result))
 
     def test_the_natures_add_up_to_the_errors_of_the_wer(self):
         reference = "euh oui oui on on n'a pas euh fini le projet de recherche alors c'est c'est long"

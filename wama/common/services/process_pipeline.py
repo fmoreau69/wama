@@ -1492,6 +1492,19 @@ class AppPipeline:
                     grown = True
         return reach
 
+    def fusion_stands(self, rows, states) -> bool:
+        """La card porte-t-elle ENCORE le résultat de sa fusion ? Une ligne de fusion dans un de ces
+        `states`, qu'aucune étape EN AMONT, dans un de ces états aussi, n'a rejouée depuis — une source revenue à une seule valeur et
+        relancée porte de nouveau le résultat d'un modèle. La seule règle : la mesure
+        (`result_evaluation.best_versions`) et l'accord des versions (`fusion_process.fusion_analysis`)."""
+        ended = [row for row in rows if row.instance_key == '' and row.finished_at is not None
+                 and row.status in states]
+        beyond = self.from_fusion()
+        fusing = {spec.key for spec in self.specs if spec.fuses_variations}
+        fused_at = max((row.finished_at for row in ended if row.node_id in fusing), default=None)
+        return fused_at is not None and not any(
+            row.finished_at > fused_at for row in ended if row.node_id not in beyond)
+
     def fuses_here(self, spec: ProcessSpec, item) -> bool:
         """La règle de la FUSION sur le lieu d'un process (`ROUTE §10.6` 4.5 : « ce qui la suit tourne
         une fois, sur la source, sur la meilleure version ») : une VARIATION ne joue ni la fusion ni son

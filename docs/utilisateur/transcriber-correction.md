@@ -31,6 +31,7 @@ touches servent à taper ; `Échap` revient à la navigation.
 | `Tab` · `Maj+Tab` | la lecture saute au segment suivant · précédent | champ suivant · précédent |
 | `Alt+↑` · `Alt+↓` | segment précédent · suivant | segment précédent · suivant |
 | `Alt+L` | verrouille ou libère le suivi de lecture | idem |
+| `N` · `Maj+N` | passage suivant · précédent à revoir | avec `Alt` : `Alt+N` · `Alt+Maj+N` |
 | `Ctrl+Entrée` | coupe le segment à la tête de lecture | coupe le segment à l'endroit du curseur |
 | `C` | outil **Bornes** (voir ci-dessous) ; `Échap` pour le quitter | — |
 | `Suppr` en fin de texte | — | fusionne avec le segment suivant |
@@ -81,13 +82,24 @@ demandée, la couleur vient de l'IA et le survol affiche sa remarque ; sinon, el
 confiance de la reconnaissance vocale. Un clic sur une zone y place la lecture et sélectionne le
 segment.
 
+Quand la transcription est la **meilleure version** de plusieurs modèles, chaque segment porte aussi un trait de
+couleur à sa gauche : vert si les versions sont identiques, vert clair si elles ne diffèrent que par une hésitation,
+une répétition ou la ponctuation, orange si elles diffèrent un peu, rouge si elles divergent. Les mots en désaccord
+sont soulignés. **À revoir** (ou la touche `N`) mène au passage suivant qui le demande ; corriger un segment, ou le
+cocher ✓, le compte comme revu. Des versions d'accord peuvent se tromper ensemble : le vert n'est pas une garantie.
+
+Le réglage **Fidélité** du panneau Document dit ce qui compte : **Verbatim** (chaque mot, hésitations comprises) ou
+**Cohérence** (le sens : les petits écarts ne sont plus à revoir). **Selon l'usage** choisit pour vous : verbatim pour
+un entretien, cohérence pour tout le reste. Le changer ne relance pas la transcription.
+
 ### Les propositions
 
 Si la vérification de cohérence a été demandée, le panneau **Propositions** liste les passages
 relevés, avec la raison de chacun. Un clic place la lecture sur le passage. ✓ applique le
 remplacement proposé — Ctrl+Z l'annule, comme une frappe —, ✗ écarte la proposition, **Tout
 accepter** applique celles qui ont un remplacement. Une proposition sans remplacement signale un
-passage à réécouter : à vous de le corriger. Par défaut l'IA ne fait que signaler ; pour qu'elle
+passage à réécouter : à vous de le corriger. Le filtre en tête du panneau montre **les rouges**, **rouges et
+orange** ou **tout** ; ce qu'il masque n'est ni effacé ni appliqué par **Tout accepter**. Par défaut l'IA ne fait que signaler ; pour qu'elle
 propose aussi des reformulations (une réunion, un compte rendu), activez **Proposer des
 reformulations** dans les réglages de la card.
 
@@ -130,6 +142,11 @@ comparé ; titres, en-têtes et notes sont écartés.
 L'onglet **Évaluation** de la card affiche alors le taux d'erreur par mot (WER) et par caractère
 (CER), avec le détail : mots remplacés, oubliés, ajoutés. Les hésitations (« euh ») comptent : ce
 sont des paroles. La casse et la ponctuation ne comptent pas.
+
+En français et en anglais, un second taux s'affiche à côté : **cohérence**. Il laisse de côté les
+hésitations, les onomatopées et les répétitions ; c'est lui qui compte pour un compte rendu. Un tableau
+dit de quoi sont faites les erreurs : hésitations, acquiescements, mots de liaison, passages manquants,
+mots porteurs de sens. Un passage manquant se réécoute en premier.
 
 Pour **comparer plusieurs moteurs** sur le même audio : dupliquez la card dans son lot (« Dupliquer
 dans le batch »), choisissez un autre moteur sur le double, relancez, puis posez la référence sur

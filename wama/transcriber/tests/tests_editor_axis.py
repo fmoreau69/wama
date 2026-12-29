@@ -237,9 +237,11 @@ class CorrectionSurfaceEndToEndTest(TestCase):
         field = next(p for p in schema_for_app('transcriber') if p['name'] == 'fidelity')
         self.assertFalse(field.get('stales'))
         self.assertEqual(['auto', 'verbatim', 'coherence'], [c[0] for c in field['choices']])
+        # What « Selon l'usage » is worth comes from the COMMON page (2026-12-29), no app declares it.
+        self.assertNotIn('usage_fidelity', page.context)
         for usage, expected in (('interview', 'verbatim'), ('meeting', 'coherence'), ('auto', 'coherence')):
-            self.item.usage = usage
-            self.assertEqual(expected, page.context['usage_fidelity'](self.item))
+            type(self.item).objects.filter(pk=self.item.pk).update(usage=usage)
+            self.assertEqual(expected, self.client.get(self.base + 'data/').json()['context']['usage_fidelity'])
 
     def test_title_date_and_names_go_through_the_common_settings_route(self):
         answer = self.client.post(f'/transcriber/settings/{self.item.pk}/', json.dumps({

@@ -509,7 +509,7 @@ def surface_data(request, app: str, key: str, pk: int):
         # leurs gestes d'écriture ont besoin (`gesture_config`, les mêmes que la page).
         return JsonResponse({'reads': reads, 'media': media, 'sources': sources,
                              'processes': _process_states(item),
-                             'context': found.context_of(item),
+                             'context': _page_context(found, item),
                              'settings': _settings_of(found, item) if found.page_settings() else None,
                              'config': gesture_config(found, item, request.user)})
     try:
@@ -524,7 +524,7 @@ def surface_data(request, app: str, key: str, pk: int):
         'media': media,
         'sources': sources,
         'value': value,
-        'context': found.context_of(item),
+        'context': _page_context(found, item),
         'settings': _settings_of(found, item) if found.page_settings() else None,
         'can_edit': not found.read_only and _can_edit(request.user, item),
         'token': state_token(value),
@@ -533,6 +533,17 @@ def surface_data(request, app: str, key: str, pk: int):
         # Ce que la CARD peut défaire et rétablir, cible par cible (`card_history.counts`).
         'history': card_counts(item),
     })
+
+
+def _page_context(found, item) -> dict:
+    """Le contexte que la surface déclare et, pour une card qui a le réglage `fidelity`, ce que vaut
+    « Selon l'usage » pour elle (`usage_fidelity`) : le réglage se change sur la page sans la recharger
+    (`WamaAgreement.fidelity`)."""
+    context = found.context_of(item)
+    if hasattr(item, 'fidelity'):
+        from wama.common.manifests.builtin.dataset import usage_fidelity
+        context['usage_fidelity'] = usage_fidelity(getattr(item, 'usage', ''))
+    return context
 
 
 def _main_field(found, item) -> str:
@@ -619,7 +630,9 @@ def _has_agreement(item) -> bool:
 def surface_agreement(request, app: str, key: str, pk: int):
     """L'ACCORD DES VERSIONS sur les segments que la page montre EN CE MOMENT (`segments` : `{start_time,
     end_time, text}`, corrections non enregistrées comprises) : pour chacun, dans son ordre, `{level, exact,
-    places}` (`fusion_process.agreement_passages`). Une lecture : rien n'est écrit."""
+    places}` (`fusion_process.agreement_passages`), et la `fidelity` que la card demande. Une lecture : rien
+    n'est écrit."""
+    from wama.common.manifests.builtin.dataset import fidelity_of
     from wama.common.services.fusion_process import agreement_passages
     found = _surface_or_404(app, key)
     if not found.lists_segments:
@@ -628,13 +641,15 @@ def surface_agreement(request, app: str, key: str, pk: int):
     try:
         shown = [{'start_time': float(s.get('start_time') or 0), 'end_time': float(s.get('end_time') or 0),
                   'text': str(s.get('text') or '')} for s in json.loads(request.body or b'{}').get('segments') or []]
+        if not found.read_only:
+            found.clean(shown)                   # le plafond de la page, celui de l'enregistrement
     except (ValueError, TypeError, AttributeError) as error:
         return JsonResponse({'error': str(error)}, status=400)
     out = [None] * len(shown)
     for entry in agreement_passages(item, shown) if shown else ():
         if entry.get('segment') is not None:
             out[entry['segment']] = {key: entry[key] for key in ('level', 'exact', 'places')}
-    return JsonResponse({'segments': out})
+    return JsonResponse({'segments': out, 'fidelity': fidelity_of(item)})
 
 
 @login_required

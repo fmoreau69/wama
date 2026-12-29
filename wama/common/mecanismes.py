@@ -1837,8 +1837,7 @@ MECHANISMS = (
               "`common:surface_agreement`",
               'wama/common/static/common/js/wama-agreement.js',
               'wama/transcriber/TRANSCRIBER_CORRECTION.md §8.5',
-              annexes=('wama/common/static/common/js/surfaces/brick-segment-list.js',
-                       'wama/common/tests/tests_text_proposals.py'),
+              annexes=('wama/common/static/common/js/surfaces/brick-segment-list.js',),
               depends_on=('fusion_process', 'marks', 'error_nature')),
     # 2026-12-28 (Fabien : « ce qui est général à tout process sont les vrais/faux positifs/négatifs »).
     Mechanism('outcomes', 'Vrais et faux, positifs et négatifs',
@@ -1847,7 +1846,6 @@ MECHANISMS = (
               "recompté. Un vrai négatif ne se compte pas (None, jamais zéro) ; entre deux versions sans "
               "référence, on dit « accord », pas « vrai »",
               'wama/common/catalog/outcomes.py', 'docs/construction/ia/WAMA_QUALITE.md',
-              annexes=('wama/common/tests/tests_result_evaluation.py',),
               depends_on=('text_metrics', 'diarization_metrics')),
     Mechanism('divergence', 'Divergence inter-systèmes',
               "Désaccord entre deux sorties du même travail — signal objectif, sans avis de modèle",

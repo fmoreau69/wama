@@ -673,9 +673,25 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
     de couleur, le segment garde la sienne pendant qu'elle corrige. Vérifié sur 6 lots réels (jusqu'à 4 101 mots) :
     au même découpage, les niveaux sont ceux du vote, 275 passages sur 275, en moins de 0,2 s ;
   - **« À revoir (n) »**, touche `N` (`Maj+N` en arrière) : le passage suivant au cran du filtre, sans ceux déjà revus.
-  Une fusion périmée guide encore : le texte montré est le sien. Le pur est commun et ne sait rien d'un texte
+  Une fusion périmée guide encore : le texte montré est le sien. Une fusion REMPLACÉE ne guide plus (2026-12-29) : la
+  card relancée avec un seul modèle porte le texte de ce modèle (`AppPipeline.fusion_stands`). Le pur est commun et ne sait rien d'un texte
   (`wama-agreement.js`) : l'Anonymizer pourra s'en servir sur des détections. L'assistant répond « que reste-t-il à
-  revoir ? » (`list_text_proposals`, `to_review`). Geste : `transcriber.editor_parity`, « Accord ».
+  revoir ? » (`list_text_proposals`, `to_review`), petits écarts compris pour un verbatim. Geste :
+  `transcriber.editor_parity`, « Accord », joué en service le 2026-12-29 (`dc3903f6d`).
+- ✅ **Relu à neuf le 2026-12-29, deux fois (la correction aussi)** : un vrai mot écrit « euh » (« treize » → « euh »), ou dit
+  deux fois et perdu les deux fois (« non non » → rien), passait pour un petit écart masqué (`error_nature`, vocabulaire
+  `speech_v2` : entre deux alignements d'autant d'erreurs, celui qui touche le moins de vrais mots) ; une fusion remplacée guidait
+  encore ; une frappe annulée aussitôt effaçait la couleur du segment ; « Selon l'usage » était déclaré par l'app, il vient
+  de la page commune (`surface_views._page_context`) ; l'assistant oubliait les petits écarts d'un verbatim ; le filtre
+  disparaissait une fois tout décidé alors qu'il règle aussi « À revoir ».
+- ⏳ **Restes relevés à cette relecture** : rejouer le seul nivellement d'une source fusionnée éteint le guidage, alors que le
+  texte reste celui de la fusion (`AppPipeline.fusion_stands` compte toute étape en amont) ; sur fond clair, le liseré vert clair (`wama-timeline.js`, `SEVERITY_PALE`) se
+  voit mal (contraste d'environ 1,4 pour 1) ; le substrat importe encore la fusion d'un texte du monde Data à trois
+  endroits de `fusion_process.py` (`agreement_passages`, `proposals_of`, `fused_label`) au lieu de passer par le registre
+  `register_fusion` ; après chaque relance, la première réécriture à la voix paraît muette 25 à 42 s : la route
+  `write_results` importe `workers.py`, donc `torch`, dans le processus web — sortir `WRITE_MODES`, `WRITE_TTL` et
+  `write_channel` de `workers.py`. (Les demandes ne s'empilent plus depuis le même jour, `pollWriteResults` : l'une
+  d'elles, servie en retard, faisait perdre une prise déjà arrivée.)
 - **À DEUX moteurs, le guidage tient, et coûte moins** (même jour, mêmes audios, Whisper et Qwen3-ASR) — le
   texte est celui du pivot, tout désaccord est rouge :
 

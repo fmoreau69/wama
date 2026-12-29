@@ -16,7 +16,6 @@ l'outil Bornes). Titre, date et noms sont des RÉGLAGES de la card, écrits par 
 Parité attestée geste par geste par le scénario `transcriber.editor_parity` (formes « editor »
 et « surface »).
 """
-from wama.common.manifests.builtin.dataset import usage_fidelity
 from wama.common.surfaces import BrickSlot, Surface, register_surface
 
 #: Plafond de validation : une transcription de plusieurs heures reste sous quelques milliers.
@@ -117,10 +116,7 @@ register_surface(Surface(
     # Le ✎ de la card dit brouillon / corrigé d'après l'état que la correction PORTE — sans lire
     # les segments, que la file ne charge pas (`Transcript.QUEUE_DEFERRED_FIELDS`).
     edit_state=lambda t: t.correction_status if t.correction_status in ('draft', 'done') else 'none',
-    # `usage_fidelity` : la fidélité que l'usage de la card propose — ce que vaut « Selon l'usage » sur la
-    # page (`WamaFidelity`), le réglage `fidelity` s'y changeant sans la recharger (2026-12-28).
-    context={'corrected': lambda t: bool(t.corrected_segments_json), 'facts': _facts,
-             'usage_fidelity': lambda t: usage_fidelity(t.usage)},
+    context={'corrected': lambda t: bool(t.corrected_segments_json), 'facts': _facts},
     # L'élément témoin des vignettes du catalogue des briques (nocturne) : un audio et trois
     # segments, une transcription réussie — rien n'est lancé.
     witness={'audio': '.wav', 'status': 'SUCCESS',

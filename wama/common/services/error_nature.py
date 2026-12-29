@@ -29,12 +29,15 @@ déclarée n'est pas classée (`None`) — jamais avec les mots d'une autre.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Sequence
+from typing import List, NamedTuple, Optional, Sequence
 
 from wama.common.services.text_metrics import ErrorRate, _error_rate, comparable_words
 
 #: Version des listes et des règles : une mesure gardée sous une autre version se recalcule.
-VOCABULARY_VERSION = 'speech_v1'
+#: `speech_v2` (2026-12-29) : un vrai mot écrit « euh » compte pour ce mot ; un mot dit deux fois et perdu
+#: les deux fois est un mot perdu ; une hésitation déplacée ou voisine d'une erreur reste une hésitation, et
+#: n'empêche pas de voir une répétition (« je euh je »).
+VOCABULARY_VERSION = 'speech_v2'
 
 HESITATION = 'hesitation'
 REPETITION = 'repetition'
@@ -131,12 +134,27 @@ def _same_twice(words: Sequence[str], at: int, span: int, vocabulary: Vocabulary
     return not (span == 1 and first[0] in vocabulary.real_doubles)
 
 
-def _repeated(words: Sequence[str], at: int, vocabulary: Vocabulary) -> bool:
+def _repeated(words: Sequence[str], at: int, vocabulary: Vocabulary, gone: frozenset = frozenset()) -> bool:
     """Le mot `at` appartient-il à une répétition immédiate — l'une ou l'autre des deux fois ?
-    L'alignement peut retirer la première comme la seconde."""
-    return any(_same_twice(words, start, span, vocabulary)
-               for span in range(1, REPEAT_SPAN + 1)
-               for start in range(at - 2 * span + 1, at + 1))
+    L'alignement peut retirer la première comme la seconde. `gone` : les places que l'autre texte n'a pas ;
+    quand il n'a AUCUNE des fois où le mot est dit, la première est un mot perdu, pas une répétition."""
+    for span in range(1, REPEAT_SPAN + 1):
+        if any(_same_twice(words, start, span, vocabulary) for start in range(at - 2 * span + 1, at + 1)):
+            first = last = at
+            while first >= span and words[first - span] == words[at]:
+                first -= span
+            while last + span < len(words) and words[last + span] == words[at]:
+                last += span
+            if at != first or any(place not in gone for place in range(first, last + 1, span)):
+                return True
+    return False
+
+
+def _spoken(words: Sequence[str], vocabulary: Vocabulary) -> tuple:
+    """`(mots, {place: rang})` sans les hésitations : « je euh je pense » répète « je », comme pour
+    `coherent_words`."""
+    kept = [at for at, word in enumerate(words) if word not in vocabulary.hesitations]
+    return [words[at] for at in kept], {at: rank for rank, at in enumerate(kept)}
 
 
 def _looped(words: Sequence[str]) -> set:
@@ -172,40 +190,127 @@ def coherent_words(words: Sequence[str], vocabulary: Vocabulary) -> List[str]:
     return kept
 
 
-def _operations(reference: Sequence[str], result: Sequence[str], vocabulary: Vocabulary) -> list:
-    """`[(opération, nature)]` pour chaque erreur du WER, dans l'ordre du texte."""
-    from rapidfuzz import fuzz
+class _Op(NamedTuple):
+    """Une erreur du WER : la même que `Levenshtein.editops`, sur une place de chaque texte."""
+    tag: str
+    src_pos: int
+    dest_pos: int
+
+
+#: Au-delà de tant de cases (mots de l'un × mots de l'autre), un passage garde l'alignement tel quel.
+REALIGNED_CELLS = 40_000
+
+
+def _realigned(said: Sequence[str], written: Sequence[str], hesitations: frozenset) -> List[_Op]:
+    """Un passage différent, réaligné avec AUTANT d'erreurs mais le moins de vrais mots touchés : « euh
+    sorti » écrit « parti » est « sorti » mal écrit et un « euh » oublié, pas l'inverse."""
+    unit = len(said) + len(written) + 1                      # une erreur pèse plus que tous les vrais mots
+
+    def weight(*words) -> int:
+        return unit + any(word not in hesitations for word in words)
+
+    costs = [[0] * (len(written) + 1) for _ in range(len(said) + 1)]
+    for i in range(len(said) + 1):
+        for j in range(len(written) + 1):
+            if i or j:
+                costs[i][j] = min(
+                    ([costs[i - 1][j] + weight(said[i - 1])] if i else [])
+                    + ([costs[i][j - 1] + weight(written[j - 1])] if j else [])
+                    + ([costs[i - 1][j - 1] + (0 if said[i - 1] == written[j - 1]
+                                               else weight(said[i - 1], written[j - 1]))] if i and j else []))
+    found, i, j = [], len(said), len(written)
+    while i or j:
+        if i and j:
+            same = said[i - 1] == written[j - 1]
+            if costs[i][j] == costs[i - 1][j - 1] + (0 if same else weight(said[i - 1], written[j - 1])):
+                i, j = i - 1, j - 1
+                if not same:
+                    found.append(_Op('replace', i, j))
+                continue
+        if i and costs[i][j] == costs[i - 1][j] + weight(said[i - 1]):
+            i -= 1
+            found.append(_Op('delete', i, j))
+        else:
+            j -= 1
+            found.append(_Op('insert', i, j))
+    return found[::-1]
+
+
+def _aligned(reference: Sequence[str], result: Sequence[str], vocabulary: Vocabulary) -> List[_Op]:
+    """Les erreurs du WER, une par une. Entre des alignements qui en comptent autant, chaque passage qui
+    porte une hésitation prend celui qui touche le moins de vrais mots (`_realigned`). Une hésitation
+    commune ne coupe pas un passage : ce n'est pas un repère (« hum je » écrit « je hum »)."""
     from rapidfuzz.distance import Levenshtein
-    operations = Levenshtein.editops(list(reference), list(result))
+    found, passage = [], []
+
+    def close():
+        if all(code.tag == 'equal' for code in passage):
+            return passage.clear()
+        a, b, c, d = passage[0].src_start, passage[-1].src_end, passage[0].dest_start, passage[-1].dest_end
+        said, written = reference[a:b], result[c:d]
+        if (len(said) * len(written) <= REALIGNED_CELLS
+                and any(word in vocabulary.hesitations for word in (*said, *written))):
+            found.extend(_Op(op.tag, a + op.src_pos, c + op.dest_pos)
+                         for op in _realigned(said, written, vocabulary.hesitations))
+        else:
+            for code in (code for code in passage if code.tag != 'equal'):
+                for shift in range(max(code.src_end - code.src_start, code.dest_end - code.dest_start)):
+                    found.append(_Op(code.tag, code.src_start + (0 if code.tag == 'insert' else shift),
+                                     code.dest_start + (0 if code.tag == 'delete' else shift)))
+        passage.clear()
+
+    for code in Levenshtein.opcodes(list(reference), list(result)):
+        if code.tag == 'equal' and any(
+                word not in vocabulary.hesitations for word in reference[code.src_start:code.src_end]):
+            close()
+        else:
+            passage.append(code)
+    close()
+    return found
+
+
+def _operations(reference: Sequence[str], result: Sequence[str], vocabulary: Vocabulary) -> list:
+    """`[(opération, nature)]` pour chaque erreur du WER, dans l'ordre du texte. Un vrai mot en face d'une
+    hésitation (« treize » écrit « euh ») se lit comme CE mot, perdu ou ajouté — ce que `coherent_words`
+    compte aussi : l'hésitation, elle, ne compte pas."""
+    from rapidfuzz import fuzz
+    operations = _aligned(reference, result, vocabulary)
     looped = _looped(result)
-    # Combien de mots de suite manquent autour de chaque mot retiré.
+    # Les places de chaque texte que l'autre n'a pas.
+    lost = {op.src_pos for op in operations if op.tag != 'insert'}
+    added = {op.dest_pos for op in operations if op.tag != 'delete'}
+    sides = [(spoken, ranks, frozenset(ranks[at] for at in gone if at in ranks))
+             for (spoken, ranks), gone in ((_spoken(reference, vocabulary), lost), (_spoken(result, vocabulary), added))]
+    # Combien de mots de suite manquent autour de chaque mot retiré (ou rendu par une hésitation).
     run, size = {}, {}
-    for at in sorted(op.src_pos for op in operations if op.tag == 'delete'):
+    for at in sorted(op.src_pos for op in operations if op.tag == 'delete' or (
+            op.tag == 'replace' and result[op.dest_pos] in vocabulary.hesitations)):
         run[at] = run.get(at - 1, at)
         size[run[at]] = size.get(run[at], 0) + 1
 
     def nature(op) -> str:
         said = reference[op.src_pos] if op.tag != 'insert' else None
         written = result[op.dest_pos] if op.tag != 'delete' else None
-        both = [word for word in (said, written) if word is not None]
         if op.tag != 'delete' and op.dest_pos in looped:
             return LOOP
-        if any(word in vocabulary.hesitations for word in both):
+        both = [word for word in (said, written) if word is not None and word not in vocabulary.hesitations]
+        if not both:
             return HESITATION
         if any(word in vocabulary.acknowledgements for word in both):
             return ACKNOWLEDGEMENT
-        if op.tag == 'replace':
+        if len(both) == 2:
             if fuzz.ratio(said, written) >= SPELLING_RATIO:
                 return SPELLING
             return LINK if all(word in vocabulary.link_words for word in both) else CONTENT
-        words, at = (reference, op.src_pos) if op.tag == 'delete' else (result, op.dest_pos)
-        if _repeated(words, at, vocabulary):
+        missing = both[0] is said
+        (spoken, ranks, gone), at = (sides[0], op.src_pos) if missing else (sides[1], op.dest_pos)
+        if _repeated(spoken, ranks[at], vocabulary, gone):
             return REPETITION
-        if op.tag == 'delete' and size[run[at]] >= MISSING_RUN:
+        if missing and size[run[at]] >= MISSING_RUN:
             return MISSING
         return LINK if both[0] in vocabulary.link_words else CONTENT
 
-    return [(op.tag, nature(op)) for op in operations]
+    return [(op, nature(op)) for op in operations]
 
 
 # ── Ce que lisent les autres ────────────────────────────────────────────────────────────────
@@ -221,8 +326,8 @@ def error_natures(reference: str, result: str, language: Optional[str]) -> Optio
     if vocabulary is None or not said:
         return None
     counts = {key: {'delete': 0, 'replace': 0, 'insert': 0} for key, _label in NATURES}
-    for tag, nature in _operations(said, written, vocabulary):
-        counts[nature][tag] += 1
+    for op, nature in _operations(said, written, vocabulary):
+        counts[nature][op.tag] += 1
     coherence: ErrorRate = _error_rate(coherent_words(said, vocabulary),
                                        coherent_words(written, vocabulary), 'word')
     return {
@@ -242,7 +347,7 @@ def difference_nature(before: str, after: str, language: Optional[str]) -> Optio
     vocabulary = vocabulary_of(language)
     if vocabulary is None:
         return None
-    found = {nature for _tag, nature in _operations(
+    found = {nature for _op, nature in _operations(
         comparable_words(before, language), comparable_words(after, language), vocabulary)}
     return max(found, key=_GRAVITY.get) if found else ''
 
@@ -254,7 +359,15 @@ def only_minor(before: str, after: str, language: Optional[str]) -> bool:
     une hésitation ne se reconnaît pas : seuls les mêmes mots en sont un."""
     if comparable_words(before) == comparable_words(after):
         return True
-    return difference_nature(before, after, language) in ('', *MINOR_NATURES)
+    vocabulary = vocabulary_of(language)
+    if vocabulary is None:
+        return False
+    # Le texte que « cohérence » compare, pas la nature de chaque erreur : l'alignement peut en ranger une à
+    # côté. Les acquiescements se lisent à part, un « oui » de moins est une information.
+    said, written = comparable_words(before, language), comparable_words(after, language)
+    return coherent_words(said, vocabulary) == coherent_words(written, vocabulary) and (
+        [word for word in said if word in vocabulary.acknowledgements]
+        == [word for word in written if word in vocabulary.acknowledgements])
 
 
 def minor_word(words: Sequence[str], at: int, language: Optional[str]) -> bool:
@@ -263,5 +376,17 @@ def minor_word(words: Sequence[str], at: int, language: Optional[str]) -> bool:
     vocabulary = vocabulary_of(language)
     if vocabulary is None:
         return False
-    return words[at] in vocabulary.hesitations or (
-        words[at] not in vocabulary.acknowledgements and _repeated(words, at, vocabulary))
+    if words[at] in vocabulary.hesitations:
+        return True
+    spoken, ranks = _spoken(words, vocabulary)
+    return words[at] not in vocabulary.acknowledgements and _repeated(spoken, ranks[at], vocabulary)
+
+
+def contradicted(before: Sequence[str], after: Sequence[str], language: Optional[str]) -> set:
+    """Les rangs des mots de `before` à la place desquels `after` a perdu ou mis un VRAI mot : une
+    hésitation n'est plus un petit écart quand l'autre texte dit « treize » là où elle est."""
+    vocabulary = vocabulary_of(language)
+    if vocabulary is None:
+        return set()
+    return {op.src_pos for op, nature in _operations(before, after, vocabulary)
+            if op.tag != 'insert' and nature not in MINOR_NATURES}

@@ -323,6 +323,13 @@ class AgreementTest(SimpleTestCase):
         found = agreement({'a': 'euh il est sorti', 'b': 'il est parti'}, 'euh il est sorti', language='fr')
         self.assertEqual([(AGREEMENT, False), (AGREEMENT, True), (AGREEMENT, True), (DIVERGENCE, False)],
                          [(w['level'], w['exact']) for w in found['words']])
+        found = agreement({'a': 'il est euh sorti', 'b': 'il est parti'}, 'il est euh sorti', language='fr')
+        self.assertEqual([AGREEMENT, AGREEMENT, AGREEMENT, DIVERGENCE], [w['level'] for w in found['words']])
+        # A hesitation where another version has a REAL word is no small gap (2026-12-29).
+        found = agreement({'a': 'il y en a euh', 'b': 'il y en a treize'}, 'il y en a euh', language='fr')
+        self.assertNotEqual(AGREEMENT, found['level'])
+        self.assertEqual([('a', AGREEMENT), ('euh', DIVERGENCE)],
+                         [(w['word'], w['level']) for w in found['words'][-2:]])
 
     def test_nothing_kept_is_out_of_the_scale(self):
         self.assertEqual((None, []), tuple(agreement({'a': '', 'b': 'hum'}, '')[k] for k in ('level', 'words')))

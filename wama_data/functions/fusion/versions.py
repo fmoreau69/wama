@@ -73,7 +73,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from wama.common.services.divergence import SEUILS, _facing_index, divergence_texte
-from wama.common.services.error_nature import minor_word, only_minor
+from wama.common.services.error_nature import contradicted, minor_word, only_minor
 from wama.common.services.text_metrics import comparable_words
 
 #: Au-delà de tant d'écarts-types au-dessus de l'isolement moyen, une version ne vote pas. MESURÉ le
@@ -422,11 +422,14 @@ def _agreed(texts: dict, chosen: str, language) -> tuple:
         if language and all(only_minor(chosen, text or '', language) for text in texts.values()):
             level = AGREEMENT
     exact = level == AGREEMENT and len({' '.join((text or '').split()) for text in texts.values()}) == 1
+    small = {at for at, count in enumerate(support)
+             if language and count < voters and (level == AGREEMENT or minor_word(tokens, at, language))}
+    if small and level != AGREEMENT:
+        for text in texts.values():
+            small -= contradicted(tokens, comparable_words(text or ''), language)
     agreed = []
     for at, count in enumerate(support):
-        own = word_level(count, voters)
-        if own != AGREEMENT and language and (level == AGREEMENT or minor_word(tokens, at, language)):
-            own = AGREEMENT
+        own = AGREEMENT if at in small else word_level(count, voters)
         agreed.append((count, own, count >= voters))
     return {'level': level, 'exact': exact, 'divergence': spread}, tokens, agreed
 

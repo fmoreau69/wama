@@ -1080,8 +1080,11 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         from wama.common.models import JOB_SUCCESS, ProcessRun
         from wama.common.services.process_runs import address
         self.assertEqual([], read_track(item, 'agreement'), 'no fusion line, no mark')
+        from datetime import timedelta
+        from django.utils import timezone
+        ended = timezone.now()
         ProcessRun.objects.create(**address(item), node_id='best_version', process_key='best_version',
-                                  status=JOB_SUCCESS, output_ref=out['output_ref'])
+                                  status=JOB_SUCCESS, output_ref=out['output_ref'], finished_at=ended)
         self.assertEqual([('accord', True, False), ('attention', False, False)],
                          [(m['level'], m['exact'], m['composed']) for m in read_track(item, 'agreement')])
         self.assertEqual([('bonjour', 'accord', 0), ('à', 'accord', 0), ('tous', 'accord', 0),
@@ -1116,6 +1119,24 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         self.assertIn('to_review', left, left)
         self.assertEqual((1, ['il est sorti hier']),
                          (left['to_review']['left'], [p['text'] for p in left['to_review']['passages']]), left)
+        # Small gaps count for a verbatim, as on the page, and come last (2026-12-29).
+        voter = analysis['passages'][0]['roles'].pop()
+        analysis['passages'][0]['alternatives'] = [{'text': 'bonjour euh à tous', 'roles': [voter]}]
+        with open(place, 'w', encoding='utf-8') as handle:
+            json.dump(analysis, handle)
+        for fidelity, expected in (('coherence', ['attention']), ('verbatim', ['attention', 'accord'])):
+            Transcript.objects.filter(pk=item.pk).update(fidelity=fidelity)
+            left = tool_api.list_text_proposals(item.user, 'transcriber', item.pk)['to_review']
+            self.assertEqual(expected, [p['level'] for p in left['passages']], fidelity)
+        # REPLACED, not stale : a step upstream played again since, the text is the one of a model — the
+        # agreement of the old versions guides nothing any more (2026-12-29).
+        ProcessRun.objects.create(**address(item), node_id='transcribe', process_key='transcribe',
+                                  status=JOB_SUCCESS, finished_at=ended + timedelta(minutes=1))
+        self.assertEqual([], read_track(item, 'agreement'))
+        self.assertNotIn('agreement/', self.client.get(base).content.decode())
+        # … and a setting touched since (that step gone stale in turn) does not bring it back.
+        ProcessRun.objects.filter(**address(item), node_id='transcribe').update(status='STALE')
+        self.assertEqual([], read_track(item, 'agreement'))
         self.assertNotIn(f'{cards[0].pk}/agreement/', self.client.get(
             f'/common/surface/transcriber/correct/{cards[0].pk}/').content.decode())
         # The process takes place on the source only ; summary and coherence follow it there.

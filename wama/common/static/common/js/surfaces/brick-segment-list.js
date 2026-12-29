@@ -223,8 +223,8 @@
             var shown = segsOf().map(function (s) {
                 return { start_time: s.start_time, end_time: s.end_time, text: s.text || '' };
             }), body = JSON.stringify({ segments: shown });
+            clearTimeout(asking);               // une frappe annulée annule aussi la lecture qui l'attendait
             if (body === asked) return;
-            clearTimeout(asking);
             asking = setTimeout(function () {
                 var mine = ++round;
                 asked = body;

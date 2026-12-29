@@ -6735,7 +6735,8 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
         repetitions or punctuation differ (it matters for a verbatim, not for the meaning).
         `to_review` (an item whose text was fused from several versions): {"left", "passages":
         [{"start_time", "text", "level"}]}, what the user has not reviewed yet where the versions
-        differ, the worst first — `divergence` before `attention`.
+        differ, the worst first — `divergence`, `attention`, then `accord` : small gaps only
+        (hesitation, punctuation), listed for a card that asks for a verbatim.
     """
     if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app):
         return refusal
@@ -6757,7 +6758,8 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
 
 def _left_to_review(user, app: str, pk, value) -> dict:
     """`{'to_review': …}` d'une page qui liste des segments dont plusieurs versions ont été fusionnées — la
-    lecture de sa liste (`surface_agreement`) ; {} sinon."""
+    lecture de sa liste (`surface_agreement`), au cran que la page propose (`WamaAgreement.filterFor` : les
+    petits écarts comptent pour un verbatim) ; {} sinon."""
     from wama.common.surfaces import surfaces_of
     if not next(s for s in surfaces_of(app) if s.proposes).lists_segments:
         return {}
@@ -6766,10 +6768,13 @@ def _left_to_review(user, app: str, pk, value) -> dict:
     marks = [] if failure else payload.get('segments') or []
     if not any(marks):
         return {}
-    from wama_data.functions.fusion.versions import ATTENTION, DIVERGENCE
+    from wama.common.manifests.builtin.dataset import VERBATIM
+    from wama.common.services.divergence import SEUILS
+    small, *worse = [name for _bound, name in SEUILS]
+    levels = [*reversed(worse), *([small] if payload.get('fidelity') == VERBATIM else [])]
     found = [{'start_time': segment.get('start_time'), 'text': segment.get('text'), 'level': level}
-             for level in (DIVERGENCE, ATTENTION) for segment, mark in zip(value, marks)
-             if mark and mark['level'] == level and not segment.get('reviewed')]
+             for level in levels for segment, mark in zip(value, marks)
+             if mark and mark['level'] == level and not mark['exact'] and not segment.get('reviewed')]
     return {'to_review': {'left': len(found), 'passages': found[:40]}}
 
 

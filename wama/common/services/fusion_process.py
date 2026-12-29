@@ -114,14 +114,18 @@ def fusion_analysis(item) -> dict:
     """L'ANALYSE de la dernière fusion réussie de la card — le fichier JSON de la ligne de son process
     (`output_ref`) ; {} sans fusion, ou si le fichier manque. Lue par la piste d'accord et par qui doit
     dire où les versions s'accordent. Une fusion PÉRIMÉE compte (2026-12-28) : un réglage touché depuis
-    n'efface pas le texte qu'elle a rendu, la card le montre encore et la personne le corrige encore."""
+    n'efface pas le texte qu'elle a rendu, la card le montre encore et la personne le corrige encore. Une
+    fusion REMPLACÉE ne compte plus : la card relancée avec un seul modèle porte le texte de ce modèle
+    (`AppPipeline.fusion_stands`)."""
     import os
     from django.conf import settings
+    from wama.common.services.process_pipeline import pipeline_of
     from wama.common.services.process_runs import RENDERED_STATES, lines
     if getattr(item, 'pk', None) is None:
         return {}                   # une card qui n'est pas rangée n'a pas de ligne : aucune requête
-    row = lines(item).filter(node_id=FUSION_KEY, status__in=RENDERED_STATES).exclude(output_ref='').first()
-    if row is None:
+    rows = list(lines(item))
+    row = next((r for r in rows if r.node_id == FUSION_KEY and r.status in RENDERED_STATES and r.output_ref), None)
+    if row is None or not pipeline_of(item).fusion_stands(rows, RENDERED_STATES):
         return {}
     try:
         with open(os.path.join(settings.MEDIA_ROOT, row.output_ref), encoding='utf-8') as handle:

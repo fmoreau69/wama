@@ -164,11 +164,12 @@
         function wanted() { return chosen || Agreement.filterFor(Agreement.fidelity(ctx)); }
         function masked(p) { return !Agreement.wants(wanted(), markOf(p)); }
 
-        /** Les crans et ce que chacun montrerait ; rien à filtrer (un seul niveau) : pas de filtre. */
+        /** Les crans et ce que chacun montrerait ; rien à filtrer (un seul niveau) : pas de filtre — sauf si
+         *  les segments de la page suivent le même cran (`agreement_url`) : il reste, même tout décidé. */
         function showFilter(marks) {
             var kinds = {};
             marks.forEach(function (m) { kinds[m.level] = true; });
-            filter.classList.toggle('d-none', Object.keys(kinds).length < 2 && marks.every(function (m) {
+            filter.classList.toggle('d-none', !ctx.config.agreement_url && Object.keys(kinds).length < 2 && marks.every(function (m) {
                 return Agreement.wants(wanted(), m); }));
             filter.innerHTML = '';
             Agreement.FILTERS.forEach(function (f) {

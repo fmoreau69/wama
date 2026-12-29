@@ -60,7 +60,7 @@
         body.appendChild(row);
         body.appendChild(proposalsHost);
 
-        var writeMode = '', recorded = [], resultsNext = -1, proposals = [];
+        var writeMode = '', recorded = [], resultsNext = -1, proposals = [], asking = false;
         var writeTimer = null, lastActivity = 0;
         // Une passe refermée devient une plage à retranscrire (une demi-seconde au moins).
         var rec = WriteModes.writer({
@@ -103,7 +103,10 @@
             return post(routes.write_cursor, payload).catch(function () {});
         }
         function pollWriteResults() {
-            if (!routes.write_results) return;
+            // UNE demande à la fois : empilées (serveur lent), une première demande (`since=-1`) servie en retard
+            // avançait le repère au-delà d'une prise déjà arrivée, qui se perdait (2026-12-29).
+            if (!routes.write_results || asking) return;
+            asking = true;
             fetch(routes.write_results + '?since=' + resultsNext, { credentials: 'same-origin' })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
@@ -117,7 +120,8 @@
                         else { proposals.push(res); renderProposals(); }
                     });
                 })
-                .catch(function () {});
+                .catch(function () {})
+                .then(function () { asking = false; });
         }
         function writeTick() {
             if (!writeMode) return;
