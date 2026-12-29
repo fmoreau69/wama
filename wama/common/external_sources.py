@@ -387,7 +387,8 @@ class ExternalSource:
     #: Le défaut déclaré n'est qu'un EXEMPLE (adresse propre à chaque établissement, absente d'un
     #: dépôt public) : tant qu'aucune adresse n'est posée, la source n'est pas configurée.
     address_required: bool = False
-    #: Réservé aux développeurs (abonnement Claude Code : accès au dépôt).
+    #: Réservé aux développeurs (abonnement Claude Code : accès au dépôt ; une médiathèque à l'essai,
+    #: `providers/registry.usable_by`).
     developer_only: bool = False
     #: La source SERT des modèles de PLUSIEURS tâches sous un même moteur, hors du processus WAMA
     #: (2026-10-07) : Ollama héberge chat, embeddings et OCR (`glm-ocr`) comme Albert héberge
@@ -1338,6 +1339,14 @@ SOURCES: tuple[ExternalSource, ...] = (
         "Avatars GLB riggés publiés dans des dépôts déclarés (TalkingHead…) — recherche de la "
         "médiathèque, pour le moteur d'avatar 3D de l'avatarizer ; sans clé",
         kind='media'),
+    # La médiathèque 3D de l'ÉTABLISSEMENT (2026-12-29, demande de Fabien) : WAMA y cherche, il n'en recopie pas la
+    # base. À l'ESSAI, donc réservée aux développeurs : une partie de ses objets est achetée, et ce que leurs contrats
+    # permettent n'est pas encore lu (`decision:virtualib-licences`). Adresse à poser, comme le Nextcloud.
+    ExternalSource(
+        'virtualib', 'Virtualib', 'https://virtualib.example.org',
+        "Médiathèque 3D de l'établissement — recherche de la médiathèque, à l'essai (développeurs)",
+        kind='media', env='WAMA_VIRTUALIB_URL', hosting='private', address_editable=True,
+        address_required=True, developer_only=True, doc='docs/construction/suivi/ROADMAP.md'),
 
     # ── Stockage de fichiers (décision de Fabien, 2026-10-10) ─────────────────────────────────
     # Le Nextcloud de l'ÉTABLISSEMENT, monté au filemanager par rclone : la PREMIÈRE source

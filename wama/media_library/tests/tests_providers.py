@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from wama.media_library.providers import base
 from wama.media_library.providers.freesound import FreesoundProvider
@@ -204,6 +204,69 @@ class Avatars3dSourceTest(SimpleTestCase):
             out = Avatars3dProvider().search('*', 'object3d')
         self.assertEqual([], out['results'])
         self.assertIn('rate limit', out['error'])
+
+
+class LibraryOfTheInstitutionTest(TestCase):
+    """Virtualib (2026-12-29) : WAMA y CHERCHE, sans en recopier la base ; réservée tant que ses licences ne sont pas
+    lues, et absente tant que son adresse n'est pas posée."""
+
+    CARD = '''<div class="col-md-55"><img src="/media/{n}.png"><a href="/ddd_objects/item/{n}">i</a>
+      <div class="caption"><h4>{n}</h4></div><table><tbody>{rows}</tbody></table></div>'''
+    ROW = '''<tr><th><a href="/media/{path}">d</a></th><td><a href="#" title="x">{fmt}</a> - {size}</td>
+      <td> - source: Atelier Nord - license: Multi users</td></tr>'''
+
+    def setUp(self):
+        from wama.accounts.models import InstanceApiKey
+        self.address = lambda: InstanceApiKey.objects.create(source='virtualib', base_url='http://library.test')
+
+    def _search(self, cards, pages=3, **asked):
+        from wama.media_library.providers.virtualib import VirtualibProvider
+        links = ''.join(f"<a href=\"Javascript:go_to_page('{n}')\">{n}</a>" for n in range(1, pages + 1))
+        with patch.object(VirtualibProvider, 'open_url', return_value=_FakeResponse((cards + links).encode())):
+            return VirtualibProvider().search('bench', 'object3d', **asked)
+
+    def _card(self, name, *files):
+        return self.CARD.format(n=name, rows=''.join(
+            self.ROW.format(path=p, fmt=f, size=s) for f, s, p in files))
+
+    def test_an_object_is_offered_once_by_its_whole_file(self):
+        self.address()
+        out = self._search(self._card('bench', ('fbx', '9,0 Mio', 'f.zip'), ('obj', '502,9 Kio', 'low.zip'),
+                                      ('obj', '6,5 Mio', 'whole.zip'), ('blend', '8 Mio', 'b.blend')))
+        self.assertEqual([('bench', 'http://library.test/media/whole.zip', 'Multi users', 'Atelier Nord',
+                           'http://library.test/ddd_objects/item/bench', int(6.5 * 2 ** 20))],
+                         [(r.title, r.download_url, r.license, r.author, r.source_url, r.file_size)
+                          for r in out['results']])
+        self.assertFalse(out['has_more'], 'une page non pleine est la dernière, quoi que disent ses liens')
+
+    def test_objects_without_a_file_are_said_not_hidden(self):
+        self.address()
+        out = self._search(self._card('car') + self._card('van', ('blend', '8 Mio', 'b.blend')))
+        self.assertEqual([], out['results'])
+        self.assertIn('2 objet(s)', out['error'])
+
+    def test_it_shows_to_whom_it_is_open_once_its_address_is_set(self):
+        from django.contrib.auth import get_user_model
+        users = get_user_model().objects
+        member, admin = users.create_user('member', password='x'), users.create_superuser('boss', 'b@x.fr', 'x')
+
+        def seen(user):
+            self.client.force_login(user)
+            listed = [p['slug'] for p in self.client.get('/media-library/api/providers/').json()['providers']]
+            with patch('wama.media_library.providers.virtualib.VirtualibProvider.search',
+                       return_value={'results': [], 'total': 0, 'has_more': False}):
+                asked = self.client.get('/media-library/api/search/',
+                                        {'provider': 'virtualib', 'type': 'object3d', 'q': 'x'}).status_code
+            fetched = self.client.post('/media-library/api/search/download/', json.dumps({
+                'provider': 'virtualib', 'provider_id': '1', 'title': 'x', 'asset_type': 'object3d',
+                '_download_url': 'http://elsewhere.test/a.zip'}), content_type='application/json')
+            return 'virtualib' in listed, asked, 'Domaine' in fetched.json()['error']
+        self.assertIn('wikimedia', [p['slug'] for p in (self.client.force_login(member) or self.client.get(
+            '/media-library/api/providers/')).json()['providers']])
+        self.assertEqual((False, 403, False), seen(admin), 'aucune adresse posée')
+        self.address()
+        self.assertEqual((False, 403, False), seen(member))
+        self.assertEqual((True, 200, True), seen(admin), "et rien ne se télécharge d'un autre hôte")
 
 
 class DownloadDomainsAreDeclaredTest(SimpleTestCase):

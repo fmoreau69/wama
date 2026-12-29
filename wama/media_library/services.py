@@ -104,7 +104,19 @@ def _maps_to_glb(src: str, dst: str) -> None:
         raise LibraryAddRefused(str(exc)) from exc
 
 
-PIVOT_CONVERTERS = {'wav': _audio_to_wav, 'glb': _maps_to_glb}
+def _archive_to_glb(src: str, dst: str) -> None:
+    from wama.common.utils.object3d import Object3dError, prepare_object
+    try:
+        prepare_object(src, dst, 'glb', timeout=OBJECT_SECONDS)
+    except Object3dError as exc:
+        raise LibraryAddRefused(str(exc)) from exc
+
+
+#: Un ajout se fait pendant que la personne attend : un objet plus lourd se prépare dans le Converter.
+OBJECT_SECONDS = 90
+
+#: Par PIVOT ; une nature dont le `.zip` se lit autrement a son convertisseur À ELLE, sous sa clé.
+PIVOT_CONVERTERS = {'wav': _audio_to_wav, 'material': _maps_to_glb, 'object3d': _archive_to_glb}
 
 
 def _read_material(path) -> dict:
@@ -117,7 +129,7 @@ def _read_material(path) -> dict:
 ATTRIBUTE_READERS = {'material': _read_material}
 
 
-def _converted_to_pivot(uploaded, source, filename: str, pivot: str):
+def _converted_to_pivot(uploaded, source, filename: str, asset_type: str, pivot: str):
     """Le fichier reçu, réécrit dans le `pivot` de sa nature — rendu comme un fichier TÉLÉVERSÉ
     (`ContentFile` nommé `<stem>.<pivot>`), que `add_file_to_library` enregistre comme les autres.
     Lève `LibraryAddRefused` si le pivot n'a pas de convertisseur ou si la conversion échoue."""
@@ -128,7 +140,7 @@ def _converted_to_pivot(uploaded, source, filename: str, pivot: str):
 
     from django.core.files.base import ContentFile
 
-    convert = PIVOT_CONVERTERS.get(pivot)
+    convert = PIVOT_CONVERTERS.get(asset_type) or PIVOT_CONVERTERS.get(pivot)
     if convert is None:
         raise LibraryAddRefused(f"Aucun convertisseur vers .{pivot} : format non admis.")
     stem = Path(filename).stem
@@ -395,7 +407,7 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
         # Admis À CONDITION d'être converti vers le pivot de la nature (`to_pivot`) : le fichier
         # RANGÉ est toujours dans un format stocké. L'original n'est ni déplacé ni gardé — il
         # n'était qu'un transport (un enregistrement de navigateur, un fichier de dictaphone).
-        uploaded, source = _converted_to_pivot(uploaded, source, filename, nature.pivot), None
+        uploaded, source = _converted_to_pivot(uploaded, source, filename, asset_type, nature.pivot), None
         filename = uploaded.name
     elif not _is_of_its_nature(asset_type, uploaded, source):
         raise LibraryAddRefused(f"« {filename} » n'est pas un fichier « {nature.label} » : ajoutez-le sous sa "

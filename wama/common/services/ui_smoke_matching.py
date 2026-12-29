@@ -1620,8 +1620,76 @@ def check_media_library_connected_add(url_path: str = '/media-library/'):
     return _bilan(verdicts, 'constats')
 
 
+def check_media_library_bank_picture(url_path: str = '/media-library/'):
+    """L'objet 3D d'une médiathèque connectée se MONTRE avant d'être importé (2026-12-29). (ok, detail).
+
+    La recherche de la page reçoit deux objets d'une source, l'un avec son image, l'autre sans : le premier la porte
+    sur sa card et l'ouvre dans la visionneuse, le second garde l'icône. Les réponses sont posées par le test : aucune
+    source n'est interrogée. 0 erreur console.
+    """
+    import base64
+    import json as _json
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    token = _test_session_key('media_library')
+    if not token:
+        raise SkipScenario('aucun compte de test disponible')
+    picture = 'data:image/png;base64,' + base64.b64encode(_png_sample()).decode()
+
+    def found(title, preview):
+        return {'provider_id': title, 'title': title, 'preview_url': preview, 'asset_type': 'object3d',
+                '_download_url': f'https://library.test/{title}.zip', 'license': 'CC0', 'author': 'Atelier'}
+    answers = {'**/media-library/api/providers/**': {'providers': [{
+        'slug': 'witness', 'name': 'Témoin', 'description': '', 'supported_types': ['object3d'],
+        'requires_api_key': False, 'has_key': True}]},
+        '**/media-library/api/search/?**': {'results': [found('banc', picture), found('lampe', '')],
+                                            'total': 2, 'has_more': False}}
+    verdicts = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            ctx = browser.new_context(viewport={'width': 1400, 'height': 1000})
+            ctx.add_cookies(_cookie(token))
+            page = ctx.new_page()
+            errors = []
+            page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            for address, answer in answers.items():
+                page.route(address, lambda route, _r, answer=answer: route.fulfill(
+                    status=200, content_type='application/json', body=_json.dumps(answer)))
+            resp = page.goto(BASE_URL + url_path + '?tab=search', wait_until='networkidle')
+            v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page), resp.status if resp else None, url_path)
+            if v is not None:
+                return v
+            page.select_option('#providerTypeSelect', 'object3d')
+            page.wait_for_selector('.provider-btn[data-slug="witness"]', timeout=10000)
+            page.fill('#providerSearchInput', 'banc')
+            page.click('#providerSearchBtn')
+            page.wait_for_selector('#searchResultGrid .sr-card >> nth=1', timeout=10000)
+            cards = page.query_selector_all('#searchResultGrid .sr-card')
+            verdicts.append((cards[0].query_selector('img.sr-thumb') is not None, 'l’objet montre son image'))
+            verdicts.append((cards[1].query_selector('img') is None
+                             and cards[1].query_selector('.sr-thumb-icon i.fas') is not None,
+                             'sans image, il garde son icône'))
+            cards[0].query_selector('.sr-title').click()
+            page.wait_for_selector('#wamaMediaPreviewModal.show', timeout=8000)
+            shown = page.evaluate("() => { const im = document.querySelector('#wamaMediaPreviewModal img');"
+                                  " return im ? im.src : ''; }")
+            verdicts.append((shown == picture, 'la visionneuse ouvre l’image'))
+            keep = [x for x in errors if not any(tok in x for tok in IGNORED_CONSOLE)]
+            verdicts.append((not keep, f'console : {len(keep)} erreur(s) {keep[:1]}'))
+        finally:
+            browser.close()
+    return _bilan(verdicts, 'constats')
+
+
 def register_media_library_scenarios():
     from wama.common.services.nightly_tests import register
+    register(id='media_library.bank_picture', app='media_library', stage='ui',
+             description='Médiathèque : un objet 3D trouvé dans une médiathèque connectée montre son image '
+                         'sur sa card et dans la visionneuse, avant tout import',
+             run=lambda ctx: check_media_library_bank_picture(), timeout_s=120)
     register(id='media_library.connected_add', app='media_library', stage='ui',
              description='Médiathèque : un fichier de dossier connecté glissé sur la card d’ajout se '
                          'COPIE en tâche de fond (« en cours », puis rangé et dit), le fichier reste',

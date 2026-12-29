@@ -125,6 +125,67 @@ class ObjectIsPreparedTest(TestCase):
         facts, seen = self._prepared('a.obj', witness_geometry('.obj'), 'stl')
         self.assertEqual(([1000, 2000, 3000], 'mm'), ([round(v) for v in seen['size']], facts['unit']))
 
+    @staticmethod
+    def _archive(**files):
+        from io import BytesIO
+        from zipfile import ZipFile
+        out = BytesIO()
+        with ZipFile(out, 'w') as archive:
+            for name, content in files.items():
+                archive.writestr(name.replace('__', '/').replace('_', '.'), content)
+        return out.getvalue()
+
+    #: Un banc : 2 de large, 1 de profond, 3 de haut, posé sur Z — un OBJ ne dit pas lequel est son axe du haut.
+    LYING = (b'mtllib C:\\\\secret\\\\other.mtl\nusemtl wood\nvt 0 0\nvt 1 0\nvt 1 1\n'
+             + b''.join(b'v %g %g %g\n' % (x, y, z) for z in (0, 3) for y in (-.5, .5) for x in (-1, 1))
+             + b''.join(b'f %d/1 %d/2 %d/3\n' % f for f in (
+                 (1, 3, 4), (1, 4, 2), (5, 6, 8), (5, 8, 7), (1, 2, 6), (1, 6, 5),
+                 (3, 7, 8), (3, 8, 4), (1, 5, 7), (1, 7, 3), (2, 4, 8), (2, 8, 6))))
+
+    def _picture(self):
+        from io import BytesIO
+
+        from PIL import Image
+        out = BytesIO()
+        Image.new('RGB', (8, 8), (120, 60, 20)).save(out, 'JPEG')
+        return out.getvalue()
+
+    def test_an_archive_comes_out_as_one_standing_object_with_its_pictures(self):
+        """2026-12-29: a media library publishes an object as an archive, its pictures beside it — named in the material
+        by a Windows path and in another case, and with an axis the file does not say."""
+        from wama.common.utils.media_probe import _gltf_document
+        material = b'newmtl wood\nKd 1 1 1\nmap_Kd C:\\maps\\Wood.JPG\n'
+        facts, seen = self._prepared('a.zip', self._archive(
+            bench_obj=self.LYING, bench_mtl=material, maps__wood_jpg=self._picture(), readme_txt=b'x'), 'glb')
+        self.assertEqual([2.0, 3.0, 1.0], [round(v, 3) for v in seen['size']], 'largeur, HAUTEUR, profondeur')
+        self.assertEqual((0, 1), (facts['dropped_images'],
+                                  len(_gltf_document(str(self.folder / 'made.glb')).get('images') or [])))
+
+    def test_a_standing_archive_is_left_as_it_is(self):
+        """The counter-case: the same shape standing on Y, the axis the format is read with."""
+        standing = b'\n'.join(b'v %s %s %s' % (x, z, y) if kind == b'v' else line for line in self.LYING.split(b'\n')
+                              for kind, x, y, z in [(line.split() + [b''] * 4)[:4]])
+        _, seen = self._prepared('a.zip', self._archive(bench_obj=standing), 'glb')
+        self.assertEqual([2.0, 3.0, 1.0], [round(v, 3) for v in seen['size']])
+
+    def test_an_archive_that_is_not_one_object_is_refused_in_plain_words(self):
+        from wama.common.utils.object3d import Object3dError
+        for content, said in ((b'not an archive', 'illisible'), (self._archive(readme_txt=b'x'), 'Aucun objet 3D'),
+                              (self._archive(a_obj=self.LYING, b_obj=self.LYING), '2 objets')):
+            with self.subTest(said=said), self.assertRaisesRegex(Object3dError, said):
+                self._prepared('a.zip', content, 'glb')
+
+    def test_an_archive_writes_nothing_outside_its_folder(self):
+        import tempfile
+        from pathlib import Path
+        from wama.common.utils.object3d import _unpack
+        source, folder = self.folder / 'a.zip', self.folder / 'in' / 'deep'
+        folder.mkdir(parents=True)
+        source.write_bytes(self._archive(a_obj=self.LYING, **{'..__..__out_jpg': b'x'}))
+        _unpack(source, folder)
+        self.assertEqual({'source.obj', 'out.jpg'}, {p.name for p in folder.iterdir()})
+        self.assertEqual({'a.zip', 'in'}, {p.name for p in self.folder.iterdir()})
+
     def test_an_open_shape_is_measured_open_then_closed(self):
         from wama.common.services.ui_smoke import witness_geometry
         opened = b'\n'.join(witness_geometry('.obj').strip().split(b'\n')[:-2]) + b'\n'    # two faces less

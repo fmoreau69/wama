@@ -21,7 +21,7 @@ from wama.common.utils.volet import VOLET_AUCUN
 from .models import (UserAsset, SystemAsset, MediaProvider, PromptKeyword,
                      ASSET_TYPE_CATEGORY, ASSET_TYPES, ALLOWED_EXTENSIONS, TYPE_GROUPS)
 from .natures import natures_as_json
-from .providers.registry import ensure_provider_rows, get_provider, provider_row
+from .providers.registry import ensure_provider_rows, get_provider, provider_row, usable_by
 from wama.accounts.views import get_or_create_anonymous_user
 
 logger = logging.getLogger(__name__)
@@ -609,6 +609,8 @@ def api_providers_list(request):
 
     result = []
     for p in qs:
+        if not usable_by(user, p.slug):
+            continue
         result.append({
             'slug':             p.slug,
             'name':             p.name,
@@ -624,7 +626,9 @@ def api_providers_list(request):
 
 
 def _provider_for(user, provider_obj):
-    """Le connecteur, armé de la clé de `user` quand il en demande une."""
+    """Le connecteur, armé de la clé de `user` quand il en demande une. None s'il ne se propose pas à ce compte."""
+    if not usable_by(user, provider_obj.slug):
+        return None
     from wama.accounts.api_keys import key_for
     key = key_for(user, provider_obj.slug) if provider_obj.requires_api_key else ''
     return get_provider(provider_obj.slug, api_key=key)
@@ -652,7 +656,7 @@ def api_provider_search(request):
 
     provider = _provider_for(_get_user(request), provider_obj)
     if provider is None:
-        return JsonResponse({'error': f'Provider non implémenté : {slug}'}, status=501)
+        return JsonResponse({'error': f'Source non disponible pour ce compte : {slug}'}, status=403)
 
     data = provider.search(q, asset_type, page=page)
     # Ne pas proposer ce que l'import refuserait : un fichier dont l'adresse porte une extension
@@ -714,7 +718,7 @@ def api_provider_download(request):
 
     provider = _provider_for(user, provider_obj)
     if provider is None:
-        return JsonResponse({'error': f'Provider non implémenté : {slug}'}, status=501)
+        return JsonResponse({'error': f'Source non disponible pour ce compte : {slug}'}, status=403)
 
     # Pour télécharger, on a besoin du download_url — on refait une recherche ciblée
     # ou on accepte que le client nous passe directement le download_url via un champ distinct.

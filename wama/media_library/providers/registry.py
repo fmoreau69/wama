@@ -13,6 +13,7 @@ from .pexels import PexelsProvider
 from .openverse import OpenverseProvider
 from .jamendo import JamendoProvider
 from .avatars3d import Avatars3dProvider
+from .virtualib import VirtualibProvider
 
 _REGISTRY: Dict[str, Type[BaseProvider]] = {
     WikimediaProvider.slug:  WikimediaProvider,
@@ -22,6 +23,7 @@ _REGISTRY: Dict[str, Type[BaseProvider]] = {
     OpenverseProvider.slug:  OpenverseProvider,
     JamendoProvider.slug:    JamendoProvider,
     Avatars3dProvider.slug:  Avatars3dProvider,
+    VirtualibProvider.slug:  VirtualibProvider,
 }
 
 
@@ -61,6 +63,15 @@ def get_provider(slug: str, api_key: str = '') -> BaseProvider | None:
     """Retourne une instance du provider ou None si slug inconnu."""
     cls = _REGISTRY.get(slug)
     return cls(api_key=api_key) if cls else None
+
+
+def usable_by(user, slug: str) -> bool:
+    """Ce connecteur se propose-t-il à `user` ? Non tant que son adresse est à poser (`address_required`), ni quand sa
+    source est réservée aux développeurs (`developer_only`) — une médiathèque à l'essai, dont les licences restent à lire."""
+    from wama.accounts.permissions import is_developer
+    from wama.common.external_sources import find, is_configured
+    source = find(slug)
+    return source is None or (is_configured(slug) and (not source.developer_only or is_developer(user)))
 
 
 def all_slugs() -> list:

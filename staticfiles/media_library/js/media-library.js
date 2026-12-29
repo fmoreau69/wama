@@ -600,6 +600,10 @@
                 mime = 'image/jpeg';
                 url  = r.preview_url || '';
             }
+        } else if (r.preview_url) {
+            // Un objet 3D d'une médiathèque : son image, tant qu'il n'est pas importé.
+            mime = 'image/jpeg';
+            url  = r.preview_url;
         }
         return {
             url,
@@ -890,7 +894,7 @@
             thumbHtml = r.preview_url
                 ? `<audio class="sr-thumb-audio" controls src="${r.preview_url}" preload="none"></audio>`
                 : `<div class="sr-thumb-icon"><i class="fas ${icon}"></i></div>`;
-        } else if (r.asset_type === 'video') {
+        } else if (r.asset_type === 'video' || r.preview_url) {
             thumbHtml = r.preview_url
                 ? `<img class="sr-thumb" src="${r.preview_url}" alt="${esc(r.title)}" loading="lazy">`
                 : `<div class="sr-thumb-icon"><i class="fas fa-film"></i></div>`;

@@ -6743,6 +6743,7 @@ approfondir en testant jusqu'où on peut aller (multi-vues, fidélité au véhic
    sens, et WAMA se relie à Unreal pour réutiliser les modèles dans des scénarios d'expérimentation ou des scènes
    d'entraînement. Constat du jour : les sources de la médiathèque ne savent que chercher et télécharger
    (`media_library/providers/base.BaseProvider`), rien n'y dépose.*
+   → 🔄 2026-12-29 : la RECHERCHE est branchée à l'essai, sans attendre la collecte (§17ter.1) ; le dépôt reste à faire.
 6. **Insertion dans une scène générée** (retour 3D→2D ET avatar-dans-décor, chaîne 4 studio) :
    couture PARTAGÉE — règle du second consommateur, cf. `STUDIO_VISION.md ⚑ Convergence`.
    NE PAS extraire par anticipation.
@@ -7131,15 +7132,49 @@ copie du dépôt pour avis »*) :
   d'origine, mots-clés, visibilité par labo existent (`UserAsset`). Ses multiples formats d'un même objet (8 à 9 fichiers par objet en 2021) deviennent UN
   GLB, que le Converter ressort au besoin. Manquent : la CATÉGORIE de l'objet (l'attribut décidé plus haut ; ses 14 thèmes et 122 familles en
   sont un vocabulaire de départ), l'axe du haut et l'axe de face (déclarés par fichier chez elle).
-· **Avis : reprendre son CONTENU dans la médiathèque de WAMA, ne pas s'y connecter ni l'étendre.** Virtualib reste consultable le temps de la
-  reprise. Un essai sur une dizaine d'objets d'abord (taille réelle, axes, textures), puis le reste par lots, sans rien écrire chez elle.
+· ~~Avis : reprendre son CONTENU dans la médiathèque de WAMA, ne pas s'y connecter ni l'étendre.~~ → **REFUSÉ par Fabien, 2026-12-29** (ci-dessous).
 · ⚠ **Les licences passent avant** : une grande partie des objets vient de bibliothèques achetées. Le site en dit certains « Individual », d'autres
   « Multi users », parfois pour le même fournisseur : c'est le contrat d'achat qui tranche, et il dit qui peut les voir dans WAMA. Les textures d'une banque en ligne aussi.
-ResourceSpace reste la piste pour l'image, la vidéo, l'audio et les rushs ; Manyfold n'a plus d'objet si la reprise se fait. Un seul contrat de
-connecteur : `BaseProvider` cherche et télécharge déjà, il lui manque le dépôt.
+ResourceSpace reste la piste pour l'image, la vidéo, l'audio et les rushs. Un seul contrat de connecteur : `BaseProvider` cherche et
+télécharge déjà, il lui manque le dépôt.
 ⚠ Non vérifié : la tenue de ResourceSpace avec de gros rushs, le timecode ; le poids actuel de Virtualib (111 Go déclarés en 2021, dont 25 pour le seul
 format que tous les objets ont).
-⏳ `decision:virtualib-acces` reprendre le contenu de Virtualib dans la médiathèque de WAMA plutôt que s'y connecter ? Et que disent les contrats d'achat des objets ?
+
+**WAMA se CONNECTE aux médiathèques, il ne les recopie pas** (décision de Fabien, 2026-12-29) : *« on ne veut pas stocker la base de la
+médiathèque en local […] WAMA se connecte aux médiathèques pour permettre de réutiliser les objets […] par la recherche à sources multiples
+de la médiathèque […] il faut passer par des API et/ou des MCP pour ça. Pas reproduire la médiathèque en interne »*. La cible est un ensemble
+stable, **WAMA ↔ médiathèques ↔ systèmes d'information**, ouvert à d'autres sources au besoin. Virtualib est développée dans l'établissement : son
+développement peut reprendre. La médiathèque de WAMA reste ce qu'elle est, celle de l'usage de WAMA : un objet n'y entre que lorsqu'une
+personne l'importe.
+⏳ *Intention* : WAMA, à terme, INDEXEUR et DESCRIPTEUR des médiathèques et des bases (médias, données, SI) ; à éprouver d'abord sur des dossiers connectés.
+
+✅ **Essai de connexion, 2026-12-29** (`media_library/providers/virtualib.py`) : la recherche multi-sources et l'outil de l'assistant trouvent les objets
+de Virtualib, avec image, licence, origine et page. Son adresse se pose sur « Sources externes » (rien de l'établissement dans le dépôt) et la
+source est réservée aux développeurs tant que les licences ne sont pas lues. Faute d'API, le connecteur lit les pages du catalogue : provisoire.
+Une archive (l'objet et ses images côte à côte) s'ajoute désormais à la médiathèque, d'où qu'elle vienne ; elle y devient un seul `.glb`.
+**Onze objets importés sur onze**, par les vraies routes, dans une base de test : recherche de 0,3 à 1,7 s, import de 8 à 26 s, dix regardés en image.
+Ce que l'essai apprend sur ses fichiers :
+· **l'unité change d'un fichier à l'autre et rien ne la dit** : bancs, arbres et maisons en mètres, un immeuble en millimètres (il sort à 39 km),
+  d'autres dans une unité qu'on ne peut que supposer. WAMA ne devine pas : à corriger à la main tant que l'API ne la donne pas ;
+· **l'axe du haut change aussi** : WAMA redresse un OBJ posé sur Z (`blender_prepare.lies_down`) et garde la convention quand le cas est douteux ;
+· les FBX lus sont cent fois trop petits, sauf un, et perdent souvent leurs textures ; deux étaient vides. L'OBJ passe donc devant ;
+· des noms ne disent pas l'objet (un « Battery Pack » est un séparateur de voie en béton) ; les voitures n'ont aucun fichier à importer,
+  et la recherche le dit.
+
+**Contrat minimal d'une médiathèque connectée** (API de Virtualib à écrire, ou celle d'un autre logiciel) — lecture d'abord, dépôt ensuite :
+
+| appel | rend |
+|---|---|
+| chercher (mots, type, catégorie, page) | identifiant stable, titre, type, catégorie, image, licence, origine, TOTAL et page suivante |
+| la fiche d'un élément | le même, plus description, mots-clés, et ses fichiers |
+| un fichier | format, taille, empreinte ; pour un objet : **unité, axe du haut, axe de face**, nombre de faces, textures comprises ou non |
+| les droits | ce que la licence permet, et à qui ; un compte ou une clé de service, jamais un accès ouvert |
+| plus tard : déposer | l'élément produit par WAMA, avec sa provenance |
+
+Un serveur MCP se dérive de cette API pour l'assistant ; il ne la remplace pas (WAMA a besoin de l'API pour ses propres écrans).
+⏳ `decision:virtualib-licences` que permettent les contrats d'achat des objets, et qui peut les voir dans WAMA ? (Fabien les cherchera)
+
+⏳ `decision:virtualib-api` reprendre Virtualib pour lui écrire cette API (remise à niveau d'abord), ou servir son catalogue par un autre logiciel ?
 
 **Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
 (plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples

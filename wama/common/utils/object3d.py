@@ -6,8 +6,10 @@ WAMA (`blender_host`), un passage par objet, et rend ce qui a été MESURÉ de l
 """
 from __future__ import annotations
 
+import re
 import shutil
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 
 SCRIPT = Path(__file__).resolve().parent.parent / 'program_scripts' / 'blender_prepare.py'
 
@@ -20,6 +22,14 @@ WRITTEN_FORMATS = ('glb', 'fbx', 'obj', 'stl', 'ply', 'usdz')
 #: personne ne la précise pas, et celle qu'il écrit. STL : l'usage de la CAO et de l'impression.
 UNIT_METRES = {'mm': 0.001, 'cm': 0.01, 'm': 1.0, 'in': 0.0254}
 USUAL_UNIT = {'stl': 'mm', 'obj': 'm', 'ply': 'm'}
+
+#: Une ARCHIVE (2026-12-29) : un objet et les images rangées à côté de lui, comme les médiathèques les publient. Le
+#: premier format présent l'emporte : un FBX dit son unité, un OBJ non.
+ARCHIVE = 'zip'
+ARCHIVE_ORDER = ('glb', 'fbx', 'obj', 'stl', 'ply')
+#: Bornes de lecture d'une archive : elle vient de n'importe qui, et la taille qu'elle annonce peut mentir.
+MOST_MEMBERS, MOST_BYTES = 300, 512 * 1024 * 1024
+NEIGHBOUR_IMAGES = ('.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.bmp', '.tga')
 
 _NO_SURFACE = ("Cet objet n'a pas de surface : un nuage de points ou des gaussiennes ne se convertissent pas "
                "en objet qu'on heurte, imprime ou anime.")
@@ -59,6 +69,64 @@ def _copy_alone(source: Path, alone: Path) -> None:
                            if not line.lstrip(bytes(range(33))).lower().startswith(b'mtllib'))
 
 
+def _plain_name(name: str) -> str:
+    """Le nom seul, sans dossier : celui d'un fichier d'archive, ou celui qu'une matière écrit (`C:\\maps\\bois.jpg`)."""
+    return PurePosixPath(name.replace('\\', '/')).name
+
+
+def _unpack(archive_path: Path, folder: Path) -> tuple[Path, str]:
+    """Pose dans `folder` UN modèle de l'archive, sa matière et les images : à plat, sous leur nom seul. Rend
+    `(modèle, format)`. Le reste de l'archive n'est jamais extrait."""
+    try:
+        archive = zipfile.ZipFile(archive_path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise Object3dError('Cette archive .zip est illisible.') from exc
+    with archive:
+        members = [m for m in archive.infolist() if not m.is_dir() and '__MACOSX' not in m.filename]
+        if len(members) > MOST_MEMBERS:
+            raise Object3dError(f"Cette archive a {len(members)} fichiers : {MOST_MEMBERS} au plus pour un objet.")
+        by_format = {}
+        for member in members:
+            by_format.setdefault(PurePosixPath(member.filename).suffix.lower().lstrip('.'), []).append(member)
+        fmt = next((f for f in ARCHIVE_ORDER if f in by_format), '')
+        if not fmt:
+            raise Object3dError(f"Aucun objet 3D lisible dans cette archive. Formats lus : {', '.join(ARCHIVE_ORDER)}.")
+        if len(by_format[fmt]) > 1:
+            raise Object3dError(f"Cette archive contient {len(by_format[fmt])} objets .{fmt} : en déposer un à la fois.")
+        budget = MOST_BYTES
+
+        def lines_or_blocks(member, by_line):
+            nonlocal budget
+            with archive.open(member) as handle:
+                for block in handle if by_line else iter(lambda: handle.read(1 << 20), b''):
+                    budget -= len(block)
+                    if budget < 0:
+                        raise Object3dError(f"Cette archive dépasse {MOST_BYTES >> 20} Mo une fois ouverte.")
+                    yield block
+
+        model, materials = folder / f'source.{fmt}', by_format.get('mtl', []) if fmt == 'obj' else []
+        try:
+            with open(model, 'wb') as written:
+                if materials:                                # la matière d'à côté, et elle seule
+                    written.write(b'mtllib source.mtl\n')
+                for block in lines_or_blocks(by_format[fmt][0], fmt == 'obj'):
+                    if fmt != 'obj' or not block.lstrip(bytes(range(33))).lower().startswith(b'mtllib'):
+                        written.write(block)
+            for member in materials[:1]:
+                text = b''.join(lines_or_blocks(member, False)).decode('utf-8', 'replace')
+                (folder / 'source.mtl').write_text(re.sub(
+                    r'(?im)^(\s*(?:map_\w+|bump|disp|decal|refl|norm)\b(?:\s+-\w+(?:\s+[-\d.]+)*)*\s+)(.+?)\s*$',
+                    lambda found: found.group(1) + _plain_name(found.group(2)), text), encoding='utf-8')
+            for member in members:
+                name = _plain_name(member.filename)
+                if PurePosixPath(name).suffix.lower() in NEIGHBOUR_IMAGES and not (folder / name).exists():
+                    with open(folder / name, 'wb') as written:
+                        written.writelines(lines_or_blocks(member, False))
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:   # chiffrée, abîmée, nom impossible
+            raise Object3dError('Cette archive .zip est illisible (abîmée ou protégée).') from exc
+    return model, fmt
+
+
 def _checked(path: str, fmt: str) -> None:
     """Ce qui se refuse AVANT d'ouvrir Blender. Un glTF qui DÉSIGNE d'autres fichiers est refusé : leur
     adresse est libre, et leur contenu entrerait dans la sortie."""
@@ -84,7 +152,8 @@ def _checked(path: str, fmt: str) -> None:
 def prepare_object(input_path, output_path, output_format: str = '', *, unit: str = '', max_faces: int = 0,
                    ground: bool = False, close: bool = False, collision: bool = False,
                    timeout: int = 600) -> dict:
-    """Met `input_path` en état et l'écrit dans `output_path`.
+    """Met `input_path` en état et l'écrit dans `output_path`. Une archive (`ARCHIVE`) est lue avec les images
+    rangées à côté de l'objet, et un OBJ couché y est remis debout (`blender_prepare.lies_down`).
 
     `unit` : l'unité d'un fichier qui ne dit pas la sienne ('' : celle d'usage). `max_faces` : allège à ce
     nombre de faces environ (les maillages à formes, un visage, sont laissés entiers). `ground` : posé au
@@ -101,16 +170,23 @@ def prepare_object(input_path, output_path, output_format: str = '', *, unit: st
     if written not in WRITTEN_FORMATS:
         raise Object3dError(f"Un objet 3D ne s'écrit pas en .{written}. "
                             f"Formats : {', '.join(WRITTEN_FORMATS)}.")
-    _checked(str(source), read)
-    said = unit if unit in UNIT_METRES else USUAL_UNIT.get(read, 'm')
+    packed = read == ARCHIVE
+    if not packed:
+        _checked(str(source), read)
     out_unit = USUAL_UNIT.get(written, '')
     with blender_session() as session:
         folder = session.folder / 'object'                   # seul avec lui-même : rien à côté à lire
         folder.mkdir()
-        alone, made = folder / f'source.{read}', session.folder / f'object.{written}'
-        _copy_alone(source, alone)
+        if packed:
+            alone, read = _unpack(source, folder)
+            _checked(str(alone), read)
+        else:
+            alone = folder / f'source.{read}'
+            _copy_alone(source, alone)
+        said, made = unit if unit in UNIT_METRES else USUAL_UNIT.get(read, 'm'), session.folder / f'object.{written}'
         facts = session.run(SCRIPT, {
             'input': str(alone), 'input_format': read, 'input_metres': UNIT_METRES[said],
+            'neighbours': str(folder) if packed else '',
             'output': str(made), 'output_format': written,
             'output_units': 1 / UNIT_METRES[out_unit] if out_unit else 1.0,
             'max_faces': int(max_faces or 0), 'ground': bool(ground), 'close': bool(close),

@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**102** décision(s) en attente.
+**103** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -124,7 +124,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:etalonnage-au-floutage` — ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le modèle qui l'a vue, aujourd'hui absente d'une…
   - `decision:rendu-3d-vers-2d` — SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ? Le retour 3D→2D se décompose en DEUX étapes…
   - `decision:composer-3d` — une app pour composer une scène dans WAMA ? à rouvrir quand la marche ③ aura montré ce qu'on corrige à la main
-  - `decision:virtualib-acces` — reprendre le contenu de Virtualib dans la médiathèque de WAMA plutôt que s'y connecter ? Et que disent les contrats d'achat des objets ?
+  - `decision:virtualib-licences` — que permettent les contrats d'achat des objets, et qui peut les voir dans WAMA ? (Fabien les cherchera)
+  - `decision:virtualib-api` — reprendre Virtualib pour lui écrire cette API (remise à niveau d'abord), ou servir son catalogue par un autre logiciel ?
   - `decision:export-d-app` — Exporter une app hors de WAMA, à trancher : le périmètre du cœur (comptes, partage, assistant) ; le moment ; l'ordre des ajouts au…
   - `decision:librairies-pdf` — (a) la licence de pymupdf-layout 1.27 (garder, retirer, ou monter à PyMuPDF 2.x après lecture de sa licence) ; (b) monter PyMuPDF 1.27 →…
   - `decision:writer-moteur-de-diapositives` — D2 — Moteur de diapositives à vendoriser (reveal.js ou autre) — licence, hors-ligne
@@ -521,6 +522,15 @@ le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règl
   (`4aa907361`, 26/12) ; `test_the_page_measure_is_the_budget_s_measure` et `test_the_budget_of_routes_without_tool_is_exact` (94 routes mesurées, budget 95 à
   baisser) ; `test_a_timed_import_schedules_nothing` et `test_an_anchored_import_queues_nothing_the_alignment_waits_for_the_launch` (suivi des
   versions, `9d88aa4e6`) ; `test_real_runs_are_replayed_once_and_test_accounts_never` (compte resté dans la base de test, au compte qui l'a créé).
+
+## §PALIER — 2026-12-29, « WAMA SE CONNECTE À UNE MÉDIATHÈQUE : ESSAI SUR VIRTUALIB » — ✅ commité, non poussé — 🔴 relancer WAMA (web), puis poser l'adresse sur « Sources externes »
+
+**Décision de Fabien** : se connecter aux médiathèques par la recherche multi-sources, ne pas en recopier la base. Détail, relevés et contrat d'API : `ROADMAP §17ter.1`.
+- Fait : connecteur `virtualib` (développeurs seulement, à l'essai), archive d'objet admise en médiathèque et rangée en un `.glb`, OBJ couché
+  redressé, image d'un objet 3D dans les résultats de recherche. Une source dont l'adresse est à poser ne se propose plus dans la recherche.
+- Preuves : onze objets réels sur onze importés en base de test (rien n'est resté dans WAMA) ; geste `media_library.bank_picture` 4/4 sur serveur
+  jetable, rouge avec l'ancien script ; contre-épreuves rouges (images voisines, redressement, réserve aux développeurs).
+- ⏳ L'unité d'un objet n'est pas connue ; `decision:virtualib-licences`, `decision:virtualib-api`.
 
 ## §PALIER — 2026-12-29 (nuit), « UNE LIBRAIRIE S'ESSAIE D'ABORD DANS L'ENVIRONNEMENT EXISTANT, LES NOTES REFAITES » — ✅ commité (`69d9a1b19`), non poussé à 02:57 — 🔴 relancer WAMA ET le service de l'environnement « transformers » — 🔚 faire reproposer Cohere par la route, puis vraie transcription de VibeVoice
 

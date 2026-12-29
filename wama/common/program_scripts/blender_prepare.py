@@ -5,6 +5,7 @@ Blender est en mètres, hauteur en Z : chaque lecture y ramène le fichier, chaq
 n'est jugé ici : le script fait ce qui est demandé et rend ce qu'il MESURE de l'objet écrit.
 """
 import json
+import os
 import re
 import sys
 
@@ -117,6 +118,23 @@ def drop_absent_images() -> int:
     return dropped
 
 
+def take_neighbours(folder: str) -> None:
+    """Pour un objet venu d'une ARCHIVE : chaque image qu'il nomme se prend dans son dossier, par son nom seul et sans
+    regarder la casse (`C:\\maps\\Bois.JPG` est `bois.jpg`), et entre dans l'objet. Celle qui n'y est pas suit la règle
+    commune (`drop_absent_images`)."""
+    near = {name.lower(): os.path.join(folder, name) for name in os.listdir(folder)}
+    for image in list(bpy.data.images):
+        path = near.get(re.split(r'[\\/]', image.filepath)[-1].lower())
+        if image.packed_file or image.source != 'FILE' or not path:
+            continue
+        try:
+            image.filepath = path
+            image.reload()
+            image.pack()
+        except RuntimeError:                # une image illisible : elle sera comptée absente
+            continue
+
+
 def shapes() -> list:
     return [o for o in bpy.context.scene.objects if o.type == 'MESH' and len(o.data.polygons)]
 
@@ -138,6 +156,15 @@ def bounds() -> tuple:
         lows.append(points.min(axis=0))
         highs.append(points.max(axis=0))
     return np.min(lows, axis=0), np.max(highs, axis=0)
+
+
+def lies_down() -> bool:
+    """Un OBJ ne dit pas son axe du haut, et la convention (Y) n'est pas suivie partout. Un objet est modelé POSÉ :
+    presque rien n'en descend sous le zéro de son axe du haut, alors qu'il est centré sur les autres. Vrai quand le
+    fichier est posé sur Z et centré sur Y ; un cas douteux garde la convention."""
+    low, high = bounds()                                       # Y du fichier : Z ici ; Z du fichier : -Y ici
+    size = np.maximum(high - low, 1e-9)
+    return high[1] / size[1] < 0.1 and -low[2] / size[2] > 0.25
 
 
 def move_everything(matrix: Matrix) -> None:
@@ -245,11 +272,15 @@ def add_collisions() -> int:
 def prepare(job: dict) -> dict:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     read_object(job['input'], job['input_format'], job.get('input_metres') or 1.0)
+    if job.get('neighbours'):
+        take_neighbours(job['neighbours'])
     dropped = drop_absent_images()
     if job['output_format'] == 'usdz':
         name_images()
     if not shapes():
         return {'error': 'no-surface'}
+    if job.get('neighbours') and job['input_format'] == 'obj' and lies_down():
+        move_everything(Matrix.Rotation(-np.pi / 2, 4, 'X'))
     if job.get('close'):
         close_holes()
     try:

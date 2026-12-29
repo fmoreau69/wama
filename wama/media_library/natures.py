@@ -222,6 +222,9 @@ ASSET_NATURES: Dict[str, Nature] = {
     'object3d': Nature(
         label='Objet 3D', category='3d', icon='fa-cube', pivot='glb',
         extensions=('glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', 'usdz'),
+        # Une ARCHIVE (2026-12-29) : l'objet et ses images côte à côte, comme les médiathèques les publient. Elle se
+        # range en un seul `.glb` qui les contient (`common/utils/object3d`).
+        to_pivot=('zip',),
         attributes={
             'format':     Attr('str', "format natif du fichier ('glb', 'fbx'…) — le pivot est glb"),
             'rigged':     Attr('bool', 'squelette d\'animation présent'),
