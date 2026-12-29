@@ -316,6 +316,12 @@ os.environ.setdefault('PYTORCH_NVML_BASED_CUDA_CHECK', '1')
 # elle, il n'alloue que ce qu'il emploie (expression + âge + genre : ~4,6 Go, qu'il ne rend qu'à la
 # fin du processus). Elle n'ACTIVE pas la carte : elle borne ce qui arrive déjà.
 os.environ.setdefault('TF_FORCE_GPU_ALLOW_GROWTH', 'true')
+# transformers >= 5.27 — MÊME IDIOME (2026-12-29) : par défaut, CHAQUE `from_pretrained` va chercher sur le
+# Hub du code d'accélération (`kernels-community/…`), le range hors du catalogue et l'EXÉCUTE — un
+# téléchargement au premier usage, que la route interdit. Mesuré sur VibeVoice-ASR : le Hub a répondu
+# « 429 Too Many Requests », et un modèle entièrement installé n'a pas chargé. Une librairie s'installe
+# par la route ; sans elles, le modèle tourne avec les calculs de torch.
+os.environ.setdefault('USE_HUB_KERNELS', 'NO')
 
 # HuggingFace access token — required for gated models (pyannote/speaker-diarization-3.1,
 # FLUX.1-schnell…). Generate at https://huggingface.co/settings/tokens (read access), and

@@ -501,6 +501,20 @@ class BasculeDEnvironnementResteUnDERNIERRECOURSTest(SimpleTestCase):
             os.environ['WAMA_TEMOIN_ABSENT'] = temoin
 
 
+class HubKernelsStayOffTest(SimpleTestCase):
+    """transformers >= 5.27 downloads acceleration CODE from the Hub at every model load and runs it.
+
+    Seen on 2026-12-29: the Hub answered 429 and a fully installed model did not load. The library's own
+    switch is set once, in `settings.py`, for every process that starts Django (workers, the service of an
+    environment, the trial of a backend).
+    """
+
+    def test_no_model_load_fetches_code_from_the_hub(self):
+        import os
+        # The values transformers reads as "enabled" (`is_env_variable_true`).
+        self.assertNotIn(os.environ.get('USE_HUB_KERNELS', 'YES').lower(), ('true', '1', 'y', 'yes', 'on'))
+
+
 class CoquiWeightsHomeTest(SimpleTestCase):
     """Coqui reads its weights from `<TTS_HOME>/tts` — set ONCE per process, never in a backend.
 
