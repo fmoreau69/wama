@@ -1197,7 +1197,21 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     profondeur sans rien casser, ne rien perdre, ne rien oublier, ne pas introduire de régression et pouvoir
     revenir en arrière si besoin en cas de problème (via git bien sûr). »* **Ordre** : (1) la chaîne sur la source, le pied du
     lot, l'amont et l'aval sur chaque card ; (2) les fichiers de la card ; (3) la piste ajoutée et sa refusion ; (4) la
-    transformation des anciens lots « même fichier », chacun après son accord. 🔄 (1) en construction.
+    transformation des anciens lots « même fichier », chacun après son accord. 🔄 (1) écrit et gardé par des tests, ses
+    gestes de navigateur restent à jouer ; (2) à (4) ⏳.
+  - 🔄 **(1) construit le 2026-12-29** :
+    - *Chaîne* : `AppPipeline.lot_steps` rend sur la source les étapes que ses variations jouent, encadrées, à leur place
+      (« sur le lot, 2 cards sur 3 ») ; leur ▶ les relance sur les cards actives, la ⚙ de la source les règle. Une card
+      du lot replie en pastilles « 1 en amont », « 3 en aval », avec un lien vers la source.
+    - *Pied* : `_batch_foot.html`, dit par `batch_identity.foot_of` (nom des cards — `DerivedCardMixin.PART_NOUNS`, « pistes »
+      au Composer —, ce qui varie ou la conclusion de l'évaluation, compte des cards ACTIVES), tenu à jour sans recharger
+      par `queue-actions.js::syncFoot`, posé sous sa card par `wama-queue-depth.js::placeFeet`. Replié il ne montre que ▶ ;
+      ses autres gestes viennent avec ses cards. En Compact, un repère « 2/3 » sur la ligne de la card.
+    - *Lot sans source* (S1) : `_batch_card.html` rend les cinq sections de toute card ; densités, colonnes et agencement
+      choisi (`utils/card_layout`) s'y appliquent. `wama_actions.lot_state` dit son état.
+    - *Limites, connues* : une étape ajoutée au pipeline d'une source, sa coupe et ses pistes de réglage changées ensuite
+      n'atteignent pas ses variations ; un amont commun périmé est rejoué par chaque variation ; sur une card de moins de
+      430 px, les pastilles d'amont et d'aval n'apparaissent qu'une fois la bande dépliée.
   - 🧭 **La chaîne au format du Studio tient sur UNE ligne** (Fabien, 2026-12-29 : *« le format studio devra aussi
     permettre de faire tenir tout le pipeline sur une seule ligne sans retour à la ligne. On avait déjà discuté de ça
     et c'est consigné et décidé quelque part […] A voir s'il y a des choses à redéfinir avec la nouvelle forme »*).
@@ -1234,12 +1248,12 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     - **Repris le 2026-12-29 au soir** sur les remarques de Fabien, depuis la cartographie des lots ; maquettes refaites :
       1. *La source porte TOUTE la chaîne* (sa décision du 23/12) : les étapes que ses variations jouent y sont encadrées à
          la couleur des lots, à leur place, « sur le lot, 2 cards sur 3 » ; réglées par la ⚙ de la source ; leur ▶ les relance
-         sur les cards actives. Le pied ne répète pas les étapes. **Jamais construit** : la bande les montre « en
-         attente » sans rien dire, et leur ▶ est refusé (`AppPipeline.steps_to_run`, « joué par les variations de la card »).
+         sur les cards actives. Le pied ne répète pas les étapes. **Jamais construit avant (1)** : la bande les montrait « en
+         attente » sans rien dire, et leur ▶ était refusé (`AppPipeline.steps_to_run`, « joué par les variations de la card »).
       2. *Des pistes séparées n'encadrent rien* : la source garde ses propres étapes (19/11). « Séparation » porte « 4
          pistes », la refusion les rassemble.
       3. *Une card du lot dit son amont et son aval* : ses étapes entre deux pastilles repliées, « 1 en amont », « 3 en
-         aval », en lecture seule, avec un lien vers la source. Les faits existent (`output_summary['lent_by']`,
+         aval », en lecture seule, avec un lien vers la source. ✅ (1) ci-dessus. Les faits existaient (`output_summary['lent_by']`,
          `AppPipeline.from_fusion`) ; aujourd'hui l'aval est rangé sous « sans objet ».
       4. *Même graphe que la bande au format du Studio* (`WAMA_VOLETS`, 14/12) : le lot est un nœud qui en contient,
          l'amont et l'aval des nœuds repliés. La refonte change le trait, pas la structure.
@@ -1280,17 +1294,20 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       sur un fragment (`WamaInputSlots.wire`) et montre un fichier désigné par son chemin (`renderFiles`).
       **Ce qui manque** : (1) montrer dans la card d'entrée les fichiers que la card tient déjà (le Studio les liste
       à côté) ; (2) une route commune qui écrit les ports d'une card existante, et son outil d'assistant (seul
-      `make_item_views(settings_file=…)` le fait, pour UN champ : la voix du synthesizer) ; (3) la péremption : la
-      photo d'une étape porte réglages, coupe, images clés, amont et variations, aucune clé pour le FICHIER d'entrée
-      (`process_pipeline`, `@upstream` à `@members`) ; (4) les onglets dans une card : `utils/card_layout` lit un
+      `make_item_views(settings_file=…)` le fait, pour UN champ : la voix du synthesizer) ; (3) la péremption quand le fichier change, déclarée par une partie des étapes seulement (« Précisé »,
+      ci-dessous) ; (4) les onglets dans une card : `utils/card_layout` lit un
       groupe d'onglets l'un sous l'autre.
     - **Répondu par Fabien le 2026-12-29** : l'imbrication ; la route d'écriture et son outil (2) ; les boutons, « Ajouter » /
       « Ajouter et lancer » sur une card vide, « Mettre à jour » / « Mettre à jour et relancer » sur une card remplie ;
       une card à un seul fichier n'en reçoit qu'un, « Une seule card » y est grisé (proposé : lâcher plusieurs
       fichiers dessus ne change rien, l'explique et offre « En faire de nouvelles cards ») ; l'onglet d'un lot sans source liste
       les fichiers du lot (ajouter = une card, retirer = supprimer la sienne, après confirmation).
-    - **Précisé** — (3) la photo d'une étape gagne l'empreinte du fichier d'entrée et sa cause, « fichier d'entrée
-      remplacé » ; une photo d'avant, sans cette clé, ne périme rien. (4) La card est DÉCLARÉE en brique composée
+    - **Précisé** — (3) ⚠ *corrigé le 2026-12-29, après lecture du code* : le mécanisme EXISTE. Une étape qui nomme son
+      fichier dans `ProcessSpec.watched` (`watched=('input_file',)`, ou le port) garde son chemin dans sa photo et se périme
+      quand il change (`process_runs.snapshot`, `port_fields.watched_value`) ; une clé ajoutée après coup ne périme rien
+      (`_watched_changed` ne compare que ce qui est aux deux dates). Neuf applications sur dix le déclarent ; seul le
+      TRANSCRIBER l'omet (nivellement, débruitage, transcription, locuteurs : `watched` à ajouter, avec la session qui tient
+      cette app), et une garde générique reste à écrire, qui l'exige de toute étape lisant un fichier de la card. (4) La card est DÉCLARÉE en brique composée
       (`surfaces.py`, `CARD_BRICK`), mais son gabarit et son CSS la rendent, pas la brique qui sait faire des onglets
       (`WamaLayout.composed`) : il faut déclarer la part « Éléments d'entrée », la grouper en onglets avec l'aperçu, et
       apprendre ce groupe à `card_layout`, pour toutes les cards et leurs jumelles. La zone des fichiers a une hauteur
@@ -1327,8 +1344,9 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     Entré, Ctrl+A, Maj+clic, les flèches et la visionneuse ne prennent que ce qui se voit
     (`WamaQueue.masked`, qui vaut aussi pour le filtre d'un classeur), ni les gestes de sélection ; la
     BARRE porte toujours sur toute la file. Un lot entré qui se vide ou disparaît rend la file entière.
-    ⏳ Relevés le 2026-12-24 : une file relue par le suivi peut faire SORTIR du lot entré ; les flèches y
-    entrent mais n'en sortent pas ; un clic du fil d'Ariane perd le focus du clavier. Gardes navigateur : `<app>.family_gestures` (trois étages, ligne et mosaïque) et
+    ⏳ Relevé le 2026-12-24 : une file relue par le suivi peut faire SORTIR du lot entré. 🔄 Relevés le même jour,
+    corrigés le 2026-12-29 (geste à jouer) : les flèches sortent du lot où l'on est entré
+    (`wama-inspector.js::beyondShown`), un clic du fil d'Ariane rend le clavier à la card où il ramène. Gardes navigateur : `<app>.family_gestures` (trois étages, ligne et mosaïque) et
     `common.lot.output_menu` (tous les lots ouverts).
   - **Densités — DÉCIDÉ** : *« le compact sert partout, pas de spécificité, et toujours la
     possibilité de revenir à un affichage plus complet avec un simple bouton sur la card. Ça
