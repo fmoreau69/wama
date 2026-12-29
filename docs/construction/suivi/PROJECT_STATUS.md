@@ -64,8 +64,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
   - `decision:assistant-suite-d-une-tache` — faut-il qu'une fin de tâche RAPPELLE le modèle quand l'utilisateur a demandé une suite (« confronte », « puis résume ») ? Un tour de plus…
-- **[Vision d'ensemble](../mondes/WAMA_VISION_COMPLET.md)**
-  - `decision:dossiers-de-code-par-nature` — question de Fabien, 2026-12-28 : des apps deviennent inter-mondes, un rangement du code par monde a-t-il encore un sens ? Mesuré : le monde…
 - **[Monde Data](../mondes/WAMA_DATA_WORLD.md)**
   - `decision:data-zone-spatiale` — Pending nommé : « zone spatiale — paramètre ou port typé ? et faut-il un DataType de surface ? ». À trancher au premier cas réel, pas…
   - `decision:data-sauvegarde-base-partagee` — À ne pas trancher à la légère, et non tranché (Fabien) : le détail du geste de sauvegarde (tout ou partie, quand le proposer), une base…
@@ -135,7 +133,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:licence-web-de-la-police` — TT Norms reste nommée, servie seulement par un poste qui l'a (Fabien se renseigne sur une licence web)
   - `decision:vitrine-instance-ou-site` — La présentation est-elle une page de l'instance (l'accueil des visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas…
   - `decision:vitrine-ouvrir-une-app` — « Ouvrir » une app depuis sa card : son onglet Direct (il faut un compte), ou l'app PUBLIÉE à sa propre adresse (WAMA_VOLETS §3-ter, dont…
-  - `decision:data-registres-page` — les entrées et sorties du monde Data (registres data_readers, data_export_formats, data_containers) : une page à elles, et un manifeste par…
+  - `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la demande (Studio, « Recaler un flux par ses impulsions…
+  - `decision:recorder-logiciel-des-flux` — quel logiciel date les flux des postes, LSL ou RTMaps ? Le branchement du relais sur lui reste à écrire (quelques lignes : lire un…
   - `decision:bibliographer-connecteurs` — troisième famille de connecteurs
   - `decision:bibliographer-lecture-fine-des-pdf` — lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger)
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
@@ -481,7 +480,7 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
   ×2) ; `composer.tests_vocals` (401 ≠ 403 pour un visiteur) ; `tests_codegen_lot.…stale_instance` ; `tests_volet` ×3 ;
   `tests_account_tier.…django_flag` (`draw_snapshot.py:265`) ; `tests_surfaces.TrackLanesTest` (gestes `earlier`/`later`).
 - ⏳ Registre des appareils avec sa page ; lecteur LSL `.xdf` et liaison RTMaps ; sortie `.wdat` quand une piste de données
-  entre dans la prise ; dossier distant des enregistrements ; `decision:data-registres-page`.
+  entre dans la prise ; dossier distant des enregistrements. (`.wdat` et page des formats : faits le 29/12, `75e337fe5`.)
 - 🔴 Relancer WAMA (gunicorn, workers), puis juger `recorder_01` et le promouvoir.
 
 ## §PALIER — 2026-12-28 (soir), « MODE MODIFICATION, ÉTAPE 3 : CONSULTER, COMPARER, REPRENDRE » — ✅ commité, non poussé — 🔴 relancer WAMA (web + workers, aucune migration) — 🔚 jouer `common.own_version_cycle` en service
@@ -546,3 +545,20 @@ le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règl
 - **Limites écrites** (`INFRA_WSL_VS_WINDOWS`) : environnement déclaré mais pas construit non essayé ; installation ordinaire sans marque de reprise.
 - **Preuves** : 1 877 tests du périmètre, un rouge, antérieur (`test_a_library_validated_with_measured_constraints_reaches_the_corpus_with_them`, d'une autre
   session) ; contre-épreuves toutes rouges ; quatre relectures à neuf. ⚠ La correction de la quatrième n'est pas relue à neuf.
+
+## §PALIER — 2026-12-29 (fin de nuit), « LE RECORDER REÇOIT LES DONNÉES D'UNE EXPÉRIMENTATION » — ✅ commité (`75e337fe5`), non poussé — 🔴 relancer WAMA (web + workers, aucune migration) — 🔚 un essai avec un vrai poste d'acquisition
+
+**Demande de Fabien** (28/12) : l'expérimentation s'enregistre sur les postes, WAMA reçoit les flux au fil de l'eau ; rien à arrêter ; l'instant est
+celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.wdat`. Détail, limites et mesures : `ROADMAP §32.8`.
+- ✅ **Relais du poste** (`wama_data/relay.py`) : écrit d'abord sur son disque, envoie ensuite, reprend seul après une coupure. L'écart entre son horloge
+  et celle de WAMA est mesuré pendant toute la prise et rangé à côté ; l'instant de la source n'est jamais modifié.
+- ✅ **Card** : une prise avec des données donne un `.wdat` lié à ses vidéos, par l'écrivain qui existait (`containers.write`).
+- ✅ **Page « Formats de données »** (`/data/formats/`) : les trois registres d'entrée et de sortie réunis, tri, filtres, recherche ; aucun manifeste par format.
+- ✅ **Mondes** : rien ne se déplace, rien n'est figé ; la proposition d'origine sur `wama_data` est citée (`WAMA_VISION_COMPLET §2.2`).
+- **Preuves** : 439 tests du périmètre verts après la dernière correction ; toutes les gardes neuves rouges une fois leur règle neutralisée ; gestes
+  `recorder_01.live_data`, `recorder_01.live_sources` et `data.formats.ui` verts sur serveur jetable. **Trois relectures à neuf**, toutes utiles : un envoi qui
+  mourait en silence, une source rapide qui empêchait de mesurer l'horloge, un marqueur isolé mal placé. ⚠ La correction de la troisième n'est pas relue à neuf.
+- **Rouges antérieurs, sans ce travail aussi** : `tests_tool_api_coverage` ×2 (route `visitor_chat`, 95 ≠ 94) ; manifestes exportés de l'imager et du
+  converter (`tests_process_pipeline`).
+- ⏳ Jamais essayé avec un vrai poste ; `decision:recorder-logiciel-des-flux`, `decision:recorder-derive-d-horloge` ; le Data Analyzer reste à construire ;
+  registre des appareils ; dossier distant ; juger `recorder_01` et le promouvoir.
