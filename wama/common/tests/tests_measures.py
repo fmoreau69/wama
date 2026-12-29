@@ -864,6 +864,10 @@ class UsageProfilesTest(SimpleTestCase):
                 self.assertTrue(set(allowed) <= set(USAGE_CONSTRAINTS[name]), (key, name))
             self.assertNotIn('fidelity', profile['constraints'],
                              'the fidelity is the type of the reference, not a situation')
+            # The one an usage EXPECTS by default is said apart (2026-12-28), in the same vocabulary.
+            self.assertIn(profile.get('fidelity', 'coherence'), USAGE_CONSTRAINTS['fidelity'], key)
+        self.assertEqual({'interview'}, {k for k, p in USAGE_PROFILES.items() if p.get('fidelity') == 'verbatim'},
+                         'Fabien, 2026-12-28 : verbatim for an interview, coherence for everything else')
 
     def test_a_dataset_serves_a_usage_only_by_what_it_declares(self):
         corpus = {'meet': {'body': {'usage': {'speakers': ['few', 'many'], 'overlap': 'some'}}},

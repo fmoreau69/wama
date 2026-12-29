@@ -2639,7 +2639,8 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   usages déclarés (`manifests.builtin.dataset.usage_choices`, jamais une liste de l'app — garde
   générique sur tous les schémas : `tests_auto_model.FamilyFieldRefinementTest.
   test_a_declared_usage_field_offers_the_declared_usages`). « auto » : aucun usage, la mesure
-  entière. Aucun détecteur : l'usage se DÉCLARE.
+  entière. Aucun détecteur : l'usage se DÉCLARE. *(2026-12-28 : avec un modèle nommé, rien ne lit
+  l'usage pour tirer ; le changer ne périme donc rien, `auto_model.usage_unread`.)*
   ✅ **2026-12-06 — le TYPE des pages, clé `benchmark_family` lue dans un CHAMP** : le tirage
   classe sur la mesure WAMA restreinte à une famille (`select_model(benchmark_family=…)`,
   `WAMA_QUALITE §0`) ; le Reader la déclare lue dans son champ `mode` (`{"benchmark_family":

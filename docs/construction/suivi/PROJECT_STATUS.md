@@ -606,3 +606,18 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - **Preuves** : rejeu de l'originale = résultats en base ; 19 contre-épreuves rouges ; pas de relecture à neuf. Résultats et limites :
   `CAM_ANALYZER_CHAINE_TRAITEMENT`, « La campagne du 2026-12-29 ».
 - ⏳ `decision:cam-plan-de-sol-et-passe-profondeur` ; une seule session mesurée, aucune position vraie de véhicule.
+
+## §PALIER — 2026-12-29 (écrit le 28, posé WAMA arrêté), « LA COMPARAISON DES VERSIONS GUIDE LA CORRECTION » (Transcriber) — ✅ commité (`dc3903f6d`), non poussé — 🔚 après la relance : Fabien juge la page de correction sur une vraie meilleure version
+
+- ✅ **Cinq points validés par Fabien** (`TRANSCRIBER_CORRECTION §8.4`, `§8.5`, guide `§9.2`) : réglage « Fidélité » (selon l'usage, verbatim, cohérence), deux
+  verts, liseré et mots soulignés dans le texte, accord relu sur le découpage de la personne, filtre à trois crans et touche `N`.
+- ✅ **Au commun, sans rien savoir d'un texte** : `wama-agreement.js`, `Track.shade_by`, `catalog/outcomes.py` (vrais et faux, positifs et négatifs, contre une
+  référence ; « accord » entre versions). L'Anonymizer pourra s'en servir ; son `EvaluationSpec` de détection reste ⏳ (`WAMA_QUALITE`).
+- ⚠ **Ce qui change à l'écran** : la ligne « Évaluation » d'un lot met en avant la cohérence sauf pour un entretien (58 lots réels sur 80 ; les 22 autres n'ont pas
+  ce taux pour toutes leurs cards). Sur ces 80 lots, aucune valeur ni aucun ordre n'a bougé. « Usage » se montre toujours.
+- **Preuves** : 1 803 tests joués sur la branche rebasée (`b2d350d7f`), 14 rouges, les mêmes, un par un, sur dev seul ; `wama.transcriber.tests` entier vert (229) ;
+  neuf contre-épreuves rouges ; `transcriber.editor_parity` rejoué le 28, seul rouge « Modes d'écriture », antérieur.
+- 🔄 **Écrit, pas joué dans un navigateur** : la ligne « Évaluation » d'un lot qui suit la fidélité (`transcriber.batch_actions`), à jouer après la relance.
+- La migration `transcriber/0044` (additive) était jouée avant le commit.
+- ⏳ Le manifeste `apps/transcriber.json` reste périmé : `decision:transcriber-manifeste-translategemma`, déclarée dans `WAMA_QUALITE`.
+- **Cohere Transcribe 2** : confié par Fabien à une autre session.
