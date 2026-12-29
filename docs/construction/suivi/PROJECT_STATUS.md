@@ -699,3 +699,13 @@ les deux décisions du matin y sont refermées.
 - **Relu à neuf** : douze écarts, tous confrontés au code ; neuf corrigés. Gardés : les échéances de nuit d'un projet passent avant celles des cards sans
   être isolées (aucun déclencheur connu) ; un administrateur déjà responsable d'un projet n'y lit pas le bandeau « comme administrateur », bien que sa
   proposition de propriété s'écrive « Administration » ; un propriétaire au compte fermé reste « Responsable » après le transfert. ⚠ Ces corrections ne sont pas relues à neuf.
+
+## §PALIER — 2026-12-29 (17:41), « VALIDER CHANGE LA VERSION D’UNE LIBRAIRIE À PART — suite de la route de Cohere » — ✅ commité — 🔚 relancer WAMA, valider `transformers` et `huggingface_hub`, puis suivre la route de Cohere
+
+- Vu par Fabien : deux des sept propositions « transformers » n'étaient pas validables (la file ne comblait que des vides, ces deux-là changent une
+  version). ✅ `f91e6b2ec` : le kind `library` déclare ce qu'une proposition remplace (`ManifestKind.revise`, `INFRA_WSL_VS_WINDOWS`). Mesuré sur les
+  deux vraies propositions, en lecture seule : plus aucune divergence, une valeur remplacée chacune ; geste joué au navigateur.
+- ✅ La coupe `USE_HUB_KERNELS` suit le mécanisme existant (levier C de `hf_weights`) ; il manquait le service de voix, qui ne charge pas les réglages.
+- Rouges vus, sans lien avec ces fichiers : `tests_tool_api_coverage` ×3 (budget des routes 94 contre 95 ; `add_to_avatarizer`),
+  `tests_mecanismes_scan.OneFileOneOwnerTest` (`tests_result_evaluation.py`, `tests_text_proposals.py`, deux propriétaires chacun),
+  `tests_manifest_library.EveryImportedLibraryIsSeededTest` (`pylsl`, `relay`, `rtmaps`).
