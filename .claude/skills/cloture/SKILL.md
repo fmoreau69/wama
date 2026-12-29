@@ -373,6 +373,9 @@ commit de code, citer son verdict ; sinon le refaire.
   <mes shas> --limit 10` (pas une plage : elle prendrait les commits des sessions sœurs) — ouvrir les lignes du même sujet, refermer SUR la ligne qui posait
   la question (`/doc-sync §1`, question 4).
 - Des RÉFÉRENCES doc ont bougé → `check_docs` (Windows OU WSL2, rendu identique).
+  ⚠ Sortie envoyée dans un fichier sous Windows : `env PYTHONUTF8=1 ./venv_win/Scripts/python.exe manage.py check_docs`, sinon il
+  s'arrête sur une `UnicodeEncodeError` sans rendre de chiffre. Et `doc_facts --check` met plus de six minutes sur une machine
+  chargée : un `timeout` plus court le coupe SANS verdict, et un fichier presque vide se lit comme un vert (vécu le 2026-12-29).
   ⚠ Un RETRAIT de code compte aussi : il raccourcit le fichier et périme les renvois
   `fichier:ligne` des traces datées (`/reverif §3`, vécu le 2026-10-12).
 - 🔴 **Le nombre de CASSÉ n'est PAS un seuil** — `check_docs` compte des **références**, pas des
