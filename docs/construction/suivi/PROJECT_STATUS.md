@@ -581,7 +581,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   (`draw_snapshot.py:265`), `test_the_platform_section_keeps_its_pages` (« Formats de données »), `EveryCreatorTakesAnAddressTest` (avatarizer),
   budget des routes sans outil (94 mesurées, budget 95).
 
-## §PALIER — 2026-12-29 (matin), « LA PROTECTION D'UN ÉLÉMENT : VERROUILLÉE, DONNÉES SENSIBLES » — ✅ commité, non poussé, migration `common/0089` appliquée — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 jouer `common.card_protection` en service
+## §PALIER — 2026-12-29 (matin), « LA PROTECTION D'UN ÉLÉMENT : VERROUILLÉE, DONNÉES SENSIBLES » — ✅ commité (`06d5a0d68`), non poussé, migration `common/0089` appliquée — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 jouer `common.card_protection` en service
 
 - ✅ **En service** : `common.own_version_cycle` 26/26 et `common.person_share_cycle` 23/23, l'étape 3 du mode « Modification » est donc jouée.
 - ✅ **La Protection** (décisions de Fabien du 2026-12-28 ; règles, choix et limites : `ROADMAP §16.4bis`, « Construit ») : sous-menu « Protection » au clic
@@ -594,7 +594,8 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - **Preuves** : 105 tests, 45 contre-épreuves rouges ; `common.card_protection` 13/13 sur serveur jetable, et les scénarios voisins (classeurs 24/24, partage 23/23,
   versions 26/26, discussions 16/16, menu 9/9) ; tirages de modèles avant/après : 7 350 comparés, aucun ne change. Suite en vingt-cinq paquets, chaque rouge
   rejoué sur le code d'origine. Trois relectures à neuf ; ⚠ les corrections de la troisième, et la porte des membres d'un projet, ne sont pas relues à neuf.
-- **Rouge à d'autres, vu sans la Protection aussi** : `common.panel_layout` 32/33 sur serveur d'essai (hauteur de la section de l'avatar).
+- **Rouges à d'autres** : la route `visitor_chat` (`b812ce1cf`) n'a pas d'outil d'assistant, ni sa raison dans `PAGE_ONLY_ROUTES` (95 routes pour un plafond de 94,
+  `test_the_budget_of_routes_without_tool_is_exact` et `test_the_page_measure_is_the_budget_s_measure`) ; et, vu sans la Protection aussi, `common.panel_layout` 32/33 sur serveur d'essai (hauteur de la section de l'avatar).
 - ⏳ `decision:protection-compte-parti`, `decision:son-distant-pseudonymise` (`ROADMAP §16.4bis`).
 
 ## §PALIER — 2026-12-29 (matin), « CAM ANALYZER : L'AMONT REFAIT SUR UNE COPIE, LES BASCULES ESSAYÉES » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers) — 🔚 Fabien choisit entre l'originale et la copie
