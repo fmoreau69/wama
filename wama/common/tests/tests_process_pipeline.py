@@ -4173,7 +4173,8 @@ class VariationsOfACardTest(TestCase):
                 self.assertEqual({row['key']: row['on_lot'] for row in card_view(source)[0]},
                                  {row['key']: row['on_lot'] for row in source.processes},
                                  'the card redrawn alone says what the page said')
-                html = drawn(source)
+                with mock.patch.object(batch_plan, 'variations_of', side_effect=AssertionError('read twice')):
+                    html = drawn(source)
                 self.assertEqual(html.count('<span'), html.count('</span'), 'a frame left open')
                 self.assertGreaterEqual(html.count('data-on-lot'), 1)
                 self.assertEqual(len(played), html.count('batch-proc-run'))
@@ -4218,7 +4219,11 @@ class VariationsOfACardTest(TestCase):
                     self.assertEqual(200, self.client.post(row['url']).status_code)
                 self.assertEqual({d.VARIATION}, {d.role_kind(c.derived_role) for c in launched.call_args.args[1]})
                 self.assertEqual(4, len(launched.call_args.args[1]))
-                self.assertEqual(404, self.client.post(row['url'].split('?')[0] + '?of=0').status_code)
+                path = row['url'].split('?')[0]
+                foreign = reverse('common:api_process_on_batch', args=[app, 10 ** 8, played[0].key])
+                for wrong in (path + '?of=0', path + '?of=%C2%B2', foreign + f'?of={source.pk}'):
+                    self.assertEqual(404, self.client.post(wrong).status_code, wrong)
+                self.assertIn(f"lot #{row['lot']} ", refusal[1], 'the refusal names the lot to launch')
 
                 for card in batch_plan.variations_of(source):
                     card_activity.set_active(card, False, user=user)
@@ -4228,12 +4233,39 @@ class VariationsOfACardTest(TestCase):
         self.assertTrue(framed, 'no app frames a step of its lot: nothing is guarded')
         self.assertEqual({'upstream', 'downstream'}, before_after)
 
+    def test_the_queue_of_a_source_reads_no_heavy_column(self):
+        """What a model keeps out of its queue (`QUEUE_DEFERRED_FIELDS`, 0,4 s a reading) stays out when a card has
+        variations: neither the source, read to know what it carries, nor its cards, counted for its frame."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from django.urls import reverse
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.utils import derived_cards as d
+        user, tried = get_test_user(), 0
+        self.client.force_login(user)
+        for app, model, source, name in self._surfaces(user):
+            heavy = getattr(model, 'QUEUE_DEFERRED_FIELDS', ())
+            if not heavy:
+                continue
+            tried += 1
+            with self.subTest(app=app):
+                model.objects.filter(pk=source.pk).update(**{name: [f'{app}:contract-a', f'{app}:contract-b']})
+                source.refresh_from_db()
+                d.derive_variations(source)
+                self.client.get(reverse(f'{app}:index'))                       # wraps the orphans
+                with CaptureQueriesContext(connection) as seen:
+                    page = self.client.get(reverse(f'{app}:index'))
+                self.assertContains(page, 'data-lot-step')
+                self.assertEqual([], [q['sql'][:200] for q in seen.captured_queries for column in heavy
+                                      if f'"{model._meta.db_table}"."{column}"' in q['sql']])
+        self.assertTrue(tried, 'no queue defers a column: nothing is guarded')
+
     def test_a_setting_changed_on_the_source_reaches_its_variations(self):
         """Fabien, 2026-12-29: the steps of the lot are set by the ⚙ of the source. A setting that does
         not vary, changed there, never reached the variations already born (`derive_cards` only rewrites
         what varies). The rule of a version that follows its original: the variation that held the former
         value takes the new one, the one that has its own keeps it ; what varies, and a part, stay."""
-        from wama.common.services import card_history, fork_follow
+        from wama.common.services import card_history, fork_follow, revisions
         from wama.common.services.nightly_tests import get_test_user
         from wama.common.utils import derived_cards as d
         from wama.common.utils.batch_views import columns_snapshot, settings_saved
@@ -4271,8 +4303,13 @@ class VariationsOfACardTest(TestCase):
                 with mock.patch.object(fork_follow, '_settings', side_effect=lambda card: {
                         **own_settings(card), **({'never_set': 'x'} if card.pk == source.pk else {})}), \
                         mock.patch('wama.common.utils.batch_views.lay_settings') as laid:
-                    d.settings_follow(source, columns_snapshot(source), user=user)
-                self.assertEqual([{'never_set': 'x'}] * 2, [call.args[1] for call in laid.call_args_list])
+                    snapshot = columns_snapshot(source)
+                    d.settings_follow(source, {**snapshot, revisions.OPTIONS_CONTAINER: {}}, user=user)
+                    self.assertEqual([{'never_set': 'x'}] * 2, [call.args[1] for call in laid.call_args_list])
+                    # A PARTIAL snapshot (« Tout lancer » gives what it laid) says nothing of the rest.
+                    laid.reset_mock()
+                    d.settings_follow(source, {setting: getattr(source, setting)}, user=user)
+                    self.assertEqual([], laid.call_args_list)
         self.assertTrue(tried, 'no app has a setting to change: nothing is guarded')
 
     def test_a_card_cut_from_another_says_it_and_keeps_one_parent(self):

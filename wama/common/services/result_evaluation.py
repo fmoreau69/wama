@@ -1149,7 +1149,8 @@ def with_family_source(items) -> list:
     if (len(sources) != 1 or None in sources
             or any(role_kind(getattr(item, 'derived_role', '')) != VARIATION for item in items)):
         return items
-    source = type(items[0])._default_manager.filter(pk=next(iter(sources))).first()
+    from wama.common.utils.batch_common import without_heavy_fields      # lue à chaque rendu de la file
+    source = without_heavy_fields(type(items[0])._default_manager.filter(pk=next(iter(sources)))).first()
     return items + [source] if source is not None else items
 
 

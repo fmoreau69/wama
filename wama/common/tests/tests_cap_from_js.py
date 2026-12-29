@@ -3000,7 +3000,7 @@ class PreviewModalTest(SimpleTestCase):
         # derived ones, and the same gesture on a selection — one request.
         apply = self._body('wama-card-menu.js', 'function applyInactive')
         self.assertIn("querySelectorAll('.wama-card[data-id]:not(.is-batch)')", apply)
-        self.assertNotIn('.wama-derived', apply)
+        self.assertNotIn('.wama-derived', apply.split('syncLot')[0], 'the state goes to every card; a lot is told after')
         selection = self._body('wama-card-menu.js', 'function selectionActiveEntries')
         self.assertIn("fd.append('ids', c.dataset.id)", selection)
         self.assertIn("{ only: 'true' }", selection)

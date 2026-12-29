@@ -2002,6 +2002,11 @@
     // En COLLABORATION (E1-E5, 2026-10-03) le destinataire règle et relance : seule la SUPPRESSION
     // reste au propriétaire (E2) — elle seule ouvre encore l'encart.
     var OWNER_ONLY_COLLAB = '.delete-btn, .batch-delete-btn';
+    // En « Modification », le ▶ d'une étape que le LOT joue (cadre de la card source, 2026-12-29) relancerait
+    // les variations de l'originale : sa version n'en a pas.
+    function ownerOnly(collab, ownVersion) {
+        return collab ? OWNER_ONLY_COLLAB : ownVersion ? OWNER_ONLY_COLLAB + ', .batch-proc-run' : OWNER_ONLY;
+    }
     var notice = null;
 
     // `el` : la card visée. Dans un lot reçu, une card peut se modifier quand ses sœurs se lisent seulement
@@ -2210,7 +2215,7 @@
         var enveloppe = ev.target.closest('[data-received-from]');
         if (!enveloppe) return;
         var collab = enCollaboration(enveloppe, ev.target), ownVersion = makesOwnVersion(ev.target);
-        var btn = ev.target.closest(collab || ownVersion ? OWNER_ONLY_COLLAB : OWNER_ONLY);
+        var btn = ev.target.closest(ownerOnly(collab, ownVersion));
         if (btn) {
             ev.preventDefault();
             ev.stopImmediatePropagation();
@@ -2256,7 +2261,7 @@
         entreesCompletes: entreesCompletes, entreesDeDebordement: entreesDeDebordement,
         // Les cards de REGISTRE (2026-12-08) : leurs seules actions de rangée, et le montage.
         registryEntries: registryEntries, mountRegistry: mountRegistry,
-        refreshSource: refreshSourceCard,
+        refreshSource: refreshSourceCard, ownerOnly: ownerOnly,
         // Les gestes d'ÉLÉMENT pour d'autres surfaces que la card (l'arbre de fichiers) :
         // par coordonnées, ou par chemin de `media/` résolu au serveur (2026-09-18).
         entreesPourElement: entreesPourElement, entreesPourChemin: entreesPourChemin,

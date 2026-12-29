@@ -1223,7 +1223,9 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       Compact du quatrième pied ne suivent plus (sélecteurs de voisins, `wama-queue-depth.css`) ; la conclusion d'un pied et
       les noms de ses cards sont ceux du dernier rendu de la page ; une variation seule, sans lot, ne rafraîchit pas sa source ;
       le mot « Extrait » est ôté d'un titre par son texte (`batch_identity.py`), pas par une déclaration ; une étape unique
-      n'a pas de bande, donc pas de cadre : le lot se lance alors par son pied.
+      n'a pas de bande, donc pas de cadre : le lot se lance alors par son pied ; un lot qui MÊLE variations et extraits garde ses
+      étapes dans son pied ouvert (les extraits n'ont qu'elles), avec un ▶ sur tout le lot ; une card reçue dit le compte de
+      toutes ses variations, même de celles qu'on ne lui a pas partagées.
   - 🧭 **La chaîne au format du Studio tient sur UNE ligne** (Fabien, 2026-12-29 : *« le format studio devra aussi
     permettre de faire tenir tout le pipeline sur une seule ligne sans retour à la ligne. On avait déjà discuté de ça
     et c'est consigné et décidé quelque part […] A voir s'il y a des choses à redéfinir avec la nouvelle forme »*).

@@ -469,9 +469,12 @@ def settings_follow(source, before: dict, *, user=None) -> list:
         aside = {*several_settings(source), *several_settings(former)}
         options = before.get(OPTIONS_CONTAINER)
         was = {**(options if isinstance(options, dict) else {}), **before}
-        # Une option jamais posée est absente de `was` : elle valait « rien », sur la source comme sur ses variations.
+        # Une OPTION jamais posée est absente de `was` : elle valait « rien », sur la source comme sur ses variations.
+        # Une COLONNE absente n'a pas changé (`before` partiel : « Tout lancer » ne donne que ce qu'il a posé).
+        columns = {field.name for field in type(source)._meta.concrete_fields}
         moved = {name: value for name, value in _settings(source).items()
-                 if name not in aside and json_safe(was.get(name)) != value}
+                 if name not in aside and json_safe(was.get(name)) != value
+                 and (name in was or (OPTIONS_CONTAINER in before and name not in columns))}
         changed = []
         for card in cards:
             held = _settings(card)

@@ -2091,8 +2091,8 @@ class AppPipeline:
             return {}
         from wama.common.services.batch_plan import variations_of
         from wama.common.services.card_activity import active_only
-        born = variations_of(item, active=False)
-        cards = active_only(born)
+        born = variations_of(item, active=False, light=True)
+        cards = item._lot_cards = active_only(born)             # relues par `lot_step_plan`, au même rendu
         bands = [{row['key']: row for row in band} for band in self._bands_of(item, cards)]
         steps = {spec.key: [band[spec.key] for band in bands
                             if (band.get(spec.key) or {}).get('state') == 'active']

@@ -376,7 +376,9 @@ def lot_step_plan(source, key):
     if not hasattr(source, '_lot_plan'):
         source._lot_plan = {}
         try:
-            cards = batch_plan.variations_of(source)
+            cards = getattr(source, '_lot_cards', None)          # posées par `AppPipeline.lot_steps`
+            if cards is None:
+                cards = batch_plan.variations_of(source, light=True)
             source._lot_plan = {step.step: {'varies': step.varies,
                                             'said': batch_plan.describe(step, source._meta.app_label, cards[0])}
                                 for step in (batch_plan.plan_for(cards) if cards else ())}

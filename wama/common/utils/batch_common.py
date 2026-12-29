@@ -653,8 +653,8 @@ def _mark_inactive(rows):
         row['inactive'] = off
         cards = [e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
         kept = [e for e in cards if str(e.pk) not in off]
-        if row.get('evaluation') and len(kept) < len(cards):   # la conclusion du pied : les actives seules
-            row['conclusion'] = _batch_evaluation(kept)
+        if row.get('evaluation') and len(kept) < len(cards):   # le pied et sa ligne « Évaluation » : les actives seules
+            row['evaluation'] = _batch_evaluation(kept)
 
 
 def card_label_of(element, link=None, lot_mates=None) -> str:

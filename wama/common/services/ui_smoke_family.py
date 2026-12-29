@@ -736,9 +736,10 @@ def check_lot_on_source(surface, setting):
                 page.locator(card).first.click(button='right', position={'x': 6, 'y': 6}, timeout=10000)
                 page.locator('.wama-card-menu .wama-cm-item:has-text("Désactiver")').first.click(timeout=8000)
                 told('une card désactivée', 'sur le lot, 0 card sur 2', '0 sur 3')
+                card = f'{lot} .wama-card[data-id="{cards[2]}"]:not(.is-batch)'
                 page.locator(f'{card} .delete-btn').first.click(timeout=10000)
-                seen = told('cette card supprimée', 'sur le lot, 0 card sur 2', '0 sur 3')
-                verdicts.append((all('les 2 cards' in ask for ask in seen['asks']) and bool(seen['asks']),
+                seen = told('une card active supprimée', 'sur le lot, 0 card sur 1', '0 sur 2')
+                verdicts.append((all('la seule card' in ask for ask in seen['asks']) and bool(seen['asks']),
                                  f'le ▶ demande pour les cards du compte ({seen["asks"][:1]})'))
                 page.wait_for_function('sel => !document.querySelector(sel)', arg=card, timeout=10000)
                 gone = page.locator(card).count()

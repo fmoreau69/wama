@@ -640,11 +640,35 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
                                                     for key, status in band.items()] for band in bands])
                 with mock.patch('wama.common.services.batch_plan.variations_of', return_value=[SimpleNamespace(pk=1)]), \
                         mock.patch('wama.common.services.card_activity.active_only', return_value=[object()] * len(bands)):
-                    said = process_pipeline.AppPipeline.lot_steps(pipeline, None)
+                    said = process_pipeline.AppPipeline.lot_steps(pipeline, SimpleNamespace())
                 told = json.loads(v8.eval('JSON.stringify(window.WamaQueueActions.lotStepsSaid('
                                           f'{json.dumps(labels)}, {json.dumps(bands)}))'))
                 self.assertEqual({key: {name: one[name] for name in told[key]} for key, one in said.items()}, told)
                 self.assertEqual({'active', 'done', 'status', 'text', 'title', 'confirm'}, set(told['read']))
+
+    def test_the_run_of_a_framed_step_follows_the_lot_and_the_right_of_the_viewer(self):
+        """The ▶ framed on a source: cards born since enter its count and its address (`updateLotStep`) ; on a card
+        received « en Modification » it opens the notice — it would relaunch the cards of the original —, while a
+        collaborator launches it (`ownerOnly`)."""
+        def function(name, start, end):
+            text = (self.JS.parent / name).read_text(encoding='utf-8')
+            return text[text.index(start):].split(end)[0] + end
+        v8 = self._v8()
+        v8.eval(function('wama-app-base.js', 'function updateLotStep', '\n  }\n') + """
+            var run = {dataset: {confirm: 'c', batchProcessUrl: '/lot/1/?of=5'}, hidden: false};
+            var step = {dataset: {lotCards: '1,2'}, closest: function () { return null; },
+                        querySelector: function (s) { return s === '.batch-proc-run' ? run : null; }};
+            function follow(lot) { updateLotStep(step, lot); return JSON.stringify([step.dataset.lotCards, run.dataset.batchProcessUrl]); }
+        """)
+        said = {'status': 'RUNNING', 'active': 1, 'done': 0, 'confirm': 'c'}
+        for more, expected in (({}, ['1,2', '/lot/1/?of=5']), ({'cards': [1, 2, 9], 'url': '/lot/7/?of=5'}, ['1,2,9', '/lot/7/?of=5'])):
+            self.assertEqual(expected, json.loads(v8.eval(f'follow({json.dumps({**said, **more})})')))
+        v8.eval(function('wama-card-menu.js', 'var OWNER_ONLY =', '\n    }\n'))
+        for collab, own, kept in ((True, False, False), (True, True, False), (False, True, True), (False, False, True)):
+            with self.subTest(collaborates=collab, own_version=own):
+                held = v8.eval(f'ownerOnly({json.dumps(collab)}, {json.dumps(own)})')
+                self.assertEqual(kept, '.batch-proc-run' in held)
+                self.assertIn('.delete-btn', held)
 
     def test_the_page_follows_the_dots_changed_in_place(self):
         src = self.JS.read_text(encoding='utf-8')

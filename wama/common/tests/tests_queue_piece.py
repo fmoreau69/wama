@@ -366,17 +366,16 @@ class FamilyOfACardTest(SimpleTestCase):
         said = foot_of(row(['variation:a'], evaluation=measured))
         self.assertEqual(({'label': 'A', 'percent': 3.0}, ['B', 'C'], 1),
                          (said['best'], [o['label'] for o in said['others']], said['more']))
-        # A deactivated engine concludes nothing: the page measures the active cards alone (`_mark_inactive`).
-        self.assertNotIn('best', foot_of(row(['variation:a'], evaluation=measured, conclusion=None)))
-        # … and the queue judges the ACTIVE ones alone, as soon as one is set aside.
+        # A deactivated engine concludes nothing: as soon as one is set aside, the queue judges the ACTIVE cards
+        # alone, for the foot and for the « Évaluation » line under it.
         from wama.common.utils import batch_common
         cards = [SimpleNamespace(pk=pk) for pk in (1, 2)]
         for off, judged in ((set(), None), ({'2'}, [cards[0]])):
-            with self.subTest(off=off), mock.patch.object(batch_common, '_batch_evaluation') as judge, \
+            with self.subTest(off=off), mock.patch.object(batch_common, '_batch_evaluation', return_value='active') as judge, \
                     mock.patch('wama.common.services.card_activity.inactive_ids', return_value=off):
                 lot = {'items': cards, 'evaluation': measured}
                 batch_common._mark_inactive([lot])
-                self.assertEqual(judged is not None, 'conclusion' in lot)
+                self.assertEqual('active' if judged else measured, lot['evaluation'])
                 self.assertEqual([mock.call(judged)] if judged else [], judge.call_args_list)
         none = foot_of(row(['variation:a'], ['FAILURE'], inactive={'0'}))
         self.assertEqual(('aucune active', '–', [], 0), itemgetter('count', 'ratio', 'dots', 'failed')(none))

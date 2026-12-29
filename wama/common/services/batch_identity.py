@@ -427,7 +427,7 @@ def foot_of(row) -> dict:
            'count': f"{states.count('SUCCESS')} sur {len(states)}" if states else 'aucune active',
            'ratio': f"{states.count('SUCCESS')}/{len(states)}" if states else '–',
            'dots': states if len(states) <= FOOT_DOTS else [batch_step_status(states)]}
-    measured = (row['conclusion'] if 'conclusion' in row else row.get('evaluation')) or {}
+    measured = row.get('evaluation') or {}
     rate = 'coherence_percent' if measured.get('front') == 'coherence' else 'primary_percent'
     ranked = [{'label': m['model_label'], 'percent': m[rate]} for m in measured.get('models') or ()
               if m.get(rate) is not None]

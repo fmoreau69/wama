@@ -2272,7 +2272,8 @@
   const PROCESS_NOTES = { RUNNING: 'en cours', AWAITING_RESOURCES: 'attend', STALE: 'périmé',
                           FAILURE: 'échec', PENDING: '' };
   /** L'étape d'une card SOURCE que ses cards de lot jouent (`on_lot` d'`AppPipeline.lot_steps` ;
-   *  `queue-actions.js` la recompte sur les cards de la page) : `{status, done, active, text, title, confirm}`.
+   *  `queue-actions.js` la recompte sur les cards de la page) : `{status, done, active, text, title, confirm}`,
+   *  et du serveur seul `cards`, `url` (des variations nées depuis).
    *  Son infobulle porte aussi ce que l'étape EST : seule la part du lot y change. Sans card où l'étape a lieu, pas de ▶. */
   function updateLotStep(el, lot) {
     const dot = el.querySelector('.wama-status-dot');
@@ -2286,8 +2287,10 @@
       el.title = el.title.split(before).join(lot.title);
       el.dataset.lotTitle = lot.title;
     }
+    if (lot.cards && el.dataset.lotCards !== lot.cards.join(',')) el.dataset.lotCards = lot.cards.join(',');
     const run = el.querySelector('.batch-proc-run');
     if (run) {
+      if (lot.url && run.dataset.batchProcessUrl !== lot.url) run.dataset.batchProcessUrl = lot.url;
       if (run.dataset.confirm !== lot.confirm) run.dataset.confirm = lot.confirm;
       if (run.hidden === !!lot.active) run.hidden = !lot.active;
     }

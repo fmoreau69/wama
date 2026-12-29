@@ -147,16 +147,17 @@ def inactive_ids(items, _depth: int = 0) -> set:
     le compte de requêtes ne grandit pas avec le nombre de cards (le menu de card en demande
     jusqu'à 500 à la fois). Les sources que des cards SUIVENT se lisent de même, ensemble, étage par
     étage (2026-12-29 : trois requêtes par card dérivée depuis que la file compte les actives)."""
-    from django.db.models import prefetch_related_objects
+    from django.db.models import Prefetch, prefetch_related_objects
 
-    from wama.common.utils.batch_common import prefetch_batches
+    from wama.common.utils.batch_common import prefetch_batches, without_heavy_fields
     items = [item for item in items or () if getattr(item, 'pk', None) is not None]
     derived = {}
     for item in items:
         if getattr(item, 'derived_from_id', None) and hasattr(type(item), '_meta'):
             derived.setdefault(type(item), []).append(item)
-    for cards in derived.values():
-        prefetch_related_objects(cards, 'derived_from')
+    for model, cards in derived.items():
+        parents = model._meta.get_field('derived_from').related_model._base_manager.all()
+        prefetch_related_objects(cards, Prefetch('derived_from', queryset=without_heavy_fields(parents)))
     prefetch_batches(items)
     known = _lot_inactive([_lot_of(item) for item in items
                            if not composing_setting(item)[1]])

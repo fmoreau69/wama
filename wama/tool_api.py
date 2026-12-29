@@ -6995,7 +6995,7 @@ def set_batch_order(user, app: str, batch_id: int, mode: str) -> dict:
 
 @tool_effect(WRITE)
 def start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str = '',
-                           confirm: bool = False) -> dict:
+                           confirm: bool = False, source_id: int = 0) -> dict:
     """
     Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
     batch card (e.g. rerun « Partition complète » on all the songs of a batch). Each item runs
@@ -7011,6 +7011,8 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
         upstreams: the user's choice when the question is put — 'replay' (rerun the stale
                    upstream steps first, the default) or 'keep' (take what they already rendered).
         confirm:   true once the user has agreed to that choice.
+        source_id: id of the SOURCE card whose variations this batch holds — runs the step on all its
+                   variations, whatever batch they are in, and on no other card (the ▶ framed on the source).
 
     Returns:
         {"started": [ids], "skipped": [{"id", "reason"}], "app", "batch_id", "process"} or {"error"}
@@ -7028,6 +7030,8 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
     confirmed = _truthy(confirm)
     data = {'upstreams': answer or UPSTREAMS_REPLAY} if confirmed else {
         **({'upstreams': answer} if answer else {}), 'ask': '1'}
+    if source_id:
+        data['of'] = str(source_id)
     try:
         status_code, payload = _route_view(user, 'common:api_process_on_batch',
                                            [app, int(batch_id), process], data=data)

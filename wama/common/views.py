@@ -4019,11 +4019,11 @@ def api_process_on_batch(request, surface: str, pk: int, process: str):
     un amont coûteux ? » — sans elle, quand la question se pose, RIEN n'est lancé et elle est rendue
     (428, `question` : `process_views.batch_upstream_question`, 2026-12-24). Champ `ask` : la porte
     n'a pas encore l'accord de l'utilisateur (l'outil de l'assistant) — la question est rendue même
-    avec une réponse, qui n'est alors que proposée. `?of=<card>` : le ▶ du CADRE d'une card source
+    avec une réponse, qui n'est alors que proposée. `of=<card>` (adresse ou champ) : le ▶ du CADRE d'une card source
     (`AppPipeline.lot_steps`, 2026-12-29) — toutes ses variations, dans un ou plusieurs lots, jamais les
     autres cards rangées avec elles."""
     from wama.common.services.batch_plan import variations_of
-    from wama.common.utils.batch_common import batch_elements, batch_model_for_app
+    from wama.common.utils.batch_common import batch_elements, batch_model_for_app, batch_of, prefetch_batches
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.process_views import start_on_batch
     from wama.common.utils.scoping import editable_or_404
@@ -4032,12 +4032,16 @@ def api_process_on_batch(request, surface: str, pk: int, process: str):
     batch_model = batch_model_for_app(surface)
     if work_model is None or batch_model is None:
         return JsonResponse({'error': f"{surface} n'a pas de lot"}, status=404)
-    batch = editable_or_404(batch_model, request.user, pk=pk)
-    of = request.GET.get('of') or ''
-    if of and not of.isdigit():
-        return JsonResponse({'error': 'card source inconnue'}, status=404)
-    elements = (variations_of(editable_or_404(work_model, request.user, pk=of), active=False) if of
-                else batch_elements(batch, work_model))
+    of = request.GET.get('of') or request.POST.get('of') or ''
+    if of:                       # le droit se juge sur la SOURCE, puis card par card ; le lot tient l'une d'elles
+        if not of.isdecimal():
+            return JsonResponse({'error': 'card source inconnue'}, status=404)
+        elements = variations_of(editable_or_404(work_model, request.user, pk=of), active=False)
+        prefetch_batches(elements)
+        if not any(getattr(batch_of(card), 'pk', None) == pk for card in elements):
+            return JsonResponse({'error': "ce lot n'a aucune variation de cette card"}, status=404)
+    else:
+        elements = batch_elements(editable_or_404(batch_model, request.user, pk=pk), work_model)
     result, refused = start_on_batch(work_model, elements, process,
                                      user=request.user, upstreams=request.POST.get('upstreams') or '',
                                      ask=True if request.POST.get('ask') else None)

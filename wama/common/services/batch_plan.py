@@ -1177,16 +1177,19 @@ def _wake_source(item, app_id: str) -> int:
     return _send_wake(app_id, source, launch, wake)
 
 
-def variations_of(source, *, active: bool = True) -> list:
+def variations_of(source, *, active: bool = True, light: bool = False) -> list:
     """Les VARIATIONS ACTIVES de `source` (rôle `variation:`, `derived_cards.role_kind`), dans
     l'ordre de leur naissance — l'activation est celle du lot de la famille (`card_activity`) : une
     variation désactivée n'est plus membre de la fusion. [] pour une card sans variation. `active=False` :
-    toutes, désactivées comprises. Celles d'un lot copié (⧉) en sont : `derived_cards.copy_role`."""
+    toutes, désactivées comprises. Celles d'un lot copié (⧉) en sont : `derived_cards.copy_role`. `light=True` :
+    sans leurs champs lourds (`batch_common.without_heavy_fields`), pour ce que la FILE en dit."""
     from wama.common.services.card_activity import active_only
+    from wama.common.utils.batch_common import without_heavy_fields
     from wama.common.utils.derived_cards import VARIATION, role_kind
     if not hasattr(type(source), 'derived_from') or getattr(source, 'pk', None) is None:
         return []
-    cards = [card for card in type(source).objects.filter(derived_from=source).order_by('pk')
+    born = type(source).objects.filter(derived_from=source).order_by('pk')
+    cards = [card for card in (without_heavy_fields(born) if light else born)
              if role_kind(card.derived_role) == VARIATION]
     for card in cards:
         card.derived_from = source                       # déjà lue : chacune la relirait
