@@ -474,7 +474,7 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
   (manifestes `converter`, `imager`), `tests_tool_effects`, `tests_surfaces.TrackLanesTest`, `tests_display_format`, `tests_poller_js`,
   `tests_manifest_proposals`, `tests_account_tier`, `tests_touch`, `tests_account_pages`, un chacun.
 
-## §PALIER — 2026-12-29 (fin d'après-midi), « LA PROPRIÉTÉ D'UN PROJET SE TRANSFÈRE, UN ADMINISTRATEUR LE DÉBLOQUE, L'EXPLORATEUR OUVRE LES APPS » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 session neuve = portage des pages (`journal/2026-12.md §REPRISE 2026-12-26 « BRIQUES UI »`)
+## §PALIER — 2026-12-29 (fin d'après-midi), « LA PROPRIÉTÉ D'UN PROJET SE TRANSFÈRE, UN ADMINISTRATEUR LE DÉBLOQUE, L'EXPLORATEUR OUVRE LES APPS » — ✅ commité, non poussé, sans migration, relancé et joué en service — 🔚 session neuve = portage des pages (`journal/2026-12.md §REPRISE 2026-12-26 « BRIQUES UI »`)
 
 **Accord de Fabien** : *« ok pour les trois, déroule et vérifies ce qu'il y a à vérifier »*. Domiciles : `WAMA_COLLABORATION §4.9`, `WAMA_VOLETS §3-ter` ;
 les deux décisions du matin y sont refermées.
@@ -484,7 +484,7 @@ les deux décisions du matin y sont refermées.
 - ✅ **Explorateur** : chaque ligne d'« Applications » a son bouton « ouvrir », et la liste des domaines quand il y en a plusieurs.
 - ✅ **Trouvé en route, corrigé** : la fenêtre de confirmation commune (`WamaApp.ask`) ignorait une réponse donnée pendant son apparition (~0,3 s) ; un
   « Confirmer » ainsi retenu survivait à l'« Annuler » d'après.
-- **Vérifié en service** : `common.additions`, `common.binders`, `media_library.explorer` (code du matin) ; page de correction du Transcriber à 1500, 1000, 760
+- **Vérifié en service** : `common.additions`, `common.binders`, `media_library.explorer`, rejoués verts après la relance de 18:00 ; page de correction du Transcriber à 1500, 1000, 760
   et 420 px : rien ne sort de l'écran, « À revoir » mène au segment suivant.
 - **Relu à neuf** : douze écarts, tous confrontés au code ; neuf corrigés. Gardés : les échéances de nuit d'un projet passent avant celles des cards sans
   être isolées (aucun déclencheur connu) ; un administrateur déjà responsable d'un projet n'y lit pas le bandeau « comme administrateur », bien que sa
