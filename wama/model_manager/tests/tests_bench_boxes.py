@@ -907,6 +907,21 @@ class MeasuredElsewhereTest(TestCase):
             self._played('two:m', record=True, remeasure=True), self._played('two:m'),
             self._played('one:m', record=True), self._played('two:other', record=True),
             self._played('here:m-q4', record=True)])
+        # The refusal learns the SPEED (2026-12-29) : the note is shared, the place of computation is not, and
+        # one twin without a speed ranks the whole pool on quality alone. Once known, it is not played again.
+        from wama.model_manager.services.eta_estimator import learned_speed
+        asked = []
+
+        def protocol(m, sample, **options):
+            asked.append((options['record'], options['limit']))
+            return {'outputs': 40, 'clock': (1000, bench.TRANSLATION_UNIT, 5.0)}
+        with mock.patch.dict(bench.CANDIDATES, {'translation': lambda s: list(AIModel.objects.filter(name='two:m'))}), \
+                mock.patch.dict(bench.PROTOCOLS, {'translation': protocol}):
+            said = [bench.run_bench('translation', __file__, models=['two:m'], record=True)[0] for _ in range(2)]
+        self.assertEqual([(False, bench.CLOCK_ITEMS)], asked)
+        self.assertEqual((bench.TRANSLATION_UNIT, 0.005, 1), learned_speed('two:m'))
+        self.assertEqual([True, False], ['Sa vitesse' in m['error'] for m in said])
+        self.assertEqual(1, ResultEvaluation.objects.count(), 'nothing is noted')
         # Measured by explicit choice : from then on it completes its OWN note.
         noted(2, 'two:m')
         self.assertEqual('played', self._played('two:m', record=True))

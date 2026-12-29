@@ -1838,7 +1838,8 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
             'unranged': dict(sorted(unranged.items())), 'held': len(held), 'stopped': len(stopped),
             'resumed': len(resumed),
             'unfinished': len(lasting), 'waiting': len(waiting), 'rounds': taken_up['rounds'],
-            's_per_sentence': round(elapsed / len(ranged), 2) if ranged else None}
+            's_per_sentence': round(elapsed / len(ranged), 2) if ranged else None,
+            'clock': (chars, TRANSLATION_UNIT, elapsed)}
 
 
 #: La clé du détail d'une note finie en PLUSIEURS passages (`pending_passes`) : la date de sa première
@@ -2232,6 +2233,28 @@ def _measured_twin(entry, task: str) -> str:
         .values_list('model_key', flat=True))
 
 
+#: Les bancs dont un court passage suffit à apprendre une VITESSE (leur retour porte `clock` : taille, unité,
+#: secondes), et le nombre d'éléments de ce passage.
+CLOCKED = (ModelTask.TRANSLATION.value,)
+CLOCK_ITEMS = 40
+
+
+def _clock(entry, task: str, protocol, sample: str, options: dict) -> bool:
+    """Apprend la vitesse d'un modèle que ce banc refuse de noter parce qu'il l'est chez un autre fournisseur.
+    La note se partage entre jumeaux, la vitesse non : elle est celle du lieu de calcul (`compute_place`). Sans
+    elle, tout le lot se classe à la qualité seule (`eta_estimator.comparable_speeds`) — mesuré le 2026-12-29 : un
+    jumeau jamais chronométré faisait tirer un traducteur dix fois plus lent que son égal. Rien n'est noté."""
+    from .eta_estimator import learned_speed, record_run
+    if task not in CLOCKED or learned_speed(entry.model_key) is not None:
+        return False
+    played = protocol(entry, sample, **{**options, 'record': False, 'limit': CLOCK_ITEMS})
+    size, unit, seconds = played.get('clock') or (0, '', 0)
+    if not (size and seconds):
+        return False
+    record_run(entry.model_key, size=size, unit=unit, process_seconds=seconds)
+    return True
+
+
 def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasure: bool = False,
               **options) -> list:
     """
@@ -2242,7 +2265,7 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasur
     repere `yolopv2.pt`.
 
     Une mesure RANGÉE (`record`) d'un modèle que ce banc a déjà mesuré chez un autre fournisseur est
-    refusée, et la ligne le dit (`measured_on`) — sauf `remeasure`, le choix explicite (Fabien, 2026-12-27).
+    refusée, et la ligne le dit (`measured_on`) ; sa vitesse, elle, s'apprend si on ne la sait pas (`_clock`) — sauf `remeasure`, le choix explicite (Fabien, 2026-12-27).
     """
     protocol = PROTOCOLS.get(task)
     if protocol is None:
@@ -2282,6 +2305,9 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasur
                 measure = {'outputs': None, 'mean_confidence': None, 'load_s': None, 'inference_s': None,
                            'saturated': False, 'measured_on': holder,
                            'error': MEASURED_ELSEWHERE_TEXT.format(holder=holder)}
+                with in_background():
+                    if _clock(m, task, protocol, sample, options):
+                        measure['error'] += ' Sa vitesse, propre à ce fournisseur, est apprise.'
             else:
                 with in_background():
                     measure = protocol(m, sample, **options)

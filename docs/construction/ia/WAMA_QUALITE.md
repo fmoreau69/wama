@@ -5596,6 +5596,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      (`_measured_alongside`) ; de deux porteurs aussi complets, la note la plus récente est lue, plus la première
      par nom. ⏳ Laissé : à égalité, un porteur facturé passe avant son jumeau gratuit, pour un compte qui admet
      les facturés en automatique (aucun porteur facturé à ce jour).
+     🔄 **La note se partage, la VITESSE non** (2026-12-29) : refusé par le banc parce que déjà noté ailleurs, `albert:gemma-4-31b-it` n'avait
+     jamais été chronométré, et un seul modèle sans vitesse retire la vitesse du tirage pour tout le lot (constat 3 du 2026-12-19) — les
+     traductions du compte d'administration partaient donc chez un modèle de même niveau mais trois à quatre fois plus lent. Le banc de traduction
+     chronomètre désormais un tel modèle sur 40 phrases, sans lui écrire de note (`bench._clock`, garde dans `tests_bench_boxes`).
+     ⏳ L'inscription de nuit (`model_evaluation.enroll`) l'écarte encore sans le chronométrer : un nouveau modèle servi par deux
+     hébergeurs demande `manage.py bench --task translation --models <clé> --record`.
      Gardes : `SharedNoteTest`, `MeasuredElsewhereTest`, `LotEntryTest.test_one_model_served_twice…`.
      ✅ Le graphique du rapport de traduction compare autrement depuis le 2026-12-28 : un graphique par ÉTENDUE
      mesurée (`shell_page.coverage_groups`), chacun avec tous les modèles qui la couvrent — 28 paires pour 7
