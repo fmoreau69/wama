@@ -375,6 +375,20 @@ stop_wama_service() {
     pkill -9 -f "$pattern" 2>/dev/null || true
 }
 
+# Le service $1 est-il sans travail ? Deux lectures de suite de son `/health`, un envoi pouvant croiser la
+# première (la règle de `service_supervision.service_at_rest`). Sans réponse franche, il est au travail.
+wama_service_idle() {
+    local port pass
+    port=$(wama_service_spec "$1" | awk '{print $2}')
+    [ -n "$port" ] || return 1
+    for pass in 1 2; do
+        [ "$pass" = 1 ] || sleep 2
+        curl -s --max-time 2 --noproxy '*' "http://127.0.0.1:$port/health" 2>/dev/null \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(d.get('status') in ('busy', 'loading') or bool(d.get('busy')))" \
+            2>/dev/null || return 1
+    done
+}
+
 # UN passage de la surveillance sur UN processus ($1 = nom, $2 = celery|service). Ici et pas dans
 # `worker_watchdog.sh` pour s'exécuter sous test. L'appelant fournit `log`, `report`, `RESTARTS`,
 # `GAVE_UP`, `MAX_RESTARTS`, `WINDOW_S` et `READY_WAIT_S`.
@@ -382,10 +396,14 @@ stop_wama_service() {
 # l'a trouvé éteint ; `service_stopped` = arrêt VOULU, sa relance est hors budget et sans rapport ;
 # `service_held` = arrêté par un administrateur, il le reste ; `service_launch` = un administrateur
 # veut le (re)lancer. Ces deux ordres viennent du model manager, qui ne touche à aucun processus.
+# `service_renew` (2026-12-29) = le code du jour l'attend : le service d'un environnement exécute la
+# glu comme un worker, « Tous les workers » le renouvelle donc aussi — son travail FINI, jamais coupé
+# (`service_launch`, lui, coupe). Éteint, il ne sert plus rien d'ancien : la prochaine tâche le démarre.
 supervise_one() {
     local w=$1 kind=$2 alive=celery_worker_alive start=start_celery_worker policy=always
     local wanted="$LOG_DIR/service_wanted.$1" stopped="$LOG_DIR/service_stopped.$1"
     local held="$LOG_DIR/service_held.$1" launch="$LOG_DIR/service_launch.$1"
+    local renew="$LOG_DIR/service_renew.$1"
     if [ "$kind" = service ]; then
         alive=wama_service_alive
         start=start_wama_service
@@ -396,11 +414,21 @@ supervise_one() {
                 log "$w : arrêté par un administrateur"
                 stop_wama_service "$w"
             fi
-            rm -f "$wanted" "$stopped"
+            rm -f "$wanted" "$stopped" "$renew"
             return 0
         fi
+        if [ -f "$renew" ] && [ ! -f "$launch" ]; then
+            if ! "$alive" "$w"; then
+                rm -f "$renew"
+            elif wama_service_idle "$w"; then
+                rm -f "$renew"
+                log "$w : au repos, arrêté pour servir le code du jour"
+                stop_wama_service "$w"
+                touch "$stopped"
+            fi
+        fi
         if [ -f "$launch" ]; then
-            rm -f "$launch"
+            rm -f "$launch" "$renew"
             log "$w : (re)lancé par un administrateur"
             if "$alive" "$w"; then stop_wama_service "$w"; fi
             GAVE_UP[$w]=''

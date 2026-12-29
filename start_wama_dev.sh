@@ -47,7 +47,7 @@ source $VENV_DIR/bin/activate
 # pool solo (compatibilité WSL) — déclaré ici, hérité par la surveillance qui le relance. Les
 # services lancés ici gardent leur sortie au terminal (non exporté : la surveillance écrit au journal).
 WAMA_SERVICE_ON_TERMINAL=1
-rm -f "$LOG_DIR"/service_wanted.* "$LOG_DIR"/service_stopped.* "$LOG_DIR"/service_held.* "$LOG_DIR"/service_launch.*
+rm -f "$LOG_DIR"/service_wanted.* "$LOG_DIR"/service_stopped.* "$LOG_DIR"/service_held.* "$LOG_DIR"/service_launch.* "$LOG_DIR"/service_renew.*
 rm -f "$LOG_DIR"/wama_restart "$LOG_DIR"/worker_seen.*
 export WAMA_DEFAULT_WORKER_POOL=solo
 # Page d'erreur détaillée en développement seulement : la production tourne `DEBUG` éteint

@@ -460,12 +460,8 @@ def _wrap_load(func):
         if spilled:
             # Gardé ainsi, il servait à moitié sur le processeur toutes les cards suivantes, et son
             # empreinte s'apprenait trop petite (2026-12-28, VibeVoice : 11 Go sur 20, une heure par card).
-            from wama.common.services.resource_governor import release_cached_vram
             from wama.common.utils.task_skeleton import ServiceNotReady
-            self.unload()
-            # Un modèle réparti forme des cycles (les crochets d'accelerate) : le cache que `unload` vient
-            # de vider ne contenait pas encore ses poids.
-            release_cached_vram()
+            self.unload()                     # rend aussi la place (`_wrap_unload`)
             # « out of memory » : la forme que relisent un banc (`oom_room_gb`) et la classe d'un échec.
             said = (f"la carte n'avait plus la place du modèle entier ({spilled:.0f} Go, out of memory) : chargé à "
                     "moitié, il a été rendu")
@@ -543,6 +539,10 @@ def _wrap_unload(func):
             model_loads.note(time.monotonic() - started, paused=True)
         if held_keys:
             _learn_switch_time(self, 'unload', time.monotonic() - started, keys=held_keys)
+        # La place d'abord, la ligne ensuite : un moteur vide le cache avant que ses cycles soient ramassés
+        # (19 sur 45 le 2026-12-29), et le process gardait ses poids déchargés, que plus rien ne nommait.
+        from wama.common.services.resource_governor import release_cached_vram
+        release_cached_vram()
         try:
             # `release_reservation` et NON `release_vram` : ici on rend la LIGNE DE REGISTRE du
             # gouverneur, on ne décharge rien du GPU (le déchargement vient de se produire

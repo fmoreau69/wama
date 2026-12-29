@@ -902,6 +902,17 @@ class ProcessOrdersTest(_WithLogs):
         with mock.patch.object(supervision, '_worker_busy', return_value=False):
             self.assertFalse(supervision.needs_password('workers', 'restart'))
 
+    def test_restarting_the_workers_also_renews_the_service_of_each_environment(self):
+        """2026-12-28 : the service of an environment runs the glue as a worker does, and kept the code
+        of the day before after « Tous les workers ». It is asked to renew, never cut (`launch`)."""
+        path = self.root / 'scripts' / 'wama_services.sh'
+        path.write_text(path.read_text(encoding='utf-8').replace(
+            '"main:venv_linux"', '"main:venv_linux recent:venvs/recent"'), encoding='utf-8')
+        self._watchdog_alive()
+        self.assertTrue(supervision.control_process('workers', 'restart')[0])
+        self.assertEqual({'service_launch.gpu', 'service_launch.default', 'service_launch.beat',
+                          'service_renew.environment_recent'}, self._files())
+
     def test_the_gateway_and_the_mcp_servers_are_processes_one_can_restart(self):
         """Ils gardaient le code de leur démarrage : aucun geste de WAMA ne les relançait."""
         self._watchdog_alive()
@@ -1098,6 +1109,34 @@ class ProcessOrdersShellTest(SimpleTestCase):
         self.assertEqual('', out.stdout, out.stderr)
         self.assertTrue((self.logs / 'service_stopped.gpu').exists())
         self.assertFalse((self.logs / 'worker_seen.gpu').exists())
+
+    def _renew(self, *answers, up=1, extra=''):
+        """One pass over a service asked to renew, whose `/health` gives `answers` in turn."""
+        (self.logs / 'service_renew.environment_recent').touch()
+        for rank, answer in enumerate(answers, 1):
+            (self.logs / f'answer{rank}').write_text(answer, encoding='utf-8')
+        out = self._run(f'''
+            WAMA_ENVIRONMENTS="main:venv_a recent:venv_b"; UP={up}
+            wama_service_alive() {{ [ "$UP" = 1 ]; }}
+            curl() {{ echo x >> "$LOG_DIR/asked"; cat "$LOG_DIR/answer$(wc -l < "$LOG_DIR/asked")"; }}
+            stop_wama_service() {{ echo "STOP $1"; UP=0; }}
+            start_wama_service() {{ echo "START $1"; UP=1; }}
+            {extra}
+            supervise_one environment_recent service
+        ''')
+        return out.stdout, (self.logs / 'service_renew.environment_recent').exists()
+
+    def test_a_service_asked_to_renew_finishes_its_work_first(self):
+        idle, busy = '{"status": "ok", "busy": false}', '{"status": "ok", "busy": true}'
+        for answers in ((busy, idle), (idle, busy), ('', idle), ('{"status": "loading"}', idle)):
+            with self.subTest(answers=answers):
+                (self.logs / 'asked').unlink(missing_ok=True)
+                self.assertEqual(('', True), self._renew(*answers))
+        (self.logs / 'asked').unlink(missing_ok=True)
+        # At rest : stopped, and left so — the next task that needs it starts it, without a report.
+        self.assertEqual(('STOP environment_recent\n', False), self._renew(idle, idle))
+        self.assertEqual(('START environment_recent\n', False),
+                         self._renew(up=0, extra='touch "$LOG_DIR/service_wanted.environment_recent"'))
 
     def test_a_running_worker_leaves_its_sign_of_life(self):
         out = self._run('celery_worker_alive() { true; }; supervise_one gpu celery')

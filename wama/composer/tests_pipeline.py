@@ -878,7 +878,7 @@ class TheEngineSaysItPlansTest(SimpleTestCase):
         self.assertFalse(backend.is_loaded)
         self.assertIsNone(backend._pipeline)
         cap.assert_called_once_with(ALLOCATOR_CAP_FRACTION)
-        emptied.assert_called_once()
+        emptied.assert_called()        # by the engine, then by the contract (`_wrap_unload`, 2026-12-29)
 
     def test_an_engine_that_does_not_plan_says_so(self):
         from wama.common.backends.music_generation_base import MusicGenerationBackend

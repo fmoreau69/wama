@@ -49,7 +49,8 @@ class LoopbackListenersTest(SimpleTestCase):
                         'la règle 0.0.0.0 d’avant le 2026-11-07 survivrait à côté de la neuve')
 
     def test_the_services_without_authentication_listen_on_loopback(self):
-        hosts = {(name, m.group(1)) for name in SCRIPTS for l in code_lines(name)
+        # Un motif `pgrep` écrit l'adresse échappée (`127\\.0\\.0\\.1`) : la même adresse.
+        hosts = {(name, m.group(1).replace('\\', '')) for name in SCRIPTS for l in code_lines(name)
                  for m in re.finditer(r'--host\s+(\S+)', l)}
         self.assertTrue(hosts)
         self.assertEqual([], sorted(h for h in hosts if h[1] != LOOPBACK))

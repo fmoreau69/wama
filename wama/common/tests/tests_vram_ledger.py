@@ -474,6 +474,17 @@ class EnveloppeTest(_AvecRegistre):
             self.assertEqual((True, True), load(size, encoder=0, decoder='cpu'))
             self.b.unload()
 
+    def test_every_engine_gives_its_room_back_before_the_ledger_says_so(self):
+        """2026-12-29 : 19 engines of 45 emptied the cache before their cycles were collected. The worker
+        kept the weights it had unloaded, under no name : the card looked taken by nobody."""
+        self._charger(0, 8.0)
+        seen = []
+        with mock.patch.object(gov, 'release_cached_vram',
+                               side_effect=lambda: seen.append((self.b.is_loaded, bool(self._ligne())))):
+            self.b.unload()
+        self.assertEqual([(False, True)], seen)
+        self.assertEqual({}, self._ligne())
+
     def test_la_valeur_declaree_est_publiee_comme_ANNONCE(self):
         self.b.device = 'cuda'
         self._charger(0, 0.0)

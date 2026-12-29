@@ -469,7 +469,9 @@ _PROCESS_TEXTS = {
                           "pages reviennent, les traitements reprennent ensuite), les traitements en "
                           "cours sont interrompus."),
     WORKERS: ('Tous les workers', "Chaque worker finit sa tâche en cours, puis redémarre avec le code "
-                                  "du jour ; les tâches en file attendent."),
+                                  "du jour ; les tâches en file attendent. Le service d'un "
+                                  "environnement à part finit de même, puis la prochaine tâche le "
+                                  "redémarre."),
 }
 
 #: Un COMPAGNON (`WAMA_COMPANIONS` du script) qui n'est pas une source déclarée : libellé, et ce
@@ -627,6 +629,10 @@ def control_process(key: str, action: str) -> tuple:
         if key == WORKERS:
             for worker in declared_workers():
                 _flag('launch', worker).touch()
+            # Le service d'un environnement à part exécute la glu comme un worker : il garderait le code
+            # d'avant (2026-12-28). La surveillance attend qu'il soit au repos (`service_renew`).
+            for service in environment_services():
+                _flag('renew', service).touch()
             return True, ("Relance de tous les workers demandée — chacun finit sa tâche en cours "
                           "avant de redémarrer.")
         _flag('launch', key).touch()

@@ -71,7 +71,7 @@ LOG_DIR=$PROJECT_DIR/logs
 # surveillance des workers (scripts/wama_services.sh — OLLAMA_HOST, TZ, sauvegarde distante).
 wama_runtime_env
 # Les demandes et les ordres sur un service datent du run précédent, dont les services viennent d'être arrêtés.
-rm -f "$LOG_DIR"/service_wanted.* "$LOG_DIR"/service_stopped.* "$LOG_DIR"/service_held.* "$LOG_DIR"/service_launch.*
+rm -f "$LOG_DIR"/service_wanted.* "$LOG_DIR"/service_stopped.* "$LOG_DIR"/service_held.* "$LOG_DIR"/service_launch.* "$LOG_DIR"/service_renew.*
 # De même la relance de WAMA demandée (c'est elle qui tourne) et les signes de vie des workers.
 rm -f "$LOG_DIR"/wama_restart "$LOG_DIR"/worker_seen.*
 
