@@ -500,6 +500,199 @@ class BinderTest(TestCase):
                           ('Un compte supprimé', "n'en est plus le propriétaire : son compte n'existe plus")],
                          [(line['by'], line['said']) for line in projects.history(project)['entries'][:2]])
 
+    def _post(self, user, route, args=(), **payload):
+        self.client.force_login(user)
+        return self.client.post(reverse(route, args=args), json.dumps(payload), content_type='application/json')
+
+    def _answer(self, user, offer, accept):
+        self.client.force_login(user)
+        return self.client.post(reverse('common:access_request_answer', args=[offer.pk]), {'accept': accept}).json()['done']
+
+    def _project(self, name, *members):
+        """A project of `me` born by its gesture, with these members."""
+        from wama.common.models import Project
+        from wama.common.services import projects
+        binders.create(self.me, name, kind='project')
+        project = Project.objects.get(name=name)
+        for person in members:
+            projects.set_member(self.me, project.code, person.username, agreed=True)
+        return project
+
+    def test_the_ownership_of_a_project_passes_to_a_member_who_accepts(self):
+        """2026-12-29, decided by Fabien : offered to a MEMBER, by the page or the assistant ; nothing moves before the
+        answer, given where every offer is answered ; the former owner stays a lead, whom the new one may change."""
+        from wama import tool_api
+        from wama.common.models import Manifest, Notification, ObjectGrant
+        from wama.common.services import projects
+        third = User.objects.create_user('wama_binder_third', password='x')
+        project = self._project('Cession', self.other)
+        code, me, other = project.code, self.me.username, self.other.username
+        box = binders.binders_of(self.me).get(name='Cession')
+        ask = lambda user, **more: self._post(user, 'common:api_project_transfer', project=code, **more)       # noqa: E731
+        offer = lambda: ObjectGrant.objects.filter(object_type='common.Project', object_id=project.pk).latest('pk')    # noqa: E731
+        kinds = lambda user: set(Notification.objects.filter(recipient=user).values_list('kind', flat=True))         # noqa: E731
+        self.assertEqual((403, 404, 404, 400), (ask(self.other, person=other).status_code, ask(third, person=other).status_code,
+                                                ask(self.me, person=third.username).status_code, ask(self.me, person=me).status_code))
+        said = ask(self.me, person=other)
+        self.assertEqual(409, said.status_code)
+        self.assertIn('en resterez responsable', said.json()['confirm'])
+        self.assertFalse(ObjectGrant.objects.filter(object_type='common.Project').exists(), 'read before it is done')
+        self.assertEqual(other, ask(self.me, person=other, agreed=True).json()['offered'])
+        again = ask(self.me, person=other, agreed=True)
+        self.assertEqual((409, None), (again.status_code, again.json().get('confirm')), 'one offer at a time')
+        project.refresh_from_db()
+        self.assertEqual(self.me, project.owner, 'nothing moves before the answer')
+        self.client.force_login(self.me)
+        page = self.client.get(reverse('common:binder', args=[box.pk]))
+        self.assertContains(page, 'data-project-offer-cancel')
+        self.assertNotContains(page, 'data-project-cede')
+        # Taken back, refused, then accepted : each one written, each one told.
+        self.assertEqual((403, 200, 404), (ask(self.other, cancel=True).status_code, ask(self.me, cancel=True).status_code,
+                                           ask(self.me, cancel=True).status_code))
+        self.assertFalse(self._answer(self.other, offer(), '1'), 'an offer taken back is not accepted')
+        self.assertTrue(tool_api.transfer_project(self.me, code, other)['awaiting_confirmation'])
+        self.assertEqual(other, tool_api.transfer_project(self.me, code, other, confirm=True)['offered'])
+        self.assertFalse(self._answer(third, offer(), '1'))
+        self.assertTrue(self._answer(self.other, offer(), '0'))
+        self.assertIn('ownership_returned', kinds(self.me))
+        projects.transfer(self.me, code, other, agreed=True)
+        self.client.force_login(self.other)
+        self.assertContains(self.client.get(reverse('common:access_request', args=[offer().pk])), 'Ce que cela change')
+        self.assertEqual([f'{me} vous propose la propriété de « Cession »'],
+                         [row['label'] for row in tool_api.list_pending_decisions(self.other)['waiting'] if str(row['id']) == str(offer().pk)])
+        self.assertTrue(self._answer(self.other, offer(), '1'))
+        project.refresh_from_db()
+        self.assertEqual((self.other, self.other, {me: 'lead', other: 'lead'}),
+                         (project.owner, project.lead, dict(project.memberships.values_list('user__username', 'role'))))
+        self.assertEqual(self.other, Manifest.objects.get(manifest_kind='project', key=code).owner)
+        self.assertEqual((False, True), (projects.can_transfer(self.me, project), projects.can_manage(self.me, project)))
+        self.assertTrue(projects.set_member(self.other, code, me, 'viewer')['changed'], 'the new owner decides')
+        lines = [(line['by'], line['said']) for line in projects.history(project)['entries']]
+        for wanted in ((me, f'a proposé la propriété du projet à {other}'), (me, f'a retiré sa proposition de propriété à {other}'),
+                       (other, 'a refusé la propriété du projet'), (other, f'a accepté la propriété du projet, que tenait {me}')):
+            self.assertIn(wanted, lines)
+        self.assertIn('ownership_offered', kinds(self.other))
+        self.assertIn('ownership_taken', kinds(self.me))
+        # Protected since the offer, by a program, or its author gone : not taken, and still refused.
+        from wama.common.services import protection
+        from wama.common.services.protection_context import without_a_person
+        boss = User.objects.create_superuser('wama_binder_boss', password='x')
+        projects.transfer(boss, code, me, agreed=True)
+        protection.set_level(self.other, project, protection.LOCKED)
+        self.assertFalse(self._answer(self.me, offer(), '1'), 'an administrator does not give a protected project away')
+        projects.cancel_transfer(self.other, code)
+        projects.transfer(self.other, code, me, agreed=True)
+        with without_a_person():
+            self.assertFalse(tool_api.decide_pending(self.me, 'share_offer', str(offer().pk), True, confirm=True)['done'])
+        ObjectGrant.objects.filter(pk=offer().pk).update(granted_by=None)
+        self.client.force_login(self.me)
+        self.assertContains(self.client.get(reverse('common:access_request', args=[offer().pk])), 'Un compte supprimé')
+        self.assertEqual((False, True), (self._answer(self.me, offer(), '1'), self._answer(self.me, offer(), '0')))
+
+    def test_an_offer_of_ownership_ends_when_it_no_longer_holds(self):
+        """Its person out of the project, its owner changed elsewhere, no answer in time, the project gone : the offer
+        closes, silence never accepts — and the other deadlines of the night still pass."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama.accounts import limits
+        from wama.common.models import Notification, ObjectGrant, Project
+        from wama.common.services import projects
+        from wama.common.services.card_transfer import answer_deadlines
+        other = self.other.username
+        state = lambda pk: ObjectGrant.objects.filter(object_type='common.Project', object_id=pk).latest('pk').state   # noqa: E731
+
+        def offered(name):
+            project = self._project(name, self.other)
+            projects.transfer(self.me, project.code, other, agreed=True)
+            return project
+        left = offered('Quitté')
+        with self.captureOnCommitCallbacks(execute=False):
+            projects.remove_member(self.other, left.code, other, agreed=True)
+        self.assertFalse(self._answer(self.other, ObjectGrant.objects.latest('pk'), '1'), 'out, even before the offer closes')
+        with self.captureOnCommitCallbacks(execute=True):
+            projects.set_member(self.me, left.code, other, agreed=True)
+            projects.remove_member(self.me, left.code, other, agreed=True)
+        self.assertEqual('revoked', state(left.pk))
+        moved = offered('Repris')
+        before = projects.facts(moved)
+        Project.objects.filter(pk=moved.pk).update(owner=None)                     # the administration's form
+        projects.note_changes(moved, before, self.me, 'admin')
+        self.assertEqual('revoked', state(moved.pk))
+        late = offered('Sans réponse')
+        told = lambda kind: Notification.objects.filter(recipient=self.other, kind=kind, title__contains='Sans réponse').count()   # noqa: E731
+        after = lambda rule: timezone.now() + timedelta(days=limits.general_rule(rule), minutes=1)            # noqa: E731
+        self.assertEqual([1, 0], [answer_deadlines(after(limits.SHARE_REMINDER_DAYS))['reminded'] for _ in range(2)])
+        self.assertEqual((1, 'offered'), (told('ownership_reminder'), state(late.pk)))
+        done = answer_deadlines(after(limits.SHARE_ANSWER_DAYS))
+        self.assertEqual((1, 0), (done['expired'], done['given_back']))
+        late.refresh_from_db()
+        self.assertEqual(('revoked', self.me, 1), (state(late.pk), late.owner, told('ownership_expired')))
+        self.assertIn(other, projects.history(late)['entries'][0]['said'])
+        projects.transfer(self.me, late.code, other, agreed=True)
+        pk = late.pk
+        late.delete()
+        self.assertEqual('revoked', state(pk))
+
+    def test_an_administrator_unblocks_a_project_without_reading_what_it_shares(self):
+        """2026-12-29, decided by Fabien : members, roles, ownership of any project — each gesture written as the
+        administration's and told to the owner ; what is shared with the project stays closed."""
+        from wama import tool_api
+        from wama.common.models import Manifest, Notification, ObjectGrant, user_projects
+        from wama.common.services import projects, protection
+        boss = User.objects.create_superuser('wama_binder_boss', password='x')
+        nobody = User.objects.create_user('wama_binder_nobody', password='x')
+        project = self._project('Bloqué', self.other)
+        code, me, other = project.code, self.me.username, self.other.username
+        pages = [reverse('common:projects'), reverse('common:project', args=[project.pk])]
+        for user, status in ((self.me, 302), (boss, 200)):
+            self.client.force_login(user)
+            self.assertEqual([status] * 2, [self.client.get(url).status_code for url in pages])
+        page = self.client.get(pages[1])
+        for shown in ('data-project-as-admin', 'data-member-add', 'data-project-transfer', 'data-project-history'):
+            self.assertContains(page, shown)
+        Manifest.objects.create(manifest_kind='dataset', key='wama-binder-hidden', name='Jeu réservé', owner=self.me,
+                                visibility='project', scope_project=code, body={})
+        self.assertIn('Jeu réservé', str(projects.sheet(self.me, project)))
+        self.assertNotIn('Jeu réservé', str(tool_api.read_project(boss, code)), 'the catalogue shows it, not the sheet')
+        self.assertNotContains(page, 'data-project-form')
+        self.assertEqual(403, self._post(boss, 'common:api_project_members', action='set', project=code, person=boss.username,
+                                         role='lead', agreed=True).status_code, 'nobody unblocks a project into their own hands')
+        listed = lambda user: {row['key']: row for row in tool_api.read_project(user)['projects']}            # noqa: E731
+        self.assertEqual((True, True, {}), (code in listed(boss), code in listed(self.me), listed(nobody)))
+        self.assertIn('error', tool_api.read_project(nobody, code))
+        self.assertEqual('Bloqué', tool_api.read_project(boss, code)['title'])
+        told = lambda: [n.body for n in Notification.objects.filter(recipient=self.me, title__contains='administrateur').order_by('pk')]    # noqa: E731
+        self.assertEqual(200, self._post(boss, 'common:api_project_members', action='set', project=code, person=other,
+                                         role='viewer').status_code)
+        with self.captureOnCommitCallbacks(execute=True):
+            tool_api.manage_project_member(boss, code, other, remove=True, confirm=True)
+        projects.set_member(boss, code, other, agreed=True)
+        self.assertEqual(3, len(told()), 'one message a gesture')
+        self.assertIn(f'a changé le rôle de {other}', told()[0])
+        self.assertEqual({'Administration'}, {line['place'] for line in projects.history(project)['entries'] if line['by'] == boss.username})
+        self.assertNotIn(project.pk, user_projects(boss), 'unblocking opens nothing')
+        self.assertEqual(403, self._post(boss, 'common:api_project_update', project=code, name='Pris').status_code)
+        # Protected and answered for : its owner alone. Nobody left to answer : the administrator offers it.
+        protection.set_level(self.me, project, protection.LOCKED)
+        self.assertEqual(403, self._post(boss, 'common:api_project_transfer', project=code, person=other, agreed=True).status_code)
+        self.assertEqual(403, self._post(boss, 'common:api_project_members', action='set', project=code, person=nobody.username,
+                                         agreed=True).status_code)
+        page = self.client.get(pages[1])
+        for refused in ('data-member-add', 'data-project-cede'):
+            self.assertNotContains(page, refused, msg_prefix='what would be refused is not offered')
+        self.assertFalse(listed(boss)[code]['blocked'])
+        User.objects.filter(pk=self.me.pk).update(is_active=False)
+        self.assertTrue(listed(boss)[code]['blocked'])
+        self.assertTrue(projects.set_member(boss, code, nobody.username, agreed=True)['added'], 'protected, answered for by nobody')
+        self.assertIn(f'{me} en restera responsable',
+                      self._post(boss, 'common:api_project_transfer', project=code, person=other).json()['confirm'])
+        projects.transfer(boss, code, other, agreed=True)
+        self.assertTrue(self._answer(self.other, ObjectGrant.objects.latest('pk'), '1'))
+        project.refresh_from_db()
+        self.assertEqual((self.other, self.other, False), (project.owner, project.lead, listed(boss)[code]['blocked']))
+
     def test_every_queue_page_carries_the_address_of_its_binders(self):
         """The submenu, the chips and the filter hang on this one attribute, given by the common tag."""
         from wama.common.templatetags.wama_actions import _binders_url

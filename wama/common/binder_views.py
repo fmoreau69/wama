@@ -14,8 +14,9 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from wama.accounts.views import admin_required
 from wama.common.services import binders
-from wama.common.utils.volet import volet
+from wama.common.utils.volet import VOLET_AUCUN, volet
 
 #: Combien d'éléments une requête désigne au plus (une file entière tient largement dedans).
 MOST = 1000
@@ -169,6 +170,45 @@ def project_update(request):
         return JsonResponse({'success': True, **projects.update(request.user, code, **wanted)})
     except projects.ProjectRefused as exc:
         return JsonResponse({'error': str(exc)}, status=exc.status)
+
+
+@login_required
+@require_POST
+def project_transfer(request):
+    """La propriété d'un projet, depuis sa fiche (2026-12-29). Corps JSON `{project, person, agreed?}` : la PROPOSER à un
+    membre ; `{project, cancel: true}` : retirer la proposition. Jumelle de l'outil `transfer_project`
+    (`services/projects.transfer`) ; 409 et `confirm` : la règle d'`act`. Le membre répond par la page de la demande."""
+    from wama.common.services import projects
+    try:
+        data = json.loads(request.body or '{}')
+        code, cancel = str(data['project']), data.get('cancel') is True
+        person = '' if cancel else str(data['person'])
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return JsonResponse({'error': "Demande illisible."}, status=400)
+    try:
+        done = (projects.cancel_transfer(request.user, code) if cancel
+                else projects.transfer(request.user, code, person, agreed=data.get('agreed') is True))
+    except projects.ProjectRefused as exc:
+        return JsonResponse({'error': str(exc), **({'confirm': str(exc)} if exc.confirm else {})}, status=exc.status)
+    return JsonResponse({'success': True, **done})
+
+
+@admin_required
+@require_GET
+def projects_page(request, pk=None):
+    """« Projets » (menu Admin, 2026-12-29, décision de Fabien) : tous les projets, ou la fiche de l'un d'eux (`pk`) —
+    pour débloquer un membre, un rôle ou la propriété. Jumelle de l'outil `read_project`."""
+    from django.shortcuts import get_object_or_404
+
+    from wama.common.models import Project
+    from wama.common.services import projects
+    from wama.common.services.binder_kinds import shown
+    page = {'volet': VOLET_AUCUN}
+    if pk is not None:
+        project = get_object_or_404(Project.objects.select_related('owner', 'lead', 'owner_org'), pk=pk)
+        return render(request, 'common/projects.html', {**page, 'sheet': shown(projects.sheet(request.user, project))})
+    return render(request, 'common/projects.html', {
+        **page, 'rows': projects.listed(request.user), 'facets': [{'cle': 'state', 'label': 'État', 'tous': 'Tous'}]})
 
 
 @login_required

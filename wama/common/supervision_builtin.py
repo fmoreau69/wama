@@ -22,7 +22,8 @@ def _request_rows(user, offered: bool) -> list:
         if bool(found.get('verb')) != offered:
             continue
         grant = ObjectGrant(pk=found['id'])
-        said = (f"{found['who']} {found['verb']} « {found['label']} »" if offered else
+        what = 'la propriété de ' if found['level'] == ObjectGrant(level=ObjectGrant.LEVEL_OWN).get_level_display() else ''
+        said = (f"{found['who']} {found['verb']} {what}« {found['label']} »" if offered else
                 f"{found['who']} demande « {found['level']} » sur « {found['label']} »")
         rows.append({'id': found['id'], 'label': said, 'detail': found.get('app') or '',
                      'since': found.get('created_at'), 'by': found.get('who') or '',

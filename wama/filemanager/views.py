@@ -93,12 +93,14 @@ def _app_folders_config(user_id, user=None):
     """
     from wama.common.app_registry import WORLD_SECTIONS, app_media_folders, get_app_groups
 
-    def _app_node(app, label, icon, color):
+    def _app_node(app, label, icon, color, url_name='', gate=''):
         folders = app_media_folders(app)
         if not folders:
             return None
         return {
             'id': app, 'text': label, 'icon': icon, 'color': color, 'app_node': True,
+            # Sa PAGE (2026-12-29, accord de Fabien) : `build_file_tree` en fait un lien, pour qui peut l'ouvrir.
+            'opens': {'url_name': url_name, 'gate': gate},
             'children': [
                 {'id': f"{app}_{sub.replace('/', '_')}", 'text': text,
                  'path': app_media_dir(app, user_id, sub),
@@ -120,12 +122,12 @@ def _app_folders_config(user_id, user=None):
             if entry.get('sandbox'):
                 if user is not None and sandbox_decision(user, name, *facts):
                     label = f"{entry['label'].replace(SANDBOX_BADGE, '').strip()} ({name})"
-                    sandbox.append(_app_node(name, label, entry['icon'], entry.get('color')))
+                    sandbox.append(_app_node(name, label, entry['icon'], entry.get('color'), entry['url_name'], name))
                 continue
-            nodes.append(_app_node(name, entry['label'], entry['icon'], entry.get('color')))
+            nodes.append(_app_node(name, entry['label'], entry['icon'], entry.get('color'), entry['url_name'], name))
         for surface in group['links']:
             nodes.append(_app_node(surface['app'], surface['label'], f"fas {surface['icon']}",
-                                   surface.get('color')))
+                                   surface.get('color'), surface['url_name'], surface.get('gate') or ''))
 
     config = []
     for world, nodes in by_world.items():        # déjà dans l'ordre des mondes
@@ -146,6 +148,29 @@ def _app_folders_config(user_id, user=None):
         config.append({'id': 'world_sandbox', 'text': 'Bac à sable', 'icon': 'fa fa-flask text-warning',
                        'is_category': True, 'world_node': True, 'children': sandbox,
                        **({'adds': {'label': ADDITIONS['sandbox_app'].label, 'key': 'sandbox_app'}} if may_create else {})})
+    return config
+
+
+def _with_pages(config, user):
+    """La page que chaque ligne d'app OUVRE : `opens` = `{label, url, domains}`, les liens du menu Applications
+    (`navigation.domain_links`), retiré pour une app que `user` ne peut pas ouvrir."""
+    from django.urls import NoReverseMatch, reverse
+
+    from wama.accounts.permissions import accessible_apps
+    from wama.common.services.navigation import domain_links
+    rows = [node for entry in config for node in ([entry] if entry.get('app_node') else entry.get('children', []))
+            if node.get('app_node')]
+    may = set(accessible_apps(user, {node['opens']['gate'] for node in rows} - {''}))
+    for node in rows:
+        page = node.pop('opens')
+        if page['gate'] and page['gate'] not in may:
+            continue
+        try:
+            url = reverse(page['url_name'])
+        except NoReverseMatch:
+            continue
+        node['opens'] = {'label': f"Ouvrir {node['text']}", 'url': url,
+                         'domains': [{key: link[key] for key in ('label', 'icon', 'url')} for link in domain_links(node['id'], url)]}
     return config
 
 
@@ -177,7 +202,7 @@ def build_file_tree(user):
         })
 
     # ── Section 3 : Applications ─────────────────────────────────────────
-    app_folders_config = _app_folders_config(user_id, user)
+    app_folders_config = _with_pages(_app_folders_config(user_id, user), user)
 
     app_children = []
     for config in app_folders_config:
@@ -281,8 +306,8 @@ def build_folder_node(config, media_root, user_id):
     }
     # Nœud d'APP ou de MONDE : le client les reconnaît à ces drapeaux (`node.original`) au lieu de
     # tenir sa propre table d'identifiants — c'est par là qu'il ouvre le dossier de l'app courante.
-    # `adds` : ce que son « + » crée, et le geste qu'il porte (`{'label', 'gesture'}`).
-    for flag in ('app_node', 'world_node', 'adds'):
+    # `adds` : ce que son « + » crée, et le geste qu'il porte (`{'label', 'gesture'}`). `opens` : sa page.
+    for flag in ('app_node', 'world_node', 'adds', 'opens'):
         if config.get(flag):
             node[flag] = config[flag]
     # Couleur d'IDENTITÉ de l'app (CARD_DESIGN §9), la même que dans le menu : portée par une

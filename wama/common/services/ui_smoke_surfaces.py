@@ -3921,13 +3921,13 @@ _EXPLORER_TITLES_JS = """() => {
         const icon = name.querySelector('.jstree-themeicon'), css = getComputedStyle(icon), font = getComputedStyle(name), text = word(name);
         const from = e => { const r = e.getBoundingClientRect(); return [r.left - at.left, r.top - at.top, r.width, r.height].map(Math.round); };
         const kid = box.querySelector('li li .jstree-anchor, .wama-binder-name'), mark = kid && kid.firstElementChild.getBoundingClientRect();
-        const said = kid && word(kid), link = box.querySelector('.wama-title-actions > a'), page = link && link.getAttribute('href').split('?')[0];
+        const said = kid && word(kid), link = box.querySelector('.wama-title-actions:not(.jstree-node > *) > a'), page = link && link.getAttribute('href').split('?')[0];
         out[box.dataset.wamaBrick] = {title: [getComputedStyle(ocl).backgroundPosition, ...from(ocl), ...from(icon), css.fontSize, Math.round(text.left - at.left), font.fontSize].join(' '), tone: font.color,
             row: kid && kid.offsetHeight ? [Math.round(mark.left + mark.width / 2 - at.left), Math.round(said.left - at.left),
                 Math.round(said.top - text.top), getComputedStyle(kid).fontSize].join(' ') : null,
             color: css.color, menu: [...document.querySelectorAll('.dropdown-menu a')].filter(a => page && a.getAttribute('href') === page)
                 .map(a => getComputedStyle(a.querySelector('i')).color),
-            actions: [...box.querySelectorAll('.wama-title-actions > *')].map(e => { const r = e.getBoundingClientRect();
+            actions: [...box.querySelectorAll('.wama-title-actions:not(.jstree-node > *) > *')].map(e => { const r = e.getBoundingClientRect();
                 return [e.title, e.getAttribute('href'), Math.round(r.right - box.getBoundingClientRect().right),
                         r.left >= text.right && r.width >= 20 && Math.abs(r.top + r.height / 2 - text.top - text.height / 2) <= 2]; })};
     }

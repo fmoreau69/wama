@@ -195,16 +195,19 @@
 
     // ── Les membres d'un projet, dans la fiche de son classeur ──
 
-    /** `set` (ajouter, changer de rôle) ou `remove` ; le serveur dit d'abord ce que cela ouvre ou referme. */
-    function setMember(payload, okLabel) {
-        return post('/common/api/projects/members/', payload).catch(function (error) {
+    /** Un geste sur un projet : le serveur dit d'abord ce qu'il ouvre, referme ou cède ; la page se relit ensuite. */
+    function projectGesture(url, payload, okLabel, danger) {
+        return post(url, payload).catch(function (error) {
             if (!error.confirm) throw error;
-            var leaves = payload.action === 'remove';
-            return WamaApp.ask({ text: error.confirm, okLabel: okLabel, danger: leaves }).then(function (answer) {
-                return answer.ok ? post('/common/api/projects/members/', Object.assign({}, payload, { agreed: true })) : null;
+            return WamaApp.ask({ text: error.confirm, okLabel: okLabel, danger: danger }).then(function (answer) {
+                return answer.ok ? post(url, Object.assign({}, payload, { agreed: true })) : null;
             });
         }).then(function (done) { if (done) location.reload(); return done; },
                 function (error) { say(error.message, 'danger'); return null; });
+    }
+    /** `set` (ajouter, changer de rôle) ou `remove`. */
+    function setMember(payload, okLabel) {
+        return projectGesture('/common/api/projects/members/', payload, okLabel, payload.action === 'remove');
     }
     function bindMembers(box) {
         var project = box.dataset.projectMembers, form = box.querySelector('[data-member-add]');
@@ -230,14 +233,34 @@
         });
     }
 
-    /** « Modifier le projet… » : son nom et sa description, dans la fiche même. */
-    function bindProject(form) {
-        var button = document.querySelector('[data-project-edit]');
+    /** Un bouton de la fiche ouvre son formulaire, dans la fiche même ; le refermer oublie la saisie. */
+    function unfolds(button, form, first) {
         button.addEventListener('click', function () {
             form.hidden = !form.hidden;
             button.setAttribute('aria-expanded', String(!form.hidden));
-            if (form.hidden) form.reset(); else form.elements.name.focus();
+            if (form.hidden) form.reset(); else form.elements[first].focus();
         });
+    }
+
+    /** « Transférer la propriété… » : la proposer à un membre, qui répond de son côté ; ou retirer la proposition. */
+    var TRANSFER = '/common/api/projects/transfer/';
+    function bindTransfer(form) {
+        unfolds(document.querySelector('[data-project-cede]'), form, 'person');
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            projectGesture(TRANSFER, { project: form.dataset.projectTransfer, person: form.elements.person.value }, 'Proposer', false);
+        });
+    }
+    function bindOffer(box) {
+        var button = box.querySelector('[data-project-offer-cancel]');
+        if (button) button.addEventListener('click', function () {
+            projectGesture(TRANSFER, { project: box.dataset.projectOffer, cancel: true });
+        });
+    }
+
+    /** « Modifier le projet… » : son nom et sa description. */
+    function bindProject(form) {
+        unfolds(document.querySelector('[data-project-edit]'), form, 'name');
         form.addEventListener('submit', function (ev) {
             ev.preventDefault();
             // Ce qui a changé ICI, seulement : renvoyer l'autre champ déferait ce que quelqu'un vient d'y écrire.
@@ -632,6 +655,8 @@
         });
         $$('[data-project-members]').forEach(bindMembers);
         $$('[data-project-form]').forEach(bindProject);
+        $$('[data-project-transfer]').forEach(bindTransfer);
+        $$('[data-project-offer]').forEach(bindOffer);
         if (window.WamaAdditions) WamaAdditions.on('binder', function (row) { create(null, [], row.args.kind, row.label); });
         paintTrees(reads);
     }

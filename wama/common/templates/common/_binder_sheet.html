@@ -1,0 +1,33 @@
+{% comment %}La FICHE de ce qu'un classeur désigne (`services/binder_kinds`), relue à chaque affichage : sur la page du
+classeur et, pour un administrateur, sur celle d'un projet (`common:project`). Menée par `wama-binders.js`.{% endcomment %}
+<section class="wama-binder-sheet" data-binder-sheet aria-label="Fiche">
+  {% if sheet.missing %}<p class="mb-0">{{ sheet.missing }}</p>{% else %}
+  <h3 class="h6">{{ sheet.title }}{% if sheet.url %} <a class="fw-normal" href="{{ sheet.url }}">Voir où il est</a>{% endif %}{% if sheet.edit %}
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-project-edit aria-expanded="false" aria-controls="projectEdit"
+            title="Son nom et sa description, pour tous ses membres">Modifier le projet…</button>{% endif %}{% if sheet.people.can_transfer and sheet.people.heirs %}
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-project-cede aria-expanded="false" aria-controls="projectTransfer"
+            title="La proposer à un membre : rien ne change avant son accord">Transférer la propriété…</button>{% endif %}</h3>
+  {% if sheet.people.as_admin %}<p class="small" data-project-as-admin>Vous agissez ici comme administrateur : chacun de vos gestes s'écrit dans l'historique du projet et se dit à son propriétaire.{% if not sheet.people.inside %} Ce qui est partagé avec le projet ne vous est pas ouvert.{% endif %}</p>{% endif %}
+  {% if sheet.edit %}<form id="projectEdit" class="wama-project-edit" data-project-form="{{ sheet.edit.project }}" hidden>
+    <label>Nom du projet <input name="name" class="form-control form-control-sm" required maxlength="120" value="{{ sheet.edit.name }}" autocomplete="off"></label>
+    <label>Description <textarea name="description" class="form-control form-control-sm" rows="3">{{ sheet.description }}</textarea></label>
+    <div><button type="submit" class="btn btn-sm btn-primary">Enregistrer</button></div>
+  </form>{% endif %}
+  {% if sheet.people.can_transfer and sheet.people.heirs %}<form id="projectTransfer" class="wama-project-edit" data-project-transfer="{{ sheet.people.project }}" hidden>
+    <label>Nouveau propriétaire <select name="person" class="form-select form-select-sm" required>
+      <option value="">Choisir un membre…</option>
+      {% for m in sheet.people.heirs %}<option value="{{ m.username }}">{{ m.name }}</option>{% endfor %}
+    </select></label>
+    <div><button type="submit" class="btn btn-sm btn-primary">Lui proposer</button></div>
+  </form>{% endif %}
+  {% if sheet.people.offer %}<p data-project-offer="{{ sheet.people.project }}">{% if sheet.people.offer.mine %}La propriété de ce projet vous est proposée : <a href="{{ sheet.people.offer.url }}">répondre</a>.{% else %}La propriété de ce projet est proposée à {{ sheet.people.offer.name }}, qui n'a pas encore répondu.{% endif %}{% if sheet.people.offer.can_cancel %}
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-project-offer-cancel>Retirer la proposition</button>{% endif %}</p>{% endif %}
+  {% if sheet.description %}<p class="wama-project-about">{{ sheet.description }}</p>{% endif %}
+  <dl>{% for row in sheet.rows %}{% if row.label != sheet.people.label %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endif %}{% endfor %}</dl>
+  {% if sheet.people %}{% include 'common/_project_members.html' with people=sheet.people only %}{% endif %}
+  {% if sheet.history.total %}<details class="wama-project-history" data-project-history>
+    <summary>Historique ({{ sheet.history.total }})</summary>
+    <ul>{% for line in sheet.history.entries %}<li><time>{{ line.at }}</time> <span><b>{{ line.by }}</b> {{ line.said }}{% if line.place %} · {{ line.place }}{% endif %}</span></li>{% endfor %}</ul>
+    {% if sheet.history.total > sheet.history.entries|length %}<p class="mb-0">Les {{ sheet.history.entries|length }} plus récents.</p>{% endif %}
+  </details>{% endif %}{% endif %}
+</section>

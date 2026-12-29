@@ -85,6 +85,9 @@ urlpatterns = [
     path('api/binders/act/', binder_views.act, name='api_binders_act'),
     path('api/projects/members/', binder_views.project_members, name='api_project_members'),
     path('api/projects/update/', binder_views.project_update, name='api_project_update'),
+    path('api/projects/transfer/', binder_views.project_transfer, name='api_project_transfer'),
+    path('projects/', binder_views.projects_page, name='projects'),
+    path('projects/<int:pk>/', binder_views.projects_page, name='project'),
     path('api/binders/<int:pk>/launch/', binder_views.launch, name='api_binder_launch'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),

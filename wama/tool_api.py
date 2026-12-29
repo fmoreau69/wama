@@ -9258,13 +9258,13 @@ def manage_project_member(user, project: str, person: str, role: str = '', remov
                           confirm: bool = False) -> dict:
     """
     Add someone to one of the user's projects, change their role, or take them out; a member can also leave
-    by naming themselves. Only the project's owner and its leads change others; in a PROTECTED project, its owner
-    alone adds someone. A new member sees everything
+    by naming themselves. Only the project's owner and its leads change others, or an administrator to unblock it (the
+    owner is told); in a PROTECTED project, its owner alone adds someone. A new member sees everything
     shared with the project, now and later. The person is notified. The members are in the `sheet` of the
     project's binder (read_binder).
 
     Args:
-        project: its `key`, from the 'project' subjects of list_binder_kinds.
+        project: its `key`, from read_project.
         person:  the username or e-mail address of a WAMA account (the username to remove).
         role:    'lead', 'member' (default), 'partner' or 'viewer' (reads only).
         remove:  true takes the person out; what is shared only with the project closes to them.
@@ -9279,6 +9279,58 @@ def manage_project_member(user, project: str, person: str, role: str = '', remov
     try:
         return (projects.remove_member(user, project, person, agreed=_truthy(confirm), place='assistant') if _truthy(remove)
                 else projects.set_member(user, project, person, role, agreed=_truthy(confirm), place='assistant'))
+    except projects.ProjectRefused as exc:
+        return _unconfirmed(str(exc)) if exc.confirm else {'error': str(exc)}
+
+
+@tool_effect(READ)
+def read_project(user, project: str = '') -> dict:
+    """
+    The projects the user can open, or the sheet of one: owner, members, roles, pending transfer and history. An
+    administrator can open every project, to unblock it, without seeing what is shared with it.
+
+    Args:
+        project: its `key`; empty = the list.
+
+    Returns:
+        {"projects": [{"key", "name", "owner", "members", "blocked"}]} — `blocked`: nobody active answers for it, an
+        administrator can transfer it — or {"title", "description", "rows", "people", "history"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    from wama.common.models import Project
+    from wama.common.services import projects
+    from wama.common.services.binder_kinds import shown
+    rows = projects.listed(user)
+    if not project:
+        return {'projects': rows}
+    row = next((r for r in rows if r['key'] == str(project)), None)
+    if row is None:
+        return {'error': "Ce projet n'existe pas, ou vous n'en êtes pas membre."}
+    return shown(projects.sheet(user, Project.objects.get(pk=row['pk'])))
+
+
+@tool_effect(WRITE)
+def transfer_project(user, project: str, person: str = '', cancel: bool = False, confirm: bool = False) -> dict:
+    """
+    Offer the ownership of a project to one of its members, or take the offer back. Nothing changes until they accept,
+    from their notification; the former owner stays one of its leads. Only its owner can, or an administrator to unblock it.
+
+    Args:
+        project: its `key`, from read_project.
+        person:  the username of a member, from the project's `people`.
+        cancel:  true takes back the offer still waiting for an answer.
+        confirm: required to offer: the answer says what it gives, for the user to agree.
+
+    Returns:
+        {"offered", "name", "answer_days"} or {"withdrawn", "name"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Action'):
+        return refusal
+    from wama.common.services import projects
+    try:
+        return (projects.cancel_transfer(user, project, place='assistant') if _truthy(cancel)
+                else projects.transfer(user, project, person, agreed=_truthy(confirm), place='assistant'))
     except projects.ProjectRefused as exc:
         return _unconfirmed(str(exc)) if exc.confirm else {'error': str(exc)}
 
@@ -10383,6 +10435,8 @@ TOOL_REGISTRY = {
     'manage_my_binder': manage_my_binder,
     'manage_project_member': manage_project_member,
     'update_project': update_project,
+    'read_project': read_project,
+    'transfer_project': transfer_project,
     'file_in_binder': file_in_binder,
     'read_item_protection': read_item_protection,
     'set_item_protection': set_item_protection,
@@ -10661,6 +10715,8 @@ TOOL_APP_OVERRIDE = {
     'manage_my_binder':      None,
     'manage_project_member': None,
     'update_project':        None,
+    'read_project':          None,
+    'transfer_project':      None,
     'file_in_binder':        None,
     'read_item_protection':  None,
     'set_item_protection':   None,
@@ -13103,6 +13159,7 @@ ROUTE_TOOLS = {
     'common:api_binders_act': 'manage_my_binder',
     'common:api_project_members': 'manage_project_member',    # both : `services/projects.py`
     'common:api_project_update': 'update_project',            # both : `projects.update`
+    'common:api_project_transfer': 'transfer_project',        # both : `projects.transfer`
     'common:api_binder_launch': 'launch_binder',              # both : `binder_launch`
     'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',

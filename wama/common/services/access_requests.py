@@ -370,7 +370,12 @@ def answer_offer(user, grant: ObjectGrant, accept: bool, reason: str = '') -> di
     if grant.level == ObjectGrant.LEVEL_OWN:
         # La PROPRIÉTÉ d'un élément dont le propriétaire se dessaisit (2026-12-23, marche M1) :
         # l'accepter le cède, la refuser passe au suivant (`card_transfer.answer_cession`).
+        # Un PROJET a la sienne (2026-12-29) : proposée à un membre, sans suivant.
+        from wama.common.models import Project
         from wama.common.services.card_transfer import answer_cession
+        if grant.object_type == Project._meta.label:
+            from wama.common.services.projects import answer_transfer
+            return answer_transfer(user, grant, accept)
         return answer_cession(user, grant, accept)
     if grant.level in getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',)):
         # Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, marche M2), et le RETRAIT D'UN PARTAGE

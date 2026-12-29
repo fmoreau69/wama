@@ -3060,7 +3060,7 @@ def access_request_page(request, pk: int):
     from django.http import Http404
     from django.shortcuts import render
     from wama.accounts.permissions import is_admin_tier
-    from wama.common.models import ObjectGrant
+    from wama.common.models import ObjectGrant, Project
     from wama.common.services.access_requests import _label, promotion_family, target
     from .utils.volet import VOLET_AUCUN
     grant = ObjectGrant.objects.select_related('beneficiary', 'granted_by').filter(pk=pk).first()
@@ -3121,6 +3121,7 @@ def access_request_page(request, pk: int):
             'party': party_label(grant, obj, request.user) if removal else '',
             'element_label': _label(obj) if obj is not None else '(élément supprimé)',
             'element_app': _family_label(obj) if obj is not None else '',
+            'project_offer': isinstance(obj, Project) and grant.level == ObjectGrant.LEVEL_OWN,
             # Les délais d'une reprise et d'un retrait (2026-12-23, `card_transfer.answer_deadlines`).
             'answer_days': limits.general_rule(limits.SHARE_ANSWER_DAYS),
             'arbitration_days': limits.general_rule(limits.SHARE_ARBITRATION_DAYS),

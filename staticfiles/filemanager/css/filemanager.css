@@ -296,9 +296,12 @@
 .wama-brick-part.is-mother:not(:has(> [data-wama-brick]:not([hidden], .is-unmatched))) { display: none; }
 /* Le titre d'une mère a la forme des titres de section, sans leur arbre. */
 .wama-explorer-mother { width: 100%; cursor: pointer; }
-/* Le « + » d'un nœud de l'arbre (`adds`) se tient au bout de sa ligne, comme celui d'un titre. */
+/* Les gestes d'un nœud de l'arbre (`adds`, `opens`) se tiennent au bout de sa ligne, comme ceux d'un titre ; un nom long
+   s'abrège avant eux. */
 .jstree-node:has(> .wama-title-actions) { position: relative; }
 .jstree-node > .wama-title-actions { top: 0; }
+.jstree-node:has(> .wama-title-actions) > .jstree-anchor,
+[data-wama-brick]:has(> .wama-title-actions) li[id^="section_"] > .jstree-anchor { max-width: calc(100% - 68px); overflow: hidden; text-overflow: ellipsis; }
 
 /* === LEFT SIDEBAR (FILE EXPLORER) - ALWAYS VISIBLE === */
 #filemanager-sidebar {

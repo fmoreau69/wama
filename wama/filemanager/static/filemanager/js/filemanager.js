@@ -187,12 +187,23 @@
         setupExternalDragDrop();
     }
 
-    /** Le « + » d'un nœud qui en DÉCLARE un (`adds`, dit par le serveur) : le niveau « Bac à sable ». Le même que
-     *  celui d'un titre de section (`_brick_title_actions.html`), redessiné par jsTree avec son nœud. */
+    /** Les entrées « Ouvrir » d'une app (`opens`) : sa page, puis ses domaines — les liens du menu Applications. */
+    function openEntries(opens) {
+        const go = (label, icon, url) => ({ label: label, icon: icon, action: function () { window.location.href = url; } });
+        const items = { openApp: go(opens.label, 'fas fa-arrow-up-right-from-square', opens.url) };
+        opens.domains.forEach((d, i) => { items['openDomain' + i] = go(d.label, 'fas ' + (d.icon || 'fa-angle-right'), d.url); });
+        return items;
+    }
+
+    /** Les gestes au bout de la ligne d'un nœud, DÉCLARÉS par le serveur : le « + » du niveau « Bac à sable » (`adds`),
+     *  la page d'une app (`opens`, 2026-12-29) et, si elle a plusieurs domaines, la flèche qui les liste. Les mêmes que ceux
+     *  d'un titre de section (`_brick_title_actions.html`), redessinés par jsTree avec le nœud. Hors du parcours de
+     *  Tab, que chaque app allongerait de deux arrêts : au clavier, la touche « menu » de la ligne les offre. */
     if ($.jstree) $.jstree.plugins.wamaAdds = function (options, parent) {
         this.redraw_node = function (ref) {
             const el = parent.redraw_node.apply(this, arguments);
             const node = el && this.get_node(ref), adds = node && node.original && node.original.adds;
+            const opens = node && node.original && node.original.opens;
             if (adds) {
                 const box = document.createElement('span'), button = document.createElement('button');
                 box.className = 'wama-title-actions';
@@ -202,6 +213,34 @@
                 button.dataset.wamaAdds = adds.key;
                 button.innerHTML = '<i class="fas fa-plus"></i>';
                 box.appendChild(button);
+                el.appendChild(box);
+            }
+            if (opens) {
+                const box = document.createElement('span'), link = document.createElement('a');
+                box.className = 'wama-title-actions';
+                if (opens.domains.length) {
+                    const more = document.createElement('button');
+                    more.type = 'button';
+                    more.tabIndex = -1;
+                    more.title = 'Choisir le domaine à ouvrir';
+                    more.setAttribute('aria-label', more.title);
+                    more.setAttribute('aria-haspopup', 'menu');
+                    more.dataset.fmDomains = '';
+                    more.innerHTML = '<i class="fas fa-caret-down"></i>';
+                    more.addEventListener('click', function () {
+                        const at = more.getBoundingClientRect(), entries = openEntries(opens);
+                        delete entries.openApp;
+                        WamaCardMenu.ouvrir(at.left, at.bottom + 2, toCardMenuEntries(entries), opens.label);
+                    });
+                    box.appendChild(more);
+                }
+                link.href = opens.url;
+                link.tabIndex = -1;
+                link.title = opens.label;
+                link.setAttribute('aria-label', opens.label);
+                link.dataset.fmOpen = '';
+                link.innerHTML = '<i class="fas fa-arrow-up-right-from-square"></i>';
+                box.appendChild(link);
                 el.appendChild(box);
             }
             return el;
@@ -936,8 +975,11 @@
             };
 
         } else if (isFolder(node)) {
+            const opens = node.original && node.original.opens;
+            if (opens) Object.assign(items, openEntries(opens));
             items.refresh = {
                 label: 'Actualiser',
+                separator_before: !!opens,
                 icon: 'fa fa-sync',
                 action: function() { refreshTree(); }
             };

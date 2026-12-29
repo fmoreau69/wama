@@ -630,7 +630,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `catalog_domain(app_id: str)` — DOMAINE déclaré au schéma de l'app pour son select de modèle, ou None.
   - `catalog_field(app_id: str, domain: str=None)` — Le paramètre `options_source='catalog'` du schéma de l'app (le premier), ou None — le
   - `catalog_fields(app_id: str) -> list` — TOUS les paramètres `options_source='catalog'` de l'app — ceux de chacun de ses schémas
-  - `cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool=False)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
+  - `cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool=False, task: str='')` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None, when_saturated: bool=False)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `opens_remote(app_id: str, user, name: str=None) -> bool` — « auto » peut-il retenir un DISTANT pour `user` à ce select — d'emblée, ou quand WAMA est saturé ?
   - `named_catalog_field(app_id: str, name: str=None)` — Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
@@ -2250,11 +2250,11 @@ Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple 
 
 ### Protection d'un élément (« Verrouillée », « Données sensibles »)
 
-UN réglage par élément, plus strict que celui du compte (`ROADMAP §16.4bis`, 2026-12-29). Verrouillé : ni partage sans geste qui le nomme, ni sortie de WAMA, ni lecture par Claude sans accord ; sensible : en plus, aucun modèle au-delà d'un hébergement souverain. Une marque par adresse (`ElementProtection`) ; ce qui VAUT se calcule à la lecture (`protection.level_of`), depuis ce qui contient l'élément et ce dont il est tiré. `protection_context` : un travail porte la protection de ce qu'il a lu et borne ses modèles ; `protected_reading.guarded` : la porte des outils de l'assistant ; `protected_files` : la liste que lit le crochet des sessions de développement. Une famille l'offre par `Registry.protection`.
+UN réglage par élément, plus strict que celui du compte (`ROADMAP §16.4bis`, 2026-12-29). Verrouillé : ni partage sans geste qui le nomme, ni sortie de WAMA, ni lecture par Claude sans accord ; sensible : en plus, aucun modèle au-delà d'un hébergement souverain. Une marque par adresse (`ElementProtection`) ; ce qui VAUT se calcule à la lecture (`protection.level_of`), depuis ce qui contient l'élément et ce dont il est tiré. `protection_context` : un travail porte la protection de ce qu'il a lu et borne ses modèles ; `protected_reading.guarded` : la porte des outils de l'assistant ; `protected_files` : la liste que lit le crochet des sessions de développement. Une famille l'offre par `Registry.protection`. `protection_requests` : lever celle qu'un AUTRE a posée, avec son accord, ou par un administrateur si son compte n'existe plus.
 
 - **Domicile** : `wama/common/services/protection.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.4bis](../construction/suivi/ROADMAP.md)
 - **Module** : La PROTECTION d'un élément — ce qui vaut pour lui, d'où que cela vienne (`ROADMAP §16.4bis`).
-- **API publique** (26) :
+- **API publique** (27) :
   - `class ProtectionRefused(Exception)` — Un geste que la protection n'admet pas — le message est la phrase à montrer.
   - `offered_levels(obj) -> tuple` — Les niveaux que `obj` (une ligne, ou un modèle) peut porter ; vide : il ne se protège pas.
   - `any_marked() -> bool` — Une protection est-elle posée quelque part dans WAMA ? Sans elle, rien d'autre n'est à lire.
@@ -2274,6 +2274,7 @@ UN réglage par élément, plus strict que celui du compte (`ROADMAP §16.4bis`,
   - `held_back(objects, through) -> set` — Les clés `(label, pk)` de ceux de `objects` qu'un partage de `through` (un classeur) ne peut pas EMPORTER :
   - `describe(item, user) -> dict` — Ce que la page, le volet et l'assistant DISENT de la protection de `item`, pour `user` :
   - `set_level(user, item, level: str) -> dict` — Pose `level` sur `item` ('' : ne plus le protéger) et rend `describe`. Son propriétaire seul.
+  - `settle_requests() -> None` — Une protection vient de changer : une fois le geste acquis, les demandes qu'il a réglées se ferment. Un seul
   - `tie(derived, relation, user=None, gesture='') -> int` — `derived` a été fait de ce que le travail en cours a lu de protégé : des liens de filiation le disent, et
   - `keep_on_leaving(items, *holders) -> int` — Ces éléments vont QUITTER un contenant ou disparaître : la protection qu'ils en tenaient se pose sur
   - `keep_replaced(derived, paths) -> None` — `derived` change d'entrée : ce qu'elle a DÉJÀ rendu vient encore de celle d'avant. Une card sans résultat
@@ -3377,7 +3378,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (246) :
+- **API publique** (249) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3577,10 +3578,13 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
+  - `read_project(user, project: str='') -> dict` — The projects the user can open, or the sheet of one: owner, members, roles, pending transfer and history. An
+  - `transfer_project(user, project: str, person: str='', cancel: bool=False, confirm: bool=False) -> dict` — Offer the ownership of a project to one of its members, or take the offer back. Nothing changes until they accept,
   - `update_project(user, project: str, name: str='', description: str='') -> dict` — Rename one of the user's projects, or change its description; all its members see it. Only its owner and
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `read_item_protection(user, family: str, id: str, nature: str='element') -> dict` — Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
   - `set_item_protection(user, family: str, ids: list, level: str, nature: str='element') -> dict` — PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what
+  - `request_protection_lift(user, family: str, id: str, nature: str='element') -> dict` — ASK that the protection of an element, held by SOMEONE ELSE, be lifted — when read_item_protection returns
   - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
@@ -6329,7 +6333,7 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
 
 - **Domicile** : `wama/common/external_sources.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : external_sources — registre DÉCLARATIF des sources externes joignables par WAMA.
-- **API publique** (44) :
+- **API publique** (45) :
   - `cost_label(tier: str) -> str` — « gratuit (quota) », « facturé à l'usage », « abonnement » — '' pour un coût inconnu.
   - `remote_origin_label(source: str, cost_tier: str='') -> str` — LE libellé d'un modèle distant, calculé de ce qui est DÉCLARÉ : hébergement · fournisseur ·
   - `source_origin_label(source: str) -> str` — Où partent les données d'un FOURNISSEUR et ce qu'il coûte, sans son nom (que l'écran
@@ -6348,6 +6352,7 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
   - `github_repo(platform_ref) -> str` — Le dépôt GitHub (`owner/repo`) qu'un `platform_ref` désigne — le dépôt seul
   - `github_ref_of_platform(platform_ref) -> str` — L'inverse : `github:owner/repo/releases/tag/<tag>` → `owner/repo:tag`, sinon ''.
   - `serves_many_tasks(key: str) -> bool` — La source `key` sert-elle des modèles de plusieurs tâches sous un même moteur, hors du
+  - `is_remote_provider(key: str) -> bool` — La source `key` sert-elle hors de cette machine ? Un fournisseur LLM DÉCLARÉ (`kind='llm'`) ;
   - `llm_engine_inventory() -> dict` — {moteur: porteur} des fournisseurs LLM distants — un par source `llm` (2026-09-15).
   - `environment_source(key: str)` — La source du SERVICE d'un environnement secondaire (multi-venv, marche 7), DÉRIVÉE de
   - `added_mcp_servers() -> tuple` — Les serveurs MCP qu'un administrateur a ajoutés sur la page (2026-12-24, décision de Fabien) —
@@ -6693,7 +6698,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (246) :
+- **API publique** (249) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6893,10 +6898,13 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
+  - `read_project(user, project: str='') -> dict` — The projects the user can open, or the sheet of one: owner, members, roles, pending transfer and history. An
+  - `transfer_project(user, project: str, person: str='', cancel: bool=False, confirm: bool=False) -> dict` — Offer the ownership of a project to one of its members, or take the offer back. Nothing changes until they accept,
   - `update_project(user, project: str, name: str='', description: str='') -> dict` — Rename one of the user's projects, or change its description; all its members see it. Only its owner and
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `read_item_protection(user, family: str, id: str, nature: str='element') -> dict` — Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
   - `set_item_protection(user, family: str, ids: list, level: str, nature: str='element') -> dict` — PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what
+  - `request_protection_lift(user, family: str, id: str, nature: str='element') -> dict` — ASK that the protection of an element, held by SOMEONE ELSE, be lifted — when read_item_protection returns
   - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,

@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**105** décision(s) en attente.
+**103** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -34,7 +34,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
-  - `decision:explorateur-lien-vers-l-app` — (question de Fabien, 2026-12-29 : un renvoi vers l'app sur chaque ligne d'« Applications », avec un petit menu pour les apps à plusieurs…
   - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
@@ -99,7 +98,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:compte-supprime` — À la suppression d'un compte, que deviennent les versions, les souvenirs et les co-auteurs de ses éléments (étape 7) ? (À QUI revient un…
   - `decision:responsables-lus-annuaire` — Proposé : responsables lus d'abord dans l'annuaire (le responsable SUPANN de l'unité), un responsable suppléant
   - `decision:export-projet-complet` — Faut-il un export « projet complet » (le manifeste PLUS ses cards et fichiers, en archive) ? C'est un autre geste, celui de l'export d'app…
-  - `decision:projet-proprietaire-et-administrateur` — (trois questions de Fabien, 2026-12-29). Ce que fait le code : un projet a UN propriétaire (Project.owner) et autant de « Responsables »…
   - `decision:co-edition-simultanee` — décision d'infrastructure, plus tard : WAMA tourne en WSGI synchrone (gunicorn), sans WebSocket (wama/settings.py:496 évite même le nom «…
   - `decision:figer-historique` — Intention, non décidée : un geste « Figer l'historique » — l'état de la card gardé tel quel, son historique vidé, quand on est sûr de ne…
 - **[Médias : stockage et import](../exploitation/MEDIA_STORAGE_TIERING.md)**
@@ -686,3 +684,19 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
 - **Rouges à d'autres** (sur `8cc57aea0`, dans un arbre à part) : `tests_tool_api_coverage` ×4, `tests_volet` ×3, `tests_process_pipeline`
   (manifestes `converter`, `imager`), `tests_tool_effects`, `tests_surfaces.TrackLanesTest`, `tests_display_format`, `tests_poller_js`,
   `tests_manifest_proposals`, `tests_account_tier`, `tests_touch`, `tests_account_pages`, un chacun.
+
+## §PALIER — 2026-12-29 (fin d'après-midi), « LA PROPRIÉTÉ D'UN PROJET SE TRANSFÈRE, UN ADMINISTRATEUR LE DÉBLOQUE, L'EXPLORATEUR OUVRE LES APPS » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 session neuve = portage des pages (`journal/2026-12.md §REPRISE 2026-12-26 « BRIQUES UI »`)
+
+**Accord de Fabien** : *« ok pour les trois, déroule et vérifies ce qu'il y a à vérifier »*. Domiciles : `WAMA_COLLABORATION §4.9`, `WAMA_VOLETS §3-ter` ;
+les deux décisions du matin y sont refermées.
+- ✅ **« Transférer la propriété… »** vers un membre, avec son accord ; l'ancien propriétaire reste « Responsable ». Outil `transfer_project`.
+- ✅ **Page « Projets »** du menu Admin : un administrateur ouvre la fiche d'un projet et débloque membres, rôles et propriété, sans le contenu ;
+  chaque geste écrit et dit au propriétaire. Il ne s'ajoute pas lui-même. Outil `read_project`.
+- ✅ **Explorateur** : chaque ligne d'« Applications » a son bouton « ouvrir », et la liste des domaines quand il y en a plusieurs.
+- ✅ **Trouvé en route, corrigé** : la fenêtre de confirmation commune (`WamaApp.ask`) ignorait une réponse donnée pendant son apparition (~0,3 s) ; un
+  « Confirmer » ainsi retenu survivait à l'« Annuler » d'après.
+- **Vérifié en service** : `common.additions`, `common.binders`, `media_library.explorer` (code du matin) ; page de correction du Transcriber à 1500, 1000, 760
+  et 420 px : rien ne sort de l'écran, « À revoir » mène au segment suivant.
+- **Relu à neuf** : douze écarts, tous confrontés au code ; neuf corrigés. Gardés : les échéances de nuit d'un projet passent avant celles des cards sans
+  être isolées (aucun déclencheur connu) ; un administrateur déjà responsable d'un projet n'y lit pas le bandeau « comme administrateur », bien que sa
+  proposition de propriété s'écrive « Administration » ; un propriétaire au compte fermé reste « Responsable » après le transfert. ⚠ Ces corrections ne sont pas relues à neuf.

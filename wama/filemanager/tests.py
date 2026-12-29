@@ -492,6 +492,41 @@ class DerivedAppTreeTests(TestCase):
         self.assertTrue(nodes['world_lab']['world_node'])
         self.assertTrue(nodes['world_lab']['children'][0]['app_node'])
 
+    def test_each_app_row_opens_the_page_the_menu_opens(self):
+        """2026-12-29 : the address and the domains of the Applications menu, for whoever may open the app only. The folders
+        of an app stay readable without its page."""
+        from unittest import mock
+
+        from django.urls import reverse
+        from wama.accounts import permissions
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.services.navigation import domain_links
+        from wama.filemanager.views import build_file_tree
+
+        def rows(user):
+            (section,) = [root for root in build_file_tree(user) if root['id'] == 'section_apps']
+            found = [n for node in section['children'] for n in ([node] if node.get('app_node') else node['children'])]
+            return {n['id']: n.get('opens') for n in found if n.get('app_node')}
+        user = get_user_model().objects.create_superuser('tree_opens', 'o@test.local', 'x')
+        served = rows(user)
+        self.assertGreater(len(served), 8)
+        self.assertEqual([], [app for app, opens in served.items() if not opens], 'every app row, every world')
+        several = 0
+        for app, opens in served.items():
+            if app not in APP_CATALOG:
+                continue
+            with self.subTest(app=app):
+                url = reverse(APP_CATALOG[app]['url_name'])
+                self.assertEqual((url, {'label', 'url', 'domains'}), (opens['url'], set(opens)))
+                links = domain_links(app, url)
+                self.assertEqual([link['url'] for link in links], [d['url'] for d in opens['domains']])
+                several += bool(links)
+        self.assertTrue(several, 'an app with several domains lists them')
+        closed = next(app for app in served if app in APP_CATALOG)
+        real = permissions.accessible_apps
+        with mock.patch.object(permissions, 'accessible_apps', lambda u, ids: [a for a in real(u, ids) if a != closed]):
+            self.assertIsNone(rows(user).get(closed), 'no link to a page this account cannot open')
+
 
     def test_the_media_library_is_a_section_read_and_never_changed_from_here(self):
         """2026-12-28 (Fabien : « rechercher dedans directement et glisser un fichier sur une app ») : les assets du

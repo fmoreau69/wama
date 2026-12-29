@@ -15,7 +15,7 @@ emprunte aussi la même page : son créateur ou un administrateur la tranche. L'
 réponse vient de la vue (`answer_url`), une par famille de demande.
 {% endcomment %}
 
-{% block title %}WAMA — {% if promotion %}Demande de promotion{% elif unprotect %}Protection à lever{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}{% endblock %}
+{% block title %}WAMA — {% if promotion %}Demande de promotion{% elif unprotect %}Protection à lever{% elif offer %}{% if project_offer %}Propriété d'un projet{% else %}Proposition de partage{% endif %}{% else %}Demande d'accès{% endif %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -30,7 +30,7 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
 
 {% block content %}
 <div class="container access-page">
-  <h1><i class="fas {% if promotion %}fa-arrow-up-from-bracket{% elif unprotect %}fa-lock-open{% else %}fa-hand{% endif %} me-2" style="color:var(--wama-collab-link);"></i>{% if promotion %}Demande de promotion{% elif unprotect %}Protection à lever{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}</h1>
+  <h1><i class="fas {% if promotion %}fa-arrow-up-from-bracket{% elif unprotect %}fa-lock-open{% else %}fa-hand{% endif %} me-2" style="color:var(--wama-collab-link);"></i>{% if promotion %}Demande de promotion{% elif unprotect %}Protection à lever{% elif offer %}{% if project_offer %}Propriété d'un projet{% else %}Proposition de partage{% endif %}{% else %}Demande d'accès{% endif %}</h1>
   <div class="access-card">
     {% if promotion %}
     <dl class="mb-3">
@@ -47,30 +47,32 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
     répond — `is_owner` désigne ici celui qui décide, le destinataire.{% endcomment %}
     <dl class="mb-3">
       {% if erase %}{# L'EFFACEMENT RGPD (2026-12-24, `share_removal.request_erasure`) : un administrateur le valide. #}
-      <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
+      <dt>Demandé par</dt><dd>{% firstof grant.granted_by.get_full_name grant.granted_by.username "Un compte supprimé" %}, son propriétaire</dd>
       <dt>Ce qui est demandé</dt><dd>Effacer « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %} partout (RGPD)</dd>
       <dt>Pourquoi</dt><dd>Son propriétaire exerce son droit à l'effacement : l'élément part de chez tous ceux qui l'ont reçu, du RAG, avec ses fichiers ; chacun en est prévenu. Seule reste la trace de ses partages (qui, quand), sans contenu. Un administrateur valide ; refuser le lui laisse, en disant pourquoi. Sans décision sous {{ erasure_days }} jours, l'effacement se fait.</dd>
       <dt>Copies faites par d'autres</dt><dd data-request-copies>{% if not grant.with_copies %}Gardées par ceux qui les ont faites{% elif erase_copies is None %}Effacées avec lui — chacun de leurs titulaires est prévenu{% elif erase_copies %}{{ erase_copies }} copie(s), effacées avec lui — chacun de leurs titulaires est prévenu{% else %}Aucune à ce jour{% endif %}</dd>
       {% if grant.with_drawn %}<dt>Ce que son propriétaire en a tiré</dt><dd data-request-drawn>{% if erase_drawn is not None %}{{ erase_drawn }} élément(s), effacés avec lui{% else %}Effacé avec lui{% endif %} — ses pistes, extraits, copies et assets</dd>{% endif %}
       {% if grant.reason %}<dt>Motif du refus</dt><dd data-request-reason-said>{{ grant.reason }}</dd>{% endif %}
       {% elif unprotect %}{# LEVER une protection tenue par un autre (2026-12-29, `protection_requests`). #}
-      <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}</dd>
+      <dt>Demandé par</dt><dd>{% firstof grant.granted_by.get_full_name grant.granted_by.username "Un compte supprimé" %}</dd>
       <dt>Ce qui est demandé</dt><dd>Lever la protection de « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}</dd>
       {% if protection.level %}<dt>Protection à lever</dt><dd data-request-protection>« {{ protection.level }} »{% if protection.source %} — elle vient de : {{ protection.source }}{% endif %}</dd>{% endif %}
       <dt>Ce que cela change</dt><dd>{% if grant.state == 'requested' %}Le compte qui l'avait posée n'existe plus : un administrateur décide. {% endif %}Accepter la lève pour cet élément seul : il pourra être partagé et traité librement ; ce dont il est tiré reste protégé. Refuser, ou ne pas répondre, la garde.</dd>
       {% elif removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
-      <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
+      <dt>Demandé par</dt><dd>{% firstof grant.granted_by.get_full_name grant.granted_by.username "Un compte supprimé" %}, son propriétaire</dd>
       <dt>Partage concerné</dt><dd>{{ party }}</dd>
       {% comment %}`unshare` : le RETRAIT D'UN PARTAGE (2026-12-23 au soir) — l'élément reste chez son
       propriétaire, seul ce partage part ; sinon le retrait POUR TOUS (M2).{% endcomment %}
       <dt>Ce qui est demandé</dt><dd>{% if unshare %}Ne plus partager « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}{% if grant.visibility %} avec le niveau{% endif %}{% else %}Retirer « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %} pour tous{% endif %}</dd>
       <dt>Pourquoi</dt><dd>{% if grant.state == 'requested' %}La personne concernée a refusé, ou n'a pas répondu sous {{ answer_days }} jours : un administrateur tranche. Accepter le lui retire ; refuser le lui laisse. Sans décision sous {{ arbitration_days }} jours, l'accès reste.{% elif grant.visibility %}Vous répondez au nom du niveau, comme son responsable ou, à défaut de responsable, administrateur. Accepter {% if unshare %}retire ce partage au niveau — les membres qui l'avaient reçu personnellement le gardent, leur accord leur est demandé à part{% else %}le retire à tout le niveau, membres qui l'avaient reçu personnellement compris{% endif %} ; refuser, ou ne pas répondre sous {{ answer_days }} jours, le laisse au niveau.{% else %}Il ne vous sera retiré qu'avec votre accord. Accepter le retire de chez vous ; refuser, ou ne pas répondre sous {{ answer_days }} jours, passe la demande à un administrateur.{% endif %} {% if unshare %}Son propriétaire le garde.{% else %}Quand chacun a répondu, il est supprimé s'il ne reste chez personne ; sinon il reste chez ceux qui le gardent.{% endif %}</dd>
       {% else %}
-      <dt>Proposé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}</dd>
+      <dt>Proposé par</dt><dd>{% firstof grant.granted_by.get_full_name grant.granted_by.username "Un compte supprimé" %}</dd>
       <dt>À</dt><dd>{{ grant.beneficiary.get_full_name|default:grant.beneficiary.username }}</dd>
       <dt>Ce qui est proposé</dt><dd>{{ grant.get_level_display }} — « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}</dd>
       {% endif %}
-      {% if grant.level == 'own' %}{# La REPRISE d'un élément dont le propriétaire se dessaisit (2026-12-23, `card_transfer.relinquish`). #}
+      {% if project_offer %}{# La propriété d'un PROJET, proposée à un membre (2026-12-29, `services/projects.transfer`). #}
+      <dt>Ce que cela change</dt><dd>En l'acceptant, vous en répondez : ses membres, leurs rôles, son nom. Ce qui y est partagé reste à ses auteurs, et son propriétaire actuel, s'il en a un, en reste responsable. Refusée, ou sans réponse sous {{ answer_days }} jours, rien ne change.</dd>
+      {% elif grant.level == 'own' %}{# La REPRISE d'un élément dont le propriétaire se dessaisit (2026-12-23, `card_transfer.relinquish`). #}
       <dt>Pourquoi</dt><dd>Son propriétaire s'en dessaisit : il reste chez ceux qui l'ont reçu. En l'acceptant, vous en devenez propriétaire — ses fichiers vous suivent, ses autres partages restent. Refusée, ou sans réponse sous {{ answer_days }} jours, la proposition passe à la personne suivante.</dd>
       {% endif %}
       <dt>Le</dt><dd>{{ grant.created_at|date:"d/m/Y H:i" }}</dd>

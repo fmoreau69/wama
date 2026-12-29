@@ -282,6 +282,10 @@ class CommonConfig(AppConfig):
                  description="Relancer les processus de WAMA, lancer ses contrôles "
                              "(documentation, manifestes, conformité, tests ciblés) et lire les "
                              "derniers rapports nocturnes")
+            page('projects', section='admin', label='Projets', icon='fa-diagram-project',
+                 access='admin', url_name='common:projects', order=93,
+                 description="Tous les projets : leurs membres, leurs rôles et leur propriétaire, pour "
+                             "débloquer un projet. Ce qui y est partagé reste à ses membres.")
             page('apps', section='wama', label='Apps', icon='fa-th-large', tone='primary',
                  access='public', url_name='common:apps_catalog', order=10)
             page('docs', section='wama', label='Documentation', icon='fa-file-lines',

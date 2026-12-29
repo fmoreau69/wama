@@ -1236,16 +1236,17 @@ def answer_deadlines(now=None) -> dict:
     from django.conf import settings
 
     from wama.accounts import limits
-    from wama.common.models import Notification, ObjectGrant
+    from wama.common.models import Notification, ObjectGrant, Project
     from wama.common.services.access_requests import _label, close_request, request_page_url, target
+    from wama.common.services.projects import transfer_deadlines
     from wama.common.services.sharing import _tell_person
     from wama.common.utils.notifications import notify_in_app
     now = now or timezone.now()
     days = limits.general_rule(limits.SHARE_ANSWER_DAYS)
     remind = limits.general_rule(limits.SHARE_REMINDER_DAYS)
-    done = {'reminded': 0, 'expired': 0, 'given_back': 0}
+    done = {'given_back': 0, **transfer_deadlines(now)}       # un projet a ses délais : personne après un refus
     waiting = (ObjectGrant.objects.filter(offered=True, level=ObjectGrant.LEVEL_OWN,
-                                          state=ObjectGrant.STATE_OFFERED)
+                                          state=ObjectGrant.STATE_OFFERED).exclude(object_type=Project._meta.label)
                .select_related('beneficiary', 'granted_by').order_by('created_at'))
     for grant in waiting:
         obj, url = target(grant), request_page_url(grant)

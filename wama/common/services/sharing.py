@@ -170,6 +170,9 @@ def _where(obj) -> str:
 
 def _family_label(obj) -> str:
     """Le nom de la famille d'un élément dans une notification : l'app, ou le registre."""
+    from wama.common.models import Project
+    if isinstance(obj, Project):           # sans registre : ses classeurs le portent
+        return 'Projet'
     registry = element_family(obj)
     return registry.label if registry is not None else obj._meta.app_label
 
@@ -406,7 +409,7 @@ def pending_requests(user) -> tuple:
         if grant.beneficiary_id == user.pk:
             incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
                              'verb': 'vous propose'})
-        elif owner_id_of(obj) == user.pk:
+        elif owner_id_of(obj) == user.pk or grant.granted_by_id == user.pk and grant.level == ObjectGrant.LEVEL_OWN:
             outgoing.append({**row, 'who': grant.beneficiary.username,
                              'mine': f"Votre proposition à {grant.beneficiary.username}"})
     return incoming, outgoing

@@ -121,7 +121,8 @@ class AccountMenuTest(TestCase):
                          [p['label'] for p in menu[1]['pages']])
         # 2026-12-23 (Fabien) : « Seuils et limites » joins the Admin sub-menu — it carries more and
         # more INSTANCE settings; the users page keeps its button for the limits per subject.
-        self.assertEqual({'Users', 'Seuils et limites', 'Exploitation'},
+        # 2026-12-29 (Fabien) : « Projets », where an administrator unblocks the members or the ownership of a project.
+        self.assertEqual({'Users', 'Seuils et limites', 'Exploitation', 'Projets'},
                          {p['label'] for p in menu[3]['pages']})
         self.assertTrue(all(s['icon'] for s in menu if s['submenu']))
         # 2026-12-23 (Fabien) : « Seuils et limites » had the only uncoloured icon of the Admin

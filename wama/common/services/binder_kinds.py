@@ -59,16 +59,7 @@ def _create_project(user, name) -> str:
 
 def _project_sheet(user, code) -> dict:
     from . import projects
-    project = projects.mine(user).get(code=code)
-    people = [f"{m.user.get_full_name() or m.user.username} ({m.get_role_display().lower()})"
-              for m in project.memberships.select_related('user').order_by('added_at')]
-    return {'title': project.name, 'description': project.description, 'url': '',
-            'people': {'label': MEMBERS, **projects.people(user, project)},
-            'edit': {'project': project.code, 'name': project.name} if projects.can_edit(user, project) else {},
-            'history': projects.history(project), 'rows': [
-        ('Unité porteuse', project.owner_org.name if project.owner_org_id else ''),
-        (MEMBERS, ', '.join(people)),
-        ('Expérimentations', ', '.join(sorted(projects.experiments(user, code).values())))]}
+    return projects.sheet(user, projects.mine(user).get(code=code))
 
 
 # ── Expérimentation ──────────────────────────────────────────────────────────────────────────────
@@ -137,5 +128,9 @@ def sheet_of(user, row) -> dict:
     if row.subject not in kind.subjects(user):
         return {'missing': f"Ce que désigne ce classeur ({kind.label.lower()}) n'existe plus, ou ne vous "
                            "est plus ouvert."}
-    found = kind.sheet(user, row.subject)
+    return shown(kind.sheet(user, row.subject))
+
+
+def shown(found: dict) -> dict:
+    """Une fiche, telle que les pages et l'assistant la lisent : ses lignes nommées, sans les vides."""
     return {**found, 'rows': [{'label': label, 'value': value} for label, value in found['rows'] if value]}

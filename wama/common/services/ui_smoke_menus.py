@@ -126,6 +126,46 @@ def _section_verdicts(page, name) -> list:
     return out
 
 
+def _open_app_verdicts(page) -> list:
+    """Chaque ligne d'Applications OUVRE son app (2026-12-29) : un lien au bout de la ligne, au-delà du nom ; une app à
+    plusieurs domaines les offre par sa flèche, comme son clic droit ; la ligne, elle, se déplie toujours."""
+    page.goto(BASE_URL + PAGE, wait_until='load', timeout=60000)
+    page.wait_for_selector('li[id="section_apps"]', timeout=40000)
+    page.evaluate("() => FileManager.tree.open_node('section_apps')")
+    page.wait_for_selector('li[id="section_apps"] > ul > li [data-fm-open]', timeout=15000)
+    page.wait_for_timeout(500)
+    menu = '.wama-card-menu .wama-cm-item'
+    found = page.evaluate("""() => [...document.querySelectorAll('li[id="section_apps"] > ul > li')].map(li => {
+        const node = FileManager.tree.get_node(li.id).original, a = li.querySelector(':scope > .jstree-anchor').getBoundingClientRect();
+        const link = li.querySelector(':scope > .wama-title-actions [data-fm-open]'), more = li.querySelector(':scope > .wama-title-actions [data-fm-domains]');
+        const at = (more || link || li).getBoundingClientRect();
+        return { app: !!node.app_node, id: li.id, href: link && link.getAttribute('href'), said: node.opens && node.opens.url,
+                 domains: node.opens ? node.opens.domains.map(d => d.label) : [], more: !!more, clear: a.right <= at.left + 1,
+                 tab: [...li.querySelectorAll(':scope > .wama-title-actions > *')].every(e => e.tabIndex === -1) }; })""")
+    rows = [r for r in found if r['app']]
+    wrong = [r for r in rows if not r['href'] or r['href'] != r['said'] or r['more'] != bool(r['domains']) or not r['clear'] or not r['tab']]
+    out = [(len(rows) > 5 and not wrong, f"chaque app a son lien, à droite de son nom ({len(rows)} lignes ; en défaut : {wrong[:2]})")]
+    several = next((r for r in rows if r['domains']), None)
+    if several:
+        line = f'li[id="{several["id"]}"]'
+        page.click(f'{line} > .wama-title-actions [data-fm-domains]')
+        page.wait_for_selector(menu, timeout=5000)
+        offered = [t.strip() for t in page.locator(menu).all_inner_texts()]
+        page.keyboard.press('Escape')
+        page.click(f'{line} > .jstree-anchor', button='right')
+        page.wait_for_selector(menu, timeout=5000)
+        right = [t.strip() for t in page.locator(menu).all_inner_texts()]
+        page.keyboard.press('Escape')
+        out.append((offered == several['domains'] and right[1:1 + len(offered)] == offered and right[0].startswith('Ouvrir'),
+                    f"la flèche liste ses domaines, le clic droit aussi ({offered} ; {right[:4]})"))
+    target = next(r for r in rows if r['href'] != page.evaluate('() => location.pathname'))
+    with page.expect_navigation(wait_until='load', timeout=60000):
+        page.click(f'li[id="{target["id"]}"] > .wama-title-actions [data-fm-open]')
+    landed = page.evaluate('() => location.pathname')
+    out.append((landed == target['href'], f"un clic sur le lien ouvre l'app ({target['href']} → {landed})"))
+    return out
+
+
 def _folded_folder_verdict(page, temp):
     """Un dossier replié le RESTE, un dossier ouvert aussi, au rechargement et à deux actualisations rapprochées de
     l'arbre — « Temporaires », que le serveur ouvre à la première visite, et un sous-dossier (2026-12-26 : le
@@ -695,6 +735,7 @@ def check_explorer_library():
                 verdicts += _library_names_verdicts(page, held[0])
                 cards = lambda: page.locator('.wama-card[data-id]:not(.is-batch)').count()      # noqa: E731
                 verdicts += _library_verdicts(page, witness.name, cards)
+                verdicts += _open_app_verdicts(page)
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -4268,6 +4309,104 @@ def _project_rename_verdicts(page, person, name) -> list:
     return out
 
 
+def _project_transfer_verdicts(page, user, person, name, errors) -> list:
+    """« Transférer la propriété… » : proposée à un membre après avoir lu ce que cela donne ; annuler, ou la retirer, ne
+    change rien ; la personne accepte sur la page de la demande et en est propriétaire. Puis un ADMINISTRATEUR ouvre la
+    fiche depuis « Projets » : son geste s'y écrit et se dit au propriétaire (2026-12-29)."""
+    from wama.accounts.permissions import set_account_tier
+    from wama.common.models import Notification, ObjectGrant, Project
+    from wama.common.services import projects
+    from wama.common.services.nightly_tests import SkipScenario
+
+    from .ui_smoke import open_session
+    from .ui_smoke_accounts import _admin_session
+    out, box, sheet = [], page.locator('.wama-confirm.show'), page.url
+    project = _in_thread(lambda: Project.objects.get(name__startswith=name, owner=user))
+    offers = lambda: _in_thread(lambda: list(ObjectGrant.objects.filter(                 # noqa: E731
+        object_type='common.Project', object_id=project.pk).order_by('pk').values_list('pk', 'state')))
+    owner = lambda: _in_thread(lambda: Project.objects.get(pk=project.pk).owner_id)      # noqa: E731
+    _in_thread(lambda: projects.set_member(user, project.code, person.username, agreed=True))
+    page.goto(sheet, wait_until='load', timeout=60000)
+
+    def propose():
+        if not page.locator('[data-project-transfer]').is_visible():
+            page.click('[data-project-cede]')
+        page.select_option('[data-project-transfer] [name="person"]', person.username)
+        page.click('[data-project-transfer] button[type="submit"]')
+        box.wait_for(state='visible', timeout=10000)
+        return box.inner_text()
+
+    def reloads(selector):
+        with page.expect_navigation(wait_until='load', timeout=30000):
+            page.click(selector)
+    # Une réponse donnée pendant que la boîte apparaît est prise : Bootstrap l'ignorait, et la boîte restait ouverte.
+    quick = page.evaluate("""async () => { const out = [];
+        for (const keys of [['cancel'], ['ok'], ['ok', 'cancel']]) {
+            const answer = WamaApp.ask({ text: 'Témoin' }), box = [...document.querySelectorAll('.wama-confirm')].pop();
+            keys.forEach(k => box.querySelector(`[data-confirm-${k}]`).click());
+            out.push(await Promise.race([answer.then(a => a.ok), new Promise(r => setTimeout(() => r('ouverte'), 2500))]));
+            if (out[out.length - 1] === 'ouverte') { bootstrap.Modal.getInstance(box).hide(); await answer; }
+        } return out; }""")
+    out.append((quick == [False, True, False], f'une réponse rapide à une confirmation est prise ({quick})'))
+    folded = not page.locator('[data-project-transfer]').is_visible()
+    said = propose()
+    box.locator('[data-confirm-cancel]').click()
+    box.wait_for(state='detached', timeout=5000)
+    out.append((folded and 'en resterez responsable' in said and offers() == [],
+                f"transférer dit d'abord ce que cela donne ; annuler ne propose rien ({said[:90]!r})"))
+    propose()
+    reloads('.wama-confirm.show [data-confirm-ok]')
+    waiting = page.locator('[data-project-offer]').inner_text()
+    out.append(([s for _pk, s in offers()] == ['offered'] and owner() == user.pk and not page.locator('[data-project-cede]').count(),
+                f'proposée, la fiche le dit et rien ne change encore ({waiting[:80]!r})'))
+    reloads('[data-project-offer-cancel]')
+    out.append(([s for _pk, s in offers()] == ['revoked'] and page.locator('[data-project-cede]').count() == 1, 'retirée, elle se repropose'))
+    propose()
+    reloads('.wama-confirm.show [data-confirm-ok]')
+    granted = _in_thread(_admin_session)
+    if granted is None:
+        raise SkipScenario('compte de test administrateur absent')
+    boss, previous_tier, session = granted
+    theirs = _in_thread(lambda: open_session(person))
+    try:
+        for key, act in ((theirs.session_key, 'answer'), (session.session_key, 'unblock')):
+            context = page.context.browser.new_context(viewport={'width': 1500, 'height': 1000})
+            context.add_cookies(_cookie(key))
+            other = context.new_page()
+            other.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            other.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
+            if act == 'answer':
+                other.goto(f'{BASE_URL}/common/requests/{offers()[-1][0]}/', wait_until='load', timeout=60000)
+                told = other.locator('dl').first.inner_text()
+                other.click('[data-request-answer="1"]')
+                out.append((_until(lambda: owner() == person.pk, other) and 'vous en répondez' in told,
+                            'la personne accepte sur la page de la demande : le projet est à elle'))
+            else:
+                other.goto(f'{BASE_URL}/common/projects/', wait_until='load', timeout=60000)
+                other.locator(f'.wama-cat-card:has-text("{name}") a').click()
+                other.wait_for_selector('[data-project-as-admin]', timeout=30000)
+                with other.expect_navigation(wait_until='load', timeout=30000):
+                    other.select_option(f'[data-project-members] [data-member="{user.username}"] [data-member-role]', 'viewer')
+                role = _in_thread(lambda: project.memberships.get(user=user).role)
+                heard = _in_thread(lambda: Notification.objects.filter(recipient=person, title__contains=name,
+                                                                       title__startswith='Un administrateur').count())
+                other.locator('[data-project-history] summary').click()
+                first = other.locator('[data-project-history] li').first.inner_text()
+                out.append((role == 'viewer' and heard == 1 and 'Administration' in first and not other.locator('[data-project-form]').count(),
+                            f"un administrateur ouvre la fiche et change un rôle : écrit, et dit au propriétaire ({role}, {heard}, {first[:90]!r})"))
+            context.close()
+    finally:
+        def give_back():
+            set_account_tier(boss, previous_tier)
+            session.delete()
+            theirs.delete()
+        _in_thread(give_back)
+    page.goto(sheet, wait_until='load', timeout=60000)
+    out.append((not page.locator('[data-project-cede], [data-project-form]').count() and person.username in page.locator('[data-binder-sheet] dl').inner_text(),
+                "l'ancien propriétaire n'a plus ces gestes, la fiche dit le nouveau"))
+    return out
+
+
 def _in_thread(read):
     from .ui_smoke_surfaces import _in_plain_thread
     return _in_plain_thread(read)
@@ -4282,7 +4421,7 @@ def check_additions():
     from django.contrib.auth import get_user_model
 
     from wama.common.additions import offered
-    from wama.common.models import Binder, Manifest, Notification, Project
+    from wama.common.models import Binder, Manifest, Notification, ObjectGrant, Project
     from wama.common.services.binder_kinds import KINDS
     from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
 
@@ -4343,6 +4482,7 @@ def check_additions():
                 page.goto(f'{BASE_URL}/common/binders/{binder.pk}/', wait_until='load', timeout=60000)
                 verdicts += _project_member_verdicts(page, person, name)
                 verdicts += _project_rename_verdicts(page, person, name)
+                verdicts += _project_transfer_verdicts(page, user, person, name, errors)
                 # La question du serveur (409) a sa ligne à la console : voulue. Une image 3D de la page qu'on quitte aussitôt
                 # (`blob:`) aussi : ces adresses s'enchaînent sans attendre.
                 verdicts.append(_console([e for e in errors if '409 (' not in str(e) and 'blob:' not in str(e)]))
@@ -4351,10 +4491,11 @@ def check_additions():
     finally:
         _drop_new_sessions(before)
         Binder.objects.filter(user=user, name__startswith=name).delete()
-        born = Project.objects.filter(owner=user, name__startswith=name)
+        born = Project.objects.filter(owner__in=(user, person), name__startswith=name)
+        ObjectGrant.objects.filter(object_type='common.Project', object_id__in=list(born.values_list('pk', flat=True))).delete()
         Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
         born.delete()
-        Notification.objects.filter(recipient=person, kind='project_member', title__contains=name).delete()
+        Notification.objects.filter(recipient__in=(user, person), title__contains=name).delete()
     return _bilan(verdicts)
 
 

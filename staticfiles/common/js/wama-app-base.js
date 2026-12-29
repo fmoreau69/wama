@@ -591,6 +591,10 @@
       const picked = modal.querySelector('[data-confirm-choice]');
       const bs = global.bootstrap.Modal.getOrCreateInstance(modal);
       const field = modal.querySelector('[data-confirm-input]');
+      // Bootstrap IGNORE une fermeture demandée pendant l'apparition (~0,3 s) : une réponse aussi rapide restait sans effet, et
+      // un « Confirmer » retenu par une boîte encore ouverte survivait à l'« Annuler » d'après (2026-12-29).
+      let ready = false, closing = false;
+      function close() { closing = true; if (ready) bs.hide(); }
       // Ce que l'appelant branche sur le champ (la complétion des personnes de `WamaShare`) : la
       // boîte reste générique, elle ne connaît aucun usage.
       if (field && opts.input && typeof opts.input.attach === 'function') opts.input.attach(field);
@@ -603,15 +607,17 @@
         });
         answer = { ok: true, option: !!(box && box.checked), choice: picked ? picked.value : '',
                    value: opts.input && opts.input.secret ? typed : typed.trim(), extras: ticked };
-        bs.hide();
+        close();
       });
       if (field) {
         field.addEventListener('keydown', function (ev) {
           if (ev.key === 'Enter') { ev.preventDefault(); modal.querySelector('[data-confirm-ok]').click(); }
         });
       }
-      modal.querySelector('[data-confirm-cancel]').addEventListener('click', function () { bs.hide(); });
+      modal.querySelector('[data-confirm-cancel]').addEventListener('click', function () { answer.ok = false; close(); });
       modal.addEventListener('shown.bs.modal', function () {
+        ready = true;
+        if (closing) { bs.hide(); return; }
         (picked || field || modal.querySelector('[data-confirm-ok]')).focus();
       });
       modal.addEventListener('hidden.bs.modal', function () {
