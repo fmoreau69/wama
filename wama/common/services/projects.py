@@ -247,10 +247,10 @@ def note_administration(project, before: dict, user) -> None:
     from django.contrib.auth import get_user_model
     written = note_changes(project, before, user, 'admin')
     _admin_did(project, user, written)
-    now = next(iter(_holders(project)), None)
-    former = get_user_model().objects.filter(pk=before.get('owner_id'), is_active=True).exclude(pk=project.owner_id).first()
-    if former is not None:
-        _admin_did(project, user, written, told=now if now == former else None, holder=former)
+    accounts = get_user_model().objects.filter(is_active=True).in_bulk([before[f] for f in ('owner_id', 'lead_id') if before.get(f)])
+    former = accounts.get(before.get('owner_id')) or accounts.get(before.get('lead_id'))
+    if former is not None and former != next(iter(_holders(project)), None):
+        _admin_did(project, user, written, holder=former)
 
 
 def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = False, place: str = '') -> dict:
@@ -387,15 +387,31 @@ def _takeable(offer, project) -> bool:
     return asker is not None and can_transfer(asker, project) and not _sealed_for(asker, project)
 
 
-def _end_offers(project) -> int:
-    """Clôt la proposition qui ne tient plus, et le dit à la personne qui l'avait reçue. Rend le nombre de propositions closes."""
+def _end_offers(project, told=(), gone: bool = False) -> int:
+    """Clôt la proposition qui ne tient plus : l'histoire l'écrit, la personne qui l'avait reçue et celle qui l'avait faite
+    l'apprennent — pas celle que le geste a faite propriétaire. `told` : les comptes que le geste prévient déjà ; `gone` : le
+    projet n'existe plus. Rend le nombre de propositions closes."""
+    from wama.common.models import Project
+
     from .access_requests import withdraw_offers
-    heirs = [offer.beneficiary for offer in _offers(project).select_related('beneficiary')]
+    ended = list(_offers(project).select_related('beneficiary', 'granted_by'))
+    if not ended:
+        return 0
     withdraw_offers(_offers(project))
-    for heir in heirs:
-        _tell(heir, f'La propriété du projet « {project.name} » ne vous est plus proposée',
-              'Cette proposition ne tient plus : le projet, ou le compte qui la faisait, a changé. Rien ne change pour vous.')
-    return len(heirs)
+    owner = Project.objects.filter(pk=project.pk).values_list('owner_id', flat=True).first()
+    for offer in ended:
+        heir, asker = offer.beneficiary, offer.granted_by
+        if heir.pk != owner:
+            _tell(heir, f'La propriété du projet « {project.name} » ne vous est plus proposée',
+                  "Ce projet n'existe plus." if gone else
+                  'Cette proposition ne tient plus : le projet, ou le compte qui la faisait, a changé. Rien ne change pour vous.')
+        if gone:
+            continue
+        _note_offer(project, heir.pk, 'lapsed', asker)
+        if asker is not None and asker.is_active and asker.pk not in {heir.pk, *told}:
+            _tell(asker, f'Votre proposition pour le projet « {project.name} » ne tient plus',
+                  f"{_name(heir)} n'avait pas répondu, et le projet a changé depuis. Sa fiche dit qui en répond.", 'ownership_returned')
+    return len(ended)
 
 
 def _answer_page(offer) -> str:
@@ -636,7 +652,7 @@ def note_changes(project, before: dict, user, place: str = '', accepted: bool = 
         lines += [(field, {'before': before[field], 'after': now[field]}) for field in FOLLOWED if before[field] != now[field]]
         held = before['members']
         if before['owner_id'] != now['owner_id']:
-            _end_offers(project)                     # acceptée, la proposition n'attend plus : rien à clore
+            _end_offers(project, told=(before['owner_id'], user.pk))     # acceptée, elle n'attend plus : rien à clore
             if accepted:
                 lines = [(field, {**gesture, **({'accepted': True} if field == 'owner_id' else {})}) for field, gesture in lines]
     else:                      # il naît avec son auteur, propriétaire et responsable : le reste se dit
@@ -703,6 +719,7 @@ def history(project) -> dict:
             return {'offered': f'a proposé la propriété du projet à {person}',
                     'withdrawn': f'a retiré sa proposition de propriété à {person}',
                     'refused': 'a refusé la propriété du projet',
+                    'lapsed': f'ne propose plus la propriété du projet à {person} : la proposition ne tenait plus',
                     'expired': f"n'a pas eu de réponse de {person}, à qui la propriété était proposée"}[row.gesture['step']]
         if row.gesture.get('accepted'):
             return 'a accepté la propriété du projet' + (f', que tenait {names.get(was, "un compte supprimé")}' if was else '')
@@ -737,8 +754,7 @@ def _forget_manifest(sender, instance, **kwargs):
     from wama.common.models import Manifest
 
     from . import card_history
-    from .access_requests import withdraw_offers
-    withdraw_offers(_offers(instance))
+    _end_offers(instance, gone=True)
     card_history.forget(instance)
     Manifest.objects.filter(manifest_kind='project', key=instance.code).delete()
 

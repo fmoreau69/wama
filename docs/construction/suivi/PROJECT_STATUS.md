@@ -543,7 +543,7 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - **Rouges à d'autres**, présents avant ce travail : `tests_volet` ×3, `tests_tool_api_coverage` (95 routes contre 94, `add_to_avatarizer`),
   `tests_preview_entry`, `tests_preview_navigation`, `tests_domain_page` (volet montré), `tests_touch`, `tests_account_tier`, `tests_auto_model` (curseur).
 
-## §CLÔTURE — 2026-12-29 (19:30), « BRIQUES UI ET PROJETS : LA RELECTURE À NEUF, LA SESSION SE FERME » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) pour servir les corrections de ce bloc — 🔚 session neuve : le portage des pages en briques
+## §CLÔTURE — 2026-12-29 (19:30), « BRIQUES UI ET PROJETS : LA RELECTURE À NEUF, LA SESSION SE FERME » — ✅ commité, non poussé ; relancé et vérifié en service à 21:40 — à servir à la prochaine relance : la dernière puce — 🔚 session neuve : le portage des pages en briques
 
 - 🔚 **Session de portage** : lire `journal/2026-12.md`, « REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE », puis `WAMA_VOLETS §3-ter`, « CARTOGRAPHIE ».
   Première marche : la clé de disposition par page.
@@ -556,12 +556,20 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - ⚠ **Gardé** : les échéances de nuit des projets passent avant celles des cards sans être isolées ; un administrateur déjà responsable ne lit pas le
   bandeau « comme administrateur » ; un propriétaire au compte fermé reste « Responsable » ; une offre devenue caduque parce que le projet est
   protégé montre « Accepter » jusqu'à la nuit, le serveur disant pourquoi il refuse ; Échap pendant l'apparition de la fenêtre (~0,3 s)
-  reste sans effet. ⚠ Ces dernières corrections ne sont pas relues à neuf ; leurs tests et leurs contre-épreuves les couvrent.
+  reste sans effet.
 - **Ouvert, à Fabien** : `decision:menu-affichage-suite` (`WAMA_VOLETS`) ; le menu unique ou double et sa présentation en 3D sont discutés dans la
   session « WAMA, client MCP et Blender ».
 - **Rouges d'autres sessions** : `tests_tool_api_coverage` ×3 (budget des routes, 94 contre 95, ×2 ; `add_to_avatarizer`),
   `test_the_substrate_imports_no_world_for_its_tools`, `test_the_platform_section_keeps_its_pages` (« Formats de données »). Six blocs de doc générée et
   90 manifestes sont à régénérer : aucun ne vient de cette session, ils attendent les fichiers non commités des autres.
+- ✅ **Dernière vérification (21:30 → 22:00, WAMA relancé)** — en service : `common.additions` vert, et onze vérifications par de vraies requêtes
+  (refus à l'administrateur, formulaire Django, proposition close, projet protégé sans propriétaire). `f4f2859b1` relu à neuf : aucun écart de
+  droits, quatre d'avis, corrigés (`projects._end_offers`, `note_administration`) : la personne nommée propriétaire par le formulaire Django
+  lisait « rien ne change pour vous » ; qui avait fait la proposition n'apprenait pas qu'elle tombait, et l'histoire ne l'écrivait pas ; un
+  responsable désigné, seul à répondre du projet, était remplacé sans l'apprendre ; un projet supprimé n'était pas dit à l'héritier. 201 tests OK
+  (projets, demandes d'accès, compte supprimé), six contre-épreuves rouges. Pas relu à neuf : des avis seulement, aucun droit.
+  ⚠ Le formulaire Django laisse un administrateur se nommer lui-même : voie de secours, écrite et dite (`WAMA_COLLABORATION §4.9`).
+  ⚠ `OwnVersionAcrossTheFleetTest` rouge une fois à 21:38, machine chargée, message perdu (série coupée) ; vert aux deux séries suivantes.
 
 ## §PALIER — 2026-12-29 (20:30), « SUPPRIMER UN COMPTE AVEC DES CHOIX ; LES RESTES DE LA PROTECTION » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web, workers, beat), puis jouer `accounts.closure.ui` en service — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
 

@@ -637,6 +637,18 @@ class BinderTest(TestCase):
         self.assertEqual('offered', state(shut.pk))
         answer_deadlines(timezone.now())
         self.assertEqual(('revoked', 3), (state(shut.pk), fallen()), 'closed by the night, not reminded')
+        self.assertIn('ne tenait plus', projects.history(shut)['entries'][0]['said'])
+        returned = lambda who: Notification.objects.filter(recipient=who, title__startswith='Votre proposition').count()   # noqa: E731
+        self.assertEqual((1, 0), (returned(boss), returned(self.me)), 'who asked learns it ; the owner who changed it does not')
+        # Named owner by the form while the offer waited : the person does not read that nothing changes.
+        named = offered('Nommé')
+        before = projects.facts(named)
+        named.owner = self.other
+        named.save(update_fields=['owner'])
+        projects.note_administration(named, before, boss)
+        self.assertEqual(('revoked', 3, 0), (state(named.pk), fallen(), returned(self.me)))
+        self.assertEqual([1, 1], [Notification.objects.filter(recipient=who, title__contains='Nommé',
+                                                              title__startswith='Un administrateur').count() for who in (self.other, self.me)])
         late = offered('Sans réponse')
         told = lambda kind: Notification.objects.filter(recipient=self.other, kind=kind, title__contains='Sans réponse').count()   # noqa: E731
         after = lambda rule: timezone.now() + timedelta(days=limits.general_rule(rule), minutes=1)            # noqa: E731
@@ -650,7 +662,7 @@ class BinderTest(TestCase):
         projects.transfer(self.me, late.code, other, agreed=True)
         pk = late.pk
         late.delete()
-        self.assertEqual('revoked', state(pk))
+        self.assertEqual(('revoked', 4), (state(pk), fallen()), 'the project gone, its person is told')
 
     def test_an_administrator_unblocks_a_project_without_reading_what_it_shares(self):
         """2026-12-29, decided by Fabien : members, roles, ownership of any project — each gesture written as the
@@ -709,6 +721,17 @@ class BinderTest(TestCase):
             projects.note_administration(project, before, boss)
             self.assertEqual(count, len(told()))
         self.assertEqual(2, Notification.objects.filter(recipient=third, title__contains='administrateur').count())
+        # Without an owner, its designated lead answered for it : replaced, he is told as well.
+        led = self._project('Sans propriétaire', self.other)
+        Project.objects.filter(pk=led.pk).update(owner=None, lead=self.me)
+        led.refresh_from_db()
+        before = projects.facts(led)
+        led.lead = third
+        led.save(update_fields=['lead'])
+        projects.note_administration(led, before, boss)
+        self.assertEqual([1, 1], [Notification.objects.filter(recipient=who, title__contains='Sans propriétaire',
+                                                              title__startswith='Un administrateur').count() for who in (self.me, third)])
+        Notification.objects.filter(title__contains='Sans propriétaire').delete()
         # Protected and answered for : its owner alone. Nobody left to answer : the administrator offers it.
         protection.set_level(self.me, project, protection.LOCKED)
         self.assertEqual(403, self._post(boss, 'common:api_project_transfer', project=code, person=other, agreed=True).status_code)
