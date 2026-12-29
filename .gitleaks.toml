@@ -25,3 +25,8 @@ regexes = ['''^\s*"key": "(carplate_xuk6s|licenta_gfx4j|lisence_plate_b73ux|fr_b
 description = "faux positif generic-api-key : `'key': 'onnx2torch-py313'` (wama/common/tests/tests_proposals_queue.py) -- la cle d'une proposition de LIBRAIRIE dans un test, pas un secret (lu le 2026-12-24, commit 6c44d6311)"
 regexTarget = "line"
 regexes = ['''\{'id': 5, 'kind': 'library', 'key': 'onnx2torch-py313',''']
+
+[[allowlists]]
+description = "faux positif generic-api-key : `Shortcut(('KeyN', 'Shift+KeyN', 'Alt+KeyN', 'Alt+Shift+KeyN'),` (wama/common/surfaces.py) -- des noms de TOUCHES du clavier, pas une cle (lu le 2026-12-29, commit dc3903f6d)"
+regexTarget = "line"
+regexes = ['''Shortcut\(\('KeyN', 'Shift\+KeyN', 'Alt\+KeyN', 'Alt\+Shift\+KeyN'\),''']
