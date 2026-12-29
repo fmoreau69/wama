@@ -5958,7 +5958,11 @@ débruitage, génération de texte (une seule note de code).
    ✅ Manifeste validé le 2026-12-29 à 19 h, la route écrit le backend. Dès qu'il est validé et servi, Cohere entre SEUL dans les évaluations de la
    nuit : dix-neuf lots de transcription l'attendent, environ une demi-heure (`measures.missing_cells`). ✅ Backend proposé à 20 h 17, relu en entier et joué tel quel sur la carte : 5 min en 5 à
    13 s (5,2 Go), 26 min en 13 s (9,3 Go), 4,05 Go tenus après chaque passage, temps des mots jusqu'à la dernière seconde. ⚠ La langue indiquée
-   compte : un enregistrement anglais annoncé en français commence en français. ⏳ Restent : sa validation, puis l'essai par le Transcriber.
+   compte : un enregistrement anglais annoncé en français commence en français. ~~⏳ Restent : sa validation, puis l'essai par le Transcriber.~~
+   ✅ Validé par Fabien et servi le 2026-12-29 à 21 h 30, puis joué par le Transcriber sur trois lots d'évaluation : le service « transformers »
+   s'allume à la demande (moins de 2 min), 19 min d'audio en 35 s et 26 min en 4 min au premier chargement ; erreur par mot 24,9 % (réunion
+   `012c`) et 66,7 % (`008a`). Le troisième, bilingue, perdait la moitié de ses mots : défaut de la découpe commune, pas du
+   modèle, corrigé pour tous les moteurs (`TRANSCRIBER_CORRECTION §5quater`). ⏳ Ses seize autres lots entrent la nuit.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de

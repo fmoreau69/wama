@@ -517,6 +517,42 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertLessEqual(max(heard), 30.01)
         self.assertAlmostEqual(70.0, sum(heard), delta=0.1)
 
+    def test_an_audio_that_mixes_languages_is_heard_a_sentence_at_a_time(self):
+        """2026-12-29 : given a mixed audio in one block, an engine keeps one language and stays silent
+        on the other (Cohere : 346 words of 696) ; by passes of a sentence it loses almost nothing.
+        One language, an engine that tells the speakers itself, a remote provider : the block stays."""
+        import tempfile
+        from types import SimpleNamespace
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import TranscriptionResult
+        from wama.common.utils.spoken_language import MIXED_PASS_SECONDS
+        from wama.transcriber import workers
+
+        def longest(path, options, **engine):
+            heard = []
+
+            def transcribe(audio_path, **kwargs):
+                heard.append(sf.info(audio_path).duration)
+                return TranscriptionResult(True, 'x', language='fr', segments=[])
+            workers._transcribe_maybe_chunked(
+                SimpleNamespace(transcribe=transcribe, **engine), path, 40.0, dict(options))
+            self.assertAlmostEqual(40.0, sum(heard), delta=0.1, msg='nothing is lost between passes')
+            return max(heard)
+
+        mixed = {'multilingual': True, 'fallback_language': 'fr'}
+        with tempfile.TemporaryDirectory() as folder:
+            path = f'{folder}/forty.wav'
+            sf.write(path, np.zeros(40 * 8000, dtype='float32'), 8000)
+            for cap in (1800, 30, None):
+                self.assertLessEqual(longest(path, mixed, max_audio_seconds=cap),
+                                     MIXED_PASS_SECONDS + 0.01, cap)
+            whole = {'max_audio_seconds': 1800}
+            self.assertAlmostEqual(40.0, longest(path, {}, **whole))
+            self.assertAlmostEqual(40.0, longest(path, mixed, supports_diarization=True, **whole))
+            self.assertAlmostEqual(40.0, longest(path, mixed, ENGINE='albert', **whole))
+
     def test_long_audio_is_cut_in_a_pause_not_at_a_fixed_interval(self):
         """2026-10-02: fixed 30 s cuts sliced a word at every limit; LinTO, trained on utterances
         of 30 s at most, needs 30 s passes. A loud signal with ONE pause at 27–27.4 s → the first

@@ -307,6 +307,30 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   ⚠ Coût : la sonde prend ~45 s par fichier (24 fenêtres décodées une à une) — plus que la
   transcription d'un fichier de 5 min ; plafonné pour un long fichier. Rapport de présentation :
   Claude Docs « Évaluation des moteurs de transcription WAMA ».
+- ✅ **Un audio qui mêle les langues se transcrit PHRASE PAR PHRASE, quel que soit le moteur** (2026-12-29,
+  `workers._longest_pass`, `spoken_language.MIXED_PASS_SECONDS` = 10 s, coupe dans une pause). Vu en jouant Cohere :
+  WAMA disait « chaque passage est transcrit dans la sienne » et donnait l'audio d'un bloc au moteur, qui garde une
+  langue et TAIT l'autre (346 mots sur 696). Mesuré sur deux enregistrements FLEURS-CS, erreur par mot, bloc d'origine
+  → 10 s :
+
+  | moteur (bloc d'origine) | seed336 | seed259 |
+  |---|---|---|
+  | Cohere Transcribe 2.0 (30 min) | 50,8 → **5,3 %** | 33,1 → **10,1 %** |
+  | Qwen3-ASR 1.7B (30 s) | 49,6 → 9,4 % | 40,3 → 12,2 % |
+  | Whisper (fichier entier) | 63,9 → 9,3 % | 58,1 → 10,0 % |
+  | Canary 1B v2 (30 s) | 65,6 → 10,8 % | 52,0 % → non mesuré |
+  | Fluid Speech Pro (10 min) | 61,4 → 9,2 % | 49,0 → 10,9 % |
+  | Parakeet (30 s) | 55,3 → 12,5 % | 39,9 → 11,5 % |
+  | Kyutai (5 min) | 48,1 → 22,4 % | 46,4 → 22,1 % |
+  | LinTO, français seul (30 s) | 66,0 → 62,9 % | 59,0 → 57,3 % |
+  | FrWhisper, français seul (fichier entier) | 69,6 → 71,9 % | 62,4 → 57,7 % |
+
+  Un audio d'UNE langue garde son bloc : rien n'y change. Deux gardent aussi le leur : VibeVoice, qui reconnaît les
+  locuteurs (il les numéroterait à neuf à chaque phrase) et suit seul les langues (8,5 % sur seed336), et un modèle
+  distant, dont chaque passage serait un appel compté. Le prix : un moteur rapide met 1,5 à 6 fois plus longtemps
+  (Fluid Speech 7 → 46 s pour 5 min). ⚠ Les tableaux ci-dessus et les notes FLEURS-CS rangées avant cette date sont pris avec
+  l'ancien bloc : 249 cards d'évaluation (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et Cohere), 4 h 25 de calcul
+  à l'ancienne découpe. ⏳ `decision:renoter-les-audios-bilingues`.
 - ⏳ **Ce qui ne lit encore qu'UNE langue** : résumé, cohérence, aligneur acoustique (choisi par
   langue) et mesure `text_v2` (nombres en chiffres dans la langue de la card). Les faire lire la
   langue PAR SEGMENT est l'étape suivante ; et Canary serait plus sûr découpé AUX CHANGEMENTS de

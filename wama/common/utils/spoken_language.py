@@ -99,6 +99,11 @@ CONFIDENT_PROBABILITY = 0.7
 #: rendait la majoritaire ou une probabilité trop basse pour voter.
 PROBE_WINDOW_SECONDS = 10
 PROBE_WINDOWS = 24
+#: Passage le plus long qu'un moteur transcrit d'un bloc quand l'audio MÊLE les langues : la durée d'une
+#: phrase, comme la sonde. Mesuré le 2026-12-29 sur FLEURS-CS, erreur par mot, bloc du moteur (30 s à 30 min)
+#: → 10 s : Cohere 0,51 → 0,05, Qwen3-ASR 0,50 → 0,09, Canary 0,66 → 0,11, Parakeet 0,55 → 0,13, Fluid Speech
+#: 0,61 → 0,09, Kyutai 0,48 → 0,22. Dans un bloc plus long, le moteur garde une langue et TAIT l'autre.
+MIXED_PASS_SECONDS = PROBE_WINDOW_SECONDS
 
 
 def probe_languages(path, duration_s: float, windows: int = PROBE_WINDOWS,

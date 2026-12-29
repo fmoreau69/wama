@@ -213,7 +213,11 @@ class SpeechToTextBackend(BaseModelBackend):
             hotwords: Optional comma-separated list of domain-specific terms.
             **kwargs: What the transcriber passes by name. The settings of a DECLARED capability
                 (`READ_WHEN_DECLARED`), to be translated into the engine's own arguments :
-                `clean_mode=True` (an edited text, verbatim otherwise), `vad_filter`. Two are OFFERED to every engine
+                `clean_mode=True` (an edited text, verbatim otherwise), `vad_filter`. The languages, OFFERED
+                too : `multilingual=True` (several languages in the audio ; the transcriber then hands
+                passes of a sentence at most, `workers._longest_pass`, each to be heard in ITS language,
+                `language` being None) and `fallback_language` (what to assume for a pass the engine is
+                unsure of). Two more are OFFERED to every engine
                 by the transcriber, and ignored by one that cannot honour them :
                 `progress_callback(ratio)` and `on_partial(text_so_far)` (2026-12-10, the
                 convention of the OCR engines — `ocr_base.run`) : an engine that renders its

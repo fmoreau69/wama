@@ -219,12 +219,29 @@ def _offset_segments(segments, offset: float):
     return segments or []
 
 
+def _longest_pass(backend, kwargs: dict):
+    """La durée (s) du plus long passage que `backend` reçoit d'un bloc ; None = l'audio entier. Sa borne
+    déclarée (`max_audio_seconds`), et au plus une phrase (`spoken_language.MIXED_PASS_SECONDS`) quand
+    l'audio mêle les langues (`multilingual`, 2026-12-29) : c'est ce qui tient « chaque passage est transcrit
+    dans la sienne » pour un moteur qui ne lit pas cette option. Deux gardent leur bloc : celui qui
+    reconnaît lui-même les locuteurs (il les numéroterait à neuf à chaque phrase ; VibeVoice suit seul les
+    langues, 0,07) et un fournisseur distant (chaque passage est un appel, compté à son quota)."""
+    from wama.common import external_sources
+    from wama.common.utils.spoken_language import MIXED_PASS_SECONDS
+    cap = getattr(backend, 'max_audio_seconds', None)
+    if (not kwargs.get('multilingual') or getattr(backend, 'supports_diarization', False)
+            or external_sources.is_remote_provider(getattr(backend, 'ENGINE', ''))):
+        return cap
+    return min(cap or MIXED_PASS_SECONDS, MIXED_PASS_SECONDS)
+
+
 def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs: dict,
                               kept=None):
     """
     Transcrit l'audio. Si sa durée dépasse la capacité du moteur (`max_audio_seconds`,
-    ex. VibeVoice ~55 min), le DÉCOUPE en morceaux, transcrit chacun et RECOLLE les
-    timestamps (offset = début du morceau). Moteurs illimités (Whisper) → chemin direct.
+    ex. VibeVoice ~55 min) — ou une phrase, quand l'audio mêle les langues (`_longest_pass`) —, le
+    DÉCOUPE en morceaux, transcrit chacun et RECOLLE les timestamps (offset = début du morceau).
+    Moteurs illimités (Whisper), une seule langue → chemin direct.
 
     `kept` (2026-12-01, `ROUTE §10.7.14 ⑱`) : les plages que la card GARDE (sa coupe) — chacune
     est transcrite à part, comme un morceau (`_transcribe_kept`), ses temps recollés sur l'axe de
@@ -236,7 +253,7 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
     """
     if kept:
         return _transcribe_kept(backend, audio_path, kwargs, kept)
-    cap = getattr(backend, 'max_audio_seconds', None)
+    cap = _longest_pass(backend, kwargs)
     if cap and not duration:
         # Durée INCONNUE n'est pas « court » (2026-12-28) : 26 min passées d'un bloc à un moteur de 30 s.
         from wama.common.utils.audio_decode import probe_duration_seconds
