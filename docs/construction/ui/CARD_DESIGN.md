@@ -1193,8 +1193,27 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   - Contraintes du pied (session Data Analyzer, même jour) : garder l'identité du lot ; lire si ▶ et ⚙
     visent la card ou le lot ; une fille s'affiche sans sa source ; un lot sans source a la même forme.
   - ⏳ `decision:card-pied-de-lot` — à trancher par Fabien, sur maquettes : ce que le pied montre et où (ligne
-    d'évaluation, meilleure version, actions du lot) ; la forme d'un lot SANS source ; le repli gardé par
-    card ou par page.
+    d'évaluation, meilleure version, actions du lot) ; la forme d'un lot SANS source. *(Le repli gardé par
+    card ou par page n'est plus une question : par page, le temps de la session du navigateur, §11.6ter.)*
+    - **Maquettes** (2026-12-29, feuilles de style réelles de WAMA) :
+      `docs/card_designs/card_unique_pied_de_lot_maquette.html`. Pied A, en colonnes (tout se lit, lot fermé) ;
+      pied B, une ligne (ce qui varie, ou la conclusion de l'évaluation ; le compte ; « Voir les N cards » ; ▶) qui
+      s'ouvre sur les étapes, l'évaluation entière et les autres gestes ; une ligne par lot quand la card en porte
+      plusieurs. Partout, les gestes du LOT sont dans une capsule à sa couleur, ceux de la card jamais. Lot sans
+      source : S1, une card entière dont l'en-tête parle du lot ; S2, le pied seul.
+    - **Mesuré** (base réelle, comptes de test exclus) : parmi les trois apps qui savent relier une card à sa source,
+      54 lots de plusieurs cards sur 60 n'en ont pas, les 6 autres sont au Composer ; au Transcriber, 35 lots sur 36
+      portent le même fichier et 19 comparent 11 ou 12 moteurs (jusqu'à 30 cards). Le lot sans source est donc le
+      cas COURANT de l'existant. Hauteur, lot fermé, 1180 px : aujourd'hui 337 (deux cards), A 330, B 222 ; en tuile
+      de 340 px, A 770, B 440 ; lot sans source, S1 156 (la card mère d'aujourd'hui : 157), S2 50.
+    - **Avis du concile du 2026-12-29** (six chapeaux, compte de Fabien, 269 s ; arbitre Qwen 3.8 27B) : B à
+      l'unanimité ; S1 par quatre avis sur cinq (le jaune pour S2) ; en Compact, le repère sur la ligne (C1) par trois
+      contre deux (C2, une ligne de plus : blanc et noir), et par l'arbitre. Réserve commune : le ▶ du lot
+      confondu avec celui de la card, surtout au doigt. ⚠ Portée limitée : quatre avis sur cinq viennent du même
+      modèle (Gemma 4 31B, chez deux fournisseurs), le modèle local, muet, ayant été remplacé ; et l'argument contre
+      S2 (« masque les réglages et l'état ») est inexact, sa ligne les montre — le dossier ne le disait pas.
+    - **Proposé à Fabien** : B ; S1, qui garde l'alignement des colonnes de la file et se plie sur une ligne en
+      Compact par la règle existante ; C1, la card touchée se montrant de toute façon entière avec son pied.
 
   🧭 **Décisions de Fabien du 2026-12-23, après le concile** :
   - **Profondeur en mosaïque — DÉCIDÉ** : le niveau porté par la ligne de continuité, le lien
