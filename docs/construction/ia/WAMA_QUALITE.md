@@ -3457,8 +3457,9 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >   - **Deux verts** (proposition de Fabien) : « identique » = mêmes mots, casse et ponctuation ignorées
 >     (la règle du WER) ; la nuance `exact` dit l'identité stricte, casse et ponctuation comprises — utile au
 >     seul verbatim exact, un micro-écart n'étant pas un désaccord d'écoute. Calculée dès maintenant (une
->     donnée, coût nul) ; son RENDU dans le vocabulaire de couleur commun attend le concile des formes
->     d'onde (session « Rendu infini du composer », fichiers d'affichage non touchés d'ici là).
+>     donnée, coût nul) ; ~~son RENDU dans le vocabulaire de couleur commun attend le concile des formes
+>     d'onde (session « Rendu infini du composer », fichiers d'affichage non touchés d'ici là)~~ ✅ rendu le
+>     2026-12-29 (`dc3903f6d`) : la nuance d'une piste, `marks.Track.shade_by` (`TRANSCRIBER_CORRECTION §8.5`).
 >   - Les champs du texte d'un segment (`words`, `confidence`) viennent de la version qui l'a dit
 >     (`_from_version`), au lieu d'être perdus : les mots de l'accord gardent leur temps.
 >   - ✅ **La piste DÉCLARÉE « Accord des versions »**, même jour (décision de Fabien : une piste DÉDIÉE —
