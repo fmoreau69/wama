@@ -1201,10 +1201,10 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       s'ouvre sur les étapes, l'évaluation entière et les autres gestes ; une ligne par lot quand la card en porte
       plusieurs. Partout, les gestes du LOT sont dans une capsule à sa couleur, ceux de la card jamais. Lot sans
       source : S1, une card entière dont l'en-tête parle du lot ; S2, le pied seul.
-    - **Mesuré** (base réelle, comptes de test exclus) : parmi les trois apps qui savent relier une card à sa source,
-      54 lots de plusieurs cards sur 60 n'en ont pas, les 6 autres sont au Composer ; au Transcriber, 35 lots sur 36
-      portent le même fichier et 19 comparent 11 ou 12 moteurs (jusqu'à 30 cards). Le lot sans source est donc le
-      cas COURANT de l'existant. Hauteur, lot fermé, 1180 px : aujourd'hui 337 (deux cards), A 330, B 222 ; en tuile
+    - **Mesuré** (base réelle ; ⚠ recompté le 2026-12-29 au soir : le premier relevé gardait le compte de SERVICE
+      `wama_evaluation`, qui porte 554 des 602 transcriptions, d'où « 35 lots sur 36 »). Chez les personnes, toutes
+      apps : 51 lots de plusieurs cards, 6 avec leur source (pistes du Composer), 20 de même fichier sans source (7 au
+      Transcriber, 5 cards au plus), 18 de fichiers différents, 7 sans fichier. Hauteur, lot fermé, 1180 px : aujourd'hui 337 (deux cards), A 330, B 222 ; en tuile
       de 340 px, A 770, B 440 ; lot sans source, S1 156 (la card mère d'aujourd'hui : 157), S2 50.
     - **Avis du concile du 2026-12-29** (six chapeaux, compte de Fabien, 269 s ; arbitre Qwen 3.8 27B) : B à
       l'unanimité ; S1 par quatre avis sur cinq (le jaune pour S2) ; en Compact, le repère sur la ligne (C1) par trois
@@ -1212,8 +1212,37 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       confondu avec celui de la card, surtout au doigt. ⚠ Portée limitée : quatre avis sur cinq viennent du même
       modèle (Gemma 4 31B, chez deux fournisseurs), le modèle local, muet, ayant été remplacé ; et l'argument contre
       S2 (« masque les réglages et l'état ») est inexact, sa ligne les montre — le dossier ne le disait pas.
-    - **Proposé à Fabien** : B ; S1, qui garde l'alignement des colonnes de la file et se plie sur une ligne en
+    - **Proposé à Fabien le matin** : B ; S1, qui garde l'alignement des colonnes de la file et se plie sur une ligne en
       Compact par la règle existante ; C1, la card touchée se montrant de toute façon entière avec son pied.
+    - **Repris le 2026-12-29 au soir** sur les remarques de Fabien, depuis la cartographie des lots ; maquettes refaites :
+      1. *La source porte TOUTE la chaîne* (sa décision du 23/12) : les étapes que ses variations jouent y sont encadrées à
+         la couleur des lots, à leur place, « sur le lot, 2 cards sur 3 » ; réglées par la ⚙ de la source ; leur ▶ les relance
+         sur les cards actives. Le pied ne répète pas les étapes. **Jamais construit** : la bande les montre « en
+         attente » sans rien dire, et leur ▶ est refusé (`AppPipeline.steps_to_run`, « joué par les variations de la card »).
+      2. *Des pistes séparées n'encadrent rien* : la source garde ses propres étapes (19/11). « Séparation » porte « 4
+         pistes », la refusion les rassemble.
+      3. *Une card du lot dit son amont et son aval* : ses étapes entre deux pastilles repliées, « 1 en amont », « 3 en
+         aval », en lecture seule, avec un lien vers la source. Les faits existent (`output_summary['lent_by']`,
+         `AppPipeline.from_fusion`) ; aujourd'hui l'aval est rangé sous « sans objet ».
+      4. *Même graphe que la bande au format du Studio* (`WAMA_VOLETS`, 14/12) : le lot est un nœud qui en contient,
+         l'amont et l'aval des nœuds repliés. La refonte change le trait, pas la structure.
+      5. *Un lot « même fichier » n'est PAS un cas à part* (question de Fabien) : c'est une source et ses variations. Les
+         anciens se transforment (décision (3) du 08/12, `WAMA_QUALITE §10.12`, script non écrit). Il en naît encore :
+         ⧉ range la copie dans le lot de l'originale (`batch_common.place_copy`). S1 ne sert qu'aux fichiers différents.
+    - **Second avis du concile du 2026-12-29** (six chapeaux, compte de Fabien, sur les deux décisions et la piste ajoutée ;
+      cinq avis, trois modèles : Gemma 4 31B trois fois, GPT-OSS 120B, Qwen 4 local pour le contradicteur ; arbitre Qwen
+      3.8 27B) : l'option proposée à l'unanimité pour la chaîne sur la source, l'amont et l'aval, les vignettes, la
+      transformation des lots « même fichier » et le refus de plusieurs fichiers sur une card à un seul ; quatre sur cinq
+      pour la piste ajoutée, le contradicteur la voulant plus tard. **Retenu** : dire « 2 cards sur 3 », « 2 sur 3 »
+      se lisant aussi comme des étapes ; chaque lot transformé après accord, avec retour possible ; les 7 lots sans
+      fichier n'y entrent pas ; « Dupliquer » garde son geste (contre le vert, qui imposait une variation) ; vignettes
+      chargées à l'affichage ; tout s'ouvre au clavier, jamais au seul survol. **Écarté après lecture du code** : « la
+      piste ajoutée ne serait pas mélangée » (vrai aujourd'hui, la nouvelle règle fait partie du même livrable : le geste
+      n'est offert qu'avec elle) ; « une nouvelle séparation la toucherait peut-être » (`derive_cards` ne réécrit que les
+      cards de même rôle : le sien doit être distinct) ; « orpheline si la source part » (`derived_from` se vide, la card
+      reste). **Préalable relevé** : les flèches du clavier entrent dans un lot et n'en sortent pas (24/12, ci-dessous),
+      à réparer dans ce chantier.
+    - **Proposé à Fabien, version complète** : le tout ci-dessus, B, S1 (fichiers différents seulement) et C1.
   - ⏳ `decision:card-entree-imbriquee` — **proposition de Fabien du 2026-12-29** : ne plus déployer la section
     Entrée de l'en-tête ; IMBRIQUER la card d'entrée actuelle, telle quelle, dans l'onglet « Éléments d'entrée » de
     la card. La 1ʳᵉ card de la file reste une simple card d'entrée ; ajoutée à la file, la card montre son second
@@ -1238,10 +1267,30 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       photo d'une étape porte réglages, coupe, images clés, amont et variations, aucune clé pour le FICHIER d'entrée
       (`process_pipeline`, `@upstream` à `@members`) ; (4) les onglets dans une card : `utils/card_layout` lit un
       groupe d'onglets l'un sous l'autre.
-    - **À trancher** : le bouton d'une card existante (« Mettre à jour » / « Mettre à jour et relancer », proposés) ;
-      une card née d'une autre (lecture seule, lien vers sa source, proposé) ; plusieurs fichiers déposés dans une
-      card à un seul fichier (refus expliqué, proposé) ; la card mère d'un lot sans source, dont l'onglet serait la
-      liste des fichiers du lot (ajouter = une card de plus ; retirer = supprimer la card, après confirmation, proposé).
+    - **Répondu par Fabien le 2026-12-29** : l'imbrication ; la route d'écriture et son outil (2) ; les boutons, « Ajouter » /
+      « Ajouter et lancer » sur une card vide, « Mettre à jour » / « Mettre à jour et relancer » sur une card remplie ;
+      une card à un seul fichier n'en reçoit qu'un, « Une seule card » y est grisé (proposé : lâcher plusieurs
+      fichiers dessus ne change rien, l'explique et offre « En faire de nouvelles cards ») ; l'onglet d'un lot sans source liste
+      les fichiers du lot (ajouter = une card, retirer = supprimer la sienne, après confirmation).
+    - **Précisé** — (3) la photo d'une étape gagne l'empreinte du fichier d'entrée et sa cause, « fichier d'entrée
+      remplacé » ; une photo d'avant, sans cette clé, ne périme rien. (4) La card est DÉCLARÉE en brique composée
+      (`surfaces.py`, `CARD_BRICK`), mais son gabarit et son CSS la rendent, pas la brique qui sait faire des onglets
+      (`WamaLayout.composed`) : il faut déclarer la part « Éléments d'entrée », la grouper en onglets avec l'aperçu, et
+      apprendre ce groupe à `card_layout`, pour toutes les cards et leurs jumelles. La zone des fichiers a une hauteur
+      fixe (96 px, `wama-input-slots.css`), à libérer.
+    - **Revoir les fichiers, proposé** : un seul, son aperçu en grand et « Remplacer » (exigence 7) ; plusieurs, une vignette
+      et un nom chacun, agrandie au survol ou au clavier ; clic ou doigt, la visionneuse. Briques : `WamaMediaPreview.tileHtml`.
+    - **Card née d'une autre, proposé** : variation et extrait, le fichier de la source, à revoir, avec un lien ; piste
+      séparée, le fichier d'un process, que la prochaine séparation réécrit : on la désactive et on AJOUTE une piste ;
+      piste ajoutée, son fichier est à elle, donc remplaçable.
+    - La card en attente ne change pas : N fichiers, N cards réunies en un lot, replié (déjà la règle, `wama-queue.js`).
+  - ⏳ `decision:composer-piste-ajoutee` — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
+    = original − pistes séparées désactivées + pistes ajoutées actives, chacune à son niveau et à son départ. L'original
+    reste la base (soustraction du 02/12 inchangée ; sans piste ajoutée, même résultat qu'aujourd'hui) ; c'est le cas
+    « son » de la composition des calques décidée le 01/12 (`ROUTE §10.7.6`). Manque : un lien piste ajoutée → source
+    (une card étrangère fait sortir le lot de sous sa source, `nest_derived_lots`) ; le départ et le niveau ;
+    `stem_files` qui ne lit que la séparation ; la même règle dans le mélange en direct. Les effets viennent après, et
+    l'app de mixage se bâtirait sur ces mêmes briques.
 
   🧭 **Décisions de Fabien du 2026-12-23, après le concile** :
   - **Profondeur en mosaïque — DÉCIDÉ** : le niveau porté par la ligne de continuité, le lien

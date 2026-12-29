@@ -78,6 +78,34 @@
   .stale { color: var(--bs-warning); font-size: .78rem; }
   .narrow .wcv3 { grid-template-columns: minmax(0,1fr); }
   .narrow .wcv3-sec + .wcv3-sec { border-left: 0; padding-left: 0; }
+  /* ══ LES FICHIERS PORTÉS ══ une vignette par fichier ; un seul fichier : l'aperçu en grand */
+  .file-one { display: flex; gap: .75rem; align-items: center; }
+  .file-one .pic { width: 190px; height: 74px; flex: none; }
+  .pic { border-radius: .3rem; background: rgba(var(--wama-overlay-rgb), .07); display: block; object-fit: cover; }
+  .file-grid { display: flex; flex-wrap: wrap; gap: .45rem; }
+  .file-tile { position: relative; width: 92px; font-size: .68rem; color: var(--wama-text); background: none; border: 0; padding: 0; text-align: left; }
+  .file-tile .pic { width: 92px; height: 58px; }
+  .file-tile b { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-tile .zoom { display: none; position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 5; width: 250px; height: 158px; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+  .file-tile:hover .zoom, .file-tile:focus-visible .zoom, .file-tile.show .zoom { display: block; }
+  .file-note { font-size: .74rem; color: var(--wama-text-secondary); }
+  /* la zone des fichiers prend la hauteur de ce qu'elle montre, et laisse sortir l'agrandissement */
+  .sheet .wama-input-preview:has([data-port-face="files"].is-active) { height: auto; }
+  .sheet .wama-input-preview:has([data-port-face="files"].is-active) :is(.wama-port-pane.is-active, .wama-port-face.is-active) { position: static; }
+  .sheet .wama-files-list { overflow: visible; max-height: none; }
+  /* ══ LA BANDE DES PROCESS, ENTIÈRE ══ ce que joue le lot est encadré à sa couleur ; ce qui se joue ailleurs est replié au bout */
+  .proc-lot { display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .45rem; border-radius: .4rem; flex: none;
+              border: 1px solid rgba(var(--wama-accent-rgb), .55); background: rgba(var(--wama-accent-rgb), .08); }
+  .proc-lot .tag { font-size: .7rem; color: var(--wama-accent-text); background: none; border: 0; padding: 0; white-space: nowrap; }
+  .proc-away { flex: none; font-size: .74rem; color: var(--wama-text-secondary); }
+  .proc-away > summary { cursor: pointer; list-style: none; border: 1px dashed rgba(var(--wama-overlay-rgb), .3); border-radius: 999px; padding: .05rem .55rem; }
+  .proc-away > summary::-webkit-details-marker { display: none; }
+  .proc-away .list { display: inline-flex; gap: .5rem; align-items: center; margin-left: .4rem; }
+  .proc-away[open] { display: inline-flex; align-items: center; }
+  .studio { overflow-x: auto; } .studio svg text { fill: var(--wama-text-strong); font: 600 12px system-ui; } .studio svg .s { fill: var(--wama-text-secondary); font-weight: 400; font-size: 11px; }
+  .studio svg .n { fill: rgba(var(--wama-overlay-rgb), .06); stroke: rgba(var(--wama-overlay-rgb), .28); }
+  .studio svg .g { fill: rgba(var(--wama-accent-rgb), .07); stroke: rgba(var(--wama-accent-rgb), .7); }
+  .studio svg .w { fill: none; stroke: rgba(var(--wama-accent-rgb), .75); stroke-width: 2; } .studio svg .w.idle { stroke: rgba(var(--wama-overlay-rgb), .3); }
 </style>
 </head>
 <body>
@@ -100,12 +128,26 @@ const header = (id, name, props, set, out, state, acts) => `<div class="wcv3">
   ${sec('actions', 'Actions', `<div class="btn-group-actions wcv3-actions">${acts}</div>`)}</div>`;
 const done = `<div class="wcv3-state-line">${dot('SUCCESS')} Terminé</div><small class="text-body-secondary">4 min 12 s</small>`;
 const srcHeader = header(812, 'reunion_projet.wav', 'wav · 16 kHz · 47 min', chip('fa-microchip', '3 moteurs') + chip('fa-users', 'Locuteurs'), chip('fa-align-left', 'Transcription 6 121 mots'), done, cardActs);
-const srcMarked = srcHeader.replace('reunion_projet.wav</span>', 'reunion_projet.wav</span>' + `<button type="button" class="lot-mark" title="Lot de 3 variations, 2 terminées : ouvrir"><i class="fas fa-layer-group"></i> 2/3</button>`);
-const pipeline = `<div class="wcv3-processes"><span class="wcv3-lbl">Étapes</span><span class="wcv3-proc-flow">${[['Meilleure version', 'SUCCESS'], ['Résumé', 'SUCCESS'], ['Cohérence', 'PENDING']].map(p => `<span class="wcv3-proc">${dot(p[1])}<span class="wcv3-proc-name">${p[0]}</span></span>`).join('<i class="fas fa-arrow-right-long wcv3-proc-sep"></i>')}</span></div>`;
+const running = `<div class="wcv3-state-line">${dot('RUNNING')} En cours</div>${bar(58)}<small class="text-body-secondary">attend son lot</small>`;
+const srcRunning = srcHeader.replace(done, running).replace('Transcription 6 121 mots', 'Meilleure version').replace('<span class="wama-chip "><i class="fas fa-align-left">', '<span class="wama-chip wama-chip--blueprint"><i class="fas fa-align-left">');
+const srcMarked = srcRunning.replace('reunion_projet.wav</span>', 'reunion_projet.wav</span>' + `<button type="button" class="lot-mark" title="Lot de 3 variations, 2 terminées : ouvrir"><i class="fas fa-layer-group"></i> 2/3</button>`);
+const SEP = '<i class="fas fa-arrow-right-long wcv3-proc-sep"></i>';
+const step = (n, s, own = true) => `<span class="wcv3-proc">${dot(s)}<span class="wcv3-proc-name">${n}</span>${own ? `<button class="btn btn-sm btn-outline-secondary wcv3-proc-settings" title="Réglages de « ${n} »"><i class="fas fa-cog"></i></button><button class="btn btn-sm btn-outline-success wcv3-proc-run" title="Lancer « ${n} »"><i class="fas ${s === 'SUCCESS' ? 'fa-rotate-right' : 'fa-play'}"></i></button>` : ''}</span>`;
+/* les étapes que le LOT joue, à leur place dans la chaîne : réglables ici, lancées sur les cards actives du lot */
+const lotStep = (inner, tag) => `<span class="proc-lot"><button class="tag" title="Ces étapes se jouent sur les cards du lot : les voir"><i class="fas fa-layer-group"></i> ${tag}</button>${inner}</span>`;
+/* ce qui se joue sur la source, vu d'une fille : replié, en lecture seule */
+const away = (word, l, id = 812) => `<details class="proc-away"><summary title="${l.map(x => x[0]).join(', ')} : sur la card #${id}">${l.length} en ${word}</summary><span class="list">${l.map(x => step(x[0], x[1], false)).join(SEP)}<a href="#" onclick="return false">Voir la card #${id}</a></span></details>`;
+const band = l => `<div class="wcv3-processes"><span class="wcv3-lbl">Process</span><span class="wcv3-proc-flow">${l.join(SEP)}</span></div>`;
+const UP = [['Nivellement', 'SUCCESS']], DOWN = [['Meilleure version', 'PENDING'], ['Résumé', 'PENDING'], ['Cohérence', 'PENDING']];
+const pipeOf = (tag, s, rest) => band([step('Nivellement', 'SUCCESS'), lotStep(step('Transcription', s) + SEP + step('Locuteurs', s), tag), ...rest.map(x => step(...x))]);
+const pipeline = pipeOf('sur le lot, 2 cards sur 3', 'RUNNING', DOWN);
+const pipelineDone = pipeOf('sur le lot, 3 cards sur 3', 'SUCCESS', DOWN.map(x => [x[0], 'SUCCESS']));
+const childPipe = s => band([away('amont', UP), step('Transcription', s), step('Locuteurs', s === 'SUCCESS' ? s : 'PENDING'), away('aval', DOWN)]);
+const plainPipe = s => band(['Nivellement', 'Transcription', 'Locuteurs', 'Résumé'].map(n => step(n, s)));
 const preview = `<div class="wcv3-preview">Bonjour à tous, on commence par le point sur le calendrier. La recette est décalée d'une semaine, le reste tient…</div>`;
 const card = (inner, cls = '', st = 'SUCCESS') => `<div class="wama-card synthesis-card ${cls}" data-status="${st}"><div class="wcv3-body">${inner}</div></div>`;
 
-const child = (n, m, s, o, props = 'reunion_projet.wav', engine = m) => card(header(n, m, props, chip('fa-microchip', engine), o, s === 'SUCCESS' ? done : `<div class="wcv3-state-line">${dot(s)} En cours</div>${bar(42)}`, cardActs), '', s);
+const child = (n, m, s, o, props = 'reunion_projet.wav', engine = m, pipe = childPipe(s)) => card(header(n, m, props, chip('fa-microchip', engine), o, s === 'SUCCESS' ? done : `<div class="wcv3-state-line">${dot(s)} En cours</div>${bar(42)}`, cardActs) + pipe, '', s);
 const children = `<div class="children">${child(813, 'Whisper large v3', 'SUCCESS', chip('fa-align-left', '6 087 mots'))}${child(814, 'Qwen3-ASR 1.7B', 'SUCCESS', chip('fa-align-left', '6 134 mots'))}${child(815, 'Canary 1B v2', 'RUNNING', chip('fa-align-left', 'Transcription', 'wama-chip--blueprint'))}</div>`;
 
 const lotState = `<div class="wcv3-state-line">${dot('RUNNING')} 2 sur 3</div>${bar(78)}`;
@@ -132,17 +174,10 @@ const best12 = `<span class="best"><i class="fas fa-star"></i> Qwen3-ASR, 7,1 % 
 const footMany = `<div class="lot-foot">${row('25 variations', best12, count(22, 25, 3), 25)}</div>`;
 const footTwo = `<div class="lot-foot">${row('3 variations', '<span class="lot-sub">Moteur : Whisper, Qwen3-ASR, Canary</span>', count(3, 3, 0), 3)}${row('2 extraits', '<span class="lot-sub">00:00 à 12:40, 31:05 à 47:00</span>', count(1, 2, 0), 2)}</div>`;
 const many = (n, id, title) => row(title, `<small class="text-body-secondary">#${id}</small>` + best12, count(22, n, 3), n);
-const evalFull = `<div class="lot-line"><span><i class="fas fa-scale-balanced"></i> Évaluation</span>${best12}<span class="push"></span>${toggle(false, 25)}</div>`;
-const aloneEval = card(`<div class="wcv3">
-  ${sec('input', 'Entrée', `<span class="wcv3-head">#4460<span class="sep">·</span>12/09 10:05</span><span class="wcv3-in-name"><i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text)"></i> reunion_projet.wav</span><span class="wcv3-in-props">un fichier, 25 cards</span>`)}
-  ${sec('settings', 'Réglages communs', `<div class="wcv3-out">${chip('fa-users', 'Locuteurs')}</div><span class="lot-sub">12 moteurs</span>`)}
-  ${sec('output', 'Sortie', `<div class="wcv3-out">${chip('fa-align-left', '22 transcriptions')}</div>`)}
-  ${sec('state', 'État', `<div class="wcv3-state-line">${dot('SUCCESS')} 22 sur 25</div><small class="text-danger">3 en échec</small>`)}
-  ${sec('actions', 'Sur les 25 cards', lotActs().replaceAll('les 3 cards', 'les 25 cards'))}</div><div class="lot-foot">${evalFull}</div>`);
-const footB = (open) => `<div class="lot-foot">${lineB(open)}${open ? `<div class="lot-line">${steps}</div><div class="lot-line">${accord}</div>` : ''}</div>`;
+const footB = (open) => `<div class="lot-foot">${lineB(open)}${open ? `<div class="lot-line">${accord}</div>` : ''}</div>`;
 
 /* Lot SANS source : trois fichiers déposés ensemble */
-const kids = `<div class="children">${child(821, 'entretien_01.wav', 'SUCCESS', chip('fa-align-left', '4 210 mots'), 'wav · 16 kHz · 41 min', 'Whisper large v3')}${child(822, 'entretien_02.wav', 'SUCCESS', chip('fa-align-left', '3 977 mots'), 'wav · 16 kHz · 38 min', 'Whisper large v3')}${child(823, 'entretien_03.wav', 'RUNNING', chip('fa-align-left', 'Transcription', 'wama-chip--blueprint'), 'wav · 16 kHz · 33 min', 'Whisper large v3')}</div>`;
+const kids = `<div class="children">${child(821, 'entretien_01.wav', 'SUCCESS', chip('fa-align-left', '4 210 mots'), 'wav · 16 kHz · 41 min', 'Whisper large v3', plainPipe('SUCCESS'))}${child(822, 'entretien_02.wav', 'SUCCESS', chip('fa-align-left', '3 977 mots'), 'wav · 16 kHz · 38 min', 'Whisper large v3', plainPipe('SUCCESS'))}${child(823, 'entretien_03.wav', 'RUNNING', chip('fa-align-left', 'Transcription', 'wama-chip--blueprint'), 'wav · 16 kHz · 33 min', 'Whisper large v3', plainPipe('RUNNING'))}</div>`;
 const common = chip('fa-microchip', 'Whisper large v3') + chip('fa-users', 'Locuteurs');
 const lotHeader = `<div class="wcv3">
   ${sec('input', 'Entrée', `<span class="wcv3-head">#4551<span class="sep">·</span>29/12 14:20</span><span class="wcv3-in-name"><i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text)"></i> Entretiens</span><span class="wcv3-in-props">3 fichiers · wav · 1 h 52 min</span>`)}
@@ -150,11 +185,12 @@ const lotHeader = `<div class="wcv3">
   ${sec('output', 'Sortie', `<div class="wcv3-out">${chip('fa-align-left', '8 187 mots sur 2 cards')}</div>`)}
   ${sec('state', 'État', lotState)}
   ${sec('actions', 'Sur les 3 cards', lotActs())}</div>`;
-const aloneFull = card(lotHeader + `<div class="lot-foot"><div class="lot-line">${steps}<span class="push"></span>${toggle(true)}</div></div>`, '', 'RUNNING');
+const nStep = (n, d, st) => step(n, st).replace('</span><button', `</span><small class="wcv3-proc-note text-body-secondary">${d}</small><button`);
+const aloneFull = card(lotHeader + `<div class="lot-foot">${band([nStep('Nivellement', '3 sur 3', 'SUCCESS'), nStep('Transcription', '2 sur 3', 'RUNNING'), nStep('Locuteurs', '2 sur 3', 'PENDING'), nStep('Résumé', '2 sur 3', 'PENDING')])}<div class="lot-line"><span class="push"></span>${toggle(true)}</div></div>`, '', 'RUNNING');
 const aloneFoot = (open) => `<div class="lot-foot lot-alone">${lineB(open, 'Entretiens', `<small class="text-body-secondary">#4551</small><span class="lot-sub">3 fichiers · Whisper large v3 · Locuteurs</span>`)}${open ? `<div class="lot-line">${steps}</div>` : ''}</div>`;
 
 /* Aujourd'hui : la card, puis la card mère du lot, puis les filles */
-const today = card(srcHeader + pipeline + preview) + `<div class="children">` + card(`<div class="wcv3">
+const today = card(srcHeader + band(DOWN.map(x => step(...x))) + preview) + `<div class="children">` + card(`<div class="wcv3">
   ${sec('input', '', `<span class="wcv3-head">29/12 14:08</span><span class="wcv3-in-name"><i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text)"></i> reunion_projet.wav</span><span class="wcv3-in-props">#4550 · 3 éléments</span>`)}
   ${sec('settings', '', '')}${sec('output', '', `<span class="badge" style="background:rgba(var(--wama-accent-rgb),.15);color:var(--wama-accent-text);border:1px solid rgba(var(--wama-accent-rgb),.5)"><i class="fas fa-layer-group"></i> Batch</span>`)}
   ${sec('state', '', lotState)}${sec('actions', '', `<div class="wcv3-actions">${B('secondary', 'fa-cog', '') + B('success', 'fa-play', '') + B('info', 'fa-download', '') + B('warning', 'fa-copy', '') + B('danger', 'fa-trash', '')}</div>`)}</div><div class="lot-line mt-2">${steps}</div><div class="lot-line mt-1">${accord}</div>`, 'is-batch', 'RUNNING') + children + `</div>`;
@@ -171,41 +207,74 @@ const hold = (d, port, names, meta) => { const pane = d.querySelector(`[data-por
   pane.querySelector('[data-files-meta]').textContent = meta; d.querySelector(`[data-port-tab="${port}"] [data-port-count]`).textContent = '· ' + names.length; return d; };
 const entryActs = (off, a, b) => `<div class="d-flex gap-2 mt-2 wama-entry-actions"><button type="button" class="btn btn-success btn-sm flex-fill" ${off ? 'disabled' : ''}><i class="fas ${a[0]} me-1"></i> ${a[1]}</button><button type="button" class="btn btn-primary btn-sm flex-fill" ${off ? 'disabled' : ''}><i class="fas fa-play me-1"></i> ${b}</button></div>`;
 const put = (d, html) => { d.querySelector('.card-body').insertAdjacentHTML('beforeend', html); return d.innerHTML; };
-const waiting = put(only(ENTRY.transcriber, []), entryActs(true, ['fa-plus', 'Ajouter à la file'], 'Lancer'));
-const update = off => entryActs(off, ['fa-check', 'Mettre à jour'], 'Mettre à jour et relancer');
+/* vignettes fictives : une image, une onde */
+const wave = c => `<svg class="pic ${c || ''}" viewBox="0 0 190 74" preserveAspectRatio="none" role="img" aria-label="Onde du son">${Array.from({ length: 62 }, (_, i) => { const h = 6 + 26 * Math.abs(Math.sin(i * .41) * Math.cos(i * .13 + 1)) + (i * 7 % 5); return `<rect x="${i * 3 + 2}" y="${37 - h}" width="1.8" height="${2 * h}" fill="currentColor" opacity=".55"/>`; }).join('')}</svg>`;
+const shot = (i, c = '') => `<svg class="pic ${c}" viewBox="0 0 92 58" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Image"><rect width="92" height="58" fill="hsl(${200 + i * 23} 32% 34%)"/><circle cx="${18 + i * 9 % 60}" cy="15" r="7" fill="hsl(${45 + i * 9} 65% 68%)"/><path d="M0 58 L${20 + i * 5 % 20} 26 L${44 + i * 3 % 15} 44 L70 ${20 + i * 4 % 16} L92 50 V58Z" fill="hsl(${150 + i * 17} 28% 22%)"/></svg>`;
+const face = (d, port, html) => { d.querySelector(`[data-port-pane="${port}"] [data-files-list]`).innerHTML = html; return d; };
+const one = (pic, name, props, act) => `<div class="file-one w-100"><button class="btn p-0 border-0" title="Ouvrir l'aperçu">${pic}</button><div class="flex-fill"><div>${name}</div><div class="file-note">${props}</div></div>${act}</div>`;
+const swap = B('secondary', 'fa-rotate', 'Remplacer ce fichier') + ' ' + B('danger', 'fa-xmark', 'Retirer ce fichier');
+const grid = (n, on = -1) => `<div class="file-grid">${Array.from({ length: n }, (_, i) => `<button class="file-tile${i === on ? ' show' : ''}" title="Ouvrir l'aperçu">${shot(i)}<b>page_${String(i + 1).padStart(2, '0')}.png</b>${shot(i, 'zoom')}</button>`).join('')}</div>`;
+const T = () => only(ENTRY.transcriber, []), TH = () => only(ENTRY.transcriber, ['live', 'lot']);
+const waiting = put(T(), entryActs(true, ['fa-plus', 'Ajouter'], 'Ajouter et lancer'));
+const ready = put(face(hold(T(), 'work_audio', ['entretien_01.wav', 'entretien_02.wav', 'entretien_03.wav'], '3 fichiers · 212 Mio · un lot de 3 cards'), 'work_audio',
+  `<div class="file-grid">${[1, 2, 3].map(i => `<button class="file-tile">${wave()}<b>entretien_0${i}.wav</b></button>`).join('')}</div>`),
+  `<label class="form-check form-switch file-note mt-2"><input class="form-check-input" type="checkbox"> Une seule card</label>` + entryActs(false, ['fa-plus', 'Ajouter'], 'Ajouter et lancer'));
+const greyed = `<label class="form-check form-switch file-note mt-2"><input class="form-check-input" type="checkbox" checked disabled> Une seule card : celle-ci. Pour en traiter d'autres, déposez-les dans la première card de la file.</label>`;
+const update = (off, first) => entryActs(off, ['fa-check', 'Mettre à jour'], first ? 'Mettre à jour et lancer' : 'Mettre à jour et relancer');
 const tabs = (on, inputs, view, n = 1) => `<div class="body-tabs" role="tablist"><button type="button" class="body-tab" role="tab" aria-selected="${on === 0}"><i class="fas fa-paperclip"></i> Éléments d'entrée<span class="n">${n}</span></button><button type="button" class="body-tab" role="tab" aria-selected="${on === 1}"><i class="fas fa-eye"></i> Prévisualisation</button></div><div class="body-pane${on === 0 ? ' on' : ''}">${inputs}</div><div class="body-pane${on === 1 ? ' on' : ''}">${view}</div>`;
 const faces = (on, l) => `<div class="wama-face-tabs is-compact">${l.map((x, i) => `<button type="button" class="wama-face-tab${i === on ? ' is-active' : ''}"><i class="fas ${x[0]}"></i><span class="wama-face-tab-label">${x[1]}</span></button>`).join('')}</div>`;
 const F = [['fa-right-to-bracket', 'Entrée'], ['fa-sliders', 'Nivellement'], ['fa-flag-checkered', 'Sortie']];
-const held = t => put(hold(only(ENTRY.transcriber, ['live', 'lot']), 'work_audio', ['reunion_projet.wav'], '1 fichier · 86,4 Mio'), t);
+const held = t => put(face(hold(TH(), 'work_audio', ['reunion_projet.wav'], ''), 'work_audio', one(wave(), 'reunion_projet.wav', 'wav, 16 kHz, 47 min, 86,4 Mio', swap)), greyed + t);
 const pend = `<div class="wcv3-state-line">${dot('PENDING')} En attente</div>`;
 const fresh = header(816, 'reunion_projet.wav', 'wav · 16 kHz · 47 min', chip('fa-microchip', 'Auto') + chip('fa-users', 'Locuteurs'), '<span class="lot-sub">Rien encore</span>', pend, cardActs);
-const swapped = put(hold(only(ENTRY.transcriber, ['live', 'lot']), 'work_audio', ['reunion_projet_v2.wav'], '1 fichier · 91,0 Mio · remplacera reunion_projet.wav'), `<div class="stale mt-2"><i class="fas fa-triangle-exclamation"></i> La transcription actuelle restera lisible, marquée périmée. L'ancien fichier sera libéré.</div>` + update(false));
-const avatar = put(hold(hold(only(ENTRY.avatarizer, ['lot', 'work_object3d']), 'work_audio', ['accueil.wav'], '1 fichier · 2,1 Mio'), 'work_image', ['portrait.png'], '1 fichier · 0,8 Mio'), update(true));
-const derived = `<p class="lock mb-1"><i class="fas fa-link"></i> Cette card lit <b>reunion_projet.wav</b>, le fichier de la card #812. Il se remplace là-bas, pour toutes ses variations.</p><button type="button" class="btn btn-sm btn-outline-secondary py-0">Aller à la card #812</button>`;
+const swapped = put(face(hold(TH(), 'work_audio', ['reunion_projet_v2.wav'], ''), 'work_audio', one(wave(), 'reunion_projet_v2.wav', 'wav, 16 kHz, 49 min, 91,0 Mio. Remplacera reunion_projet.wav', B('secondary', 'fa-rotate-left', 'Garder reunion_projet.wav'))), `<div class="stale mt-2"><i class="fas fa-triangle-exclamation"></i> La transcription actuelle restera lisible, marquée périmée. L'ancien fichier sera libéré.</div>` + update(false));
+const scans = put(face(hold(TH(), 'work_audio', Array(12).fill(''), '12 fichiers · 38 Mio · une seule card'), 'work_audio', grid(12, 4)), greyed.replace(/celle-ci.*rée|celle-ci[^<]*/, 'elle garde ses 12 pages, dans l’ordre.') + update(true));
+const avatar = put(face(face(hold(hold(only(ENTRY.avatarizer, ['lot', 'work_object3d']), 'work_audio', ['accueil.wav'], ''), 'work_image', ['portrait.png'], ''), 'work_audio', one(wave(), 'accueil.wav', 'wav, 0 min 42 s, 2,1 Mio', swap)), 'work_image', one(shot(3), 'portrait.png', 'png, 1024 × 1024, 0,8 Mio', swap)), update(true));
+const derived = one(wave(), 'reunion_projet.wav', "Le fichier de la card #812, partagé par ses 3 variations. Il se change sur la card #812.", '<button class="btn btn-sm btn-outline-secondary py-0"><i class="fas fa-link"></i> Voir la card #812</button>');
+const track = one(wave(), 'voix.flac', "Rendu par la séparation de morceau.wav (card #640), qui le réécrit à chaque relance. Pour mettre une autre voix, désactivez cette piste et ajoutez la vôtre au lot.", '<button class="btn btn-sm btn-outline-secondary py-0"><i class="fas fa-plus"></i> Ajouter une piste au lot</button>');
+const added = put(face(hold(TH(), 'work_audio', ['voix_studio.wav'], ''), 'work_audio', one(wave(), 'voix_studio.wav', 'wav, 48 kHz, 3 min 02 s. Piste ajoutée au lot de morceau.wav, départ à 0:12,4', swap)), greyed + update(true));
 const view = (on, t) => faces(on, F) + `<div class="wcv3-preview">${t}</div>`;
 const said = "Bonjour à tous, on commence par le point sur le calendrier. La recette est décalée d'une semaine, le reste tient…";
 const nested =
-   block('in-wait', "1. La première card de la file : la card d'entrée d'aujourd'hui", "Inchangée. Elle attend des fichiers, donc elle n'a pas d'onglet : il n'y a rien à prévisualiser.", waiting)
- + block('in-new', "2. Ajoutée à la file : la card prend ses deux onglets", "Elle s'ouvre sur « Prévisualisation ». Cliquez « Éléments d'entrée » : c'est la même card d'entrée, avec le fichier que la card porte.", card(fresh + pipeline.replaceAll('data-s="SUCCESS"', 'data-s="PENDING"') + tabs(1, held(update(true)), view(0, 'Lecture de reunion_projet.wav, 47 min')), '', 'PENDING'))
- + block('in-swap', "3. Changer le fichier d'une card terminée", "Un nouveau fichier est posé. Rien ne change tant qu'on n'a pas validé, et la card dit ce qui va se passer.", card(srcHeader + pipeline + tabs(0, swapped, view(2, said)) + footB(false)))
- + block('in-ports', "4. Une app à plusieurs entrées", "L'Avatarizer : la voix et le portrait gardent leurs onglets, à l'intérieur d'« Éléments d'entrée ».", card(header(240, 'portrait.png', 'png · 1024 × 1024 · accueil.wav', chip('fa-microchip', 'MuseTalk'), chip('fa-film', 'Vidéo 0 min 42 s'), done, cardActs) + tabs(0, avatar, view(2, 'Vidéo'), 2)))
- + block('in-child', "5. Une card née d'une autre", "Une variation lit le fichier de sa source : l'onglet le dit et y mène, sans laisser modifier.", card(header(814, 'reunion_projet.wav', 'variation de #812', chip('fa-microchip', 'Qwen3-ASR 1.7B'), chip('fa-align-left', '6 134 mots'), done, cardActs) + tabs(0, derived, view(2, said))));
+   block('in-wait', "1. La première card de la file", "Vide, puis avec trois fichiers. Rien ne change dans son comportement : trois fichiers font trois cards réunies en un lot replié, sauf si « Une seule card » est coché.", waiting + ready)
+ + block('in-new', "2. Ajoutée à la file : la card prend ses deux onglets", "Elle s'ouvre sur « Prévisualisation » ; ici, « Éléments d'entrée ». Son fichier se revoit : son onde, son nom, ses propriétés. Les boutons restent gris tant que rien n'a changé.", card(fresh + plainPipe('PENDING') + tabs(0, held(update(true, true)), view(0, 'Lecture de reunion_projet.wav, 47 min')), '', 'PENDING'))
+ + block('in-many', "3. Une card qui garde plusieurs fichiers", "Une vignette par fichier. Survol ou clavier : elle s'agrandit (ici la 5e). Clic ou doigt : l'aperçu habituel s'ouvre.", card(header(77, 'page_01.png et 11 autres', '12 images', chip('fa-microchip', 'Auto'), chip('fa-align-left', '3 480 mots'), done, cardActs) + tabs(0, scans.replaceAll('Audio de travail', 'Fichier de travail'), view(2, said), 12)))
+ + block('in-swap', "4. Changer le fichier d'une card terminée", "Un nouveau fichier est posé. Rien ne change tant qu'on n'a pas validé, et la card dit ce qui va se passer.", card(srcHeader + pipelineDone + tabs(0, swapped, view(2, said)) + footBest))
+ + block('in-ports', "5. Une app à plusieurs entrées", "L'Avatarizer : la voix et le portrait gardent leurs onglets, à l'intérieur d'« Éléments d'entrée ».", card(header(240, 'portrait.png', 'png · 1024 × 1024 · accueil.wav', chip('fa-microchip', 'MuseTalk'), chip('fa-film', 'Vidéo 0 min 42 s'), done, cardActs) + tabs(0, avatar, view(2, 'Vidéo'), 2)))
+ + block('in-child', "6. Une variation : le fichier est celui de la source", "On le revoit, on ne le change pas ici.", card(header(814, 'reunion_projet.wav', 'variation de #812', chip('fa-microchip', 'Qwen3-ASR 1.7B'), chip('fa-align-left', '6 134 mots'), done, cardActs) + childPipe('SUCCESS') + tabs(0, derived, view(2, said))))
+ + block('in-track', "7. Une piste séparée : le fichier vient d'un process", "On ne le remplace pas : la prochaine séparation l'écraserait.", card(header(641, 'Voix', 'piste de #640', chip('fa-music', 'Paroles'), chip('fa-file-audio', '3 min 14 s'), done, cardActs) + band([away('amont', [['Séparation', 'SUCCESS']], 640), step('Partition', 'SUCCESS'), step('Paroles', 'SUCCESS'), away('aval', [['Mélange des pistes', 'SUCCESS']], 640)]) + tabs(0, track, view(0, 'Lecture de la piste'))))
+ + block('in-added', "8. Une piste ajoutée au lot : le fichier est à elle", "Enregistrée, importée ou rendue par une autre card : elle se remplace comme toute entrée.", card(header(648, 'voix_studio.wav', 'ajoutée au lot de #640', chip('fa-volume-high', '100 %'), chip('fa-file-audio', '3 min 02 s'), done, cardActs) + band([step('Partition', 'PENDING'), step('Paroles', 'PENDING'), away('aval', [['Mélange des pistes', 'SUCCESS']], 640)]) + tabs(0, added, view(0, 'Lecture de la piste'))));
+
+/* Le lot de pistes d'un morceau, avec une piste AJOUTÉE */
+const born = n => `<span class="proc-lot"><button class="tag" title="Le lot né de cette étape : le voir"><i class="fas fa-layer-group"></i> ${n}</button></span>`;
+const mixPipe = band([step('Séparation', 'SUCCESS') + born('4 pistes'), step('Partition', 'SUCCESS'), step('Paroles', 'SUCCESS'), step('Mélange des pistes', 'SUCCESS')]);
+const mixRow = (n, on, note, gain) => `<div class="lot-line"><label class="form-check m-0"><input type="checkbox" class="form-check-input"${on ? ' checked' : ''}> <span class="${on ? 'lot-name' : 'lot-sub'}">${n}</span></label><span class="lot-sub">${note}</span><span class="push"></span><span class="lot-sub">${gain}</span></div>`;
+const mixFoot = `<div class="lot-foot">${row('4 pistes séparées, 1 ajoutée', '<span class="best">L’original, sans « Voix », avec « voix_studio.wav »</span>', count(5, 5, 0), 5, true)}
+  ${mixRow('Voix', false, 'séparée', 'retirée de l’original')}${mixRow('Batterie', true, 'séparée', 'telle quelle')}${mixRow('Basse', true, 'séparée', 'telle quelle')}${mixRow('Autres', true, 'séparée', 'telle quelle')}${mixRow('voix_studio.wav', true, 'ajoutée, départ à 0:12,4', '100 %')}
+  <div class="lot-line"><button class="btn btn-sm btn-outline-info py-0"><i class="fas fa-plus"></i> Ajouter une piste</button><span class="lot-sub">un fichier, une card de la file, un enregistrement</span></div></div>`;
+const mixCard = card(header(640, 'morceau.wav', 'wav · 44,1 kHz · 3 min 14 s', chip('fa-microchip', 'BS-RoFormer'), chip('fa-file-audio', 'Mélange 3 min 14 s'), done, cardActs) + mixPipe + mixFoot);
+
+/* Le même graphe, au format du Studio (WAMA_VOLETS, 14/12) : le lot y est un nœud qui en contient */
+const N = (x, y, t, s, w = 118) => `<rect class="n" x="${x}" y="${y}" width="${w}" height="40" rx="7"/><text x="${x + 10}" y="${y + 17}">${t}</text><text class="s" x="${x + 10}" y="${y + 32}">${s}</text>`;
+const W = (x1, x2, idle, y = 60) => `<path class="w${idle ? ' idle' : ''}" d="M${x1} ${y} C${x1 + 14} ${y} ${x2 - 14} ${y} ${x2} ${y}"/>`;
+const studio = `<div class="studio wama-card p-3"><svg width="1010" height="118" viewBox="0 0 920 118" role="img" aria-label="Le pipeline au format du Studio">
+ ${N(4, 40, 'Nivellement', 'terminé')}${W(122, 152)}<rect class="g" x="152" y="14" width="296" height="80" rx="9"/><text class="s" x="162" y="30">Sur le lot, 2 cards sur 3</text>${N(162, 40, 'Transcription', '2 sur 3')}${W(280, 316, true)}${N(316, 40, 'Locuteurs', '2 sur 3', 122)}${W(448, 480, true)}${N(480, 40, 'Meilleure version', 'attend le lot', 136)}${W(616, 646, true)}${N(646, 40, 'Résumé', 'en attente')}${W(764, 794, true)}${N(794, 40, 'Cohérence', 'en attente')}</svg></div>`;
 
 document.getElementById('sheet').innerHTML = `<h1>Card unique</h1>
-<p class="why">Un enregistrement transcrit par trois moteurs. Les boutons encadrés de cyan visent les cards du lot ; ceux de l'en-tête visent la card.</p>`
+<p class="why">Un enregistrement transcrit par trois moteurs. Ce qui est encadré de cyan vise les cards du lot ; tout le reste vise la card.</p>`
  + `<h1 style="margin-top:2.5rem">Première partie : la card d'entrée dans la card</h1>` + nested
  + `<h1 style="margin-top:3.5rem">Seconde partie : le lot au pied de la card</h1>`
  + block('now', "Aujourd'hui", "Deux cards pour une seule chose : la card, puis celle de son lot, avec deux rangées de boutons identiques.", today)
- + block('a', 'Pied A, en colonnes', "Tout le lot se lit sans rien ouvrir, sous les colonnes de la card. La card grandit de trois lignes, lot ouvert ou non.", card(srcHeader + pipeline + preview + footA(false)))
- + block('b', 'Pied B, en une ligne (proposé)', "Fermé : ce que contient le lot, où il en est, un ▶ et de quoi l'ouvrir.", card(srcHeader + pipeline + preview + footB(false)))
- + block('b-best', 'Pied B, lot mesuré contre une référence', "La ligne donne sa conclusion : le meilleur moteur, puis les autres.", card(srcHeader + pipeline + preview + footBest))
- + block('b-many', 'Pied B, évaluation de 12 moteurs en 25 cards', "Le cas le plus lourd des lots existants. La ligne ne grandit pas.", card(srcHeader + footMany))
- + block('b-two', 'Pied B, une card qui porte deux lots', "Une ligne par lot, chacune avec son ouverture et son ▶.", card(srcHeader + footTwo))
- + block('b-open', 'Pied B, ouvert', "Ouvert : les étapes, l'accord entre moteurs et les autres gestes du lot apparaissent, puis ses cards.", card(srcHeader + pipeline + preview + footB(true)) + children)
- + block('s1', 'Lot sans source, forme 1 : une card entière (proposé)', "Trois fichiers déposés ensemble. L'en-tête parle du lot ; le pied ne garde que les étapes et l'ouverture.", aloneFull + kids)
- + block('s1-eval', 'Lot sans source, forme 1 : évaluation sur un même fichier (proposé)', "Le cas le plus fréquent du Transcriber : le même enregistrement, douze moteurs.", aloneEval)
- + block('s2', 'Lot sans source, forme 2 : le pied seul', "Le même pied qu'au-dessus, sans card au-dessus de lui. Fermé, puis ouvert.", aloneFoot(false) + aloneFoot(true) + kids)
- + block('s2-many', 'Lot sans source, forme 2 : évaluation sur un même fichier', "Vingt-cinq cards du même enregistrement, sans card au-dessus d'elles.", `<div class="lot-foot lot-alone">${many(25, 4460, 'reunion_projet.wav')}</div>`)
+ + block('a', "Écarté : le pied en colonnes", "Tout le lot se lit sans l'ouvrir, mais la card grandit de trois lignes, ouvert ou non.", card(srcRunning + pipeline + footA(false), '', 'RUNNING'))
+ + block('b', "La card et son lot (proposé)", "La card porte toute la chaîne, dans l'ordre. Les étapes que le lot joue sont encadrées, à leur place : elles se règlent ici et se lancent sur les cards actives du lot. Le pied tient en une ligne.", card(srcRunning + pipeline + tabs(1, held(update(true)), view(0, 'Lecture de reunion_projet.wav, 47 min')) + footB(false), '', 'RUNNING'))
+ + block('b-open', "Le lot ouvert", "Chaque card du lot montre ses étapes à elle ; ce qui se joue avant et après, sur la source, est replié aux deux bouts, en lecture seule. Cliquez « 1 en amont » ou « 3 en aval ».", card(srcRunning + pipeline + footB(true), '', 'RUNNING') + children)
+ + block('b-studio', "La même chaîne au format du Studio", "La bande ci-dessus et ce dessin disent le même graphe : le lot est un nœud qui en contient d'autres. La refonte prévue changera le trait, pas la structure.", studio)
+ + block('b-best', "Un lot mesuré contre une référence", "La ligne donne sa conclusion : le meilleur moteur, puis les autres.", card(srcHeader + pipelineDone + footBest))
+ + block('b-many', "Douze moteurs, vingt-cinq cards", "Un seul fichier : la card le porte, le lot est à son pied, comme pour trois moteurs. La ligne ne grandit pas.", card(srcHeader.replace('3 moteurs', '12 moteurs') + pipelineDone.replace('3 cards sur 3', '22 cards sur 25') + footMany))
+ + block('b-two', "Une card qui porte deux lots", "Une ligne par lot, chacune avec son ouverture et son ▶.", card(srcHeader + pipelineDone + footTwo))
+ + block('mix', "Un lot de pistes, avec une piste ajoutée", "La voix séparée est désactivée, une voix enregistrée la remplace. L'original reste la base : on en retire la voix, on y pose la nouvelle. Ici la source joue ses propres étapes ; le lot naît de « Séparation » et se rassemble dans « Mélange des pistes ».", mixCard)
+ + block('s1', "Un lot sans source : des fichiers différents", "Trois fichiers déposés ensemble : aucune card ne les porte tous. L'en-tête parle du lot ; son pied porte la même bande, comptée sur les trois cards.", aloneFull + kids)
+ + block('s2', "Écarté : le lot sans source réduit à son pied", "Plus court, mais ses colonnes ne s'alignent plus avec celles de la file.", aloneFoot(false))
  + `<section id="compact"><h2>En densité Compact</h2><p class="why">Une card tient sur une ligne. Le pied s'y réduit à un repère (1re card, proposé), ou garde sa propre ligne (2e card).</p><div class="queue" data-card-design="v2">${card(srcMarked + footB(false))}${child(816, 'conference.wav', 'SUCCESS', chip('fa-align-left', '9 402 mots'), '', 'Whisper large v3')}${card(srcHeader + footB(false), 'keep-foot')}</div></section>`
  + `<section id="tiles"><h2>En mosaïque</h2><p class="why">Les deux pieds dans une tuile de 340 px.</p><div class="tiles queue narrow"><div>${card(srcHeader + footA(false))}</div><div>${card(srcHeader + footB(false))}</div><div>${aloneFoot(false)}</div></div></section>`;
 document.querySelectorAll('.body-tabs').forEach(t => t.addEventListener('click', e => { const b = e.target.closest('.body-tab'); if (!b) return;
