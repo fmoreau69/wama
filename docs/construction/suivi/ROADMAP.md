@@ -4743,8 +4743,10 @@ manifestes, etc ? »*
     - **Qui répond**, marque par marque : le propriétaire de ce qui la porte ; si cela a été supprimé, le compte qui l'avait posée ;
       si ce compte n'existe plus, un administrateur, avec l'accord du propriétaire de l'élément quand il agit sur celui d'un autre.
     - **Accepter lève pour CET élément seul** : l'original et ses autres copies restent protégés. Sans réponse, rien ne se lève,
-      aucun délai. Le « oui » d'un programme ne vaut rien. Une demande que les faits ont réglée (protection levée à sa source) se ferme.
-    - **Ce qui vient d'un lot, d'un classeur ou d'un projet se règle sur lui** : son propriétaire l'y lève, ou en retire l'élément ;
+      aucun délai. Le « oui » d'un programme ne vaut rien. Une demande que les faits ont réglée (protection levée
+      autrement, élément ou source passé à un autre compte) se ferme au changement de protection suivant, et qui demandait est prévenu.
+    - **Ce qui vient d'un lot, d'un classeur ou d'un projet se règle sur lui** : son propriétaire l'y lève, ou en retire l'élément,
+      qui garde alors la protection à son nom et se règle sur lui ;
       un administrateur peut le lui demander là. Le propriétaire d'une card rangée dans le classeur d'un autre s'entend avec lui.
     - **La demande est une ligne `ObjectGrant`** (niveau `unprotect`), comme un retrait de partage : même page, même cloche, mêmes
       listes, et la file de décisions de la supervision pour les administrateurs.

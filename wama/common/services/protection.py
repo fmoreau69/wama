@@ -645,7 +645,7 @@ def set_level(user, item, level: str) -> dict:
     with transaction.atomic():
         row, _born = ElementProtection.objects.select_for_update().get_or_create(
             app=key[0], object_type=key[1], object_id=key[2])
-        lifted, was = dict(row.lifted or {}), row.level
+        lifted = dict(row.lifted or {})
         graph = _graph([item])
         if graph is not None:
             above = {k: lv for k, lv in graph.of(key).items() if k != key and RANK[lv] > RANK[level]}
@@ -668,9 +668,7 @@ def set_level(user, item, level: str) -> dict:
             row.save()
         else:
             row.delete()
-    if RANK[level] < RANK[was]:
-        from wama.common.services.protection_requests import close_settled
-        close_settled()
+    settle_requests()
     logger.info('[protection] %s -> %s par %s', _id(key), level or 'aucune', getattr(user, 'pk', None))
     transaction.on_commit(_refresh_reading_list, robust=True)
     return describe(item, user)
@@ -683,6 +681,16 @@ def _refresh_reading_list():
     from wama.common.tasks import write_protected_files_task
     if cache.add(READING_LIST_ASKED, 1, 60):
         write_protected_files_task.delay()
+
+
+def settle_requests() -> None:
+    """Une protection vient de changer : une fois le geste acquis, les demandes qu'il a réglées se ferment. Un seul
+    balayage pour une sélection entière, hors de sa transaction : il ne peut ni la retenir ni l'annuler."""
+    from django.db import connection, transaction
+
+    from wama.common.services.protection_requests import close_settled
+    if not any(entry[1] is close_settled for entry in connection.run_on_commit):
+        transaction.on_commit(close_settled, robust=True)
 
 
 def _may_lift(user, graph, source) -> bool:

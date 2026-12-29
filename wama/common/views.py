@@ -3104,7 +3104,7 @@ def access_request_page(request, pk: int):
                     or grant.granted_by_id == request.user.pk):
                 raise Http404
         elif not (decider or grant.granted_by_id == request.user.pk or (
-                removal and may_arbitrate(request.user, grant))):
+                (removal or (unprotect and grant.beneficiary_id is None)) and may_arbitrate(request.user, grant))):
             # Un retrait ou un effacement TRANCHÉ se relit par qui pouvait le trancher : l'arbitre
             # qui vient de refuser retrouve son motif (relecture du 2026-12-24 — la page lui
             # répondait 404 juste après son geste). Les boutons ne s'affichent qu'en attente.

@@ -381,7 +381,7 @@ class AskingToLiftTest(_People):
         lot = _lot(self.second)
         theirs = _card(self.owner, lot)
         set_level(self.second, lot, LOCKED)
-        with self.assertRaisesMessage(ProtectionRefused, "son propriétaire peut l'y lever"):
+        with self.assertRaisesMessage(ProtectionRefused, "seul son propriétaire peut l'y lever"):
             ask(self.owner, theirs)
         with self.assertRaisesMessage(ProtectionRefused, 'demandez-la là'):
             ask(self.admin, theirs)
@@ -390,10 +390,73 @@ class AskingToLiftTest(_People):
         from wama.common.services.protection_requests import ask
         source, mine = self._drawn()
         ask(self.other, mine)
-        set_level(self.owner, source, LOCKED)
+        self._committed(set_level, self.owner, source, LOCKED)
         self.assertEqual(('offered', [1]), (self._lines(mine)[0].state, self._unread(self.owner)), 'still held')
-        set_level(self.owner, source, '')
+        self._committed(set_level, self.owner, source, '')
         self.assertEqual(('revoked', [0]), (self._lines(mine)[0].state, self._unread(self.owner)))
+        self.assertEqual(['protection_answered'], self._told(self.other), 'the one who asked is told')
+
+    def _committed(self, gesture, *args):
+        """`gesture`, then what it leaves for after the commit (a TestCase never commits)."""
+        from django.core.cache import cache
+        from django.db import connection
+
+        from wama.common.services.protection import READING_LIST_ASKED
+        from wama.common.tasks import write_protected_files_task
+        connection.run_on_commit = []
+        self.addCleanup(cache.delete, READING_LIST_ASKED)
+        with mock.patch.object(write_protected_files_task, 'delay'), \
+                self.captureOnCommitCallbacks(execute=True) as calls:
+            gesture(*args)
+        return calls
+
+    def test_one_yes_closes_what_someone_else_had_asked_for_the_same_element(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.protection_requests import ask
+        _source, mine = self._drawn()
+        ask(self.other, mine)
+        ask(self.admin, mine)
+        first, second = self._lines(mine)
+        self._committed(answer_any, self.owner, first, True)
+        second.refresh_from_db()
+        self.assertEqual(('', 'revoked', [0]), (level_of(mine), second.state, self._unread(self.owner)))
+
+    def test_lifting_it_oneself_on_the_copy_closes_the_request_too(self):
+        from wama.common.services.protection_requests import ask
+        source = _card(self.owner)
+        mine = _copy_of(source, self.owner)
+        set_level(self.owner, source, SENSITIVE)
+        ask(self.admin, mine)
+        self._committed(set_level, self.owner, mine, '')
+        self.assertEqual(('', 'revoked'), (level_of(mine), self._lines(mine)[0].state))
+
+    def test_a_request_the_asked_account_can_no_longer_answer_is_told_as_such(self):
+        from wama.common.models import Notification
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        ask(self.other, mine)
+        type(source).objects.filter(pk=source.pk).update(user=self.second)
+        source.refresh_from_db()
+        self._committed(set_level, self.second, source, LOCKED)
+        self.assertEqual((LOCKED, 'revoked'), (level_of(mine), self._lines(mine)[0].state))
+        (told,) = Notification.objects.filter(recipient=self.other, kind='protection_answered')
+        self.assertIn('toujours protégé', told.body)
+
+    def test_a_whole_selection_is_swept_once_and_a_failure_undoes_nothing(self):
+        from django.db import transaction
+
+        from wama.common.services import protection_requests
+        first, second = _card(self.owner), _card(self.owner)
+
+        def both():
+            with transaction.atomic():
+                set_level(self.owner, first, LOCKED)
+                set_level(self.owner, second, LOCKED)
+        swept = [call for call in self._committed(both) if call is protection_requests.close_settled]
+        self.assertEqual(1, len(swept))
+        with mock.patch.object(protection_requests, '_marks_of', side_effect=RuntimeError):
+            set_level(self.owner, first, '')
+        self.assertEqual('', level_of(first))
 
     def test_a_request_outlived_by_the_facts_lifts_nothing(self):
         from wama.common.services.access_requests import AccessRequestRefused, answer_any

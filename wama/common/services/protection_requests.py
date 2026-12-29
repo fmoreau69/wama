@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 
 from .protection import (DECIDED_IN_WAMA, LABELS, RANK, ProtectionRefused, _graph, _id, _key, _may_set, _named,
-                         _refresh_reading_list, describe, level_of, offered_levels, strictest)
+                         _refresh_reading_list, describe, level_of, offered_levels, settle_requests, strictest)
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +115,7 @@ def ask(user, item) -> dict:
         raise ProtectionRefused(
             f"La protection vient de ce qui le contient ({_named(holder, mark, user)}) : "
             + ('demandez-la là.' if holder is not None and _may_ask(user, holder) else
-               "son propriétaire peut l'y lever, ou en retirer cet élément."), status=409)
+               "seul son propriétaire peut l'y lever."), status=409)
     direct = {mark: found[mark] for mark, who in deciders.items() if who == ADMINISTRATORS} if _is_admin(user) else {}
     if direct and not a_person_decides():
         raise ProtectionRefused(DECIDED_IN_WAMA[0].upper() + DECIDED_IN_WAMA[1:] + '.')
@@ -203,6 +203,7 @@ def _lift(item, marks, by) -> None:
         else:
             row.delete()
         transaction.on_commit(_refresh_reading_list, robust=True)
+        settle_requests()
     logger.info('[protection] %s : %d marque(s) levée(s) par %s', _id(key), len(marks), getattr(by, 'pk', None))
 
 
@@ -237,6 +238,7 @@ def answer(user, grant, accept: bool) -> dict:
                       ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
         _read_notices(grant)
     if not marks:
+        _tell_settled(grant, item)
         raise AccessRequestRefused("cette demande n'a plus d'objet : la protection a changé, ou l'élément a changé "
                                    "de main depuis")
     _tell_answer(user, grant, item, accept)
@@ -254,19 +256,38 @@ def _read_notices(grant) -> None:
 
 
 def close_settled() -> int:
-    """Ferme les demandes que les faits ont réglées : la protection a été levée à sa source. Appelé quand une
-    protection baisse (`protection.set_level`) ; rien n'attendrait plus qu'une réponse sans effet."""
+    """Ferme les demandes que les faits ont réglées — la protection a été levée autrement, ou ce n'est plus à ce
+    compte d'y répondre — et le dit à qui demandait. Appelé après tout changement (`protection.settle_requests`)."""
+    from django.db import transaction
+
     from wama.common.models import ObjectGrant
     from wama.common.services.access_requests import close_request, target
-    closed = 0
-    for grant in ObjectGrant.objects.filter(level=LEVEL, offered=True, state__in=(
-            ObjectGrant.STATE_OFFERED, ObjectGrant.STATE_REQUESTED)).select_related('granted_by'):
-        item = target(grant)
-        if item is not None and not _marks_of(grant, item):
+    waiting, closed = ObjectGrant.objects.filter(level=LEVEL, offered=True, state__in=(
+        ObjectGrant.STATE_OFFERED, ObjectGrant.STATE_REQUESTED)), 0
+    for pk in list(waiting.values_list('pk', flat=True)):
+        with transaction.atomic():
+            grant = waiting.select_for_update().filter(pk=pk).first()           # une réponse a pu passer avant
+            item = target(grant) if grant is not None else None
+            if item is None or _marks_of(grant, item):
+                continue
             close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
             _read_notices(grant)
-            closed += 1
+        _tell_settled(grant, item)
+        closed += 1
     return closed
+
+
+def _tell_settled(grant, item) -> None:
+    """À qui demandait : sa demande est close sans réponse, et ce qu'il en est de l'élément."""
+    from wama.common.services.access_requests import _label, request_page_url
+    from wama.common.services.sharing import _family_label, _tell_person
+    if item is None or grant.granted_by is None:
+        return
+    rest = level_of(item)
+    said = (f"Il est toujours protégé (« {LABELS[rest]} »), mais ce n'est plus à ce compte d'y répondre : vous pouvez "
+            "le redemander." if rest else "Il n'est plus protégé.")
+    _tell_person(grant.granted_by, ANSWERED_KIND, f"Votre demande sur « {_label(item)} » n'a plus d'objet",
+                 f"{_family_label(item)}. {said}", request_page_url(grant), item)
 
 
 def _tell_answer(user, grant, item, accept) -> None:

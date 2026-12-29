@@ -680,8 +680,9 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
 - ✅ **Joués sur serveur d'essai** : `common.protection_request` 11/11 (deux comptes ; contre-épreuve rouge) et `common.card_protection`
   13/13. 🔚 après relance : `common.protection_request` en service.
 - **Relu à neuf** : aucun blocage ; sept écarts corrigés ensuite (demandes sans objet fermées, cloches des autres administrateurs, écoute
-  de l'assistant ramenée au tirage commun, renvoi sans issue vers le classeur d'un autre, trois phrases périmées). ⚠ Ces corrections ne
-  sont pas relues à neuf.
+  de l'assistant ramenée au tirage commun, renvoi sans issue vers le classeur d'un autre, trois phrases périmées). Une seconde
+  relecture, sur ces corrections, en a trouvé trois de plus (demandes qui restaient ouvertes par d'autres chemins, demandeur non prévenu,
+  balayage dans la transaction du geste) : corrigées. ⚠ Ce dernier commit n'est pas relu à neuf.
 - **Rouges à d'autres** (sur `8cc57aea0`, dans un arbre à part) : `tests_tool_api_coverage` ×4, `tests_volet` ×3, `tests_process_pipeline`
   (manifestes `converter`, `imager`), `tests_tool_effects`, `tests_surfaces.TrackLanesTest`, `tests_display_format`, `tests_poller_js`,
   `tests_manifest_proposals`, `tests_account_tier`, `tests_touch`, `tests_account_pages`, un chacun.
