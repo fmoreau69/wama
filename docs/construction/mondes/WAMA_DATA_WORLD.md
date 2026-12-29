@@ -2154,6 +2154,9 @@ son `apps.py:ready()`**. `DATASET_SOURCES` devient alors la vue de ce registre, 
   registre est un identifiant de code ; les LIBELLÉS restent en français). ⚠ **Déclarés depuis `wama_data/apps.py`,
   jamais depuis `common/registries_builtin.py`** : le monde POUSSE, le substrat ne tire jamais.
   Un test vérifie par AST que le substrat n'importe aucun monde.
+- **Leur page** (2026-12-29, décision de Fabien) : « Formats de données », les trois registres (lecteurs, bases écrites, tables
+  exportées) réunis par extension (`wama_data/formats.py`). Le même jour, le format `.wlive`, journal d'une acquisition en direct :
+  `ROADMAP §32.8`.
 
 > ⚠ **Le rafraîchisseur des lecteurs a un piège qui a failli passer.** Un `importlib.reload()` du
 > paquet `sources` **VIDE le registre** au lieu de le recharger : le paquet repeuple via

@@ -34,6 +34,27 @@ class WamaDataConfig(AppConfig):
         except Exception:
             log.warning('wama_data registres non déclarés', exc_info=True)
         try:
+            # Une prise peut porter des DONNÉES (2026-12-29, `ROADMAP §32.8`) : ce monde déclare au substrat la
+            # sorte de source qu'un poste envoie, et ce que l'assemblage d'une card en fait.
+            from wama.common.services.assembly_process import register_data_assembly
+            from wama.common.services.live_takes import register_kind
+
+            from .core.live_log import EXTENSION
+            from .take_assembly import write_take
+            register_kind('data', label='Données', icon='fas fa-wave-square', extensions=(EXTENSION,))
+            register_data_assembly(nature='dataset', extension='.wdat', write=write_take)
+        except Exception:
+            log.warning('wama_data prise de données non déclarée', exc_info=True)
+        try:
+            # La page des trois registres ci-dessus (2026-12-29) : c'est le monde qui déclare la sienne.
+            from wama.common.app_registry import register_account_page
+            register_account_page(
+                'data_formats', section='wama', label='Formats de données', icon='fa-file-waveform',
+                tone='success', access='public', url_name='wama_data:formats_catalog', order=71,
+                description="Les fichiers de données que WAMA lit, écrit et exporte (.wdat, .trip, .rec, .csv…)")
+        except Exception:
+            log.warning('wama_data page des formats non déclarée', exc_info=True)
+        try:
             self._register_intake_probe()
         except Exception:
             log.warning('wama_data sonde intake non déclarée', exc_info=True)
@@ -54,6 +75,7 @@ class WamaDataConfig(AppConfig):
             # déclaration le NOMME, son module n'est chargé qu'avec le registre des outils.
             from wama.common.utils.tool_declarations import register_tool
             register_tool('wama_data.assistant_tools:describe_databases')
+            register_tool('wama_data.assistant_tools:list_data_formats')
         except Exception:
             log.warning('wama_data outils non déclarés', exc_info=True)
         try:
@@ -117,13 +139,15 @@ class WamaDataConfig(AppConfig):
     # ──────────────────────────────────────────────────────────────────────────────────────────
     @staticmethod
     def _register_registries():
-        """Les deux CAPACITÉS AGRÉGATIVES du monde Data rejoignent le registre des registres.
+        """Les trois CAPACITÉS AGRÉGATIVES du monde Data rejoignent le registre des registres.
 
         Doctrine : `WAMA_DATA_WORLD.md §9quinquies` — la MÉTHODE (importer, exporter) est
         universelle et s'écrit une fois ; les TYPES qu'elle sait traiter sont une capacité qui
         s'AGRÈGE, comme on ajoute un modèle IA. Une capacité qui s'agrège doit être visible et
-        comptable, donc elle entre ici.
+        comptable, donc elle entre ici. Une seule page les montre (`formats.py`, 2026-12-29).
         """
+        from .formats import container_entries, export_entries, reader_entries
+        page = 'wama_data:formats_catalog'
         from wama.common.registries import (REDECLARATION, SYSTEM, RefreshResult, Registry,
                                             register)
 
@@ -140,7 +164,7 @@ class WamaDataConfig(AppConfig):
         register(Registry(
             key='data_readers', label="Formats d'entrée (WAMA Data)", nature=REDECLARATION,
             source="`wama_data/sources/` — un lecteur par format, inscrit à l'import",
-            refresh=_refresh_readers, count=_count_readers,
+            refresh=_refresh_readers, count=_count_readers, entries=reader_entries, url_name=page,
             doc='docs/construction/mondes/WAMA_DATA_WORLD.md §6.6, §9quinquies',
             provenance=SYSTEM,
             description="Recharge les lecteurs de sources. Ajouter un format d'import ou de "
@@ -157,7 +181,7 @@ class WamaDataConfig(AppConfig):
             key='data_export_formats', label='Formats de sortie (WAMA Data)', nature=REDECLARATION,
             source="`wama_data/core/export.py` — `register_format()`, plus les écrivains "
                    "fournis par les adaptateurs",
-            count=_count_formats,
+            count=_count_formats, entries=export_entries, url_name=page,
             refresh=lambda: _refresh_formats(),
             provenance=SYSTEM,
             doc='docs/construction/mondes/WAMA_DATA_WORLD.md §9ter.6 C, §9quinquies',
@@ -178,7 +202,7 @@ class WamaDataConfig(AppConfig):
         register(Registry(
             key='data_containers', label='Schémas de conteneur (WAMA Data)', nature=REDECLARATION,
             source="`wama_data/containers/` — un schéma par format de sortie, inscrit à l'import",
-            refresh=_refresh_containers, count=_count_containers,
+            refresh=_refresh_containers, count=_count_containers, entries=container_entries, url_name=page,
             provenance=SYSTEM,
             doc='docs/construction/mondes/WAMA_DATA_WORLD.md §9quater.2 (D3), §9quinquies',
             description="Conteneurs que WAMA Data sait ÉCRIRE : `.wdat` natif et `.trip` pour la "

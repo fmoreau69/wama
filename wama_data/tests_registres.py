@@ -11,6 +11,10 @@ Le test `test_le_rafraichissement_ne_VIDE_pas_le_registre` est là pour ça, et 
 """
 import unittest
 
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
 from wama.common.registries import REGISTRIES, overview
 
 
@@ -54,6 +58,42 @@ class DeclarationTest(unittest.TestCase):
         # Et c'est juste : 3 des 7 pages catalogue ne correspondent à aucun kind (relevé du
         # 22/08 en tête de `registries.py`). `manifest_kind` est un LIEN facultatif, pas la clé.
         self.assertEqual(REGISTRIES['data_export_formats'].manifest_kind, '')
+
+
+class FormatsPageTest(TestCase):
+    """One page for the three registries (Fabien, 2026-12-28), and the assistant reads the same list."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_superuser('data_formats', password='x')
+
+    def test_every_format_of_the_three_registries_is_on_the_page_and_in_the_tool(self):
+        from wama import tool_api
+        self.client.force_login(self.user)
+        html = self.client.get(reverse('wama_data:formats_catalog')).content.decode()
+        listed = {row['extension'] for row in tool_api.execute_tool('list_data_formats', {}, self.user)['formats']}
+        declared = {e for r in REGISTRIES['data_readers'].entries().values() for e in r['extensions']}
+        for key in ('data_export_formats', 'data_containers'):
+            declared |= {entry['extension'] for entry in REGISTRIES[key].entries().values()}
+            self.assertEqual(REGISTRIES[key].count(), len(REGISTRIES[key].entries()))
+        self.assertEqual(declared, listed)
+        for extension in declared:
+            self.assertIn(f'data-id="{extension}"', html)
+        for key in ('data_readers', 'data_export_formats', 'data_containers'):
+            self.assertEqual('wama_data:formats_catalog', REGISTRIES[key].url_name)
+            self.assertIn(f'data-wama-refresh="{key}"', html, 'each registry keeps its own refresh')
+
+    def test_what_is_declared_without_a_writer_is_said_not_hidden(self):
+        from unittest import mock
+
+        from .core.export import FORMATS, Format
+        from .formats import IN_SERVICE, TO_WRITE, entries
+        with mock.patch.dict(FORMATS, {'zzz': Format(description='essai')}):
+            found = entries()
+        self.assertEqual((TO_WRITE, IN_SERVICE), (found['.zzz']['state'], found['.csv']['state']))
+        self.assertEqual(['Lire', 'Écrire une base'], found['.wdat']['uses'])
+        self.assertTrue(found['.rec']['reader']['database'])
+        self.assertFalse(found['.rec']['reader']['traced_by_window'], 'a .rec is read whole')
 
 
 class ComptageTest(unittest.TestCase):

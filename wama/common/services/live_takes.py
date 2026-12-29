@@ -11,6 +11,11 @@ un fichier par source, dans le dossier temporaire de la personne — sa durée d
 L'ÉTAT D'UNE PRISE EST LA TAILLE DE SES FICHIERS : un paquet dit OÙ il s'écrit. Renvoyé (réseau coupé avant la
 réponse), il réécrit les mêmes octets à la même place ; en avance, il est refusé avec la taille attendue. Aucun
 compteur à tenir, aucune ligne en base, et une prise interrompue se retrouve telle quelle (`takes_of`).
+
+LA SYNCHRONISATION (2026-12-29) : l'axe commun est l'HEURE DE WAMA. Chaque réponse la donne (`take_views`), et qui
+enregistre en déduit l'écart de sa propre horloge. Le DÉPART d'une source (`began`) entre dans le NOM de son
+fichier au premier paquet : il le suit partout où une card le pointe, là où un fichier d'à côté, que rien ne
+désigne, partirait avec le ménage du dossier temporaire.
 """
 from __future__ import annotations
 
@@ -33,6 +38,8 @@ KINDS = {
     'screen': {'label': 'Écran', 'icon': 'fas fa-display', 'extensions': ('.webm', '.mp4')},
     'microphone': {'label': 'Micro', 'icon': 'fas fa-microphone', 'extensions': ('.weba', '.ogg', '.m4a')},
 }
+#: Ce qu'un navigateur ne tient pas : une sorte qu'un MONDE déclare (`register_kind`), envoyée par un poste.
+_PUSHED_KINDS: dict = {}
 MOST_SOURCES = 16
 #: Un paquet porte quelques secondes ; au-delà, c'est un fichier entier, qui a sa voie (l'import).
 PACKET_MAX = 32 * 1024 * 1024
@@ -41,6 +48,10 @@ FREE_MIN = 20 * 1024 ** 3
 #: Un fichier écrit il y a moins longtemps appartient à une prise en cours, dans une autre page.
 STILL_WRITING_S = 15
 _TOKEN = re.compile(r'\d{8}-\d{6}-[0-9a-f]{8}')
+#: `<rang>[-<départ, ms>]_<nom>` : le fichier d'une source, dans le dossier de sa prise.
+_SOURCE_NAME = re.compile(r'(\d{2})(?:-(\d+))?_(.*)', re.DOTALL)
+#: Un départ annoncé un peu en avance : l'erreur d'une horloge mesurée à travers un réseau.
+_AHEAD_S = 60
 
 
 class TakeRefused(ValueError):
@@ -49,6 +60,13 @@ class TakeRefused(ValueError):
     def __init__(self, message, status=400, expected=None):
         super().__init__(message)
         self.status, self.expected = status, expected
+
+
+def register_kind(key: str, *, label: str, icon: str, extensions) -> None:
+    """Une sorte de source de plus, déclarée par le monde qui sait la lire. Idempotent."""
+    if key in KINDS:
+        raise ValueError(f"la sorte « {key} » est déjà celle d'un navigateur")
+    _PUSHED_KINDS[key] = {'label': label, 'icon': icon, 'extensions': tuple(extensions)}
 
 
 def _root(user) -> Path:
@@ -63,7 +81,7 @@ def _folder(user, token) -> Path:
 
 
 def _file(folder: Path, rank: int) -> Path:
-    found = sorted(folder.glob(f'{int(rank):02d}_*'))
+    found = sorted(folder.glob(f'{int(rank):02d}[-_]*'))
     if not found:
         raise TakeRefused("Cette source ne fait pas partie de la prise.", status=404)
     return found[0]
@@ -75,12 +93,25 @@ def _room(folder: Path) -> None:
                           "enregistré est gardé.", status=507)
 
 
-def shown_name(path) -> str:
-    """Le nom d'un fichier tel qu'une card le montre : celui d'une prise sans le rang qui l'ordonne au dossier
-    (`01_vue-de-face.webm` → `vue-de-face.webm`), tout autre tel quel (« 01_intro.mp4 » est à la personne)."""
-    folder, name = Path(path).parent, Path(path).name
+def _of_a_take(path):
+    """Le nom d'un fichier de prise, décomposé ; None pour tout autre fichier."""
+    folder = Path(path).parent
     in_a_take = folder.parent.name == FOLDER and _TOKEN.fullmatch(folder.name)
-    return name.split('_', 1)[-1] if in_a_take else name
+    return _SOURCE_NAME.fullmatch(Path(path).name) if in_a_take else None
+
+
+def shown_name(path) -> str:
+    """Le nom d'un fichier tel qu'une card le montre : celui d'une prise sans le rang ni le départ que porte son
+    fichier (`01_vue-de-face.webm` → `vue-de-face.webm`), tout autre tel quel (« 01_intro.mp4 » est à la personne)."""
+    found = _of_a_take(path)
+    return found[3] if found else Path(path).name
+
+
+def began_at(path):
+    """L'heure de WAMA (secondes) où cette source a commencé, ou None : un fichier venu d'ailleurs, une prise
+    d'avant cette mesure."""
+    found = _of_a_take(path)
+    return int(found[2]) / 1000 if found and found[2] else None
 
 
 def _described(path: Path) -> dict:
@@ -96,7 +127,7 @@ def open_take(user, sources) -> dict:
         raise TakeRefused(f'Une prise a de 1 à {MOST_SOURCES} sources.')
     names = []
     for rank, source in enumerate(sources, 1):
-        kind = KINDS.get((source or {}).get('kind')) if isinstance(source, dict) else None
+        kind = {**_PUSHED_KINDS, **KINDS}.get((source or {}).get('kind')) if isinstance(source, dict) else None
         extension = str((source or {}).get('extension') or '').lower() if kind else ''
         if not kind or extension not in kind['extensions']:
             raise TakeRefused("Cette source ne s'enregistre pas dans WAMA.")
@@ -111,8 +142,17 @@ def open_take(user, sources) -> dict:
     return {'take': folder.name, 'files': [_described(folder / name) for name in names]}
 
 
-def write_packet(user, token, rank, offset: int, data: bytes) -> int:
-    """Écrit un paquet à sa place et rend la taille du fichier."""
+def _dated(path: Path, began: float) -> Path:
+    """Le fichier d'une source, renommé avec son départ — une fois, avant que personne ne le désigne."""
+    if not 0 < began <= timezone.now().timestamp() + _AHEAD_S:
+        raise TakeRefused("Le départ annoncé n'est pas à l'heure de WAMA.")
+    rank, known, name = _SOURCE_NAME.fullmatch(path.name).groups()
+    return path if known else path.rename(path.with_name(f'{rank}-{round(began * 1000)}_{name}'))
+
+
+def write_packet(user, token, rank, offset: int, data: bytes, began: float | None = None) -> int:
+    """Écrit un paquet à sa place et rend la taille du fichier. `began` : l'heure de WAMA où la source a commencé,
+    dite avec son premier paquet."""
     path = _file(_folder(user, token), rank)
     size = path.stat().st_size
     if offset < 0 or offset > size:
@@ -120,6 +160,10 @@ def write_packet(user, token, rank, offset: int, data: bytes) -> int:
     if len(data) > PACKET_MAX:
         raise TakeRefused('Ce morceau est trop gros.', status=413, expected=size)
     _room(path.parent)
+    if began is None and offset == 0 and data:         # reprise après une page fermée : le départ est celui de la prise
+        began = next((known for known in map(began_at, sorted(path.parent.iterdir())) if known), None)
+    if began is not None and offset == 0:
+        path = _dated(path, began)
     with open(path, 'r+b') as out:
         out.seek(offset)
         out.write(data)
@@ -185,8 +229,9 @@ def discard_take(user, token) -> None:
 
 def takes_of(user) -> list:
     """Les prises gardées qu'aucune card n'a encore prises — une page fermée en plein enregistrement se retrouve
-    ici. `[{take, began, files, writing}]`, la plus récente d'abord."""
-    from wama.common.utils.file_references import is_referenced_elsewhere
+    ici, ce qu'un poste envoie en ce moment aussi. `[{take, began, files, waiting, writing}]`, la plus récente
+    d'abord ; `waiting` : les rangs dont WAMA n'a encore rien, que le poste a peut-être gardés."""
+    from wama.common.utils.file_references import referenced_outside
     root, found = _root(user), []
     if not root.is_dir():
         return found
@@ -194,8 +239,11 @@ def takes_of(user) -> list:
         if not folder.is_dir() or not _TOKEN.fullmatch(folder.name):
             continue
         files = [_described(path) for path in sorted(folder.iterdir()) if path.stat().st_size]
-        if files and not any(is_referenced_elsewhere(f['path']) for f in files):
+        if files:
             began = f'{folder.name[6:8]}/{folder.name[4:6]}/{folder.name[:4]} à {folder.name[9:11]}:{folder.name[11:13]}'
-            age = timezone.now().timestamp() - max(path.stat().st_mtime for path in folder.iterdir())
-            found.append({'take': folder.name, 'began': began, 'files': files, 'writing': age < STILL_WRITING_S})
-    return found
+            age = max(0, timezone.now().timestamp() - max(path.stat().st_mtime for path in folder.iterdir()))
+            found.append({'take': folder.name, 'began': began, 'files': files, 'writing': age < STILL_WRITING_S,
+                          'waiting': [int(p.name[:2]) for p in sorted(folder.iterdir()) if not p.stat().st_size]})
+    # Demandé toutes les cinq secondes par une page ouverte : une seule question pour toutes les prises.
+    used = referenced_outside([f['path'] for take in found for f in take['files']], set())
+    return [take for take in found if not any(f['path'] in used for f in take['files'])]

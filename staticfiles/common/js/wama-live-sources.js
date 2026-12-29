@@ -9,6 +9,10 @@
  * ouvertes pour la prise suivante ; ✕ les rend, quitter la page aussi (`wama-capture.js`).
  *
  * Une prise qu'aucune card n'a prise (page fermée, courant coupé) est proposée à l'ouverture.
+ *
+ * Un POSTE D'ACQUISITION envoie aussi ses prises ici (2026-12-29, `wama_data/relay.py`) : elles se voient arriver,
+ * et rien n'est à arrêter dans WAMA. Quand les données cessent, la prise se prend comme les autres, et s'AJOUTE à
+ * celle que la card tient déjà : la caméra de cette page et les mesures d'un autre poste font une seule card.
  */
 (function (global) {
   'use strict';
@@ -16,6 +20,7 @@
   // Un enregistrement garde le son tel qu'il est : les filtres du navigateur, faits pour l'appel vidéo,
   // coupent les silences et déforment la voix et la musique.
   var RAW_SOUND = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  var WATCH_MS = 5000;
   var FINE_IMAGE = { width: { ideal: 1920 }, height: { ideal: 1080 } };
 
   function element(tag, className, attributes) {
@@ -184,13 +189,22 @@
       }, function (err) { refused(err, kind); });
     }
 
-    function deliver(files) {
+    function deliver(files, held) {
       var input = document.getElementById(pane.dataset.liveTarget);
-      WamaApp.designateInto(input, files.map(function (f) { return { designation: f.path, name: f.name }; }));
-      say('Prise prête (' + files.length + ' fichier' + (files.length > 1 ? 's' : '') + ') : « Ajouter à la file » la garde.');
+      var given = files.map(function (f) { return { designation: f.path, name: f.name }; });
+      var paths = given.map(function (g) { return g.designation; });
+      var together = (held || []).filter(function (e) { return paths.indexOf(e.designation) === -1; }).concat(given);
+      WamaApp.designateInto(input, together);
+      say(files.missing ? 'Prise incomplète (' + files.missing + ') : sa fin est restée sur ce poste.'
+        : 'Prise prête (' + together.length + ' fichier' + (together.length > 1 ? 's' : '') + ') : « Ajouter à la file » la garde.');
       keptTakes();
     }
 
+    function designated() {
+      return WamaApp.inputEntries(document.getElementById(pane.dataset.liveTarget)).filter(function (e) { return e.designation; });
+    }
+
+    var recorded = [];                        // la prise d'avant de CETTE page, que la suivante remplace
     function start() {
       // Une source arrêtée entre deux prises se rouvre ; l'écran se redemande, dans ce clic même.
       var closed = sources.filter(function (s) { return s.lost; });
@@ -204,6 +218,7 @@
         return WamaLiveTake.start(session, { onState: function (state) { if (state.phase !== 'done') say(said(state)); } });
       }).then(function (started) {
         take = started;
+        mine[take.take] = true;
         var began = performance.now();
         ticking = setInterval(function () { time.textContent = clock((performance.now() - began) / 1000); }, 500);
       });
@@ -213,7 +228,11 @@
       clearInterval(ticking);
       var ending = take;
       take = null;
-      return ending.stop().then(deliver);
+      return ending.stop().then(function (files) {
+        var previous = recorded;
+        recorded = files.map(function (f) { return f.path; });
+        deliver(files, designated().filter(function (e) { return previous.indexOf(e.designation) === -1; }));
+      });
     }
 
     record.addEventListener('click', function () {
@@ -226,17 +245,43 @@
       button.addEventListener('click', function () { add(button.dataset.sourceAdd, button.textContent.trim()); });
     });
 
+    // Ce que WAMA reçoit en ce moment d'un autre poste, ou d'une autre page : rien à arrêter ici.
+    // Une seule ligne pour toutes : la face a une hauteur constante.
+    function receiving(takes) {
+      var line = element('div', '', { 'data-take-live': '' });
+      line.appendChild(element('i', 'fas fa-satellite-dish me-1', { 'aria-hidden': 'true' }));
+      line.appendChild(document.createTextNode('WAMA reçoit ' + takes.map(function (t) {
+        return names(t) + ' (' + size(t.files.reduce(function (n, f) { return n + f.size; }, 0)) + ')';
+      }).join(', ')));
+      kept.appendChild(line);
+    }
+    function names(t) { return t.files.map(function (f) { return f.name; }).join(', '); }
+
     // Les prises gardées que rien n'utilise : les reprendre, ou les jeter.
+    var shown = '', mine = {};                // mine : les prises de CETTE page, qui ne se reçoivent pas d'ailleurs
     function keptTakes() {
-      var input = document.getElementById(pane.dataset.liveTarget);
-      WamaLiveTake.pending().then(function (found) {
-        var held = WamaApp.inputEntries(input).map(function (e) { return e.designation; });
+      WamaLiveTake.all().then(function (found) {
+        var held = designated().map(function (e) { return e.designation; });
+        var offered = found.filter(function (t) { return !(t.writing && mine[t.take]) && !(take && t.take === take.take) &&
+          !t.files.some(function (f) { return held.indexOf(f.path) !== -1; }); });
+        // Une liste inchangée ne se redessine pas : un bouton sous la souris ne disparaît pas.
+        var state = JSON.stringify([held, offered.map(function (t) { return [t.take, t.writing, t.writing && t.files]; })]);
+        if (state === shown) return;
+        shown = state;
         kept.textContent = '';
-        found.filter(function (t) { return !t.files.some(function (f) { return held.indexOf(f.path) !== -1; }); })
+        var live = offered.filter(function (t) { return t.writing; });
+        if (live.length) receiving(live);
+        offered.filter(function (t) { return !t.writing; })
           .forEach(function (t) {
-            var line = element('div', '', { 'data-take': t.take });
-            line.appendChild(document.createTextNode('Prise du ' + t.began + ', pas encore dans la file '));
-            [['Reprendre', 'btn-outline-info', function () { return WamaLiveTake.resume(t.take).then(deliver); }],
+            var line = element('div', '', { 'data-take': t.take, title: 'Plus rien ne lui arrive : l\'enregistrement est ' +
+              'arrêté, ou la connexion coupée. Si elle revient, la suite s\'y ajoute.' });
+            line.appendChild(document.createTextNode(names(t) + ', prise du ' + t.began + ' '));
+            [['Reprendre', 'btn-outline-info', function () { return WamaLiveTake.resume(t.take, function () {
+                return global.confirm("Une source n'est jamais arrivée, et ce poste n'en garde rien. Un autre poste la garde " +
+                  'peut-être : la reprendre là-bas. Terminer la prise sans elle ?');
+              }).then(function (files) {
+                deliver(files, designated());
+              }); }],
              ['Jeter', 'btn-outline-danger', function () { return WamaLiveTake.discard(t.take); }]].forEach(function (g) {
               var button = element('button', 'btn btn-sm ' + g[1] + ' me-1', { type: 'button' });
               button.textContent = g[0];
@@ -254,6 +299,8 @@
 
     if (!WamaCapture.available()) say(WamaCapture.explain({ reason: 'insecure' }, 'camera'));
     keptTakes();
+    // Un poste peut commencer pendant que la page est ouverte : elle regarde, tant qu'on la voit.
+    setInterval(function () { if (!busy && !document.hidden && pane.offsetParent) keptTakes(); }, WATCH_MS);
     refresh();
   }
 

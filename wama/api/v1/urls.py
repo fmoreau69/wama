@@ -8,6 +8,9 @@ WAMA REST API v1 — URL configuration
 /api/v1/assistant/model/  GET/POST → read / change the assistant's LLM (thread untouched)
 /api/v1/files/upload/     POST  → deposit a file (multipart, field `file`)
 /api/v1/files/download/   GET   → read back a file (?path=…)
+/api/v1/takes/            GET/POST → takes kept / open one ({"sources": [{kind, label, extension}]})
+/api/v1/takes/<take>/<rank>/  POST → one packet of a source (raw bytes, ?offset=)
+/api/v1/takes/<take>/finish/  POST → the take is complete
 """
 
 from django.urls import path
@@ -20,6 +23,9 @@ from .views import (
     FileUploadView,
     ListToolsView,
     RunToolView,
+    take_finish,
+    take_packet,
+    takes,
 )
 
 urlpatterns = [
@@ -30,4 +36,7 @@ urlpatterns = [
     path('assistant/model/', AssistantModelView.as_view(), name='api_v1_assistant_model'),
     path('files/upload/', FileUploadView.as_view(), name='api_v1_file_upload'),
     path('files/download/', FileDownloadView.as_view(), name='api_v1_file_download'),
+    path('takes/', takes, name='api_v1_takes'),
+    path('takes/<slug:take>/<int:rank>/', take_packet, name='api_v1_take_packet'),
+    path('takes/<slug:take>/finish/', take_finish, name='api_v1_take_finish'),
 ]

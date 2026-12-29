@@ -27,7 +27,11 @@
         ".opus",
         ".wma",
         ".aiff",
-        ".aif"
+        ".aif",
+        ".wlive",
+        ".wdat",
+        ".trip",
+        ".rec"
       ],
       "url_name": "recorder:index",
       "verbose_name": "Recorder"
@@ -62,9 +66,10 @@
           "required": true,
           "types": [
             "video",
-            "audio"
+            "audio",
+            "dataset"
           ],
-          "description": "Ce qui a été pris ensemble : les sources enregistrées ici, ou des fichiers venus d'ailleurs. Une piste par fichier, toutes au même départ."
+          "description": "Ce qui a été pris ensemble : les sources enregistrées ici, les données envoyées par un poste d'acquisition, ou des fichiers venus d'ailleurs. Une piste par fichier, chacune à son heure de départ quand elle est connue."
         }
       ],
       "outputs": [
@@ -73,9 +78,10 @@
           "label": "Enregistrement",
           "types": [
             "video",
-            "audio"
+            "audio",
+            "dataset"
           ],
-          "description": "Un seul fichier qui porte toutes les pistes, sans réencodage."
+          "description": "Un seul fichier qui porte toutes les pistes, sans réencodage : un média, ou un .wdat lié à ses vidéos dès que la prise a des données."
         }
       ]
     },
@@ -87,7 +93,8 @@
           "icon": "fa-circle-dot",
           "accepts": [
             "video",
-            "audio"
+            "audio",
+            "dataset"
           ],
           "inputs": [
             "work_file"
@@ -276,7 +283,7 @@
       }
     }
   },
-  "description": "Enregistre ensemble plusieurs sources (caméras, écran, micros), ou réunit des fichiers pris ensemble : une prise est UNE card, une piste par source sur le même axe. Le résultat est un seul fichier, sans perte : le média lui-même pour une source, une vidéo avec son pour une image et un micro, un Matroska aux pistes nommées au-delà.",
+  "description": "Enregistre ensemble plusieurs sources (caméras, écran, micros), ou réunit des fichiers pris ensemble : une prise est UNE card, une piste par source sur le même axe. Le résultat est un seul fichier, sans perte : le média lui-même pour une source, une vidéo avec son pour une image et un micro, un Matroska aux pistes nommées au-delà, un .wdat lié à ses vidéos quand un poste d'acquisition envoie ses données.",
   "key": "recorder",
   "manifest_kind": "app",
   "name": "Recorder",

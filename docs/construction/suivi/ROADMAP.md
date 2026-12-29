@@ -12015,15 +12015,46 @@ formats et qualités.
     promouvoir par Fabien ; rejouée au navigateur par `<app>.live_sources` (ajouter, nommer, enregistrer, mettre en
     file, page fermée en pleine prise, prise reprise). Une prise est une card, le résultat est UN fichier média sans réencodage (process commun « Assemblage »,
     `services/assembly_process.py`) : le média lui-même pour une source, une vidéo avec son pour une image et un
-    micro, un Matroska aux pistes nommées au-delà. ⏳ Le `.wdat` quand une piste de données entre dans la prise :
-    aucune n'y entre aujourd'hui. La règle qui rend la sortie universelle sans contraindre : le format suit ce que la
-    card PORTE, l'utilisateur ne choisit rien ; du média seul donne un média, une piste de données donnera un `.wdat`
-    qui encapsule la vidéo. Le `.wds` agrège des prises, il n'est jamais la sortie d'une seule.
+    micro, un Matroska aux pistes nommées au-delà. ✅ Le `.wdat` quand une piste de données entre dans la prise
+    (2026-12-29, bloc suivant). La règle qui rend la sortie universelle sans contraindre : le format suit ce que la
+    card PORTE, l'utilisateur ne choisit rien ; du média seul donne un média, une piste de données donne un `.wdat`
+    lié à ses vidéos. Le `.wds` agrège des prises, il n'est jamais la sortie d'une seule.
+    ✅ LES DONNÉES EN DIRECT, le 2026-12-29 (Fabien : *« les enregistrements sont lancés en local, wama est connecté et
+    récupère les flux de données au fil de l'expérimentation […] il n'y a rien à arrêter […] Les timestamps appartiennent à
+    la source […] il faudra surtout s'assurer qu'on ne perd jamais la synchro »*) :
+    · *le relais du poste* (`wama_data/relay.py`, un fichier, Python seul) écrit chaque échantillon sur le disque du poste,
+      puis envoie ce fichier à WAMA avec le jeton du compte (`/api/v1/takes/`) : une coupure ne perd rien, la suite repart
+      seule. Il va en direct et ignore le proxy du poste, qui l'empêchait d'atteindre WAMA. WAMA ne peut pas écouter LSL
+      lui-même : ses annonces ne passent pas la frontière de WSL2 ;
+    · *le journal* `.wlive` (`core/live_log.py`, lecteur `sources/live.py`) ne fait que s'allonger ; le `.wdat`, une base, s'écrit
+      d'un coup au ▶ (`take_assembly.py`, par `containers.write` tel quel), et se refait depuis le journal ;
+    · *l'axe est l'heure de WAMA*. Chaque réponse la donne (`Wama-Time`) ; le poste et la page en déduisent l'écart de leur
+      horloge, à la moitié du plus court aller-retour près. L'instant de la source n'est jamais touché : l'écart est à côté
+      (`offset` du flux), les mesures aussi (flux « Horloge … ») ; un échantillon sans date de sa source est daté par le poste, et
+      le dit. Le départ d'une caméra ou d'un micro est dans le nom de son fichier : `Assemblage` les pose à leur heure ;
+      ce qui ne peut pas être placé juste se DIT au ▶ (départ inconnu, autre horloge, horloge remise à l'heure, date isolée) ;
+    · *rien à arrêter* : l'onglet « En direct » montre ce que WAMA reçoit ; quand plus rien n'arrive, la prise se « Reprend », et
+      s'ajoute à la caméra que la card tient déjà. Rejoué au navigateur par `<app>.live_data` (poste simulé, 40 s de retard,
+      coupé sans prévenir). ⏳ Jamais essayé avec un vrai poste d'acquisition.
+    · *limites connues* (trois relectures à neuf) : ⏳ l'horloge de la page n'est mesurée qu'au départ, la dérive d'une caméra sur
+      des heures n'est ni mesurée ni dite ; ⏳ un relais relancé ouvre une autre prise, ce que l'ancien n'avait pas envoyé s'importe
+      depuis son journal ; ⏳ une horloge remise à l'heure en pleine prise est dite, pas réparée, et sous une demi-seconde elle se lit
+      comme une dérive ; ⏳ une source en retard de moins d'un jour sur l'horloge donnée au relais est placée là où elle le dit, et
+      l'avertissement du relais est répété au ▶ ; ⏳ `sources/rtmaps.py` compte encore comme perdu un échantillon arrivé en retard
+      (`live_log._count` ne le fait plus) ; ⏳ page filmée : une prise dont AUCUN octet n'est arrivé avant la fermeture reste sur le
+      poste sans être proposée (`takes_of`) ; une prise encore filmée ailleurs, reprise d'un autre poste, voit son son refermé, et la
+      suite de ce son est refusée ; un flux arrêté plus d'un jour avant la première mesure d'horloge, seul de son journal à cet
+      endroit, est placé avec le début des autres (dit) ; une prise incomplète mise en card ne propose plus sa fin. Mesuré : une demi-heure à 1 kHz, 1,8 million de lignes,
+      s'écrit en 23 s et 108 Mo de mémoire.
+    ⏳ `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la
+    demande (Studio, « Recaler un flux par ses impulsions », qui lit le flux « Horloge … » tel quel). La corriger d'office dans le `.wdat` ?
+    ⏳ `decision:recorder-logiciel-des-flux` — quel logiciel date les flux des postes, LSL ou RTMaps ? Le branchement du relais
+    sur lui reste à écrire (quelques lignes : lire un échantillon, le passer à `push`).
     ⏳ Relier les imports du monde Data : RTMaps `.rec` se lit (`wama_data/sources/rtmaps.py`) ; le lecteur LSL `.xdf`
     reste à écrire (`sources/tabular.py`, en-tête).
-    ⏳ `decision:data-registres-page` — les entrées et sorties du monde Data (registres `data_readers`,
-    `data_export_formats`, `data_containers`) : une page à elles, et un manifeste par format ? (Fabien : à rediscuter
-    à la fin du chantier Recorder.)
+    ✅ Décidé par Fabien le 2026-12-29 (ex-question « data-registres-page ») : UNE page pour les entrées et sorties du monde Data, avec
+    tri, filtres et recherche, et pas de manifeste par format : « Formats de données » (`wama_data/formats.py`, menu WAMA), les
+    trois registres réunis par extension ; l'assistant la lit par `list_data_formats`.
   - *Ordre retenu* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
     (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
     page se faisant après, donc modifiable. ② Un serveur de flux par la route `library` : MediaMTX (MIT ; reçoit

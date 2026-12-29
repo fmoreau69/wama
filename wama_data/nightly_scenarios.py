@@ -225,8 +225,208 @@ def check_timeseries_window(page_hook=None):
                         (' ; '.join(missed) if missed else ' ; '.join(text for _ok, text in verdicts)))[:1500]
 
 
+def _simulated_computer(server, token, folder):
+    """Un poste d'acquisition qui n'a pas l'heure (40 s de retard) et envoie une mesure à 50 Hz. Rend
+    `(relais, couper)` : `couper` l'éteint sans prévenir, comme un câble débranché."""
+    import math
+    import threading
+    import time
+
+    from .relay import Relay
+    clock, off = (lambda: time.time() - 40), threading.Event()
+    relay = Relay(server, token, folder, name='simulateur', software='poste simulé', clock=clock)
+    speed = relay.stream('vitesse', [('value', 'm/s')], rate=50)
+
+    def measure():
+        while not off.wait(0.02):
+            speed.push(10 + math.sin(clock()), at=clock())
+
+    def cut():
+        off.set()
+        relay.failed = relay.failed or 'coupé'
+    threading.Thread(target=measure, daemon=True).start()
+    relay.start()
+    return relay, cut
+
+
+def _earlier_take(user):
+    """Une prise de données d'un AUTRE poste, déjà finie : la page l'offre dès l'ouverture. Rend son jeton."""
+    import os
+    import time
+    from pathlib import Path
+
+    from django.conf import settings
+
+    from wama.common.services import live_takes
+
+    from .core.live_log import line
+    now = time.time()
+    data = b''.join(line(fact) for fact in ({'wlive': 1}, {'stream': {'name': 'pupille', 'columns': [['taille', 'mm']]}},
+                                            {'clock': [now, now, 0.001]}, [0, 1, now, [3.2]], [0, 2, now + 0.5, [3.3]]))
+    take = live_takes.open_take(user, [{'kind': 'data', 'label': 'casque', 'extension': '.wlive'}])
+    live_takes.write_packet(user, take['take'], 1, 0, data)
+    path = Path(settings.MEDIA_ROOT) / take['files'][0]['path']
+    os.utime(path, (now - 3600, now - 3600))
+    return take['take']
+
+
+def _record_beside_a_computer(url, session, token, server, folder, faults, js_errors, earlier):
+    """La page : ce qu'envoie le poste s'y voit arriver, une caméra s'enregistre en même temps ; une prise reprise
+    PENDANT l'enregistrement reste sur la card, celle du poste qui se tait s'y ajoute APRÈS. Rend le verdict d'arrivée quand la page n'est pas la bonne, sinon None."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services import live_takes
+    from wama.common.services.ui_smoke import _deplier_autour, _exiger_la_page
+    from wama.common.services.ui_smoke_accounts import GL_ARGS, PAGE_TIMEOUT_MS
+    from wama.common.services.ui_smoke_capture import JS_HELD, SOURCES_TAB
+    from wama.common.services.ui_smoke_matching import _cookie
+    from wama.common.services.ui_smoke_scenes import FAKE_CAMERA_ARGS
+    relay, cut = _simulated_computer(server, token, folder)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=GL_ARGS + FAKE_CAMERA_ARGS)
+            try:
+                ctx = browser.new_context(viewport={'width': 1500, 'height': 950}, permissions=['camera', 'microphone'])
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f'pageerror: {e}'[:200]))
+                response = page.goto(url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, response, url)
+                if wrong:
+                    return wrong
+                page.wait_for_selector('[data-live-sources][data-sources-wired]', state='attached')
+                _deplier_autour(page, SOURCES_TAB)
+                page.locator(SOURCES_TAB).first.click()
+                page.locator('[data-take-live]', has_text='simulateur').wait_for(timeout=20000)
+                page.click('[data-source-add="camera"]')
+                page.locator('[data-sources-list] [data-source]').first.wait_for(timeout=15000)
+                page.click('[data-take-record]')
+                page.wait_for_function("() => / sur WAMA/.test(document.querySelector('[data-take-note]').textContent)", timeout=20000)
+                page.locator(f'[data-takes-kept] [data-take="{earlier}"]').get_by_text('Reprendre').click()
+                page.wait_for_function(f'() => ({JS_HELD})().length === 1', timeout=30000)
+                page.wait_for_timeout(3000)
+                page.click('[data-take-record]')
+                page.wait_for_function(f'() => ({JS_HELD})().length === 2', timeout=30000)
+                page.screenshot(path=str(folder / 'recu.png'))
+                cut()
+                line = page.locator('[data-takes-kept] [data-take]', has_text='simulateur')
+                line.wait_for(timeout=1000 * (live_takes.STILL_WRITING_S + 15))
+                page.screenshot(path=str(folder / 'silence.png'))
+                line.get_by_text('Reprendre').click()
+                page.wait_for_function(f'() => ({JS_HELD})().length === 3', timeout=30000)
+                with page.expect_response(lambda r: r.request.method == 'POST' and 'multipart/form-data'
+                                          in (r.request.headers.get('content-type') or ''), timeout=60000) as added:
+                    page.locator('[data-entry-add]').first.click()
+                if added.value.status != 200:
+                    faults.append(f"« Ajouter à la file » refusé : {added.value.text()[:200]}")
+                page.wait_for_timeout(1500)
+            finally:
+                browser.close()
+    finally:
+        cut()
+        relay._thread.join(35)
+        relay._file.close()
+    return None
+
+
+def _the_base_of(card, folder, faults):
+    """Le `.wdat` que le ▶ de cette card écrit, et ce qu'il doit dire : la mesure et la vidéo sur le même axe, alors que
+    le poste avait 40 s de retard."""
+    from types import SimpleNamespace
+
+    from wama.common.services.assembly_process import assembly_step
+
+    from .sources import load, probe
+    ctx = SimpleNamespace(console=lambda text: None,
+                          output_place=lambda ext, *, source_name: (source_name, str(folder / f'essai.{ext}')))
+    made = assembly_step('output_file')(card, ctx)
+    if not made['output_ref'].endswith('.wdat'):
+        faults.append(f"la card donne {made['output_ref']}")
+        return
+    said, found = probe(folder / 'essai.wdat'), load(folder / 'essai.wdat')
+    if 'pupille' not in found.names:
+        faults.append(f'flux du .wdat : {found.names}')
+    signal = found.get('vitesse')
+    first, last = (t + found.offset('vitesse') for t in signal.span)
+    if len(said.media) != 1 or not first < said.media[0]['offset'] < last:
+        faults.append(f'la mesure va de {first:.1f} à {last:.1f} s, la vidéo commence à {said.media}')
+    if signal.meta.losses or len(signal) < 100:
+        faults.append(f'{len(signal)} mesure(s) reçue(s), {signal.meta.losses} perdue(s)')
+
+
+def check_live_data(app):
+    """(ok, détail) — une expérimentation (2026-12-29) : un poste envoie ses mesures à WAMA par son jeton pendant que la
+    page enregistre une caméra ; le poste se tait ; les deux prises font UNE card, et son ▶ un `.wdat`."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from django.urls import reverse
+    from rest_framework.authtoken.models import Token
+
+    from wama.common.services import live_takes
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.ui_smoke import BASE_URL, _born_since, _drop_new_sessions, _garde_de_montage, _session_keys
+    from wama.common.services.ui_smoke_accounts import _admin_session
+    from wama.common.utils.port_fields import card_inputs
+    from wama.common.utils.preview_registry import PreviewRegistry
+    sessions_before, granted = _session_keys(), _admin_session()
+    if granted is None:
+        raise SkipScenario('compte de test absent')
+    user, previous_tier, session = granted
+    model, server = PreviewRegistry.get_model(app), BASE_URL.rstrip('/')
+    known, faults, js_errors = set(model.objects.values_list('id', flat=True)), [], []
+    takes_before = {t['take'] for t in live_takes.takes_of(user)}
+    token, token_is_new = Token.objects.get_or_create(user=user)
+    folder, finished = Path(tempfile.mkdtemp(prefix='wama_live_data_')), False
+    try:
+        earlier = _earlier_take(user)
+        with _garde_de_montage(app, 'live_data', model=model):
+            wrong = _record_beside_a_computer(server + reverse(f'{app}:index'), session, token.key, server, folder, faults,
+                                              js_errors, earlier)
+            if wrong:
+                return wrong
+            born = list(model.objects.filter(id__in=_born_since(model, known)))
+            if len(born) == 1 and len(card_inputs(born[0])) == 3:
+                _the_base_of(born[0], folder, faults)
+            else:
+                faults.append(f'une prise en trois sources → {[len(card_inputs(card)) for card in born]} fichier(s) par card')
+        finished = True
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        for take in live_takes.takes_of(user):
+            if take['take'] not in takes_before:
+                live_takes.discard_take(user, take['take'])
+        if token_is_new:
+            token.delete()
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+        if finished and not faults:             # un passage interrompu garde ses images : elles disent où
+            shutil.rmtree(folder, ignore_errors=True)
+    if js_errors:
+        faults.append(f'erreurs JS : {js_errors[:4]}')
+    return (not faults), ' · '.join([*faults, f'images : {folder}'] if faults else [
+        'mesures reçues sous les yeux de la page, caméra enregistrée en même temps, une prise reprise pendant, une après → une card, un '
+        '.wdat où les deux sont à leur heure'])
+
+
 def register_scenarios() -> None:
+    from django.urls import reverse
+
     from wama.common.services.nightly_tests import register
+    from wama.common.services.ui_smoke import check_app_page
+    register(id='data.formats.ui', app='common', stage='ui', timeout_s=120, vram_gb=0.0,
+             description='Page des formats de données : HTTP 200, zéro erreur console JS, une fiche rendue',
+             run=lambda ctx: check_app_page('common', reverse('wama_data:formats_catalog'),
+                                            selector='#dataFormatsGrid .wama-cat-card', page='data.formats'))
+    from wama.common.app_registry import APP_CATALOG, app_live_sources
+    for app in APP_CATALOG:
+        if app_live_sources(app) and 'dataset' in (APP_CATALOG[app].get('input_types') or ()):
+            register(id=f'{app}.live_data', app=app, stage='ui', timeout_s=240, vram_gb=0.0,
+                     description=("Expérimentation : un poste envoie ses mesures pendant que la page filme, puis se tait ; "
+                                  "une seule card, un .wdat où mesures et vidéo sont à leur heure"),
+                     run=lambda ctx, app=app: check_live_data(app))
     register(
         id='wama_data.timeseries_window', app='wama_data', stage='ui',
         description=("Courbes d'un enregistrement (WAMA Data) : deux flux de cadences différentes sur un graphe, "

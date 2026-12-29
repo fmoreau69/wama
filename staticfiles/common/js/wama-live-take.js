@@ -18,8 +18,15 @@
  *                         sur le port d'une card (`WamaApp.designateInto`).
  *     .discard()          y renonce : rien ne reste, ni sur le poste ni sur WAMA.
  *   pending()             → Promise<[{take, began, files}]> : les prises qu'aucune card n'a prises.
- *   resume(take)          → Promise<files> : envoie ce que le poste a encore, puis la termine.
+ *   all()                 → les mêmes, et celles que WAMA reçoit en ce moment (`writing`), d'une page ou d'un poste.
+ *   resume(take, without) → Promise<files> : envoie ce que le poste a encore, puis la termine. `without()` : terminer
+ *                           sans une source jamais arrivée dont ce poste n'a rien ? (un autre la garde peut-être)
  *   discard(take)
+ *
+ * L'HEURE DE DÉPART (2026-12-29) : chaque réponse de WAMA donne la sienne (`Wama-Time`) ; la page en déduit l'écart
+ * de son horloge, à la moitié du plus court aller-retour près, et dit avec le premier paquet de chaque source quand
+ * SA PRISE a commencé : toutes les sources d'une page démarrent ensemble, au retard propre de chacune près (7 à
+ * 25 ms mesurés). C'est ce qui range une caméra d'ici avec les mesures d'un autre poste.
  *
  * Dépend de `wama-capture.js` (la session) ; adresses et jeton lus par `WamaApp`.
  */
@@ -31,10 +38,21 @@
   var RETRY_MS = [1000, 2000, 5000, 10000, 30000];
   var LOCAL_FOLDER = 'wama-takes';
 
+  function now() { return global.performance && performance.now ? performance.now() : Date.now(); }
+
+  var gap = null;                           // {offset, error} : ce qu'on ajoute à now() pour l'heure de WAMA (ms)
+  function measure(left, response) {
+    var said = response.headers && Number(response.headers.get('Wama-Time')), back = now(), error = (back - left) / 2;
+    if (said && (!gap || error < gap.error)) gap = { offset: said * 1000 - (left + back) / 2, error: error };
+    return response;
+  }
+
   function post(url, body, type) {
     var headers = { 'X-CSRFToken': (global.WamaApp && WamaApp.csrfToken) ? WamaApp.csrfToken() : '' };
     if (type) headers['Content-Type'] = type;
-    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: headers, body: body });
+    var left = now();
+    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: headers, body: body })
+      .then(function (response) { return measure(left, response); });
   }
 
   // La réponse lue, ou une erreur qui garde ce que le serveur a dit.
@@ -83,7 +101,7 @@
   }
 
   // ── Une source : ce qui attend, et l'envoi en cours. ─────────────────────────────────────────────────────
-  function lane(take, rank, sent, tell) {
+  function lane(take, rank, sent, tell, began) {
     var self = { sent: sent, waiting: 0, offline: false, failed: null };
     var queue = [], busy = null, tries = 0;
 
@@ -94,7 +112,8 @@
     }
 
     function send(blob) {
-      return post(URL_TAKES + take + '/' + rank + '/?offset=' + self.sent, blob, 'application/octet-stream').then(read)
+      var start = !self.sent && began ? began() : null;
+      return post(URL_TAKES + take + '/' + rank + '/?offset=' + self.sent + (start ? '&began=' + start : ''), blob, 'application/octet-stream').then(read)
         .then(function () { return blob.size; }, function (err) {
           // Déjà reçu en partie (la réponse s'était perdue) : la suite seulement.
           if (err.status === 409 && err.expected > self.sent) return Math.min(blob.size, err.expected - self.sent);
@@ -147,7 +166,16 @@
     if (asked.some(function (s) { return !s.extension; })) {
       return Promise.reject(new Error('Ce navigateur ne sait pas enregistrer.'));
     }
+    gap = null;                             // une horloge mesurée il y a des heures a dérivé
     return ask(URL_TAKES, { sources: asked }).then(function (opened) {
+      // Quelques allers-retours à vide : le plus court situe l'horloge de la page, avant que rien ne commence.
+      function ping(left) {
+        if (!left || !gap) return opened;
+        return post(URL_TAKES + opened.take + '/' + opened.files[0].rank + '/?offset=0', new Blob([]), 'application/octet-stream')
+          .then(function () { return ping(left - 1); }, function () { return opened; });
+      }
+      return ping(4);
+    }).then(function (opened) {
       var phase = 'recording', local = true, over = null, ended = false;
       function tell() {
         if (!opts.onState) return;
@@ -160,8 +188,9 @@
           message: failed ? failed.failed.message : '',
         });
       }
-      var lanes = [];
-      opened.files.forEach(function (f) { lanes.push(lane(opened.take, f.rank, 0, function () { tell(); })); });
+      var lanes = [], begun = null;
+      function began() { return begun !== null && gap ? ((begun + gap.offset) / 1000).toFixed(3) : null; }
+      opened.files.forEach(function (f) { lanes.push(lane(opened.take, f.rank, 0, function () { tell(); }, began)); });
       var ranks = {}, places = {};
       sources.forEach(function (s, i) { ranks[s.id] = i; places[s.id] = 0; });
 
@@ -172,6 +201,7 @@
           lanes[i].push(blob);
           if (local) keepLocal(opened.take, opened.files[i].rank, offset, blob).catch(function () { local = false; tell(); });
         } });
+        begun = now();
       } catch (err) {                       // ce navigateur n'enregistre pas : la prise ouverte ne reste pas
         return discard(opened.take).then(function () { throw err; }, function () { throw err; });
       }
@@ -191,6 +221,7 @@
           }).then(function (results) {
             var lost = results.filter(function (e) { return e instanceof Error; })[0];
             return finish(opened.take, !!lost).then(function (files) {
+              if (lost) files.missing = lost.message;       // la fin est restée sur ce poste : à dire
               phase = 'done';
               release();
               tell();
@@ -213,32 +244,52 @@
     });
   }
 
-  function pending() {
-    return fetch(URL_TAKES, { credentials: 'same-origin' }).then(read).then(function (d) {
-      return d.takes.filter(function (t) { return !t.writing; });
-    });
+  function all() {
+    return fetch(URL_TAKES, { credentials: 'same-origin' }).then(read).then(function (d) { return d.takes; });
   }
 
-  function resume(take) {
-    return pending().then(function (all) {
-      var found = all.filter(function (t) { return t.take === take; })[0];
+  function pending() {
+    return all().then(function (takes) { return takes.filter(function (t) { return !t.writing; }); });
+  }
+
+  function resume(take, without) {
+    var held = false, hole = false, silent = 0;
+    return pending().then(function (takes) {
+      var found = takes.filter(function (t) { return t.take === take; })[0];
       if (!found) throw new Error("Cette prise n'existe pas, ou plus.");
-      return Promise.all(found.files.map(function (f) {
+      // Une source dont rien n'était arrivé quand la page s'est fermée a peut-être tout gardé sur le poste.
+      silent = (found.waiting || []).length;
+      var files = found.files.concat((found.waiting || []).map(function (rank) { return { rank: rank, size: 0 }; }));
+      return Promise.all(files.map(function (f) {
         return localPackets(take, f.rank).then(function (packets) {
           var rest = lane(take, f.rank, f.size, function () {});
+          var place = f.size, broken = false;
+          held = held || packets.length > 0;
           packets.forEach(function (p) {
             var end = p.offset + p.file.size;
-            if (end > f.size) rest.push(p.offset < f.size ? p.file.slice(f.size - p.offset) : p.file);
+            broken = broken || p.offset > place;            // un morceau manque : recoller la suite abîmerait le fichier
+            hole = hole || broken;
+            if (broken || end <= place) return;
+            rest.push(p.offset < place ? p.file.slice(place - p.offset) : p.file);
+            place = end;
           });
           return rest.drained();
         });
       }));
-    }).then(function () { return finish(take, false); });
+    }).then(function () {
+      if (silent && !held && !(without && without())) {
+        throw new Error("Une source n'est jamais arrivée et ce poste n'en garde rien : reprendre la prise depuis le poste qui l'a enregistrée.");
+      }
+      return finish(take, hole).then(function (files) {
+        if (hole) files.missing = 'un morceau manque';
+        return files;
+      });
+    });
   }
 
   function discard(take) {
     return ask(URL_TAKES + take + '/discard/').then(function () { return dropLocal(take); });
   }
 
-  global.WamaLiveTake = { start: start, pending: pending, resume: resume, discard: discard };
+  global.WamaLiveTake = { start: start, all: all, pending: pending, resume: resume, discard: discard };
 })(window);

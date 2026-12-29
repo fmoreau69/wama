@@ -99,6 +99,41 @@ def describe_databases(user, path: str, dataset: str = '', nature: str = '') -> 
     return answer
 
 
+@tool_effect(READ)
+def list_data_formats(user, query: str = '') -> dict:
+    """
+    List the data file formats WAMA handles: for each extension, whether it is read, written as a database
+    (streams, units, linked videos) or exported as a table, and what is declared but not written yet.
+
+    Call it to answer "can WAMA read a .rec?", "can I export to MATLAB?", before guessing. The page of the
+    same list is `page`. What a given file contains is `describe_databases`.
+
+    Args:
+        query: words that the extension, its uses or its description must all contain.
+
+    Returns:
+        {"formats": [{"extension","nature","uses","state","description","connected_without_copy"}],
+         "count", "total", "page"} or {"error"}
+    """
+    from wama.tool_api import _signed_in_refusal
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from django.urls import reverse
+
+    from .formats import entries
+    found, rows = entries(), []
+    for extension, card in found.items():
+        reader = card['reader'] or {}
+        row = {'extension': extension, 'nature': card['nature'], 'uses': card['uses'], 'state': card['state'],
+               'description': card['description'],
+               'connected_without_copy': bool(reader.get('database'))}
+        text = ' '.join([extension, card['nature'], card['state'], *card['uses'],
+                         *(part['description'] for part in (card['reader'], card['container'], card['export']) if part)]).lower()
+        if all(word in text for word in str(query or '').lower().split()):
+            rows.append(row)
+    return {'formats': rows, 'count': len(rows), 'total': len(found), 'page': reverse('wama_data:formats_catalog')}
+
+
 def _place(user, path: str):
     """`(chemin disque, None)` d'une base ou d'un dossier de l'arbre de `user`, sinon `(None, refus)` :
     les deux règles du gestionnaire, un dossier puis un fichier."""

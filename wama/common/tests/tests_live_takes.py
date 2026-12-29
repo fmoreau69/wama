@@ -56,6 +56,33 @@ class TakeOnTheServerTest(TestCase):
         self.assertEqual(b'abcdef', self._bytes(done['files'][0]))
         self.assertEqual(done, self._finish(take).json(), 'finishing twice gives the same files')
 
+    def test_a_source_carries_its_start_wherever_its_file_goes(self):
+        """In its NAME : a card points at the file, and a file beside it would leave with the temporary folder."""
+        opened = self._open()
+        now = float(opened.headers['Wama-Time'])
+        take = opened.json()['take']
+        url = reverse('common:api_take_packet', args=[take, 1])
+        for earlier in (1.25, 1.2):                 # the answer was lost, the clock better known since : the first stands
+            answer = self.client.post(f'{url}?offset=0&began={now - earlier:.3f}', b'abc', content_type='application/octet-stream')
+            self.assertEqual({'size': 3}, answer.json())
+        self._packet(take, b'def', 3)
+        found = self._finish(take).json()['files'][0]
+        self.assertEqual(('vue-de-face.webm', 1, b'abcdef'), (found['name'], found['rank'], self._bytes(found)))
+        self.assertAlmostEqual(now - 1.25, live_takes.began_at(Path(settings.MEDIA_ROOT) / found['path']), places=2)
+        two = self._open({'kind': 'camera', 'label': 'a', 'extension': '.webm'}, {'kind': 'camera', 'label': 'b', 'extension': '.webm'}).json()['take']
+        self.client.post(reverse('common:api_take_packet', args=[two, 1]) + f'?offset=0&began={now - 3:.3f}', b'abc',
+                         content_type='application/octet-stream')
+        self._packet(two, b'abc', 0, rank=2)       # sent later from the computer : the start of its take
+        starts = [live_takes.began_at(Path(settings.MEDIA_ROOT) / f['path']) for f in self._finish(two).json()['files']]
+        self.assertEqual(starts[0], starts[1])
+        self.assertIsNone(live_takes.began_at('users/1/temp/02-1800000000000_intro.mp4'), 'a name given by the person')
+        take = self._open().json()['take']
+        for began in ('0', '-5', str(now + 9999), 'nan', 'demain'):
+            with self.subTest(began=began):
+                url = reverse('common:api_take_packet', args=[take, 1])
+                self.assertEqual(400, self.client.post(f'{url}?offset=0&began={began}', b'abc',
+                                                       content_type='application/octet-stream').status_code)
+
     def test_a_packet_ahead_of_the_file_is_told_where_to_resume(self):
         take = self._open().json()['take']
         self._packet(take, b'abc', 0)
@@ -110,6 +137,7 @@ class TakeOnTheServerTest(TestCase):
         take = self._open({'kind': 'camera', 'label': 'Vue de face', 'extension': '.webm'},
                           {'kind': 'camera', 'label': 'Vue de dos', 'extension': '.webm'}).json()['take']
         self._packet(take, b'abc', 0)
+        self.assertEqual([2], live_takes.takes_of(self.user)[0]['waiting'], 'the page asks the computer for it')
         partial = self._finish(take, partial=True).json()
         self.assertEqual(['vue-de-face.webm'], [f['name'] for f in partial['files']])
         self.assertEqual({'size': 6}, self._packet(take, b'def', 3).json())
@@ -145,8 +173,10 @@ class TakeOnTheServerTest(TestCase):
         self.assertEqual([(take, True)], [(t['take'], t['writing']) for t in found])
         with mock.patch.object(live_takes, 'STILL_WRITING_S', -5):
             self.assertFalse(live_takes.takes_of(self.user)[0]['writing'])
-        with mock.patch('wama.common.utils.file_references.is_referenced_elsewhere', return_value=True):
+        with mock.patch('wama.common.utils.file_references._rows_listing',
+                        side_effect=lambda wanted, *_a, **_k: [(get_user_model(), 'x', 1, [found[0]['files'][0]['path']], [0])]):
             self.assertEqual([], live_takes.takes_of(self.user))
+        with mock.patch('wama.common.utils.file_references.is_referenced_elsewhere', return_value=True):
             live_takes.discard_take(self.user, take)
         self.assertEqual(b'abc', self._bytes(found[0]['files'][0]), 'a file a card uses is never dropped')
         live_takes.discard_take(self.user, take)
@@ -166,7 +196,7 @@ class TakeOnTheServerTest(TestCase):
 
 # Un navigateur minimal : `fetch` suit `script` (une fonction par appel, sinon le serveur simulé), OPFS en mémoire.
 FAKE_PAGE = r"""
-var window = this, listeners = {}, sleeps = [], disk = {}, server = {}, calls = [], broken = [], localFails = false;
+var window = this, listeners = {}, sleeps = [], disk = {}, server = {}, calls = [], broken = [], localFails = false, wamaTime = null;
 window.addEventListener = function (n, f) { listeners[n] = f; };
 window.removeEventListener = function (n) { delete listeners[n]; };
 function setTimeout(f, ms) { sleeps.push(ms); Promise.resolve().then(f); }
@@ -177,7 +207,8 @@ function Blob(parts) {
 Blob.prototype.slice = function (from) { return bytes(this.text.slice(from)); };
 function bytes(t) { var b = new Blob([]); b.text = t; b.size = t.length; return b; }
 function answer(status, data) {
-  return Promise.resolve({ ok: status < 400, status: status, json: function () { return Promise.resolve(data); } });
+  return Promise.resolve({ ok: status < 400, status: status, json: function () { return Promise.resolve(data); },
+                           headers: { get: function () { return wamaTime ? String(wamaTime()) : null; } } });
 }
 function fetch(url, o) {
   calls.push([url, o && o.body && o.body.text !== undefined ? o.body.text : (o && o.body) || null]);
@@ -253,6 +284,22 @@ class TakeInTheBrowserTest(SimpleTestCase):
         self.assertEqual(('done', 13, 0, False), tuple(got[4][k] for k in ('phase', 'sent', 'waiting', 'offline')))
         self.assertFalse(got[5])
 
+    def test_each_source_says_when_it_began_at_the_time_of_wama(self):
+        """The page is 40 s behind : its clock is measured before anything starts, and only the first packet says it."""
+        got = self._run("""
+            var page = 1000; Date.now = function () { return page += 2; };
+            wamaTime = function () { return (page + 40000) / 1000; };
+            var before = null, opened = session.start;
+            session.start = function (o) { before = page + 40000; opened(o); };""" + self.OPEN + """
+            emit({id: 'a'}, bytes('un')); emit({id: 'a'}, bytes('deux')); emit({id: 'b'}, bytes('xx'));
+            await t.stop();
+            return [calls.map(function (c) { return c[0]; }).filter(function (u) { return /began/.test(u); }), before, server];""")
+        self.assertEqual({'1': 'undeux', '2': 'xx'}, got[2])
+        said = {url.split('/T/')[1].split('/')[0]: float(url.split('began=')[1]) * 1000 for url in got[0]}
+        self.assertEqual((2, {'1', '2'}), (len(got[0]), set(said)))
+        for began in said.values():
+            self.assertAlmostEqual(got[1], began, delta=4)
+
     def test_a_network_that_falls_loses_nothing_and_says_so(self):
         got = self._run(self.OPEN + """
             broken = ['network', 'network', 502];
@@ -299,6 +346,33 @@ class TakeInTheBrowserTest(SimpleTestCase):
             var files = await WamaLiveTake.resume('T');
             return [found.map(function (f) { return f.take; }), server, files.length, local()];""")
         self.assertEqual([['T'], {'1': 'undeuxsix'}, 1, None], got, 'a take still written elsewhere is not offered')
+
+    def test_a_source_wama_never_heard_of_is_sent_from_the_copy(self):
+        """The page closed before its first packet left : the empty file on WAMA is not an empty source."""
+        got = self._run("""
+            disk['wama-takes'] = { T: { 1: { '000000000000000': bytes('un') }, 2: { '000000000000000': bytes('son') } } };
+            server[1] = 'un';
+            var known = fetch;
+            fetch = function (url, o) { return known(url, o).then(function (r) { return /takes\/$/.test(url) ? { ok: true, status: 200,
+              headers: r.headers, json: function () { return r.json().then(function (d) { d.takes[0].waiting = [2]; return d; }); } } : r; }); };
+            await WamaLiveTake.resume('T');
+            var here = [server, local()], sent = calls.length;
+            server = { 1: 'un' };                                  // le même geste, sur un poste qui n'a rien
+            var refused = await WamaLiveTake.resume('T').catch(function (e) { return e.message; });
+            here.push(refused, calls.slice(sent).filter(function (c) { return /finish/.test(c[0]); }).length);
+            await WamaLiveTake.resume('T', function () { return true; });
+            return here.concat([calls[calls.length - 1][1]]);""")
+        self.assertEqual([{'1': 'un', '2': 'son'}, None], got[:2])
+        self.assertIn('poste', got[2])
+        self.assertEqual([0, {'partial': False}], [got[3], json.loads(got[4])], 'another computer may hold it : the person says')
+
+    def test_a_missing_piece_is_never_glued_over(self):
+        got = self._run("""
+            disk['wama-takes'] = { T: { 1: { '000000000000000': bytes('un'), '000000000000006': bytes('six') } } };
+            server[1] = 'u';
+            var files = await WamaLiveTake.resume('T');
+            return [server, calls[calls.length - 1][1], local(), !!files.missing];""")
+        self.assertEqual([{'1': 'un'}, {'partial': True}, {'1': 'unsix'}, True], [got[0], json.loads(got[1]), *got[2:]])
 
     def test_a_take_that_cannot_start_leaves_nothing_open(self):
         got = self._run("""

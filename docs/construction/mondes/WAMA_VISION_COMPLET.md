@@ -299,13 +299,17 @@ prompts…).
 Le monde classe la **finalité** d'une brique ; sa capacité vit dans ses ports et ses kinds. Une
 classification de monde discutable est cosmétique, jamais structurelle.
 
-⏳ `decision:dossiers-de-code-par-nature` — question de Fabien, 2026-12-28 : des apps deviennent inter-mondes, un rangement du
-code par monde a-t-il encore un sens ? Mesuré : le monde se lit déjà d'une DÉCLARATION (`app_registry.app_world`), jamais du
-dossier ; le Recorder (Transversal) vit dans `wama/` ; le substrat importe `wama_data` (`common/utils/detections.py`) comme une
-bibliothèque. Proposé : le dossier dit la NATURE du code, le monde est une étiquette d'affichage — `wama/` toutes les apps et
-le socle, `wama_data/` la bibliothèque de données (sans app), `wama_lab/` le code métier d'un projet de recherche ; aucun
-déplacement, le Data Analyzer naît dans `wama/` et déclare le monde `data`. Si oui : récrire la règle d'`AGENTS.md` « un monde
-n'est pas un sous-dossier du substrat » et la ligne « monde » de `WAMA_CONCEPTS`.
+✅ **Répondu par Fabien le 2026-12-29** (ex-question « dossiers-de-code-par-nature » : des apps deviennent inter-mondes, ranger le
+code par monde a-t-il encore un sens ?) : *« je propose de ne rien déplacer pour le moment et de le faire si besoin plus tard, mais
+sans décision figée à ce sujet »*. Rien ne change donc, ni ici ni dans `AGENTS.md`. Ce que la relecture a établi :
+- **le monde est une étiquette, et c'était écrit** : le paragraphe au-dessus, et `WAMA_MANIFEST_SPEC` depuis le 2026-07-21
+  (« cosmétique (navigation), jamais structurelle »). Il se lit d'une DÉCLARATION (`app_registry.app_world`), jamais du dossier ;
+- **`wama_data/` garde son intérêt même si toutes les apps restent dans `wama/`** : il n'en contient aucune. La proposition d'origine
+  (`ROADMAP §18`, 2026-07-27, faite le 2026-08-22) était de sortir du commun ce qui n'est pas de la plateforme : le moteur de
+  données (lecteurs, bases écrites, axe des temps, fonctions). C'est une bibliothèque, et elle grandit ;
+- **`wama_lab/`** (Fabien) : ces apps avaient été isolées pour leurs bibliothèques spécifiques, leurs venvs dédiés, et *« ne pas
+  être figé dans le formalisme du tronc commun »* ; *« les choses ont beaucoup évolué et le but est un alignement parfait »*. ⏳ Elles
+  ne sont pas portées ; leur place se rediscutera, s'il le faut, quand elles le seront.
 
 ## 2.3 Accès : tier × rôles × appartenance organisationnelle ✅ (socle) 🔄 (gating par monde)
 

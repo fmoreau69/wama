@@ -12,8 +12,14 @@ pistes, et rien n'est réencodé.
   * davantage                     → un Matroska (`.mkv`), une piste par source, chacune à son NOM ; c'est ce
                                     qu'écrit OBS, et un lecteur y choisit sa piste.
 
-Les originaux restent les entrées de la card : on assemble, on ne remplace pas. Une piste de DONNÉES (un flux
-de mesures) n'entre pas dans un conteneur média : elle appellera le format du monde Data, déclaré par lui.
+  * des DONNÉES parmi elles       → le format du monde qui sait les lire (`register_data_assembly`, 2026-12-29 :
+                                    le `.wdat`, où les vidéos sont LIÉES avec leur décalage).
+
+Les originaux restent les entrées de la card : on assemble, on ne remplace pas.
+
+LE DÉPART DE CHACUNE COMPTE (2026-12-29) : deux sources enregistrées ensemble ne commencent pas à la même image.
+Quand toutes disent leur départ (`live_takes.began_at`), chacune est posée au sien ; sinon toutes commencent à
+zéro, ce que des fichiers venus d'ailleurs demandent.
 
     ProcessSpec(ASSEMBLY_KEY, …)          PROCESSES = {ASSEMBLY_KEY: assembly_step('output_file')}
 """
@@ -34,6 +40,18 @@ _CONTAINERS = (
 _SOUND_ONLY = {'opus': '.ogg', 'vorbis': '.ogg', 'aac': '.m4a', 'mp3': '.mp3', 'flac': '.flac'}
 #: Copier des flux va à la vitesse du disque ; des heures de plusieurs caméras y tiennent.
 _TIMEOUT_S = 3600
+#: Des départs plus éloignés ne sont pas ceux d'une même prise : des heures de vide n'aideraient personne.
+_MOST_APART_S = 12 * 3600
+
+#: Ce qu'un monde fait des données d'une card : `{nature, extension, write}`, ou vide.
+_DATA_ASSEMBLY: dict = {}
+
+
+def register_data_assembly(*, nature: str, extension: str, write) -> None:
+    """Un monde déclare ce qu'une card qui porte des fichiers de `nature` (`app_registry.MEDIA_CATEGORIES`)
+    devient : un fichier `extension`, écrit par `write(sources, chemin, say)` — `sources` = `[{path, rel, name,
+    began, data}]`, `say(texte)` ce que la personne doit savoir. Idempotent."""
+    _DATA_ASSEMBLY.update(nature=nature, extension=extension, write=write)
 
 
 def container_for(tracks) -> str:
@@ -52,16 +70,25 @@ def container_for(tracks) -> str:
 def track_name(name) -> str:
     """Le nom d'une piste, tel que la personne a nommé sa source : le fichier sans son rang ni son
     extension (`02_vue-de-face.webm` → `vue de face`)."""
-    stem = re.sub(r'^\d{2}_', '', Path(str(name)).stem)
+    stem = re.sub(r'^\d{2}(-\d{13})?_', '', Path(str(name)).stem)
     return re.sub(r'[-_]+', ' ', stem).strip() or 'piste'
 
 
-def assemble(sources, target) -> None:
+def delays(starts) -> list:
+    """De combien chaque source commence après la première — des zéros dès qu'un départ manque."""
+    if not starts or any(s is None for s in starts) or max(starts) - min(starts) > _MOST_APART_S:
+        return [0.0] * len(starts)
+    return [round(s - min(starts), 3) for s in starts]
+
+
+def assemble(sources, target, late=()) -> None:
     """Écrit dans `target` les pistes de `sources` = `[(chemin, nom de la piste, pistes)]`, sans réencoder.
-    Lève `ValueError` avec la raison à montrer."""
+    `late` : les secondes dont chacune commence après la première. Lève `ValueError` avec la raison à montrer."""
     from wama.common.utils.ffmpeg_utils import run_ffmpeg
     arguments, titles, rank = [], [], 0
-    for path, _name, _tracks in sources:
+    for index, (path, _name, _tracks) in enumerate(sources):
+        if index < len(late) and late[index]:
+            arguments += ['-itsoffset', str(late[index])]
         arguments += ['-i', str(path)]
     for index, (_path, name, tracks) in enumerate(sources):
         for nature, _codec in tracks:
@@ -77,32 +104,57 @@ def assemble(sources, target) -> None:
                          f"({(getattr(exc, 'stderr', '') or str(exc)).strip()[-200:]}).") from exc
 
 
+def _told(value, data: bool) -> dict:
+    """Un fichier de la card, tel que l'écrivain d'un monde le reçoit."""
+    from wama.common.services.live_takes import began_at
+    return {'path': value.path, 'rel': str(value.name), 'name': track_name(value.name), 'began': began_at(value.path),
+            'data': data}
+
+
 def assembly_step(output: str = 'output_file'):
     """La GLU du process au contrat du squelette : les fichiers que la card a reçus, dans leur ordre, en un
     seul fichier rangé dans `output`."""
     def step(item, ctx):
+        from wama.common.app_registry import category_of_path
         from wama.common.utils.batch_views import own_name
         from wama.common.utils.media_probe import stream_layout
         from wama.common.utils.output_naming import user_file_name
         from wama.common.utils.port_fields import card_inputs
-        sources, unread = [], []
+        sources, unread, data, starts = [], [], [], []
         for _port, value in card_inputs(item):
             path = getattr(value, 'path', '')
             if not path:
                 continue
+            if _DATA_ASSEMBLY and category_of_path(path) == _DATA_ASSEMBLY['nature']:
+                data.append(_told(value, True))
+                continue
             tracks = [(select[0], codec) for select, codec, *_rest in stream_layout(path)]
             if tracks:
                 sources.append((path, track_name(value.name), tracks))
+                starts.append(_told(value, False))
             else:
                 unread.append(track_name(value.name))
-        if not sources:
+        if not sources and not data:
             raise ValueError("Cette card n'a aucune piste d'image ou de son à assembler.")
         for name in unread:
             ctx.console(f'« {name} » : aucune piste lisible, laissée de côté.')
+        if data:
+            extension = _DATA_ASSEMBLY['extension']
+            name = own_name(item) or (data[0]['name'] if len(data) == 1 and not starts else 'enregistrement')
+            rel, path = ctx.output_place(extension.lstrip('.'), source_name=f'{user_file_name(name)}{extension}')
+            _DATA_ASSEMBLY['write'](data + starts, path, ctx.console)
+            return {'fields': {output: rel}, 'output_ref': rel}
         extension = container_for([track for source in sources for track in source[2]])
         name = own_name(item) or (sources[0][1] if len(sources) == 1 else 'enregistrement')
         rel, path = ctx.output_place(extension.lstrip('.'), source_name=f'{user_file_name(name)}{extension}')
         ctx.console(f"{len(sources)} source(s) → {extension} : {', '.join(source[1] for source in sources)}")
-        assemble(sources, path)
+        known = [source['began'] for source in starts]
+        late = delays(known)
+        if None in known and any(known):
+            missing = ', '.join(source['name'] for source in starts if source['began'] is None)
+            ctx.console(f'Départ inconnu pour {missing} : toutes les sources commencent ensemble, à vérifier.')
+        if any(late):
+            ctx.console('Départs : ' + ', '.join(f"{source[1]} +{1000 * wait:.0f} ms" for source, wait in zip(sources, late)))
+        assemble(sources, path, late)
         return {'fields': {output: rel}, 'output_ref': rel}
     return step

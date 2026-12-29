@@ -70,6 +70,20 @@ def is_technical(attribute: str) -> bool:
 TABLE_META = 'work_table'
 
 
+def beside_the_streams(path, info):
+    """Ce qu'un enregistrement porte à côté de ses flux (`info` : son `probe`), prêt pour un autre fichier :
+    attributs — sauf ceux que l'écrivain repose —, médias liés, et d'un `.wdat` ses manifestes et ses tables."""
+    from .containers import Context
+    from .sources.wdat import WdatReader
+    held = Context(attributes={k: v for k, v in (info.attributes or {}).items() if k not in _WRITER_KEYS},
+                   media=list(info.media or []))
+    if info.format == WdatReader.format:
+        reader = WdatReader()
+        held.manifests = [p['body'] for p in reader.protocoles(path) if p.get('body')]
+        held.tables = [{'name': name, **table} for name, table in reader.tables(path).items()]
+    return held
+
+
 def _time_key(frame: TypedFrame) -> str:
     """La clé de temps du cadre : `start` (segments), `time`, ou '' (table non temporelle)."""
     fields = set(frame.fields)
@@ -263,22 +277,18 @@ class WorkStore:
         projetées. Les flux sont relus PARESSEUSEMENT : leurs valeurs ne sont tirées qu'à l'écriture
         du nouveau fichier, avant qu'il ne remplace l'ancien."""
         from .sources import load, probe
-        from .sources.wdat import WdatReader
-        reader = WdatReader()
         info = probe(path)
+        held = beside_the_streams(path, info)
         own = {BASE_PREFIX + replaced, FINGERPRINT_PREFIX + replaced}
-        context.attributes.update({k: v for k, v in (info.attributes or {}).items()
-                                   if k not in _WRITER_KEYS and k not in own})
-        context.media.extend(info.media or [])
-        context.manifests.extend(p['body'] for p in reader.protocoles(path) if p.get('body'))
+        context.attributes.update({k: v for k, v in held.attributes.items() if k not in own})
+        context.media.extend(held.media)
+        context.manifests.extend(held.manifests)
         kept = [s for s in info.streams if s != replaced]
         if kept:
             existing = load(path, streams=kept)
             for stream in existing.names:
                 referential.add(existing.get(stream), offset=existing.offset(stream))
-        for table_name, table in reader.tables(path).items():
-            if table_name != replaced:
-                context.tables.append({'name': table_name, **table})
+        context.tables.extend(table for table in held.tables if table['name'] != replaced)
 
 
 #: Le rangement inscrit au substrat par `apps.py`.

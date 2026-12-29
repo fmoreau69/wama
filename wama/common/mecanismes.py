@@ -4533,7 +4533,10 @@ MECHANISMS = (
               "l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La "
               "prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, "
               "ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous "
-              "`FREE_MIN` de disque libre. Un appareil de mesure sera une sorte de plus",
+              "`FREE_MIN` de disque libre. Un POSTE d'acquisition envoie de même, par son jeton (`/api/v1/takes/`, "
+              "`wama_data/relay.py`) ; un monde déclare la sorte de source qu'il sait lire (`register_kind`). "
+              "Chaque réponse donne l'heure de WAMA, l'axe commun : le départ d'une source est dans le nom de "
+              "son fichier (`began_at`)",
               'wama/common/services/live_takes.py', 'docs/construction/suivi/ROADMAP.md',
               annexes=('wama/common/take_views.py', 'wama/common/static/common/js/wama-live-take.js',
                        'wama/common/static/common/js/wama-live-sources.js',
@@ -4544,7 +4547,9 @@ MECHANISMS = (
               "conteneur le plus simple qui les porte : le média lui-même pour une source, une vidéo avec "
               "son pour une image et un son, un Matroska aux pistes NOMMÉES au-delà. Une app le reçoit en "
               "le nommant dans son pipeline (`codegen/pipeline_decl.COMMON_PROCESSES`) : la glu s'écrit "
-              "seule",
+              "seule. Chaque source est posée à son heure de départ quand toutes la disent. Des DONNÉES parmi "
+              "elles : le monde qui sait les lire écrit son format (`register_data_assembly` : le `.wdat`, "
+              "vidéos liées)",
               'wama/common/services/assembly_process.py', 'docs/construction/suivi/ROADMAP.md',
               annexes=('wama/common/tests/tests_assembly_process.py',)),
     Mechanism('card_menu', "Menu contextuel de card/lot + débordement « … »",

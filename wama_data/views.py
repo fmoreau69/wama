@@ -18,6 +18,7 @@ import zipfile
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.http import JsonResponse
+from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
 from .view import from_dict, plot
@@ -31,6 +32,30 @@ MAX_TRACKS = 8
 #: Le temps qu'une fenêtre déjà lue se rend sans relire la base (revenir à la vue entière coûte 3,4 s sur
 #: un signal de deux millions d'échantillons). Court : des mesures n'ont pas à rester en mémoire commune.
 KEPT_S = 600
+
+
+def formats(request):
+    """La page des formats de données (2026-12-29, `ROADMAP §32.8`) : les trois registres du monde Data sur une
+    page. Sans décorateur, comme toute page de registre : c'est le middleware qui la garde (`registries`)."""
+    from wama.common.registries import REGISTRIES, synchronize
+    from wama.common.services.journal import TRIS
+    from wama.common.utils.volet import volet
+
+    from .formats import DATABASE, EXPORT, FLAT, IN_SERVICE, READ, TO_WRITE, WRITE, entries
+    shown = (('data_readers', 'lecteurs'), ('data_containers', 'bases écrites'), ('data_export_formats', "formats d'export"))
+    for key, _label in shown:
+        synchronize(key)                       # avant de lire : le bouton d'un autre processus a pu recharger
+    rows = list(entries().values())
+    return render(request, 'wama_data/formats.html', {
+        'rows': rows, 'volet': volet(medias=False, actions=False),
+        'registries': [{'key': key, 'label': label, 'count': REGISTRIES[key].count()} for key, label in shown],
+        'facets': [
+            {'cle': 'usage', 'label': 'Sert à', 'tous': 'Tout', 'options': {u: u for u in (READ, WRITE, EXPORT)}},
+            {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes', 'options': {n: n for n in (DATABASE, FLAT)}},
+            {'cle': 'etat', 'label': 'État', 'tous': 'Tous', 'options': {s: s for s in (IN_SERVICE, TO_WRITE)}},
+        ],
+        'sort_options': [('name:asc', TRIS['name']), ('uses:desc', "Le plus d'usages")],
+    })
 
 
 @login_required

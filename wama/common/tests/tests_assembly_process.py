@@ -88,6 +88,28 @@ class AssembledFileTest(SimpleTestCase):
                          self._tracks('.mkv')[0])
         self.assertIn('3 source(s)', said[-1])
 
+    def test_a_source_that_began_later_starts_later_in_the_file(self):
+        folder, self.folder = self.folder, self.folder / 'takes' / '20261229-101500-0123abcd'
+        self.folder.mkdir(parents=True)
+        files = [self._record('01-1800000000000_face.webm', image=True), self._record('02-1800000001500_micro.ogg', sound=True)]
+        self.folder = folder
+        _made, said = self._play(*files)
+        from wama.common.utils.ffmpeg_utils import get_ffprobe_exe
+        out = subprocess.run([get_ffprobe_exe(), '-v', 'error', '-of', 'json', '-show_entries', 'packet=stream_index,pts_time',
+                              str(self.folder / 'made.webm')], capture_output=True, text=True, check=True).stdout
+        first = {}
+        for packet in json.loads(out)['packets']:
+            first.setdefault(packet['stream_index'], float(packet['pts_time']))
+        self.assertAlmostEqual(1.5, first[1] - first[0], delta=0.05)
+        self.assertTrue(any('+1500 ms' in line for line in said), said)
+        self.assertEqual([('vp8', 'face'), ('opus', 'micro')], self._tracks('.webm')[0])
+
+    def test_starts_are_used_only_when_all_are_known_and_belong_together(self):
+        for starts, expected in (([10.0, 12.5], [0.0, 2.5]), ([10.0, None], [0.0, 0.0]), ([], []),
+                                 ([10.0, 10.0 + 13 * 3600], [0.0, 0.0])):
+            with self.subTest(starts=starts):
+                self.assertEqual(expected, assembly.delays(starts))
+
     def test_an_unreadable_source_is_named_and_the_others_are_kept(self):
         (self.folder / '02_rien.webm').write_bytes(b'x')
         made, said = self._play(self._record('01_camera.webm', image=True),
