@@ -449,7 +449,7 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
 - ⏳ `decision:recorder-derive-d-horloge`, `decision:monteur-mode-direct`, `decision:regie-boitier` ; donner le relais depuis « Formats de données » ; et ce que
   laissait le palier du matin (vrai poste, registre des appareils, dossier distant, `.xdf`, Data Analyzer, juger `recorder_01`).
 
-## §PALIER — 2026-12-29 (après-midi), « LEVER LA PROTECTION D'UN AUTRE ; AUCUN SON À UN MOTEUR DISTANT QUAND LE COMPTE MASQUE SES DONNÉES » — ✅ commité, non poussé, migration `common/0090` appliquée — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
+## §PALIER — 2026-12-29 (après-midi), « LEVER LA PROTECTION D'UN AUTRE ; AUCUN SON À UN MOTEUR DISTANT QUAND LE COMPTE MASQUE SES DONNÉES » — ✅ commité, non poussé, migration `common/0090` appliquée — ✅ relancé et joué le 29/12 au soir — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
 
 - ✅ **La Protection jouée en service** : `common.card_protection` vert le 29/12 à 14:39.
 - ✅ **Lever la protection posée par un autre** (décision de Fabien ; règles et limites : `ROADMAP §16.4bis`) : on la demande à qui la
@@ -460,7 +460,7 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
   où tout part encore d'un coup (`WAMA_COLLABORATION`, « Le compte SUPPRIMÉ »). Chantier à part, déjà prévu.
 - **Preuves** : 116 modules de tests joués avant la fusion ; 17 rouges, tous rejoués et rouges sans ce travail ; 19 contre-épreuves rouges.
 - ✅ **Joués sur serveur d'essai** : `common.protection_request` 11/11 (deux comptes ; contre-épreuve rouge) et `common.card_protection`
-  13/13. 🔚 après relance : `common.protection_request` en service.
+  13/13. ✅ Rejoués en service le 29/12 à 18:25, 11/11 et 13/13.
 - **Relu à neuf** : aucun blocage ; sept écarts corrigés ensuite (demandes sans objet fermées, cloches des autres administrateurs, écoute
   de l'assistant ramenée au tirage commun, renvoi sans issue vers le classeur d'un autre, trois phrases périmées). Une seconde
   relecture, sur ces corrections, en a trouvé trois de plus (demandes qui restaient ouvertes par d'autres chemins, demandeur non prévenu,
@@ -498,3 +498,18 @@ les deux décisions du matin y sont refermées.
 - Rouges vus, sans lien avec ces fichiers : `tests_tool_api_coverage` ×3 (budget des routes 94 contre 95 ; `add_to_avatarizer`),
   `tests_mecanismes_scan.OneFileOneOwnerTest` (`tests_result_evaluation.py`, `tests_text_proposals.py`, deux propriétaires chacun),
   `tests_manifest_library.EveryImportedLibraryIsSeededTest` (`pylsl`, `relay`, `rtmaps`).
+
+## §CLÔTURE — 2026-12-29 (18:30), « PROTECTION : LES GESTES JOUÉS EN SERVICE, LA SESSION SE FERME » — ✅ commité, servi, non poussé — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
+
+- ✅ **Joués contre WAMA relancé** (17:59) : `common.protection_request` 11/11, `common.card_protection` 13/13 ; aucune protection ni
+  demande d'essai laissée en base.
+- 🔚 **Deux sessions neuves, dans cet ordre** : 1. masquer les données personnelles d'un SON (`ROADMAP §16.4bis`) ; 2. les choix à la
+  suppression d'un COMPTE (`ROADMAP §29`, « SURVEILLANCE GÉNÉRALE », et `decision:compte-supprime`).
+- 🔚 *(repris du journal du 27/12)* au portage des apps, les menus encore écrits à la main (blocs « UN MENU SANS SA LISTE GARDE LA
+  VALEUR ENREGISTRÉE » et « CHAQUE RÉGLAGE À SA CARD »).
+- ⚠ Limites de cette session : `df37d2b36` n'est pas relu à neuf (cas de bord, gardés par des tests éprouvés) ; le menu des modèles
+  propose encore à la main un moteur distant que le profil refuse, et le refus se dit au lancement ; un fichier introuvable vu une
+  fois à un premier passage du geste, jamais reproduit.
+- **Contrôles attendus** : `check_docs` 0 cassée sur 5 667 ; `check_skills` 0 défaut franc ; `tests_protection` et
+  `tests_identifier_language` 135 OK, `tests_notifications` et `tests_docs_catalog` 107 OK ; outils de l'assistant 239, arguments 868.
+  Les rouges d'autres sessions sont nommés au palier « LEVER LA PROTECTION D'UN AUTRE » ci-dessus.
