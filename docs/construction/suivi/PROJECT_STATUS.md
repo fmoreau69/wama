@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**103** décision(s) en attente.
+**105** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -33,6 +33,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
+  - `decision:explorateur-lien-vers-l-app` — (question de Fabien, 2026-12-29 : un renvoi vers l'app sur chaque ligne d'« Applications », avec un petit menu pour les apps à plusieurs…
   - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
@@ -97,6 +98,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:compte-supprime` — À la suppression d'un compte, que deviennent les versions, les souvenirs et les co-auteurs de ses éléments (étape 7) ? (À QUI revient un…
   - `decision:responsables-lus-annuaire` — Proposé : responsables lus d'abord dans l'annuaire (le responsable SUPANN de l'unité), un responsable suppléant
   - `decision:export-projet-complet` — Faut-il un export « projet complet » (le manifeste PLUS ses cards et fichiers, en archive) ? C'est un autre geste, celui de l'export d'app…
+  - `decision:projet-proprietaire-et-administrateur` — (trois questions de Fabien, 2026-12-29). Ce que fait le code : un projet a UN propriétaire (Project.owner) et autant de « Responsables »…
   - `decision:co-edition-simultanee` — décision d'infrastructure, plus tard : WAMA tourne en WSGI synchrone (gunicorn), sans WebSocket (wama/settings.py:496 évite même le nom «…
   - `decision:figer-historique` — Intention, non décidée : un geste « Figer l'historique » — l'état de la card gardé tel quel, son historique vidé, quand on est sûr de ne…
 - **[Médias : stockage et import](../exploitation/MEDIA_STORAGE_TIERING.md)**
@@ -575,7 +577,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - **Preuves** (`018af3524`) : dix-huit contre-épreuves rouges ; deux relectures à neuf des droits, corrigées ; ⚠ la dernière correction n'est pas relue
   à neuf (ses tests et deux contre-épreuves la couvrent) ; au navigateur `common.additions` 9/9, `binders` 24/24, `access_windows` 10/10, `surface_layout` 31/31, `layout.screens` 128/128, `page_controls` 43/43,
   `media_library.explorer` 9/9.
-- ⏳ L'histoire des membres d'un projet n'est écrite nulle part ; un projet ne se renomme pas encore par son auteur (`WAMA_COLLABORATION §4.9`).
+- ✅ L'histoire des membres d'un projet et son renommage par son auteur : livrés l'après-midi même (palier de ce jour).
 - **Rouges d'autres sessions, laissés** : `test_a_section_the_page_fills_is_rendered`, `test_a_button_says_its_key_from_the_registry_not_from_its_brick`,
   `test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur`, `TrackLanesTest.test_the_view_offers…`, `test_no_decision_reads_a_django_flag`
   (`draw_snapshot.py:265`), `test_the_platform_section_keeps_its_pages` (« Formats de données »), `EveryCreatorTakesAnAddressTest` (avatarizer),
@@ -633,3 +635,21 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   `dist` transformers, `version` 5.27.1, `apart`).
 - Rouges d'autres sessions vus au passage : `tests_identifier_language` (`_declare`, `wama_data/relay_lsl.py`, non commité) et
   `tests_manifest_library.EveryImportedLibraryIsSeededTest` (`pylsl`, `relay`, `rtmaps` sans manifeste).
+
+## §PALIER — 2026-12-29 (après-midi), « UN PROJET SE RENOMME ET GARDE SON HISTOIRE » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 session neuve : le portage des pages en briques
+
+- ✅ **Les deux manques des projets** (demande de Fabien) : l'histoire d'un projet, écrite au journal des gestes qui existait, sans table ni migration ;
+  « Modifier le projet… » (nom, description) sur la fiche et par l'assistant (`update_project`). Domicile : `WAMA_COLLABORATION §4.9`.
+- ✅ **Deux scénarios nocturnes rouges à tort**, signalés par la session du Transcriber : `common.surface_panel_fit` mesurait une section cachée,
+  `common.surface_layout` tirait une brique hors de l'écran sans défiler jusqu'à elle. Verts en service ; aucun défaut de l'interface.
+- **Preuves** : `tests_binders` 58 tests, dix-huit contre-épreuves rouges, deux de plus au navigateur ; `common.additions` et `common.binders` verts sur serveur
+  d'essai ; en service `panel_layout`, `centre_layout`, `page_controls`, `access_windows`, `media_library.explorer` verts ; `common.layout.screens` : 239 mesures
+  sur 240, la dernière (délai de chargement du Studio, machine chargée) verte rejouée seule. Deux relectures à neuf, corrigées ; ⚠ la
+  dernière correction (compte ou unité supprimés, fins de ligne) n'est pas relue à neuf, ses tests et quatre contre-épreuves la couvrent.
+- **Rouges d'autres sessions, laissés** : le budget des routes sans outil (94 mesurées, plafond 95), `test_the_substrate_imports_no_world_for_its_tools`
+  (`tool_api.py`, un import de `wama_data`, depuis `dc3903f6d`), et le budget des identifiants (`_declare`, `wama_data/relay_lsl.py`, non commité).
+  Deux docs dérivées en retard, `docs/dev/registres.md` et `docs/utilisateur/transcriber-correction.md`, attendent leurs sessions.
+- ⏳ `decision:projet-proprietaire-et-administrateur` (`WAMA_COLLABORATION §4.9`), `decision:explorateur-lien-vers-l-app` (`WAMA_VOLETS §3-ter`).
+- 🔚 **Session de portage** : lire `journal/2026-12.md`, « REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE », puis `WAMA_VOLETS §3-ter`, « CARTOGRAPHIE ». La
+  clé de disposition par page y est la première marche. ⚠ La page de correction du Transcriber en largeur étroite n'a pas été regardée (aucune
+  transcription au compte de test).

@@ -81,10 +81,22 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
   {% comment %}La FICHE de ce que le classeur désigne (`services/binder_kinds`) : relue à chaque affichage.{% endcomment %}
   <section class="wama-binder-sheet" data-binder-sheet aria-label="Fiche">
     {% if sheet.missing %}<p class="mb-0">{{ sheet.missing }}</p>{% else %}
-    <h3 class="h6">{{ sheet.title }}{% if sheet.url %} <a class="fw-normal" href="{{ sheet.url }}">Voir où il est</a>{% endif %}</h3>
-    {% if sheet.description %}<p>{{ sheet.description }}</p>{% endif %}
+    <h3 class="h6">{{ sheet.title }}{% if sheet.url %} <a class="fw-normal" href="{{ sheet.url }}">Voir où il est</a>{% endif %}{% if sheet.edit %}
+      <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-project-edit aria-expanded="false" aria-controls="projectEdit"
+              title="Son nom et sa description, pour tous ses membres">Modifier le projet…</button>{% endif %}</h3>
+    {% if sheet.edit %}<form id="projectEdit" class="wama-project-edit" data-project-form="{{ sheet.edit.project }}" hidden>
+      <label>Nom du projet <input name="name" class="form-control form-control-sm" required maxlength="120" value="{{ sheet.edit.name }}" autocomplete="off"></label>
+      <label>Description <textarea name="description" class="form-control form-control-sm" rows="3">{{ sheet.description }}</textarea></label>
+      <div><button type="submit" class="btn btn-sm btn-primary">Enregistrer</button></div>
+    </form>{% endif %}
+    {% if sheet.description %}<p class="wama-project-about">{{ sheet.description }}</p>{% endif %}
     <dl>{% for row in sheet.rows %}{% if row.label != sheet.people.label %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endif %}{% endfor %}</dl>
-    {% if sheet.people %}{% include 'common/_project_members.html' with people=sheet.people only %}{% endif %}{% endif %}
+    {% if sheet.people %}{% include 'common/_project_members.html' with people=sheet.people only %}{% endif %}
+    {% if sheet.history.total %}<details class="wama-project-history" data-project-history>
+      <summary>Historique ({{ sheet.history.total }})</summary>
+      <ul>{% for line in sheet.history.entries %}<li><time>{{ line.at }}</time> <span><b>{{ line.by }}</b> {{ line.said }}{% if line.place %} · {{ line.place }}{% endif %}</span></li>{% endfor %}</ul>
+      {% if sheet.history.total > sheet.history.entries|length %}<p class="mb-0">Les {{ sheet.history.entries|length }} plus récents.</p>{% endif %}
+    </details>{% endif %}{% endif %}
   </section>
   {% endif %}
 

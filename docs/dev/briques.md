@@ -3377,7 +3377,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (245) :
+- **API publique** (246) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3577,6 +3577,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
+  - `update_project(user, project: str, name: str='', description: str='') -> dict` — Rename one of the user's projects, or change its description; all its members see it. Only its owner and
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `read_item_protection(user, family: str, id: str, nature: str='element') -> dict` — Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
   - `set_item_protection(user, family: str, ids: list, level: str, nature: str='element') -> dict` — PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what
@@ -6692,7 +6693,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (245) :
+- **API publique** (246) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6892,6 +6893,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
+  - `update_project(user, project: str, name: str='', description: str='') -> dict` — Rename one of the user's projects, or change its description; all its members see it. Only its owner and
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `read_item_protection(user, family: str, id: str, nature: str='element') -> dict` — Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
   - `set_item_protection(user, family: str, ids: list, level: str, nature: str='element') -> dict` — PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what

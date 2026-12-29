@@ -155,6 +155,23 @@ def project_members(request):
 
 
 @login_required
+@require_POST
+def project_update(request):
+    """Le nom et la description d'un projet, depuis la fiche de son classeur (2026-12-29). Corps JSON `{project, name?,
+    description?}` ; jumelle de l'outil `update_project`, sur le même service (`services/projects.update`)."""
+    from wama.common.services import projects
+    try:
+        data = json.loads(request.body or '{}')
+        code, wanted = str(data['project']), {k: str(data[k]) for k in ('name', 'description') if data.get(k) is not None}
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return JsonResponse({'error': "Demande illisible."}, status=400)
+    try:
+        return JsonResponse({'success': True, **projects.update(request.user, code, **wanted)})
+    except projects.ProjectRefused as exc:
+        return JsonResponse({'error': str(exc)}, status=exc.status)
+
+
+@login_required
 @require_http_methods(['GET', 'POST'])
 def launch(request, pk):
     """« Tout lancer » du classeur `pk` (`binder_launch`) — GET : ce que chaque périmètre lancerait ; POST, corps

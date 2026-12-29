@@ -17,10 +17,18 @@ class ProjectAdmin(admin.ModelAdmin):
     autocomplete_fields = ('owner_org', 'lead', 'owner')
     inlines = [ProjectMembershipInline]
 
+    def save_model(self, request, obj, form, change):
+        from .services.projects import facts
+        if change:                                       # verrouillé AVANT de lire : le geste d'un autre, en cours, est à lui
+            Project.objects.select_for_update().filter(pk=obj.pk).first()
+        request.project_before = facts(obj) if change else {}
+        super().save_model(request, obj, form, change)
+
     def save_related(self, request, form, formsets, change):
-        # Le manifeste suit chaque modification, membres compris (`WAMA_COLLABORATION §4.9`).
+        # Le manifeste et l'histoire suivent chaque modification, membres compris (`WAMA_COLLABORATION §4.9`).
         super().save_related(request, form, formsets, change)
-        from .services.projects import write_manifest
+        from .services.projects import note_changes, write_manifest
+        note_changes(form.instance, request.project_before, request.user, 'admin')
         try:
             write_manifest(form.instance)
         except ValueError as exc:               # un code hors du vocabulaire des clés, la clé d'un autre

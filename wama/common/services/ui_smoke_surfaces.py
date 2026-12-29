@@ -4950,6 +4950,9 @@ def _page_drag(page, source, target, where, cancel=False, hold=None):
     qu'on saisit, si ce n'est pas ce titre (celui d'une brique mère)."""
     page.evaluate("id => window.WamaLayout.page().elementOf(id).scrollIntoView({block: 'nearest'})", target)
     page.evaluate(_AT_REST_JS)
+    if hold is None:             # ce qu'on saisit se voit aussi : un volet plus rempli le met sous la fenêtre (2026-12-29)
+        page.evaluate("""id => { const e = window.WamaLayout.page().elementOf(id).querySelector('.wama-brick-head'), r = e.getBoundingClientRect();
+            if (r.top < 60 || r.bottom > innerHeight - 60) e.scrollIntoView({block: 'nearest'}); }""", source)
     x0, y0 = page.evaluate(_AIM_JS, [source, 'hold']) if hold is None else page.evaluate(
         "sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]; }", hold)
     x1, y1 = page.evaluate(_AIM_JS, [target, where])
@@ -7142,7 +7145,9 @@ def check_panel_fit(page_hook=None):
                                 'common:surface', args=[surface.app, surface.key, pk])
                             page.goto(url, wait_until='load', timeout=45000)
                             _avatar_here(page)
-                            page.wait_for_selector('.grid-stack-item .wama-brick-body', timeout=20000)
+                            # Les panneaux ARRIVÉS et vus : le premier `.grid-stack-item` de la page est une section
+                            # du volet gauche, repliée ou non (2026-12-29 : 0/8, il attendait qu'elle se montre).
+                            page.wait_for_function(f"() => Object.values(({_PANEL_HEIGHTS_JS})()).some(h => h > 0)", timeout=20000)
                             page.wait_for_timeout(2500)
                             first = page.evaluate(_PANEL_HEIGHTS_JS)
                             page.wait_for_timeout(2000)

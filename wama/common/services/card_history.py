@@ -47,6 +47,7 @@ PLACES = {
     'direct': "Direct",
     'assistant': "Assistant",
     'studio': "Studio",
+    'admin': "Administration",
     'settings': "Réglages",
     'batch': "Réglages du lot",
     'migrated': "Avant l'historique",

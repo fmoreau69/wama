@@ -6,6 +6,11 @@ et à chaque modification, jamais au dépôt : il nomme des personnes.
 
 Les EXPÉRIMENTATIONS d'un projet s'en dérivent (`WAMA_DATA_WORLD` point G, 4) : les manifestes `dataset` qui
 le nomment, jamais une liste recopiée.
+
+Son HISTOIRE (2026-12-29, `§2.2` et `§4.9`) — qui, quand, quoi : membres, rôles, nom, description, propriétaire,
+responsable, unité — s'écrit au journal des gestes (`card_history`), à l'adresse du projet. Un seul écrivain,
+`note_changes`, qui compare l'avant et l'après : le geste d'une page, de l'assistant ou de l'administration s'y dit
+pareil. Il ne garde que des NUMÉROS de compte, nommés à la lecture : un compte supprimé n'y laisse pas son nom.
 """
 from __future__ import annotations
 
@@ -46,6 +51,7 @@ def create(user, name: str):
         project = Project.objects.create(code=_free_code(name), name=name, owner=user, lead=user)
         ProjectMembership.objects.create(project=project, user=user, role='lead')
         write_manifest(project)
+        note_changes(project, {}, user)
     return project
 
 
@@ -61,6 +67,59 @@ def can_manage(user, project) -> bool:
     """Qui ajoute et retire des membres : son propriétaire et ses responsables."""
     from wama.accounts.permissions import project_managers
     return user.pk in {project.owner_id, *(person.pk for person in project_managers(project))}
+
+
+def can_edit(user, project) -> bool:
+    """Qui en change le nom et la description : son propriétaire et le responsable désigné — ceux que la protection
+    d'un projet reconnaît déjà (`protection._may_set`) ; ses responsables quand aucun des deux n'est là pour le faire."""
+    named = {person.pk for person in (project.owner, project.lead) if person is not None and person.is_active}
+    return user.pk in named if named else can_manage(user, project)
+
+
+def update(user, code: str, *, name=None, description=None, place: str = '') -> dict:
+    """Change le nom ou la description du projet (None : inchangé). Son CODE ne bouge jamais : les manifestes et les
+    classeurs le désignent par lui. Le classeur de `user` qui portait l'ancien nom le suit ; ceux des autres membres
+    portent le nom que chacun leur a donné."""
+    from django.db import transaction
+
+    from wama.common.models import Binder
+    with transaction.atomic():
+        project = _of(user, code)
+        if not can_edit(user, project):
+            raise ProjectRefused('Seuls le propriétaire et le responsable désigné du projet en changent le nom et la description.',
+                                 status=403)
+        before = facts(project)
+        if name is not None and (name := ' '.join(_lines(name).split())) != project.name:
+            if not name:
+                raise ProjectRefused('Donnez un nom au projet.')
+            if len(name) > Binder._meta.get_field('name').max_length:             # un classeur doit pouvoir le porter
+                raise ProjectRefused('Ce nom est trop long.')
+            project.name = name
+        # Un formulaire de l'administration garde ses fins de ligne CRLF : la même description n'est pas un changement.
+        if description is not None and (description := _lines(description)) != _lines(project.description):
+            project.description = description
+        if (project.name, _lines(project.description)) != (before['name'], before['description']):
+            project.save(update_fields=['name', 'description', 'updated_at'])
+            _keep_manifest(project)
+        if project.name != before['name']:
+            Binder.objects.filter(user=user, kind='project', subject=project.code,
+                                  name=before['name']).update(name=project.name)
+        changed = note_changes(project, before, user, place)
+    return {'project': project.code, 'name': project.name, 'description': project.description, 'changed': bool(changed)}
+
+
+def _lines(text) -> str:
+    """Un texte saisi, tel qu'il se compare et se garde (PostgreSQL refuse le caractère nul)."""
+    return str(text).replace('\r\n', '\n').replace('\x00', '').strip()
+
+
+def _keep_manifest(project) -> None:
+    """Le manifeste suit le geste, il ne l'empêche pas : un projet né dans l'administration peut porter un code qu'aucun
+    manifeste n'admet (une espace). Elle le dit à qui l'enregistre ; ici, le geste se fait quand même."""
+    try:
+        write_manifest(project)
+    except ValueError as exc:
+        logger.warning('[projets] manifeste de %s non écrit : %s', project.code, exc)
 
 
 def _held(project) -> set:
@@ -101,7 +160,7 @@ def _tell(person, title: str, body: str) -> None:
     notify_in_app([person], 'project_member', title, body=body, url=reverse('common:shares'), app='common')
 
 
-def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = False) -> dict:
+def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = False, place: str = '') -> dict:
     """Ajoute `person` (identifiant ou adresse e-mail) au projet, ou change son rôle (2026-12-29, demande de Fabien ;
     D5 du 2026-12-17 : partager un projet, c'est y ajouter des membres). Entrer donne à voir ce qui est partagé avec
     le projet : sans `agreed`, le refus dit ce qu'il faut avoir lu. La personne est prévenue, et peut en sortir seule."""
@@ -137,14 +196,15 @@ def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = F
             asks.insert(0, told)
         if asks and not agreed:
             raise ProjectRefused(' '.join(asks), status=409, confirm=True)
-        new, changed = known is None, known is not None and known.role != role
+        new, changed, before = known is None, known is not None and known.role != role, facts(project)
         if new:
             ProjectMembership.objects.create(project=project, user=someone, role=role)
         elif changed:
             known.role = role
             known.save(update_fields=['role'])
         if new or changed:
-            write_manifest(project)
+            _keep_manifest(project)
+            note_changes(project, before, user, place)
     said = roles[role].lower()
     if new:
         _tell(someone, f"Vous êtes membre du projet « {project.name} »",
@@ -168,7 +228,7 @@ def _protected(user, project) -> str:
     return told and told[:1].upper() + told[1:] + '.'
 
 
-def remove_member(user, code: str, person: str, *, agreed: bool = False) -> dict:
+def remove_member(user, code: str, person: str, *, agreed: bool = False, place: str = '') -> dict:
     """Retire un membre — ou en sort soi-même. Ce qui n'est partagé qu'avec le projet lui est refermé ; ce qu'il y
     avait mis y reste, à lui."""
     from django.db import transaction
@@ -186,7 +246,9 @@ def remove_member(user, code: str, person: str, *, agreed: bool = False) -> dict
         if not agreed:
             raise ProjectRefused(('Vous ne verrez plus' if leaving else f'{name} ne verra plus')
                                  + f" ce qui n'est partagé qu'avec « {project.name} ».", status=409, confirm=True)
+        before = facts(project)
         member.delete()                                          # le manifeste suit (`_membership_gone`)
+        note_changes(project, before, user, place)
     if not leaving:
         _tell(member.user, f"Vous n'êtes plus membre du projet « {project.name} »",
               "Ce qui n'était partagé qu'avec lui ne vous est plus ouvert. Ce que vous y aviez mis reste à vous.")
@@ -213,6 +275,103 @@ def _managed(user, code: str):
     return project
 
 
+# ── Son histoire ────────────────────────────────────────────────────────────────────────────────
+
+#: Ce que l'histoire suit de la ligne du projet ; ses membres s'y ajoutent.
+FOLLOWED = ('name', 'description', 'owner_org_id', 'owner_id', 'lead_id')
+#: Ce que la fiche en montre, du plus récent au plus ancien ; `total` dit le reste.
+SHOWN = 50
+
+
+def facts(project) -> dict:
+    """L'état que l'histoire compare, relu en BASE : l'objet en main porte peut-être déjà ce qu'on change."""
+    from wama.common.models import Project, ProjectMembership
+    row = Project.objects.filter(pk=project.pk).values(*FOLLOWED).first() or {}
+    return {**row, 'description': _lines(row.get('description', '')),
+            'members': dict(ProjectMembership.objects.filter(project_id=project.pk).values_list('user_id', 'role'))}
+
+
+def note_changes(project, before: dict, user, place: str = '') -> int:
+    """Écrit au journal ce qui a changé depuis `before` (`facts`, pris avant le geste ; `{}` : le projet naît). À
+    appeler dans la transaction du geste. Rend le nombre de lignes écrites."""
+    from . import card_history
+    now, lines = facts(project), []
+    if before:
+        lines += [(field, {'before': before[field], 'after': now[field]}) for field in FOLLOWED if before[field] != now[field]]
+        held = before['members']
+    else:                      # il naît avec son auteur, propriétaire et responsable : le reste se dit
+        lines.append(('created', {'name': now['name']}))
+        own = now['owner_id'] == now['lead_id'] == user.pk
+        lines += [(field, {'before': None, 'after': now[field]}) for field in ('owner_org_id', 'owner_id', 'lead_id')
+                  if now[field] and (field == 'owner_org_id' or not own)]
+        held = {user.pk: 'lead'} if own and now['members'].get(user.pk) == 'lead' else {}
+    # `left` s'écrit : qui a fait le geste ne se relit plus une fois son compte supprimé.
+    lines += [('members', {'person': pk, 'before': held.get(pk, ''), 'after': now['members'].get(pk, ''),
+                           **({'left': True} if pk == user.pk and pk not in now['members'] else {})})
+              for pk in sorted({*held, *now['members']}) if held.get(pk) != now['members'].get(pk)]
+    for target, gesture in lines:
+        card_history.record(project, target, gesture, user=user, place=place)
+    return len(lines)
+
+
+def history(project) -> dict:
+    """`{'total', 'entries': [{'at', 'by', 'said', 'place'}]}`, du plus récent au plus ancien — pour ses membres, tous :
+    il nomme aussi ceux qui en sont sortis et l'administrateur qui y a touché. À l'appelant de n'ouvrir que les projets
+    du compte."""
+    from django.contrib.auth import get_user_model
+    from django.utils import timezone
+
+    from wama.common.models import CardGesture, OrgUnit, ProjectMembership
+
+    from . import card_history
+    from .process_runs import address
+    if not card_history.ready():
+        return {'total': 0, 'entries': []}
+    found = CardGesture.objects.filter(**address(project), version=0)
+    rows = list(found.select_related('user').order_by('-seq')[:SHOWN])
+    accounts, units = set(), set()
+    for row in rows:
+        if row.target == 'members':
+            accounts.add(row.gesture.get('person'))
+        elif row.target in ('owner_id', 'lead_id', 'owner_org_id'):
+            (units if row.target == 'owner_org_id' else accounts).update((row.gesture.get('before'), row.gesture.get('after')))
+    names = {u.pk: u.get_full_name() or u.username for u in get_user_model().objects.filter(pk__in=accounts - {None})}
+    labels = dict(OrgUnit.objects.filter(pk__in=units - {None}).values_list('pk', 'name'))
+    roles = {key: label.lower() for key, label in ProjectMembership.ROLE_CHOICES}
+
+    def said(row) -> str:
+        was, now = row.gesture.get('before'), row.gesture.get('after')
+        if row.gesture.get('closed'):
+            return {'members': "ne fait plus partie du projet : son compte n'existe plus",
+                    'owner_id': "n'en est plus le propriétaire : son compte n'existe plus",
+                    'lead_id': "n'en est plus le responsable : son compte n'existe plus",
+                    'owner_org_id': "ne porte plus le projet : elle n'existe plus"}[row.target]
+        if row.target == 'created':
+            return f"a créé le projet « {row.gesture.get('name', '')} »"
+        if row.target == 'name':
+            return f'a renommé le projet : « {was} » → « {now} »'
+        if row.target == 'description':
+            return 'a changé la description' if now else 'a retiré la description'
+        if row.target == 'members':
+            person = names.get(row.gesture.get('person'), 'un compte supprimé')
+            if not now:
+                return 'a quitté le projet' if row.gesture.get('left') else f'a retiré {person}'
+            return (f'a changé le rôle de {person} : {roles.get(was, was)} → {roles.get(now, now)}' if was
+                    else f'a ajouté {person} ({roles.get(now, now)})')
+        held, gone, what = ((labels, 'une unité supprimée', "l'unité porteuse") if row.target == 'owner_org_id' else
+                            (names, 'un compte supprimé', 'le propriétaire' if row.target == 'owner_id' else 'le responsable'))
+        shown = [held.get(pk, gone) if pk else 'aucun' for pk in (was, now)]
+        return f'a changé {what} : {shown[0]} → {shown[1]}'
+
+    def author(row) -> str:
+        if row.user_id:
+            return row.user.get_full_name() or row.user.username
+        return 'Une unité supprimée' if row.target == 'owner_org_id' and row.gesture.get('closed') else 'Un compte supprimé'
+    return {'total': found.count(), 'entries': [
+        {'at': timezone.localtime(row.created_at).strftime('%d/%m/%Y %H:%M'),
+         'by': author(row), 'said': said(row), 'place': card_history.PLACES.get(row.place, '')} for row in rows]}
+
+
 def write_manifest(project):
     """Le manifeste du projet, relu de ses lignes et rangé en base, PRIVÉ : le lire ne donne aucun droit, et
     ses membres lisent le projet lui-même."""
@@ -226,17 +385,24 @@ def write_manifest(project):
 
 
 def _forget_manifest(sender, instance, **kwargs):
-    """Un projet supprimé emporte son manifeste, qui nomme ses membres."""
+    """Un projet supprimé emporte son manifeste, qui nomme ses membres, et son histoire."""
     from wama.common.models import Manifest
+
+    from . import card_history
+    card_history.forget(instance)
     Manifest.objects.filter(manifest_kind='project', key=instance.code).delete()
 
 
 def _membership_gone(sender, instance, **kwargs):
     """Un membre retiré (son compte supprimé, le plus souvent) sort aussi du manifeste — une fois la
-    suppression faite, et seulement si le projet reste."""
+    suppression faite, et seulement si le projet reste. Un compte supprimé s'écrit ici dans l'histoire : personne n'a
+    fait le geste de le retirer."""
+    from django.contrib.auth import get_user_model
     from django.db import transaction
 
     from wama.common.models import Project
+
+    from . import card_history
 
     def rewrite():
         project = None
@@ -244,20 +410,50 @@ def _membership_gone(sender, instance, **kwargs):
             with transaction.atomic():              # verrouillé : un membre ajouté au même instant y sera
                 project = Project.objects.select_for_update().filter(pk=instance.project_id).first()
                 if project is not None:
-                    write_manifest(project)
+                    if not get_user_model().objects.filter(pk=instance.user_id).exists():
+                        card_history.record(project, 'members', {'person': instance.user_id, 'before': instance.role,
+                                                                 'after': '', 'closed': True})
+                    _keep_manifest(project)
         except Exception:                       # la suppression, elle, est faite : elle ne se défait pas
             logger.warning('[projets] manifeste de %s non réécrit', project and project.code, exc_info=True)
     transaction.on_commit(rewrite)
 
 
+def _holder_going(sender, instance, **kwargs):
+    """Un compte ou une unité qu'on supprime laisse vide, dans la ligne du projet, la place qu'il y tenait : l'histoire le
+    dit, une fois la suppression faite."""
+    from django.db import transaction
+    from django.db.models import Q
+
+    from wama.common.models import OrgUnit, Project
+
+    from . import card_history
+    fields = ('owner_org_id',) if sender is OrgUnit else ('owner_id', 'lead_id')
+    held = [(pk, field) for pk, *kept in Project.objects.filter(
+        Q(*((field, instance.pk) for field in fields), _connector=Q.OR)).values_list('pk', *fields)
+        for field, value in zip(fields, kept) if value == instance.pk]
+    gone = instance.pk
+
+    def note():
+        for pk, field in held:
+            project = Project.objects.filter(pk=pk).first()
+            if project is not None:
+                card_history.record(project, field, {'before': gone, 'after': None, 'closed': True})
+    if held:
+        transaction.on_commit(note, robust=True)               # la suppression, elle, est faite
+
+
 def connect_signals():
     """Branché par `CommonConfig.ready` : un projet et ses membres se retirent aussi hors de ce module
     (administration, compte supprimé)."""
-    from django.db.models.signals import post_delete
+    from django.contrib.auth import get_user_model
+    from django.db.models.signals import post_delete, pre_delete
 
-    from wama.common.models import Project, ProjectMembership
+    from wama.common.models import OrgUnit, Project, ProjectMembership
     post_delete.connect(_forget_manifest, sender=Project, dispatch_uid='project_manifest_gone')
     post_delete.connect(_membership_gone, sender=ProjectMembership, dispatch_uid='project_member_gone')
+    pre_delete.connect(_holder_going, sender=get_user_model(), dispatch_uid='project_holder_gone')
+    pre_delete.connect(_holder_going, sender=OrgUnit, dispatch_uid='project_unit_gone')
 
 
 def experiments(user, code: str) -> dict:

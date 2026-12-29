@@ -387,6 +387,119 @@ class BinderTest(TestCase):
         self.assertTrue(asked.exception.confirm)
         self.assertNotIn('Camille', str(asked.exception))
 
+    def test_a_project_says_who_changed_what_and_its_owner_renames_it(self):
+        """2026-12-29 : members, roles, name — who, when, what, from the page, the assistant or the administration
+        alike. The code never moves ; the binder of the one who renames follows, the others keep the name they gave."""
+        from wama import tool_api
+        from wama.common.models import CardGesture, Manifest, Project, ProjectMembership
+        from wama.common.services import binder_kinds, card_history, projects
+        box = binders.create(self.me, 'Essai', kind='project')
+        project = Project.objects.get(name='Essai')
+        code, me, other = project.code, self.me.username, self.other.username
+
+        def said():
+            return [(line['by'], line['said'], line['place']) for line in projects.history(project)['entries']]
+
+        def rename(user, **payload):
+            self.client.force_login(user)
+            return self.client.post(reverse('common:api_project_update'), json.dumps({'project': code, **payload}),
+                                    content_type='application/json')
+        self.assertEqual([(me, 'a créé le projet « Essai »', '')], said())
+        projects.set_member(self.me, code, other, agreed=True)
+        projects.set_member(self.me, code, other, 'viewer')
+        projects.set_member(self.me, code, other, 'viewer')
+        self.assertEqual([(me, f'a changé le rôle de {other} : membre → lecture seule', ''),
+                          (me, f'a ajouté {other} (membre)', '')], said()[:2], 'nothing changed, nothing written')
+        theirs = binders.create(self.other, 'Essai')
+        binders.set_kind(self.other, theirs.pk, 'project', code)
+        self.assertEqual(403, rename(self.other, name='Pris').status_code)
+        projects.set_member(self.me, code, other, 'lead', agreed=True)
+        self.assertEqual((True, 403), (projects.can_manage(self.other, project), rename(self.other, name='Pris').status_code),
+                         'managing the members is not owning the name')
+        self.assertEqual(404, rename(User.objects.create_user('wama_binder_stranger', password='x'), name='Pris').status_code)
+        for refused in ('   ', 'x' * 121):
+            self.assertEqual(400, rename(self.me, name=refused).status_code)
+        self.assertTrue(rename(self.me, name='  Essai   2027 ', description='Une étude').json()['changed'])
+        self.assertFalse(rename(self.me, name='Essai 2027').json()['changed'])
+        self.assertEqual([(me, 'a changé la description', ''), (me, 'a renommé le projet : « Essai » → « Essai 2027 »', '')], said()[:2])
+        project.refresh_from_db()
+        self.assertEqual(('Essai 2027', 'Une étude', code), (project.name, project.description, project.code))
+        self.assertEqual('Essai 2027', Manifest.objects.get(manifest_kind='project', key=code).name)
+        box.refresh_from_db()
+        theirs.refresh_from_db()
+        self.assertEqual(('Essai 2027', 'Essai'), (box.name, theirs.name))
+        self.assertTrue(tool_api.update_project(self.me, code, name='Essai 2028')['changed'])
+        self.assertEqual('Une étude', Project.objects.get(code=code).description, 'an empty argument changes nothing')
+        self.assertEqual(card_history.PLACES['assistant'], said()[0][2])
+        self.assertIn('error', tool_api.update_project(self.other, code, name='Pris'))
+        # What each one is shown : the form to whoever may, the history to every member, the assistant included.
+        for user, held in ((self.me, box), (self.other, theirs)):
+            self.client.force_login(user)
+            page = self.client.get(reverse('common:binder', args=[held.pk]))
+            self.assertContains(page, 'data-project-history')
+            (self.assertContains if user == self.me else self.assertNotContains)(page, 'data-project-form')
+            self.assertEqual(said()[0][1], tool_api.read_binder(user, held.pk)['sheet']['history']['entries'][0]['said'])
+        with self.captureOnCommitCallbacks(execute=True):
+            projects.remove_member(self.other, code, other, agreed=True)
+        self.assertEqual((other, 'a quitté le projet', ''), said()[0])
+        # The administration writes the same lines.
+        boss = User.objects.create_superuser('wama_binder_boss', password='x')
+        self.client.force_login(boss)
+        row = ProjectMembership.objects.get(project=project)
+        done = self.client.post(reverse('admin:common_project_change', args=[project.pk]), {
+            'code': code, 'name': 'Essai 2028', 'description': 'Une étude', 'owner': self.me.pk, 'lead': boss.pk,
+            'memberships-TOTAL_FORMS': 2, 'memberships-INITIAL_FORMS': 1, 'memberships-0-id': row.pk,
+            'memberships-0-project': project.pk, 'memberships-0-user': self.me.pk, 'memberships-0-role': 'lead',
+            'memberships-1-project': project.pk, 'memberships-1-user': self.other.pk, 'memberships-1-role': 'partner'})
+        self.assertEqual(302, done.status_code)
+        self.assertEqual({(boss.username, f'a ajouté {other} (partenaire)', 'Administration'),
+                          (boss.username, f'a changé le responsable : {me} → {boss.username}', 'Administration')}, set(said()[:2]))
+        # A closed account leaves no name, its last line says it is gone ; a deleted project, no history.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.other.delete()
+        self.assertNotIn(other, str(projects.history(project)))
+        self.assertEqual(("Un compte supprimé", "ne fait plus partie du projet : son compte n'existe plus", ''), said()[0])
+        self.assertIn(('Un compte supprimé', 'a quitté le projet', ''), said(), 'who left still left')
+        self.assertIn('a ajouté un compte supprimé (partenaire)', [line for _by, line, _place in said()])
+        self.assertIn('history', binder_kinds.sheet_of(self.me, box))
+        pk = str(project.pk)
+        project.delete()
+        self.assertFalse(CardGesture.objects.filter(object_type='Project', object_id=pk).exists())
+
+    def test_a_project_of_the_administration_is_renamed_like_any_other(self):
+        """Fresh review of 2026-12-29 : a code no manifest admits, a name longer than a binder's, a description kept
+        with its CRLF, an owner whose account is closed — none of them blocks the gesture, nor writes a false line."""
+        from wama.common.models import OrgUnit, Project, ProjectMembership
+        from wama.common.services import projects
+        gone = User.objects.create_user('wama_binder_closed', password='x', is_active=False)
+        project = Project.objects.create(name='N' * 150, code='wama binder odd', owner=gone, description='Une\r\ndeux')
+        for person, role in ((self.me, 'lead'), (self.other, 'viewer')):
+            ProjectMembership.objects.create(project=project, user=person, role=role)
+        projects.note_changes(project, {}, self.me, 'admin')
+        born = [line['said'] for line in projects.history(project)['entries']]
+        with self.assertRaises(ValueError):                                 # the premise : no manifest admits this code
+            projects.write_manifest(project)
+        self.assertEqual({f"a créé le projet « {'N' * 150} »", f'a changé le propriétaire : aucun → {gone.username}',
+                          f'a ajouté {self.me.username} (responsable)', f'a ajouté {self.other.username} (lecture seule)'}, set(born))
+        same = projects.update(self.me, project.code, name='N' * 150, description='Une\ndeux')
+        self.assertFalse(same['changed'])
+        self.assertTrue(projects.update(self.me, project.code, description='Une\x00\ntrois')['changed'])
+        before = projects.facts(project)                    # the administration posts its textarea back in CRLF
+        Project.objects.filter(pk=project.pk).update(description='Une\r\ntrois')
+        self.assertEqual(0, projects.note_changes(project, before, self.me, 'admin'))
+        self.assertTrue(projects.update(self.me, project.code, name='Court')['changed'])
+        self.assertTrue(projects.set_member(self.me, project.code, self.other.username, 'partner')['changed'])
+        self.assertFalse(projects.can_edit(self.other, project))
+        # An account or a unit that goes leaves its place empty : the history says so, without its name.
+        unit = OrgUnit.objects.create(name='Unité témoin', code='WAMA_BINDER_UNIT', unit_type='labo')
+        Project.objects.filter(pk=project.pk).update(owner_org=unit)
+        with self.captureOnCommitCallbacks(execute=True):
+            gone.delete()
+            unit.delete()
+        self.assertEqual([('Une unité supprimée', "ne porte plus le projet : elle n'existe plus"),
+                          ('Un compte supprimé', "n'en est plus le propriétaire : son compte n'existe plus")],
+                         [(line['by'], line['said']) for line in projects.history(project)['entries'][:2]])
+
     def test_every_queue_page_carries_the_address_of_its_binders(self):
         """The submenu, the chips and the filter hang on this one attribute, given by the common tag."""
         from wama.common.templatetags.wama_actions import _binders_url

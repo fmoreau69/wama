@@ -26,7 +26,8 @@ class BinderKind:
     #: `(user) -> {clé: nom}` — ce que ce compte peut désigner.
     subjects: Optional[Callable] = None
     #: `(user, clé) -> {'title', 'description', 'rows': [(libellé, valeur)], 'url'}` ; appelée sur une clé
-    #: de `subjects` seulement. `people`, facultatif : des membres et leurs gestes (`projects.people`), sous leur libellé.
+    #: de `subjects` seulement. Facultatifs : `people`, des membres et leurs gestes (`projects.people`), sous leur
+    #: libellé ; `edit`, ce que ce compte peut y changer ; `history`, qui y a changé quoi (`projects.history`).
     sheet: Optional[Callable] = None
     #: `(user, nom) -> clé` — créer ce qu'il désigne ; None : il se dépose sur la page de `registry`.
     create: Optional[Callable] = None
@@ -62,7 +63,9 @@ def _project_sheet(user, code) -> dict:
     people = [f"{m.user.get_full_name() or m.user.username} ({m.get_role_display().lower()})"
               for m in project.memberships.select_related('user').order_by('added_at')]
     return {'title': project.name, 'description': project.description, 'url': '',
-            'people': {'label': MEMBERS, **projects.people(user, project)}, 'rows': [
+            'people': {'label': MEMBERS, **projects.people(user, project)},
+            'edit': {'project': project.code, 'name': project.name} if projects.can_edit(user, project) else {},
+            'history': projects.history(project), 'rows': [
         ('Unité porteuse', project.owner_org.name if project.owner_org_id else ''),
         (MEMBERS, ', '.join(people)),
         ('Expérimentations', ', '.join(sorted(projects.experiments(user, code).values())))]}

@@ -230,6 +230,27 @@
         });
     }
 
+    /** « Modifier le projet… » : son nom et sa description, dans la fiche même. */
+    function bindProject(form) {
+        var button = document.querySelector('[data-project-edit]');
+        button.addEventListener('click', function () {
+            form.hidden = !form.hidden;
+            button.setAttribute('aria-expanded', String(!form.hidden));
+            if (form.hidden) form.reset(); else form.elements.name.focus();
+        });
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            // Ce qui a changé ICI, seulement : renvoyer l'autre champ déferait ce que quelqu'un vient d'y écrire.
+            var changed = { project: form.dataset.projectForm };
+            ['name', 'description'].forEach(function (key) {
+                var field = form.elements[key];
+                if (field.value !== field.defaultValue) changed[key] = field.value;
+            });
+            post('/common/api/projects/update/', changed)
+                .then(function () { location.reload(); }, function (error) { say(error.message, 'danger'); });
+        });
+    }
+
     // ── « Tout lancer » ──────────────────────────────────────────────────────────────────────────
 
     function many(count, one, more) { return count + ' ' + (count > 1 ? more : one); }
@@ -610,6 +631,7 @@
             }
         });
         $$('[data-project-members]').forEach(bindMembers);
+        $$('[data-project-form]').forEach(bindProject);
         if (window.WamaAdditions) WamaAdditions.on('binder', function (row) { create(null, [], row.args.kind, row.label); });
         paintTrees(reads);
     }

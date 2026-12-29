@@ -9198,7 +9198,8 @@ def read_binder(user, binder_id: int) -> dict:
     Returns:
         {"id", "name", "kind", "sheet", "groups": [{"family", "label", "items": [{"nature", "element_id",
         "label", "url"}]}], "inside": [sub-binders]} or {"error"} — `sheet`: the project or experiment it
-        is attached to ({"title", "description", "rows"}), empty for a free binder.
+        is attached to ({"title", "description", "rows"}; for a project, also "people" and "history": who
+        changed its members, name or description, and when), empty for a free binder.
     """
     def read(binders):
         from wama.common.services.binder_kinds import sheet_of
@@ -9276,10 +9277,34 @@ def manage_project_member(user, project: str, person: str, role: str = '', remov
         return refusal
     from wama.common.services import projects
     try:
-        return (projects.remove_member(user, project, person, agreed=_truthy(confirm)) if _truthy(remove)
-                else projects.set_member(user, project, person, role, agreed=_truthy(confirm)))
+        return (projects.remove_member(user, project, person, agreed=_truthy(confirm), place='assistant') if _truthy(remove)
+                else projects.set_member(user, project, person, role, agreed=_truthy(confirm), place='assistant'))
     except projects.ProjectRefused as exc:
         return _unconfirmed(str(exc)) if exc.confirm else {'error': str(exc)}
+
+
+@tool_effect(WRITE, approval='Modifier un projet')
+def update_project(user, project: str, name: str = '', description: str = '') -> dict:
+    """
+    Rename one of the user's projects, or change its description; all its members see it. Only its owner and
+    its designated lead can. Its key never changes. Who changed what, and when, is in the `history` of the
+    `sheet` of the project's binder (read_binder).
+
+    Args:
+        project:     its `key`, from the 'project' subjects of list_binder_kinds.
+        name:        its new name; empty = unchanged.
+        description: its new description; empty = unchanged.
+
+    Returns:
+        {"project", "name", "description", "changed"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Action'):
+        return refusal
+    from wama.common.services import projects
+    try:
+        return projects.update(user, project, name=name or None, description=description or None, place='assistant')
+    except projects.ProjectRefused as exc:
+        return {'error': str(exc)}
 
 
 @tool_effect(WRITE, approval='Classer dans un classeur partagé',
@@ -10326,6 +10351,7 @@ TOOL_REGISTRY = {
     'read_binder': read_binder,
     'manage_my_binder': manage_my_binder,
     'manage_project_member': manage_project_member,
+    'update_project': update_project,
     'file_in_binder': file_in_binder,
     'read_item_protection': read_item_protection,
     'set_item_protection': set_item_protection,
@@ -10602,6 +10628,7 @@ TOOL_APP_OVERRIDE = {
     'read_binder':           None,
     'manage_my_binder':      None,
     'manage_project_member': None,
+    'update_project':        None,
     'file_in_binder':        None,
     'read_item_protection':  None,
     'set_item_protection':   None,
@@ -13042,6 +13069,7 @@ ROUTE_TOOLS = {
     'common:api_styles': 'list_styles',            # both : `prompt_skills.styles_for`
     'common:api_binders_act': 'manage_my_binder',
     'common:api_project_members': 'manage_project_member',    # both : `services/projects.py`
+    'common:api_project_update': 'update_project',            # both : `projects.update`
     'common:api_binder_launch': 'launch_binder',              # both : `binder_launch`
     'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',

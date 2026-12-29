@@ -4125,6 +4125,46 @@ def _project_member_verdicts(page, person, name) -> list:
     return out
 
 
+def _project_rename_verdicts(page, person, name) -> list:
+    """La fiche d'un projet : « Modifier le projet… » ouvre son nom et sa description, enregistrer le renomme pour tous, et
+    l'historique dit qui a fait quoi, dans l'ordre (2026-12-29)."""
+    from wama.common.models import Project
+    form, button, renamed = page.locator('[data-project-form]'), page.locator('[data-project-edit]'), f'{name} bis'
+    held = lambda: _in_thread(lambda: list(Project.objects.filter(             # noqa: E731
+        name__startswith=name).values_list('name', 'description')))
+    folded = not form.is_visible()
+    button.click()
+    out = [(folded and form.is_visible() and page.evaluate("() => document.activeElement.name") == 'name',
+            '« Modifier le projet… » ouvre son formulaire, le curseur au nom')]
+    form.locator('[name="name"]').fill(renamed)
+    button.click()
+    out.append((not form.is_visible() and form.locator('[name="name"]').input_value() == name and held() == [(name, '')],
+                'le refermer ne change rien et oublie la saisie'))
+    button.click()
+    form.locator('[name="name"]').fill(renamed)
+    form.locator('[name="description"]').fill('Première ligne\nSeconde ligne')
+    with page.expect_request('**/api/projects/update/') as sent, page.expect_navigation(wait_until='load', timeout=30000):
+        form.locator('button[type="submit"]').click()
+    out.append((sorted(json.loads(sent.value.post_data)) == ['description', 'name', 'project'], 'les deux champs changés partent'))
+    button.click()
+    form.locator('[name="description"]').fill('Une ligne')
+    with page.expect_request('**/api/projects/update/') as sent, page.expect_navigation(wait_until='load', timeout=30000):
+        form.locator('button[type="submit"]').click()
+    out.append((sorted(json.loads(sent.value.post_data)) == ['description', 'project'],
+                f"seul le champ changé part : le nom qu'un autre vient d'écrire n'est pas défait ({sent.value.post_data[:80]})"))
+    shown = page.locator('[data-binder-sheet] h3').inner_text()
+    out.append((held() == [(renamed, 'Une ligne')] and renamed in shown and renamed in page.locator('h2').first.inner_text(),
+                f'enregistré, le projet et son classeur portent le nouveau nom ({held()}, {shown[:60]!r})'))
+    log = page.locator('[data-project-history]')
+    closed = not log.locator('li').first.is_visible()
+    log.locator('summary').click()
+    lines, who = log.locator('li').all_inner_texts(), person.get_full_name() or person.username
+    order = [next((i for i, line in enumerate(lines) if part in line), -1) for part in (
+        'a changé la description', 'a changé la description', f'« {name} » → « {renamed} »', f'a retiré {who}', f'a changé le rôle de {who}', f'a ajouté {who}', 'a créé le projet')]
+    out.append((closed and order == [0, 0, 2, 3, 4, 5, 6], f"l'historique dit chaque geste, du plus récent au plus ancien ({order}, {lines[:2]})"))
+    return out
+
+
 def _in_thread(read):
     from .ui_smoke_surfaces import _in_plain_thread
     return _in_plain_thread(read)
@@ -4199,6 +4239,7 @@ def check_additions():
                                  f'le « + » de « Mes classeurs » crée un projet et son classeur ({asked[:40]!r})'))
                 page.goto(f'{BASE_URL}/common/binders/{binder.pk}/', wait_until='load', timeout=60000)
                 verdicts += _project_member_verdicts(page, person, name)
+                verdicts += _project_rename_verdicts(page, person, name)
                 # La question du serveur (409) a sa ligne à la console : voulue. Une image 3D de la page qu'on quitte aussitôt
                 # (`blob:`) aussi : ces adresses s'enchaînent sans attendre.
                 verdicts.append(_console([e for e in errors if '409 (' not in str(e) and 'blob:' not in str(e)]))
@@ -4206,8 +4247,8 @@ def check_additions():
                 nav.close()
     finally:
         _drop_new_sessions(before)
-        Binder.objects.filter(user=user, name=name).delete()
-        born = Project.objects.filter(owner=user, name=name)
+        Binder.objects.filter(user=user, name__startswith=name).delete()
+        born = Project.objects.filter(owner=user, name__startswith=name)
         Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
         born.delete()
         Notification.objects.filter(recipient=person, kind='project_member', title__contains=name).delete()

@@ -4542,7 +4542,15 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       - la barre à 1024 px, deux volets ouverts, débordait déjà de 30 px : « Applications » y cède derrière son icône ;
       - ✅ `decision:place-des-projets` (même jour) : un projet reste un TYPE de classeur ; le « + » de « Mes classeurs » offre
         « Nouveau classeur » et « Nouveau projet ». La section « Projets » attendue depuis le 2026-12-17 ne se fera pas.
-    Gardes : `tests_additions` ; au navigateur, `common.additions` (le menu, chaque ajout ouvert à son adresse, un projet et ses membres).
+      - ⏳ `decision:explorateur-lien-vers-l-app` (question de Fabien, 2026-12-29 : un renvoi vers l'app sur chaque ligne
+        d'« Applications », avec un petit menu pour les apps à plusieurs domaines ?). *Avis* : oui. Un bouton « ouvrir » au bout de
+        la ligne, là où « Bac à sable » porte déjà son « + » ; un clic sur la ligne continue de la déplier. Il mène à la page de
+        l'app, sur le dernier domaine utilisé, comme dans le menu Applications ; une app à plusieurs domaines y ajoute la petite
+        flèche, qui ouvre la liste de ses domaines dans le menu commun. Les liens existent (`navigation.domain_links`, lus par le
+        menu et le titre des pages) : l'arbre n'aurait qu'à les porter. À respecter : le droit du compte sur l'app, le clic
+        droit (mêmes entrées), et le clavier.
+    Gardes : `tests_additions` ; au navigateur, `common.additions` (le menu, chaque ajout ouvert à son adresse, un projet, ses membres,
+    son nom et son historique — `WAMA_COLLABORATION §4.9`).
   - ✅ **LE MENU D'AFFICHAGE du bouton des volets** (2026-12-27, demande de Fabien) : le clic replie toujours les volets, la
     petite flèche à côté ouvre (`wama-page-controls.js`, `data-page-display`) :
       - **« Plein écran »** : la zone centrale seule, sans en-tête, volets ni pied de page, et le plein écran du navigateur
