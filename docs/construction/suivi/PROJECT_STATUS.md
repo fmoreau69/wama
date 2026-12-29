@@ -419,7 +419,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - Rouges d'autres sessions vus au passage : `tests_identifier_language` (`_declare`, `wama_data/relay_lsl.py`, non commité) et
   `tests_manifest_library.EveryImportedLibraryIsSeededTest` (`pylsl`, `relay`, `rtmaps` sans manifeste).
 
-## §PALIER — 2026-12-29 (après-midi), « UN PROJET SE RENOMME ET GARDE SON HISTOIRE » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 session neuve : le portage des pages en briques
+## §PALIER — 2026-12-29 (après-midi), « UN PROJET SE RENOMME ET GARDE SON HISTOIRE » — ✅ commité, non poussé, relancé le 29/12 à 18:00 — 🔚 session neuve : le portage des pages en briques
 
 - ✅ **Les deux manques des projets** (demande de Fabien) : l'histoire d'un projet, écrite au journal des gestes qui existait, sans table ni migration ;
   « Modifier le projet… » (nom, description) sur la fiche et par l'assistant (`update_project`). Domicile : `WAMA_COLLABORATION §4.9`.
@@ -432,10 +432,10 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - **Rouges d'autres sessions, laissés** : le budget des routes sans outil (94 mesurées, plafond 95), `test_the_substrate_imports_no_world_for_its_tools`
   (`tool_api.py`, un import de `wama_data`, depuis `dc3903f6d`), et le budget des identifiants (`_declare`, `wama_data/relay_lsl.py`, non commité).
   Deux docs dérivées en retard, `docs/dev/registres.md` et `docs/utilisateur/transcriber-correction.md`, attendent leurs sessions.
-- ⏳ `decision:projet-proprietaire-et-administrateur` (`WAMA_COLLABORATION §4.9`), `decision:explorateur-lien-vers-l-app` (`WAMA_VOLETS §3-ter`).
+- ✅ `decision:projet-proprietaire-et-administrateur` et `decision:explorateur-lien-vers-l-app` : rendues par Fabien et construites le jour même (`6ee04c7d2`).
 - 🔚 **Session de portage** : lire `journal/2026-12.md`, « REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE », puis `WAMA_VOLETS §3-ter`, « CARTOGRAPHIE ». La
-  clé de disposition par page y est la première marche. ⚠ La page de correction du Transcriber en largeur étroite n'a pas été regardée (aucune
-  transcription au compte de test).
+  clé de disposition par page y est la première marche. ✅ La page de correction du Transcriber en largeur étroite a été regardée le soir même
+  (1500 à 420 px, rien ne sort de l'écran).
 
 ## §PALIER — 2026-12-29 (après-midi), « LSL ET RTMAPS BRANCHÉS SUR LE RELAIS ; SYNCHRONISER DANS LA DURÉE, FILMER À PLUSIEURS CAMÉRAS » — ✅ commité (`1caf7b03f`), non poussé — rien à relancer — 🔚 un essai avec un vrai poste
 
@@ -488,7 +488,7 @@ les deux décisions du matin y sont refermées.
   et 420 px : rien ne sort de l'écran, « À revoir » mène au segment suivant.
 - **Relu à neuf** : douze écarts, tous confrontés au code ; neuf corrigés. Gardés : les échéances de nuit d'un projet passent avant celles des cards sans
   être isolées (aucun déclencheur connu) ; un administrateur déjà responsable d'un projet n'y lit pas le bandeau « comme administrateur », bien que sa
-  proposition de propriété s'écrive « Administration » ; un propriétaire au compte fermé reste « Responsable » après le transfert. ⚠ Ces corrections ne sont pas relues à neuf.
+  proposition de propriété s'écrive « Administration » ; un propriétaire au compte fermé reste « Responsable » après le transfert. ✅ Relu à neuf le soir même : `§CLÔTURE` ci-dessous.
 
 ## §PALIER — 2026-12-29 (17:41), « VALIDER CHANGE LA VERSION D’UNE LIBRAIRIE À PART — suite de la route de Cohere » — ✅ commité — 🔚 relancer WAMA, valider `transformers` et `huggingface_hub`, puis suivre la route de Cohere
 
@@ -530,3 +530,23 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   le mauvais sous-menu depuis le 2026-11-12, corrigé). ⚠ Pas de relecture à neuf.
 - **Rouges à d'autres**, présents avant ce travail : `tests_volet` ×3, `tests_tool_api_coverage` (95 routes contre 94, `add_to_avatarizer`),
   `tests_preview_entry`, `tests_preview_navigation`, `tests_domain_page` (volet montré), `tests_touch`, `tests_account_tier`, `tests_auto_model` (curseur).
+
+## §CLÔTURE — 2026-12-29 (19:30), « BRIQUES UI ET PROJETS : LA RELECTURE À NEUF, LA SESSION SE FERME » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) pour servir les corrections de ce bloc — 🔚 session neuve : le portage des pages en briques
+
+- 🔚 **Session de portage** : lire `journal/2026-12.md`, « REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE », puis `WAMA_VOLETS §3-ter`, « CARTOGRAPHIE ».
+  Première marche : la clé de disposition par page.
+- ✅ **`6ee04c7d2` relu à neuf** : cinq écarts confirmés dans le code et corrigés. Un administrateur déjà membre pouvait prendre le projet pour lui ;
+  un geste fait dans l'administration Django n'était dit à personne ; un projet protégé sans propriétaire refusait sans dire qui débloque ; une
+  proposition que le serveur refuserait restait offerte ; « Annuler » puis « Confirmer » pendant la fermeture faisait partir le geste.
+  L'héritier apprend aussi qu'une proposition tombe (écart gardé jusque-là).
+- **Preuves** : `tests_binders` et `tests_access_requests` 159 OK, `wama.filemanager` 107 OK ; onze contre-épreuves rouges ; `common.additions` vert en
+  service (le Python d'avant, le script neuf). `check_docs` 0 cassée sur 5 667, `check_skills` 0 défaut franc, budgets d'identifiants tenus.
+- ⚠ **Gardé** : les échéances de nuit des projets passent avant celles des cards sans être isolées ; un administrateur déjà responsable ne lit pas le
+  bandeau « comme administrateur » ; un propriétaire au compte fermé reste « Responsable » ; une offre devenue caduque parce que le projet est
+  protégé montre « Accepter » jusqu'à la nuit, le serveur disant pourquoi il refuse ; Échap pendant l'apparition de la fenêtre (~0,3 s)
+  reste sans effet. ⚠ Ces dernières corrections ne sont pas relues à neuf ; leurs tests et leurs contre-épreuves les couvrent.
+- **Ouvert, à Fabien** : `decision:menu-affichage-suite` (`WAMA_VOLETS`) ; le menu unique ou double et sa présentation en 3D sont discutés dans la
+  session « WAMA, client MCP et Blender ».
+- **Rouges d'autres sessions** : `tests_tool_api_coverage` ×3 (budget des routes, 94 contre 95, ×2 ; `add_to_avatarizer`),
+  `test_the_substrate_imports_no_world_for_its_tools`, `test_the_platform_section_keeps_its_pages` (« Formats de données »). Six blocs de doc générée et
+  90 manifestes sont à régénérer : aucun ne vient de cette session, ils attendent les fichiers non commités des autres.

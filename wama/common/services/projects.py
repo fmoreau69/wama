@@ -175,14 +175,14 @@ def people(user, project) -> dict:
             'inside': any(m.user_id == user.pk for m in rows),
             'can_transfer': cedes and offer is None,
             'heirs': [{'username': m.user.username, 'name': _name(m.user)} for m in rows
-                      if m.user_id != project.owner_id and m.user.is_active] if cedes and offer is None else [],
+                      if m.user_id not in (project.owner_id, user.pk) and m.user.is_active] if cedes and offer is None else [],
             'offer': {'name': _name(offer.beneficiary), 'mine': offer.beneficiary_id == user.pk, 'can_cancel': cedes,
                       'url': _answer_page(offer)} if waiting else {},
             'roles': [{'key': key, 'label': label} for key, label in ProjectMembership.ROLE_CHOICES],
             # L'identifiant de connexion ne sert qu'à un geste : il ne part qu'à qui peut le faire.
             'members': [{'username': m.user.username if managed or m.user_id == user.pk else '', 'name': m.user.get_full_name() or m.user.username,
                          'role': m.role, 'role_label': m.get_role_display(), 'me': m.user_id == user.pk,
-                         'can_change': managed and m.user_id not in held,
+                         'can_change': managed and m.user_id not in held and not (m.user_id == user.pk and as_admin(user, project)),
                          'can_remove': (managed or m.user_id == user.pk) and m.user_id not in held}
                         for m in rows]}
 
@@ -230,15 +230,27 @@ def _tell(person, title: str, body: str, kind: str = 'project_member', url: str 
     notify_in_app([person], kind, title, body=body, url=url or reverse('common:shares'), app='common')
 
 
-def _admin_did(project, user, lines: int, told=None) -> None:
-    """Un administrateur vient d'écrire `lines` lignes d'histoire : son propriétaire (à défaut, le responsable désigné)
-    les reçoit — sauf s'il est déjà prévenu du geste (`told`)."""
-    holder = next(iter(_holders(project)), None)
+def _admin_did(project, user, lines: int, told=None, holder=None) -> None:
+    """Un administrateur vient d'écrire `lines` lignes d'histoire : son propriétaire (à défaut, le responsable désigné),
+    ou `holder`, les reçoit — sauf s'il est déjà prévenu du geste (`told`)."""
+    holder = holder or next(iter(_holders(project)), None)
     if not lines or holder is None or holder.pk in (user.pk, getattr(told, 'pk', None)):
         return
     said = ' ; '.join(line['said'] for line in reversed(history(project)['entries'][:lines]))
     _tell(holder, f"Un administrateur est intervenu sur votre projet « {project.name} »",
           f"{_name(user)} {said}. L'historique du projet le garde.")
+
+
+def note_administration(project, before: dict, user) -> None:
+    """Le formulaire de l'administration Django vient d'enregistrer ce projet : son histoire s'écrit, et ceux qui en
+    répondaient AVANT comme ceux qui en répondent maintenant l'apprennent — il peut changer jusqu'au propriétaire."""
+    from django.contrib.auth import get_user_model
+    written = note_changes(project, before, user, 'admin')
+    _admin_did(project, user, written)
+    now = next(iter(_holders(project)), None)
+    former = get_user_model().objects.filter(pk=before.get('owner_id'), is_active=True).exclude(pk=project.owner_id).first()
+    if former is not None:
+        _admin_did(project, user, written, told=now if now == former else None, holder=former)
 
 
 def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = False, place: str = '') -> dict:
@@ -265,8 +277,9 @@ def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = F
         known = known or project.memberships.filter(user=someone).first()       # désigné par son adresse
         if known and someone.pk in _held(project):
             raise ProjectRefused('Le propriétaire et le responsable du projet gardent leur rôle.')
-        if by_admin and known is None and someone.pk == user.pk:
-            raise ProjectRefused('Un administrateur débloque un projet sans y entrer : un de ses responsables peut vous y ajouter.', status=403)
+        if by_admin and someone.pk == user.pk:
+            raise ProjectRefused('Un administrateur débloque un projet sans rien y prendre pour lui : un de ses responsables peut vous '
+                                 + ('y ajouter.' if known is None else 'donner un autre rôle.'), status=403)
         name = someone.get_full_name() or someone.username
         # Avant l'accord, une personne qui n'est pas du projet n'est nommée que par ce qui a été SAISI : une adresse
         # essayée ne rend pas un nom.
@@ -368,6 +381,23 @@ def _offers(project):
                                       level=ObjectGrant.LEVEL_OWN, state=ObjectGrant.STATE_OFFERED)
 
 
+def _takeable(offer, project) -> bool:
+    """Cette proposition peut-elle encore être ACCEPTÉE ? Son auteur a pu partir ou perdre ses droits, le projet être protégé."""
+    asker = offer.granted_by
+    return asker is not None and can_transfer(asker, project) and not _sealed_for(asker, project)
+
+
+def _end_offers(project) -> int:
+    """Clôt la proposition qui ne tient plus, et le dit à la personne qui l'avait reçue. Rend le nombre de propositions closes."""
+    from .access_requests import withdraw_offers
+    heirs = [offer.beneficiary for offer in _offers(project).select_related('beneficiary')]
+    withdraw_offers(_offers(project))
+    for heir in heirs:
+        _tell(heir, f'La propriété du projet « {project.name} » ne vous est plus proposée',
+              'Cette proposition ne tient plus : le projet, ou le compte qui la faisait, a changé. Rien ne change pour vous.')
+    return len(heirs)
+
+
 def _answer_page(offer) -> str:
     from .access_requests import request_page_url
     return request_page_url(offer)
@@ -395,7 +425,10 @@ def transfer(user, code: str, person: str, *, agreed: bool = False, place: str =
             raise ProjectRefused('Seul le propriétaire du projet en transfère la propriété.', status=403)
         by_admin, told, member = user.pk != project.owner_id, told_of([project]), _member(project, person)
         if _sealed_for(user, project):
-            raise ProjectRefused('Ce projet est protégé : seul son propriétaire en transfère la propriété.', status=403)
+            holder = _holders(project)[0]
+            raise ProjectRefused('Ce projet est protégé : ' + (
+                'seul son propriétaire en transfère la propriété.' if holder.pk == project.owner_id else
+                f'{_name(holder)}, qui en répond, peut lever cette protection ; sa propriété se propose ensuite.'), status=403)
         if told and not a_person_decides():
             raise ProjectRefused(DECIDED_IN_WAMA[:1].upper() + DECIDED_IN_WAMA[1:] + '.', status=403)
         if member is None:
@@ -403,6 +436,8 @@ def transfer(user, code: str, person: str, *, agreed: bool = False, place: str =
         heir, name, owner = member.user, _name(member.user), project.owner
         if heir.pk == project.owner_id:
             raise ProjectRefused(f'{name} en est déjà le propriétaire.')
+        if by_admin and heir.pk == user.pk:
+            raise ProjectRefused("Un administrateur débloque un projet sans rien y prendre pour lui : proposez-la à un autre membre.", status=403)
         if not heir.is_active:
             raise ProjectRefused(f'Le compte de {name} est fermé.')
         if waiting := _offers(project).select_related('beneficiary').first():
@@ -469,7 +504,7 @@ def answer_transfer(user, grant, accept: bool) -> dict:
             raise AccessRequestRefused('cette proposition a déjà reçu une réponse, ou a été retirée')
         asker = grant.granted_by
         # Refuser reste possible quand plus rien n'est à prendre : la proposition se clôt, une autre peut se faire.
-        if project is None or accept and (asker is None or not can_transfer(asker, project) or _sealed_for(asker, project)):
+        if project is None or accept and not _takeable(grant, project):
             raise AccessRequestRefused("la propriété de ce projet n'est plus à reprendre")
         if accept and told_of([project]) and not a_person_decides():
             raise AccessRequestRefused(DECIDED_IN_WAMA)
@@ -534,6 +569,9 @@ def transfer_deadlines(now) -> dict:
             offer = _offers(project).select_related('beneficiary', 'granted_by').first() if project else None
             if offer is None:
                 continue                          # projet disparu (`forget_orphans` la clôt), ou réponse à l'instant
+            if not _takeable(offer, project):
+                done['expired'] += _end_offers(project)
+                continue
             age, url, heir = now - offer.created_at, _answer_page(offer), offer.beneficiary
             if age >= timedelta(days=days):
                 withdraw_offers(_offers(project))
@@ -592,14 +630,13 @@ def note_changes(project, before: dict, user, place: str = '', accepted: bool = 
     """Écrit au journal ce qui a changé depuis `before` (`facts`, pris avant le geste ; `{}` : le projet naît). À
     appeler dans la transaction du geste. `accepted` : `user` a accepté la propriété qu'on lui proposait. Un projet qui
     change de propriétaire, d'où que vienne le geste, n'est plus proposé à personne. Rend le nombre de lignes écrites."""
-    from .access_requests import withdraw_offers
     from . import card_history
     now, lines = facts(project), []
     if before:
         lines += [(field, {'before': before[field], 'after': now[field]}) for field in FOLLOWED if before[field] != now[field]]
         held = before['members']
         if before['owner_id'] != now['owner_id']:
-            withdraw_offers(_offers(project))
+            _end_offers(project)                     # acceptée, la proposition n'attend plus : rien à clore
             if accepted:
                 lines = [(field, {**gesture, **({'accepted': True} if field == 'owner_id' else {})}) for field, gesture in lines]
     else:                      # il naît avec son auteur, propriétaire et responsable : le reste se dit
@@ -741,7 +778,7 @@ def _holder_going(sender, instance, **kwargs):
     from django.db import transaction
     from django.db.models import Q
 
-    from wama.common.models import OrgUnit, Project
+    from wama.common.models import ObjectGrant, OrgUnit, Project
 
     from . import card_history
     fields = ('owner_org_id',) if sender is OrgUnit else ('owner_id', 'lead_id')
@@ -749,13 +786,19 @@ def _holder_going(sender, instance, **kwargs):
         Q(*((field, instance.pk) for field in fields), _connector=Q.OR)).values_list('pk', *fields)
         for field, value in zip(fields, kept) if value == instance.pk]
     gone = instance.pk
+    # La propriété que ce compte proposait n'est plus à prendre.
+    asked = [] if sender is OrgUnit else list(ObjectGrant.objects.filter(
+        object_type=Project._meta.label, offered=True, level=ObjectGrant.LEVEL_OWN, state=ObjectGrant.STATE_OFFERED,
+        granted_by_id=instance.pk).values_list('object_id', flat=True))
 
     def note():
         for pk, field in held:
             project = Project.objects.filter(pk=pk).first()
             if project is not None:
                 card_history.record(project, field, {'before': gone, 'after': None, 'closed': True})
-    if held:
+        for project in Project.objects.filter(pk__in=asked):
+            _end_offers(project)
+    if held or asked:
         transaction.on_commit(note, robust=True)               # la suppression, elle, est faite
 
 

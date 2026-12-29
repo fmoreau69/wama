@@ -4447,13 +4447,13 @@ def _project_transfer_verdicts(page, user, person, name, errors) -> list:
             page.click(selector)
     # Une réponse donnée pendant que la boîte apparaît est prise : Bootstrap l'ignorait, et la boîte restait ouverte.
     quick = page.evaluate("""async () => { const out = [];
-        for (const keys of [['cancel'], ['ok'], ['ok', 'cancel']]) {
+        for (const keys of [['cancel'], ['ok'], ['ok', 'cancel'], ['cancel', 'ok']]) {
             const answer = WamaApp.ask({ text: 'Témoin' }), box = [...document.querySelectorAll('.wama-confirm')].pop();
             keys.forEach(k => box.querySelector(`[data-confirm-${k}]`).click());
             out.push(await Promise.race([answer.then(a => a.ok), new Promise(r => setTimeout(() => r('ouverte'), 2500))]));
             if (out[out.length - 1] === 'ouverte') { bootstrap.Modal.getInstance(box).hide(); await answer; }
         } return out; }""")
-    out.append((quick == [False, True, False], f'une réponse rapide à une confirmation est prise ({quick})'))
+    out.append((quick == [False, True, False, False], f'une réponse rapide à une confirmation est prise ({quick})'))
     folded = not page.locator('[data-project-transfer]').is_visible()
     said = propose()
     box.locator('[data-confirm-cancel]').click()

@@ -598,7 +598,11 @@
       // Ce que l'appelant branche sur le champ (la complétion des personnes de `WamaShare`) : la
       // boîte reste générique, elle ne connaît aucun usage.
       if (field && opts.input && typeof opts.input.attach === 'function') opts.input.attach(field);
+      // « Annuler » (ou Échap, ou un clic à côté) l'emporte : un « Confirmer » donné ensuite, pendant que la boîte se ferme,
+      // ne fait pas partir le geste.
+      modal.addEventListener('hide.bs.modal', function () { closing = true; });
       modal.querySelector('[data-confirm-ok]').addEventListener('click', function () {
+        if (closing) return;
         const box = modal.querySelector('[data-confirm-option]');
         const typed = field ? field.value : '';
         const ticked = {};

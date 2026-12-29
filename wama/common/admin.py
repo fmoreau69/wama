@@ -27,8 +27,8 @@ class ProjectAdmin(admin.ModelAdmin):
     def save_related(self, request, form, formsets, change):
         # Le manifeste et l'histoire suivent chaque modification, membres compris (`WAMA_COLLABORATION §4.9`).
         super().save_related(request, form, formsets, change)
-        from .services.projects import note_changes, write_manifest
-        note_changes(form.instance, request.project_before, request.user, 'admin')
+        from .services.projects import note_administration, write_manifest
+        note_administration(form.instance, request.project_before, request.user)
         try:
             write_manifest(form.instance)
         except ValueError as exc:               # un code hors du vocabulaire des clés, la clé d'un autre
