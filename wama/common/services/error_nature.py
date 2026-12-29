@@ -12,8 +12,8 @@ CE QUE CE MODULE FAIT :
   • il rend le taux « cohérence » : hésitations, onomatopées et répétitions immédiates retirées des
     DEUX côtés. Les acquiescements y RESTENT (un « oui » qui répond à une question est une
     information) et se lisent à part, dans leur nature ;
-  • il dit la nature d'une différence entre deux textes (`difference_nature`), pour trier les
-    propositions d'une page de correction avec les mêmes noms.
+  • il dit si deux textes ne diffèrent que d'un PETIT ÉCART (`only_minor`), pour trier les propositions
+    et l'accord des versions d'une page de correction.
 
 CE QU'IL NE FAIT PAS : il ne change pas le WER (`text_v2` reste le verbatim) et n'est pas une échelle
 de modèle — aucun tirage ne le lit. Un taux « cohérence » ne se compare ni au verbatim d'un autre
@@ -48,8 +48,7 @@ MISSING = 'missing_passage'
 LOOP = 'loop'
 CONTENT = 'content'
 
-#: Les natures, de la plus bénigne à la plus grave — l'ordre d'affichage ET celui qui tranche quand une
-#: différence en porte plusieurs (`difference_nature`).
+#: Les natures, de la plus bénigne à la plus grave — l'ordre d'affichage.
 NATURES = (
     (HESITATION, 'Hésitations, onomatopées'),
     (REPETITION, 'Répétitions'),
@@ -61,7 +60,6 @@ NATURES = (
     (CONTENT, 'Mots porteurs de sens'),
 )
 NATURE_LABELS = dict(NATURES)
-_GRAVITY = {key: rank for rank, (key, _label) in enumerate(NATURES)}
 
 #: Ce que « cohérence » ne compte pas.
 MINOR_NATURES = (HESITATION, REPETITION)
@@ -97,14 +95,14 @@ def _words(text: str) -> frozenset:
 VOCABULARIES = {
     'fr': Vocabulary(
         hesitations=_words('euh heu euhm hum hm hmm mh mhm mm mmh ah oh eh hé ha ouh ouf pff pfff hop bah'),
-        acknowledgements=_words('ouais oui ok okay ben hein quoi voilà bon enfin bref'),
+        acknowledgements=_words('ouais oui ok okay accord ben hein quoi voilà bon enfin bref'),
         link_words=_words(
             'le la les l un une des de du d à au aux et ou en y que qu qui dont il ils elle elles on je j tu '
             't me m te se s nous vous lui leur leurs ce c ça cela cet cette ces mon ma mes ton ta tes son sa '
             'ses notre nos votre vos est a ai as ont sont était dans sur sous chez entre vers par pour avec '
             'sans si mais donc or '
             'ni car ne n pas plus alors là puis comme où très'),
-        real_doubles=_words('nous vous')),
+        real_doubles=_words('nous vous faire')),
     'en': Vocabulary(
         hesitations=_words('uh um uhm er erm hm hmm mm mhm ah oh huh'),
         acknowledgements=_words('yeah yep yes ok okay'),
@@ -340,18 +338,6 @@ def error_natures(reference: str, result: str, language: Optional[str]) -> Optio
     }
 
 
-def difference_nature(before: str, after: str, language: Optional[str]) -> Optional[str]:
-    """La nature de ce qui change de `before` à `after` — la plus GRAVE quand il y en a plusieurs.
-    '' quand les deux disent les mêmes mots (casse, ponctuation) ; None pour une langue sans
-    vocabulaire. `MINOR_NATURES` dit celles que « cohérence » ne montre pas."""
-    vocabulary = vocabulary_of(language)
-    if vocabulary is None:
-        return None
-    found = {nature for _op, nature in _operations(
-        comparable_words(before, language), comparable_words(after, language), vocabulary)}
-    return max(found, key=_GRAVITY.get) if found else ''
-
-
 def only_minor(before: str, after: str, language: Optional[str]) -> bool:
     """Un PETIT ÉCART (ou aucun) : de `before` à `after` ne changent que des hésitations ou des
     répétitions, ou l'écriture des MÊMES mots (casse, ponctuation, « 6 » pour « six »). La seule règle,
@@ -370,16 +356,15 @@ def only_minor(before: str, after: str, language: Optional[str]) -> bool:
         == [word for word in written if word in vocabulary.acknowledgements])
 
 
-def minor_word(words: Sequence[str], at: int, language: Optional[str]) -> bool:
-    """Le mot `at` ne porte-t-il, seul, qu'un petit écart : une hésitation, ou l'une des deux fois
-    d'une répétition ? Un acquiescement (« oui », « d'accord ») n'en est jamais un."""
+def minor_words(words: Sequence[str], language: Optional[str]) -> set:
+    """Les rangs des mots qui ne portent, seuls, qu'un petit écart : une hésitation, ou l'une des deux
+    fois d'une répétition. Un acquiescement (« oui », « d'accord ») n'en est jamais un."""
     vocabulary = vocabulary_of(language)
     if vocabulary is None:
-        return False
-    if words[at] in vocabulary.hesitations:
-        return True
+        return set()
     spoken, ranks = _spoken(words, vocabulary)
-    return words[at] not in vocabulary.acknowledgements and _repeated(spoken, ranks[at], vocabulary)
+    return {at for at, word in enumerate(words) if at not in ranks or (
+        word not in vocabulary.acknowledgements and _repeated(spoken, ranks[at], vocabulary))}
 
 
 def contradicted(before: Sequence[str], after: Sequence[str], language: Optional[str]) -> set:

@@ -23,6 +23,7 @@
 
     var WRITE_SLICE = 20;             // une plage enregistrée se referme toutes les 20 s
     var COMPLEMENT_AHEAD = 20;        // Complément regarde 20 s devant la tête de lecture
+    var ANSWER_MS = 90000;              // une demande sans réponse se rend : la suivante part
     var WAIT_RESULTS_MS = 60000;
     /** Les touches de la brique PAR DÉFAUT, `{touche: action}` — celles qu'elle déclare au registre
      *  (`surfaces.py`, `playback_writing.shortcuts`, tenues égales par `BrickShortcutsTest`). */
@@ -107,7 +108,8 @@
             // avançait le repère au-delà d'une prise déjà arrivée, qui se perdait (2026-12-29).
             if (!routes.write_results || asking) return;
             asking = true;
-            fetch(routes.write_results + '?since=' + resultsNext, { credentials: 'same-origin' })
+            fetch(routes.write_results + '?since=' + resultsNext, { credentials: 'same-origin',
+                                                                        signal: AbortSignal.timeout(ANSWER_MS) })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     var fresh = resultsNext < 0 ? [] : (d.results || []);

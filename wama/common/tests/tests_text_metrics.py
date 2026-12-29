@@ -180,20 +180,23 @@ class ErrorNatureTest(SimpleTestCase):
                 self.assertNotIn('repetition', self._errors(reference, result)[1])
 
     def test_a_language_without_vocabulary_is_not_classified(self):
-        from wama.common.services.error_nature import difference_nature, error_natures
+        from wama.common.services.error_nature import error_natures, only_minor
         self.assertIsNone(error_natures('ja ja', 'ja', 'nl'))
         self.assertIsNone(error_natures('oui', 'oui', ''))
-        self.assertIsNone(difference_nature('ja ja', 'ja', 'nl'))
+        self.assertFalse(only_minor('ja ja', 'ja', 'nl'))
         self.assertIsNotNone(error_natures('oui euh', 'oui', 'fr-FR'))
 
-    def test_a_difference_carries_its_GRAVEST_nature(self):
-        """What the correction page reads to sort its proposals : same names, one function."""
-        from wama.common.services.error_nature import MINOR_NATURES, NATURE_LABELS, difference_nature
+    def test_a_small_gap_is_what_the_correction_page_may_mask(self):
+        """What the correction page reads to sort its proposals and the agreement : one function."""
+        from wama.common.services.error_nature import MINOR_NATURES, NATURE_LABELS, minor_words, only_minor
         for before, after, expected in (
-                ('Oui, je crois.', 'oui je crois', ''), ('euh je crois', 'je crois', 'hesitation'),
-                ('je je crois', 'je crois', 'repetition'), ('je ne crois pas', 'je crois', 'link'),
-                ('euh le chat', 'le chien', 'content')):
+                ('Oui, je crois.', 'oui je crois', True), ('euh je crois', 'je crois', True),
+                ('je je crois', 'je crois', True), ('je ne crois pas', 'je crois', False),
+                ('euh le chat', 'le chien', False), ("d'accord d'accord", "d'accord", False),
+                ('je vais faire faire les travaux', 'je vais faire les travaux', False)):
             with self.subTest(before=before):
-                self.assertEqual(expected, difference_nature(before, after, 'fr'))
+                self.assertIs(expected, only_minor(before, after, 'fr'))
+        self.assertEqual({0, 1, 2}, minor_words(['euh', 'je', 'je', 'pense', 'oui', 'oui'], 'fr'))
+        self.assertEqual(set(), minor_words(['ja', 'ja'], 'nl'))
         self.assertLessEqual(set(MINOR_NATURES), set(NATURE_LABELS))
         self.assertNotIn('link', MINOR_NATURES)

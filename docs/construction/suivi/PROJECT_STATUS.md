@@ -403,7 +403,8 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   « antérieur », comme écrit ici d'abord, ni dû à la charge : le premier appel d'un processus web neuf charge les moteurs (25 à 42 s) ;
   les demandes de la page s'empilaient et l'une d'elles, en retard, perdait la prise. Corrigé (`brick-playback-writing.js`, une demande
   à la fois) ; la lenteur du premier appel reste consignée (`TRANSCRIBER_CORRECTION §8.5`).
-- ✅ **Revérifié à neuf, la correction aussi** : dix écarts confirmés et ramenés, quatre restes consignés (`TRANSCRIBER_CORRECTION §8.5`).
+- ✅ **Revérifié à neuf, les corrections aussi** (trois relecteurs, le dernier commit de corrections n'a pas été relu à neuf) : écarts
+  confirmés ramenés, quatre restes consignés (`TRANSCRIBER_CORRECTION §8.5`).
 - 🔚 **Après la relance** : `measure_checks --natures`, puis `--apply` (425 mesures gardées sous `speech_v1`), puis régénérer le rapport
   de transcription si ses nombres bougent.
 - La migration `transcriber/0044` (additive) était jouée avant le commit.

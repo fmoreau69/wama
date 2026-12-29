@@ -4265,7 +4265,12 @@ class VariationsOfACardTest(TestCase):
             judged += 1
             with self.subTest(app=app):
                 beyond = pipeline.from_fusion()
-                upstream = next(s.key for s in pipeline.specs if s.key not in beyond)
+                fused = next(s for s in pipeline.specs if s.fuses_variations)
+                same = [s.key for s in pipeline.specs if s.key not in beyond and (
+                    (s.result and s.result == fused.result) or set(s.outputs) & set(fused.outputs))]
+                self.assertTrue(same, 'no step renders what the fusion renders : nothing would replace it')
+                upstream = same[0]
+                before = next((s.key for s in pipeline.specs if s.key not in beyond and s.key not in same), None)
                 after = next((key for key in beyond if key not in fusing), None)
                 now = timezone.now()
 
@@ -4279,6 +4284,8 @@ class VariationsOfACardTest(TestCase):
                 played(fusing[0], 1)
                 if after:
                     played(after, 2)
+                if before:
+                    played(before, 2)          # a preparation played alone rewrites no result
                 self.assertEqual({source.pk}, best_versions([source]))
                 version = copy.copy(source)
                 setattr(version, PRELOADED, list(process_runs.lines(source)))
@@ -4288,6 +4295,8 @@ class VariationsOfACardTest(TestCase):
                 line.update(status='SUCCESS')
                 played(upstream, 3)
                 self.assertEqual(set(), best_versions([source]), 'a model played again upstream')
+                ProcessRun.objects.filter(**process_runs.address(source), node_id=upstream).update(status='STALE')
+                self.assertEqual(set(), best_versions([source]), 'a setting touched since does not bring it back')
                 self.assertEqual({source.pk}, best_versions([version]), 'a version reads its own lines')
         self.assertTrue(judged, 'no pipeline fuses variations: nothing is guarded')
 

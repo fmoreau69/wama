@@ -1494,16 +1494,23 @@ class AppPipeline:
 
     def fusion_stands(self, rows, states) -> bool:
         """La card porte-t-elle ENCORE le résultat de sa fusion ? Une ligne de fusion dans un de ces
-        `states`, qu'aucune étape EN AMONT, dans un de ces états aussi, n'a rejouée depuis — une source revenue à une seule valeur et
-        relancée porte de nouveau le résultat d'un modèle. La seule règle : la mesure
+        `states`, qu'aucune étape rendant LA MÊME CHOSE n'a remplacée depuis (même `result` ou même sortie
+        déclarés : la transcription, la détection — jamais une préparation, un nivellement rejoué seul ne
+        réécrit pas le texte). Une source revenue à une seule valeur et relancée porte de nouveau le
+        résultat d'un modèle, un réglage touché ensuite n'y change rien. La seule règle : la mesure
         (`result_evaluation.best_versions`) et l'accord des versions (`fusion_process.fusion_analysis`)."""
-        ended = [row for row in rows if row.instance_key == '' and row.finished_at is not None
-                 and row.status in states]
-        beyond = self.from_fusion()
-        fusing = {spec.key for spec in self.specs if spec.fuses_variations}
-        fused_at = max((row.finished_at for row in ended if row.node_id in fusing), default=None)
+        from wama.common.services.process_runs import RENDERED_STATES
+        ended = [row for row in rows if row.instance_key == '' and row.finished_at is not None]
+        fusing = [spec for spec in self.specs if spec.fuses_variations]
+        beyond, keys = self.from_fusion(), {spec.key for spec in fusing}
+        rivals = {spec.key for spec in self.specs if spec.key not in beyond and any(
+            (spec.result and spec.result == fused.result) or set(spec.outputs) & set(fused.outputs)
+            for fused in fusing)}
+        fused_at = max((row.finished_at for row in ended if row.node_id in keys and row.status in states),
+                       default=None)
         return fused_at is not None and not any(
-            row.finished_at > fused_at for row in ended if row.node_id not in beyond)
+            row.finished_at > fused_at for row in ended
+            if row.node_id in rivals and row.status in RENDERED_STATES)
 
     def fuses_here(self, spec: ProcessSpec, item) -> bool:
         """La règle de la FUSION sur le lieu d'un process (`ROUTE §10.6` 4.5 : « ce qui la suit tourne

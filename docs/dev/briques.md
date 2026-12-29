@@ -2089,18 +2089,17 @@ Distance d'une sortie texte à sa RÉFÉRENCE (port `reference_result`) : substi
 
 ### Nature d'une erreur de mot, et le taux « cohérence »
 
-Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni répétitions, des DEUX côtés. `difference_nature` dit la nature d'une proposition de correction, `only_minor` LA règle du petit écart (propositions et accord des versions). Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
+Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni répétitions, des DEUX côtés. `only_minor` : LA règle du petit écart, ce que « cohérence » ne voit pas (propositions de correction et accord des versions). Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
 
 - **Domicile** : `wama/common/services/error_nature.py` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.4](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
 - **Module** : De quoi une erreur par mot est FAITE — sa nature, et le taux « cohérence » à côté du « verbatim ».
-- **API publique** (8) :
+- **API publique** (7) :
   - `class Vocabulary` — Les mots d'une langue qui ne portent pas, seuls, le sens d'une phrase. Écrits comme
   - `vocabulary_of(language: Optional[str]) -> Optional[Vocabulary]` — Le vocabulaire déclaré d'une langue (« fr », « fr-FR »), None si elle n'en a pas.
   - `coherent_words(words: Sequence[str], vocabulary: Vocabulary) -> List[str]` — Les mots que « cohérence » compare : sans hésitations ni onomatopées, une répétition immédiate
   - `error_natures(reference: str, result: str, language: Optional[str]) -> Optional[dict]` — La décomposition du WER de `result` contre `reference`, et le taux « cohérence » ; None quand
-  - `difference_nature(before: str, after: str, language: Optional[str]) -> Optional[str]` — La nature de ce qui change de `before` à `after` — la plus GRAVE quand il y en a plusieurs.
   - `only_minor(before: str, after: str, language: Optional[str]) -> bool` — Un PETIT ÉCART (ou aucun) : de `before` à `after` ne changent que des hésitations ou des
-  - `minor_word(words: Sequence[str], at: int, language: Optional[str]) -> bool` — Le mot `at` ne porte-t-il, seul, qu'un petit écart : une hésitation, ou l'une des deux fois
+  - `minor_words(words: Sequence[str], language: Optional[str]) -> set` — Les rangs des mots qui ne portent, seuls, qu'un petit écart : une hésitation, ou l'une des deux
   - `contradicted(before: Sequence[str], after: Sequence[str], language: Optional[str]) -> set` — Les rangs des mots de `before` à la place desquels `after` a perdu ou mis un VRAI mot : une
 
 ### Outils de DÉVELOPPEMENT (surface MCP « wama-dev »)

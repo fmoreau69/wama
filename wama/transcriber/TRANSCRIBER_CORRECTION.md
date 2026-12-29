@@ -678,14 +678,14 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
   (`wama-agreement.js`) : l'Anonymizer pourra s'en servir sur des détections. L'assistant répond « que reste-t-il à
   revoir ? » (`list_text_proposals`, `to_review`), petits écarts compris pour un verbatim. Geste :
   `transcriber.editor_parity`, « Accord », joué en service le 2026-12-29 (`dc3903f6d`).
-- ✅ **Relu à neuf le 2026-12-29, deux fois (la correction aussi)** : un vrai mot écrit « euh » (« treize » → « euh »), ou dit
+- ✅ **Relu à neuf le 2026-12-29, trois fois (les corrections aussi)** : un vrai mot écrit « euh » (« treize » → « euh »), ou dit
   deux fois et perdu les deux fois (« non non » → rien), passait pour un petit écart masqué (`error_nature`, vocabulaire
   `speech_v2` : entre deux alignements d'autant d'erreurs, celui qui touche le moins de vrais mots) ; une fusion remplacée guidait
   encore ; une frappe annulée aussitôt effaçait la couleur du segment ; « Selon l'usage » était déclaré par l'app, il vient
   de la page commune (`surface_views._page_context`) ; l'assistant oubliait les petits écarts d'un verbatim ; le filtre
   disparaissait une fois tout décidé alors qu'il règle aussi « À revoir ».
-- ⏳ **Restes relevés à cette relecture** : rejouer le seul nivellement d'une source fusionnée éteint le guidage, alors que le
-  texte reste celui de la fusion (`AppPipeline.fusion_stands` compte toute étape en amont) ; sur fond clair, le liseré vert clair (`wama-timeline.js`, `SEVERITY_PALE`) se
+- ⏳ **Restes relevés à cette relecture** : « mm » après un nombre (« 50 mm ») se lit comme une hésitation, donc se masque pour
+  un texte à lire (`error_nature.VOCABULARIES`) ; sur fond clair, le liseré vert clair (`wama-timeline.js`, `SEVERITY_PALE`) se
   voit mal (contraste d'environ 1,4 pour 1) ; le substrat importe encore la fusion d'un texte du monde Data à trois
   endroits de `fusion_process.py` (`agreement_passages`, `proposals_of`, `fused_label`) au lieu de passer par le registre
   `register_fusion` ; après chaque relance, la première réécriture à la voix paraît muette 25 à 42 s : la route

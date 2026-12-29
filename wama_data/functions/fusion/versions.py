@@ -73,7 +73,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from wama.common.services.divergence import SEUILS, _facing_index, divergence_texte
-from wama.common.services.error_nature import contradicted, minor_word, only_minor
+from wama.common.services.error_nature import contradicted, minor_words, only_minor
 from wama.common.services.text_metrics import comparable_words
 
 #: Au-delà de tant d'écarts-types au-dessus de l'isolement moyen, une version ne vote pas. MESURÉ le
@@ -407,9 +407,11 @@ def _agreed(texts: dict, chosen: str, language) -> tuple:
     tokens, voters = comparable_words(chosen or ''), len(texts)
     if not tokens or not voters:
         return {'level': None, 'exact': False, 'divergence': None}, [], []
-    support = [0] * len(tokens)
+    support, heard = [0] * len(tokens), []
     for text in texts.values():
-        for rank in _matched(tokens, comparable_words(text or '')):
+        words = comparable_words(text or '')
+        heard.append((words, set(_matched(tokens, words))))
+        for rank in heard[-1][1]:
             support[rank] += 1
     if len({tuple(comparable_words(text or '')) for text in texts.values()}) == 1:
         level, spread = AGREEMENT, 0.0
@@ -422,11 +424,15 @@ def _agreed(texts: dict, chosen: str, language) -> tuple:
         if language and all(only_minor(chosen, text or '', language) for text in texts.values()):
             level = AGREEMENT
     exact = level == AGREEMENT and len({' '.join((text or '').split()) for text in texts.values()}) == 1
+    minor = minor_words(tokens, language) if language and level != AGREEMENT else set()
     small = {at for at, count in enumerate(support)
-             if language and count < voters and (level == AGREEMENT or minor_word(tokens, at, language))}
+             if language and count < voters and (level == AGREEMENT or at in minor)}
     if small and level != AGREEMENT:
-        for text in texts.values():
-            small -= contradicted(tokens, comparable_words(text or ''), language)
+        for words, matched in heard:
+            other = contradicted(tokens, words, language)
+            # « très très » contre « pas très » : les deux alignements ne visent pas la même des deux fois.
+            twins = {tokens[at] for at in other & matched}
+            small -= other | {at for at in small if at not in matched and tokens[at] in twins}
     agreed = []
     for at, count in enumerate(support):
         own = AGREEMENT if at in small else word_level(count, voters)

@@ -1867,8 +1867,8 @@ MECHANISMS = (
               "Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit "
               "autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux "
               "« verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni "
-              "répétitions, des DEUX côtés. `difference_nature` dit la nature d'une proposition de "
-              "correction, `only_minor` LA règle du petit écart (propositions et accord des versions). "
+              "répétitions, des DEUX côtés. `only_minor` : LA règle du petit écart, ce que « cohérence » "
+              "ne voit pas (propositions de correction et accord des versions). "
               "Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée "
               "dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus",
               'wama/common/services/error_nature.py', 'wama/transcriber/TRANSCRIBER_CORRECTION.md §8.4',

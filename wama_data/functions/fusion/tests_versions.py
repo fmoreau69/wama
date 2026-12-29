@@ -325,6 +325,9 @@ class AgreementTest(SimpleTestCase):
                          [(w['level'], w['exact']) for w in found['words']])
         found = agreement({'a': 'il est euh sorti', 'b': 'il est parti'}, 'il est euh sorti', language='fr')
         self.assertEqual([AGREEMENT, AGREEMENT, AGREEMENT, DIVERGENCE], [w['level'] for w in found['words']])
+        # A doubled word facing a real one : the word that differs is shown, never an orange without a mark.
+        found = agreement({'a': 'il a dit non non', 'b': 'il a dit pas non'}, 'il a dit non non', language='fr')
+        self.assertEqual(1, sum(w['level'] == DIVERGENCE for w in found['words'][-2:]))
         # A hesitation where another version has a REAL word is no small gap (2026-12-29).
         found = agreement({'a': 'il y en a euh', 'b': 'il y en a treize'}, 'il y en a euh', language='fr')
         self.assertNotEqual(AGREEMENT, found['level'])
