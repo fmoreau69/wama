@@ -6742,8 +6742,8 @@ vidéo attend D (suivi par SAM3 entre images-clés).
 > l'usage le justifie.
 
 **Candidats modèles (prospection à jouer — chaîne Ollama-first/HF existante)** : **TRELLIS**
-(Microsoft, MIT), **TripoSR** (Stability+Tripo, MIT), **Hunyuan3D-2.x** (licence communauté
-Tencent — OK recherche Lescot, à vérifier pour livrables partenaires/valorisation),
+(Microsoft, MIT), **TripoSR** (Stability+Tripo, MIT), ~~**Hunyuan3D-2.x** (licence communauté
+Tencent — OK recherche Lescot)~~ *(faux, lu le 2026-12-29 : cette licence exclut l'Union européenne)*,
 **Stable Fast 3D / SPAR3D** (Stability community). Mono-image → mesh texturé, VRAM ~6–16 Go
 (passe sur la 4090). Licence+auteur en base comme d'habitude (politique licences).
 
@@ -7312,11 +7312,11 @@ dépendances, à relire AU FICHIER avant tout manifeste) :
 | **FlowHMR** (`flowhmr/flowhmr`) | vidéo → mouvement 3D d'une personne, choisi parmi plusieurs ; jugé par un simulateur physique | Apache 2.0 ; dépend de SAM 3D Body et du corps SMPL-H (inscription, licence à lire) | **Animator**, vidéo. 6 à 11 Go en caméra fixe, 17 à 32 Go en caméra mobile (leurs mesures, A100) |
 | **SAM 3D Body** | image → corps entier, mains et pieds | SAM License | brique de FlowHMR ; pose d'un piéton sur une photo |
 | **MAVE** | plan filmé → `.blend` ÉDITABLE en volumes simples : mesurer, construire par un agent, vérifier | MIT | **la méthode des Scènes** (marche ⑥) : c'est notre document de scène, et l'assistant a déjà Blender et le regard à quatre vues |
-| **UniForge3D** | quelques photos sans pose → objet complet | MIT (`xibushu/UniForge3D`, l'original ; le lien donné en est une copie) | **Modeler**, étape ① à plusieurs photos ; bâti sur TRELLIS.2 |
+| **UniForge3D** | quelques photos sans pose → objet complet | code MIT (`xibushu/UniForge3D`, l'original ; le lien donné en est une copie) ; ⚠ POIDS CC BY-NC (dérivés de VGGT, lu le 2026-12-29) | **Modeler**, étape ① à plusieurs photos ; bâti sur TRELLIS.2 |
 | **Idol** | une photo → gaussiennes, 7,2 Go, moins de 2 s annoncés | Apache 2.0 ; emploie le VAE de FLUX.2-dev et DINOv3, à accès contrôlé | aperçu ou décor ; pas de maillage |
 | **InfiniSplat v3** | N images, rues comprises → gaussiennes, points et caméras | licence à ENREGISTREMENT : libre pour la recherche ; projet d'un organisme à déclarer | Scènes (marche ⑥) : le décor autour d'une situation |
 | **Hi3D v1.0** | affine un maillage grossier d'après une photo | licence propre, usage commercial sous conditions | **Modeler**, étape ② ; validé sur une carte de 96 Go, le reste n'est pas mesuré |
-| **Direct3D-V3** (`DreamTechAI/Direct3D-V3`, vu par Fabien le 2026-12-29) | affine un maillage grossier d'après une photo : le sien (VecShape) ou un maillage EXISTANT (`--coarse-mesh`) ; couleur en 1.1, matières « à venir » | MIT, code et poids ; ⚠ les normales par défaut passent par Qwen-Image-2.1-Turbo, NON COMMERCIAL ; DINOv3 à accès contrôlé ; nvdiffrast pour la couleur ; VecShape non lue | **Modeler**, étape ② : affiner l'objet de TripoSR ou de TRELLIS.2, sur le même banc que Hi3D. Leurs mesures (A800) : 5,7 Go en 512³, 24,2 Go en 1536³, donc 1024³ sur notre carte. ⚠ torch 2.14 et CUDA 13 annoncés, trois extensions à compiler : à essayer d'abord dans l'environnement existant |
+| **Direct3D-V3** (`DreamTechAI/Direct3D-V3`, vu par Fabien le 2026-12-29) | affine un maillage grossier d'après une photo : le sien (VecShape) ou un maillage EXISTANT (`--coarse-mesh`) ; couleur en 1.1, matières « à venir » | MIT, code et poids ; ⚠ les normales par défaut passent par Qwen-Image-2.1-Turbo, NON COMMERCIAL, mais pas avec `--coarse-mesh` ; DINOv3 à accès contrôlé ; nvdiffrast pour la couleur ; VecShape : code MIT, poids non lue | **Modeler**, étape ② : affiner l'objet de TripoSR ou de TRELLIS.2, sur le même banc que Hi3D. Leurs mesures (A800) : 5,7 Go en 512³, 24,2 Go en 1536³, donc 1024³ sur notre carte. ⚠ torch 2.14 et CUDA 13 annoncés, trois extensions à compiler : à essayer d'abord dans l'environnement existant |
 | **HairDeck** | image → cheveux animables, style ANIME, sortie VRM | Apache 2.0 ; DINOv3 et SAM 3 | coiffures stylisées ; ne règle pas la mèche de nos personnages réalistes |
 | **Open Reality View** | caméras autour d'une voiture → monde 3D | NON COMMERCIAL ; LiDAR et boîtes du jeu de données ; 55 à 60 Go ; 0,2 image/s | à LIRE pour le cam_analyzer (même montage), pas à intégrer |
 | **WeVisOne-VL 4B** | détecte, désigne, compte, détoure sur consigne | Apache 2.0 | pas de la 3D : le Detector (§17bis), et le détourage AVANT photo → objet |
@@ -7339,6 +7339,47 @@ sans ses attributs mesurés (`builtin_nodes._shelve`). ✅ Rejouée ENTIÈREMENT
 traduire « la voiture blanche » : le worker GPU est tenu pendant qu'un modèle distant ne répond pas. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
 long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — ses vraies dimensions sont à lui imposer —, et elle sort penchée de 7° et
 tournée comme sur la photo.
+
+**VICTOR, ce que les réglages de TripoSR changent** (mesuré le 2026-12-29, même photo détourée, quatorze objets ; vraie voiture : longueur/largeur 2,43) :
+
+| cadrage (`foreground_ratio`) | 1,00 | **0,85 (défaut)** | 0,75 | 0,70 | 0,65 | 0,60 | 0,50 | 0,40 |
+|---|---|---|---|---|---|---|---|---|
+| longueur/largeur | 1,30 | **1,51** | 1,80 | 1,89 | 1,91 | 1,99 | 2,00 | 1,69 |
+
+· **Le cadrage est LE réglage** : l'objet « trop court d'un tiers » venait pour près de la moitié de lui. À 0,70 la voiture s'allonge sans perdre de détail ;
+  au-dessous de 0,60 les jantes et les phares fondent, à 0,40 elle se casse. Le Studio l'expose (« Place de l'objet dans le cadre »), le Modeler NON.
+· **Finesse 512 au lieu de 256** : les marches du toit disparaissent, 434 000 faces au lieu de 106 000, une demi-minute de plus. Aucun détail neuf.
+· **Seuil du volume et lissage** : rien de visible. Des miettes flottent autour de l'objet à certains cadrages : à retirer.
+· **Ce qu'aucun réglage ne donne** : vitres bosselées, phares et calandre fondus, face cachée inventée. La photo entre en 512 pixels, et le modèle n'a pas
+  de matières. Vu par son propre rendu, l'objet est net : une partie se perd en le passant en maillage coloré par sommet. TripoSR sait cuire une image
+  (`bake_texture.py`) ; il y faut `xatlas` et `moderngl`, non installés, et la forme n'y gagnerait rien.
+⏳ `decision:triposr-cadrage` passer le défaut de 0,85 à 0,70, l'exposer au Modeler, et la finesse à 512 ? (une seule photo mesurée : à confirmer sur deux ou trois autres objets)
+
+**Recherche du web, 2026-12-29** — confrontée au tableau ci-dessus ; licences et accès lus AUX FICHIERS des dépôts et des fiches, aucun moteur essayé :
+
+| projet | ce qu'il apporte ici | licence lue | verdict |
+|---|---|---|---|
+| **TRELLIS.2** (Microsoft) | une photo → maillage et matières (couleur, rugosité, métal, opacité) ; pose aussi des matières sur un maillage EXISTANT | MIT, code et poids | **premier à essayer.** 24 Go annoncés ; un portage tiers mesure 10 Go en 1024 sur RTX 4090, en 5 min. Six extensions à compiler |
+| **Pixal3D** (Tencent ARC, SIGGRAPH 2026) | même socle, chaque pixel de la photo reporté dans le volume : plus FIDÈLE à la photo ; plusieurs photos si leurs caméras sont connues | MIT, code et poids | **second, dans le même environnement** ; mode économe, `sdpa` au lieu de flash-attn |
+| **Asset Harvester** (NVIDIA) | une à quatre vues d'un véhicule prises en roulant → objet complet ; fait pour la simulation de conduite | Apache 2.0 ; poids NVIDIA Open Model | **marche ③, véhicules du cam_analyzer** — mais des GAUSSIENNES, pas un maillage. 16 Go selon le dépôt, 30 selon la fiche |
+| **MapAnything** | photos ou vidéo → lieu en 3D, à l'échelle métrique | Apache 2.0 pour les seuls poids `-apache` (les autres : non commercial) | marche ⑥ ; préféré à VGGT-Ω (recherche non commerciale) |
+| **UniRig** | squelette et poids de peau d'un maillage quelconque, animaux compris | MIT ; poids : non lue | Animator ; 8 Go |
+| **AniGen** | une photo → objet déjà muni de son squelette | MIT ; poids : non lue | Animator, à comparer à TRELLIS.2 + UniRig ; 18 Go |
+| **Infinigen** | plantes, animaux, objets fabriqués par RÈGLES dans Blender | BSD-3 | **générateurs paramétriques** : le seul trouvé qui couvre les animaux sans SMAL |
+| **AutoRemesher** | refait un maillage propre et léger, sans IA | MIT, actif | étape ③ ; Instant Meshes n'a plus bougé depuis 2022 |
+| **Kinesia** | vidéo → mouvement de plusieurs personnes, report dans Blender | CC0 ; s'appuie sur SAM 3D Body (SAM License) | Animator : alternative à FlowHMR, sans SMPL |
+| **MCP d'Unreal** | piloter Unreal comme Blender | celui d'Epic (5.8, expérimental) ; `db-lyon/ue-mcp` MIT | par notre client MCP ; sources tierces, à lire chez Epic |
+| **OpenStreetMap → OpenDRIVE** | la vraie rue, avec ses voies, pour rejouer une situation | esmini MPL 2.0 ; `netconvert` (SUMO) et CARLA non lues | marche ③ : le décor routier sans le modeler |
+| **3DRealCar** | 2 500 voitures scannées, dimensions réelles | contradictoire : Apache 2.0 ou CC BY | un banc de DIMENSIONS, pas une banque d'objets |
+
+**Écartés, avec leur raison** : **Hunyuan3D 2.1** — sa licence ne s'applique PAS dans l'Union européenne (écrit en tête), quoi qu'en disent plusieurs guides ;
+SAM 3D Objects — 32 Go au minimum, des gaussiennes par défaut ; Particulate (pièces articulées) — aucune licence ; PhysX-Anything — non commercial ;
+AnchorGen (véhicules vus du bord de route, notre cas) — ni code ni poids à ce jour, à SURVEILLER.
+**Ce que les pages d'accueil ne disent pas** : TRELLIS.2 et Pixal3D chargent **DINOv3** (formulaire Meta au nom d'une personne, accord donné à la main) et **RMBG-2.0**
+(détourage, non commercial) ; le second se remplace par notre détourage. `nvdiffrast` est réservé à la recherche. Les poids d'**UniForge3D** ne sont pas MIT.
+**Direct3D-V3** : avec NOTRE maillage en entrée, il se passe de VecShape et de Qwen, donc de sa partie non commerciale.
+**Ordre d'essai proposé**, sur VICTOR et deux autres photos : TRELLIS.2, Pixal3D, puis Direct3D-V3 pour affiner le meilleur des deux. Le reste attend sa marche.
+Non couvert par cette recherche : capture de vêtements, cheveux réalistes, eau et végétation animées, évaluation automatique d'un objet 3D.
 
 **Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② les
 objets d'après photo, essayés sur de vraies photos de véhicules, les modèles comparés au même banc ; ③ UNE situation du
