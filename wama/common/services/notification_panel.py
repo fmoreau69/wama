@@ -30,6 +30,7 @@ STYLE_BY_KIND = {
     'access_request_refused': ('fa-user-times', 'danger'),
     'access_revoked': ('fa-user-slash', 'warning'),
     'share_received': ('fa-share-alt', 'info'),
+    'project_member': ('fa-diagram-project', 'info'),    # ajouté à un projet, rôle changé, retiré (`projects`, 2026-12-29)
     # Un partage PROPOSÉ qui attend l'accord de son destinataire (2026-12-01), puis la réponse à
     # son auteur (`access_requests.answer_offer`).
     'share_offered': ('fa-share-alt', 'info'),

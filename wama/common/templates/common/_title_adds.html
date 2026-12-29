@@ -1,0 +1,1 @@
+{% comment %}Le « + » d'un titre — de brique, de page (`common/additions.py`) : ses clés, rien d'autre ; mené par `wama-additions.js`.{% endcomment %}{% if adds %}<button type="button" data-wama-adds="{{ adds.keys }}"{% if adds.many %} aria-haspopup="menu"{% endif %} title="{{ adds.title }}" aria-label="{{ adds.title }}"><i class="fas fa-plus"></i></button>{% endif %}

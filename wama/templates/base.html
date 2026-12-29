@@ -454,6 +454,8 @@
     <script src="{% static_v 'common/js/wama-fm-notify.js' %}"></script>
     <script src="{% static_v 'common/js/wama-folder-import.js' %}"></script>  {# WamaFolderImport global : import de dossier récursif (F2) — AVANT filemanager.js, son 1er consommateur #}
     <!-- FileManager JS -->
+    {% if user.is_authenticated and wama_additions %}{{ wama_additions|json_script:"wama-additions" }}{% endif %}
+    <script src="{% static_v 'common/js/wama-additions.js' %}"></script>  {# WamaAdditions global : tous les « + » — AVANT ceux qui y prennent un geste (explorateur, accès, classeurs) #}
     <script src="{% static_v 'filemanager/js/filemanager.js' %}"></script>
     <!-- Unified media preview (modal + fullscreen — common à toutes les apps) -->
     <script src="{% static_v 'common/js/media-preview.js' %}"></script>

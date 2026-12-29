@@ -140,12 +140,12 @@ def _app_folders_config(user_id, user=None):
                            'icon': f"fa {section['tree_icon']} text-info",
                            'is_category': True, 'world_node': True, 'children': nodes})
     sandbox = sorted((n for n in sandbox if n), key=lambda n: n['text'].lower())
+    from wama.common.additions import ADDITIONS
     may_create = user is not None and is_developer(user)
     if sandbox or may_create:
         config.append({'id': 'world_sandbox', 'text': 'Bac à sable', 'icon': 'fa fa-flask text-warning',
                        'is_category': True, 'world_node': True, 'children': sandbox,
-                       **({'adds': {'label': 'Créer une application au bac à sable',
-                                    'gesture': 'data-wama-create-sandbox'}} if may_create else {})})
+                       **({'adds': {'label': ADDITIONS['sandbox_app'].label, 'key': 'sandbox_app'}} if may_create else {})})
     return config
 
 

@@ -57,3 +57,6 @@
 .wama-binder-sheet dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
 .wama-binder-sheet dt { font-weight: 500; color: var(--wama-text-label); }
 .wama-binder-sheet dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--wama-text-strong); }
+.wama-project-members { margin-top: .75rem; }
+.wama-project-members ul { display: grid; gap: .35rem; margin: 0 0 .6rem; padding: 0; list-style: none; }
+.wama-project-members li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--wama-text-strong); }

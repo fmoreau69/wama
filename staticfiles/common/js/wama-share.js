@@ -675,7 +675,7 @@
             .catch(function (err) { dire('Partage impossible — ' + err.message, 'error'); });
     }, true);
 
-    global.WamaShare = { ouvrir: ouvrir, ouvrirPourCard: ouvrirPourCard,
+    global.WamaShare = { attachPeople: attachPeople, ouvrir: ouvrir, ouvrirPourCard: ouvrirPourCard,
                          ouvrirPourLot: ouvrirPourLot,
                          coordonnees: coordonnees, coordonneesDuLot: coordonneesDuLot,
                          transfer: transfer, transferLot: transferLot };

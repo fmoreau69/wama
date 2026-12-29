@@ -48,7 +48,6 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
       classeur, ne le supprime jamais. Partager un classeur partage ce qu'il contient et qui est à vous. Classez par le menu «&nbsp;…&nbsp;» d'un élément, ou en déposant une
       card sur un classeur du volet gauche.</p>
   </div>
-  <p><button type="button" class="btn btn-sm btn-outline-emphasis" data-binder-new>Nouveau classeur</button></p>
   {% endif %}
 
   {% if missing %}<div class="wama-cat-empty">{{ missing }}</div>{% endif %}
@@ -84,7 +83,8 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
     {% if sheet.missing %}<p class="mb-0">{{ sheet.missing }}</p>{% else %}
     <h3 class="h6">{{ sheet.title }}{% if sheet.url %} <a class="fw-normal" href="{{ sheet.url }}">Voir où il est</a>{% endif %}</h3>
     {% if sheet.description %}<p>{{ sheet.description }}</p>{% endif %}
-    <dl>{% for row in sheet.rows %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}</dl>{% endif %}
+    <dl>{% for row in sheet.rows %}{% if row.label != sheet.people.label %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endif %}{% endfor %}</dl>
+    {% if sheet.people %}{% include 'common/_project_members.html' with people=sheet.people only %}{% endif %}{% endif %}
   </section>
   {% endif %}
 

@@ -44,7 +44,7 @@
                                 </a>
                             </li>{% endfor %}
                             {% if group.creates %}{% if group.apps %}<li><hr class="dropdown-divider"></li>{% endif %}<li>
-                                <button type="button" class="dropdown-item d-flex align-items-center" data-wama-create-sandbox>
+                                <button type="button" class="dropdown-item d-flex align-items-center" data-wama-adds="sandbox_app">
                                     <i class="fas fa-plus me-2"></i> Créer une application…
                                 </button>
                             </li>{% endif %}
@@ -100,6 +100,7 @@
                     </li>
                 </ul>
             </div>
+            {% if wama_additions %}<button type="button" class="btn btn-dark wama-header-add" data-wama-adds="" aria-haspopup="menu" title="Ajouter à WAMA" aria-label="Ajouter à WAMA"><i class="fas fa-plus"></i></button>{% endif %}
             {% endif %}
             <script>
             /* Sous-menu en CASCADE du menu « Applications » (2026-09-14, retour de Fabien).

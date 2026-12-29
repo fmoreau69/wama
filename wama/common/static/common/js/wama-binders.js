@@ -147,9 +147,10 @@
             chargement: true, charger: function () { return filingLines(coords); } }], 'Classer dans…');
     }
 
-    function create(parent, coords) {
-        return askName('Nouveau classeur').then(function (name) {
-            return name && act({ action: 'create', name: name, parent: parent, elements: coords || [] });
+    /** `kind` : né avec son type (`binder_kinds`) — « Nouveau projet » crée le projet et son classeur du même nom. */
+    function create(parent, coords, kind, title) {
+        return askName(title || 'Nouveau classeur').then(function (name) {
+            return name && act({ action: 'create', name: name, parent: parent, kind: kind || '', elements: coords || [] });
         }).then(function (done) {
             if (done) document.dispatchEvent(new CustomEvent('wama:binder-created'));
             return done;
@@ -187,6 +188,43 @@
         return kindLines(binder, after).then(function (lines) {
             WamaCardMenu.ouvrir(x, y, lines, 'Type de « ' + binder.name + ' »');
         }, function (error) { say(error.message, 'danger'); });
+    }
+
+    // ── Les membres d'un projet, dans la fiche de son classeur ──
+
+    /** `set` (ajouter, changer de rôle) ou `remove` ; le serveur dit d'abord ce que cela ouvre ou referme. */
+    function setMember(payload, okLabel) {
+        return post('/common/api/projects/members/', payload).catch(function (error) {
+            if (!error.confirm) throw error;
+            var leaves = payload.action === 'remove';
+            return WamaApp.ask({ text: error.confirm, okLabel: okLabel, danger: leaves }).then(function (answer) {
+                return answer.ok ? post('/common/api/projects/members/', Object.assign({}, payload, { agreed: true })) : null;
+            });
+        }).then(function (done) { if (done) location.reload(); return done; },
+                function (error) { say(error.message, 'danger'); return null; });
+    }
+    function bindMembers(box) {
+        var project = box.dataset.projectMembers, form = box.querySelector('[data-member-add]');
+        var whose = function (el) { return el.closest('[data-member]').dataset.member; };
+        if (form) {
+            WamaShare.attachPeople(form.elements.person);
+            form.addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                setMember({ action: 'set', project: project, person: form.elements.person.value, role: form.elements.role.value }, 'Ajouter');
+            });
+        }
+        box.addEventListener('change', function (ev) {
+            if (!ev.target.matches('[data-member-role]')) return;
+            var select = ev.target;
+            setMember({ action: 'set', project: project, person: whose(select), role: select.value }, 'Donner ce rôle').then(function (done) {
+                if (done) return;                                 // refusé ou annulé : le rôle gardé se remontre
+                Array.prototype.forEach.call(select.options, function (o) { o.selected = o.defaultSelected; });
+            });
+        });
+        box.addEventListener('click', function (ev) {
+            var gone = ev.target.closest('[data-member-remove]');
+            if (gone) setMember({ action: 'remove', project: project, person: whose(gone) }, 'Retirer');
+        });
     }
 
     // ── « Tout lancer » ──────────────────────────────────────────────────────────────────────────
@@ -561,8 +599,13 @@
             var filing = ev.target.closest && ev.target.closest('[data-binder-file]');
             if (filing) { ev.preventDefault(); ev.stopPropagation(); openFiling(filing); return; }
             var fresh = ev.target.closest && ev.target.closest('[data-binder-new]');
-            if (fresh) { ev.preventDefault(); create(Number(fresh.dataset.binderNew) || null); }
+            if (fresh) {
+                ev.preventDefault();
+                create(Number(fresh.dataset.binderNew) || null);
+            }
         });
+        $$('[data-project-members]').forEach(bindMembers);
+        if (window.WamaAdditions) WamaAdditions.on('binder', function (row) { create(null, [], row.args.kind, row.label); });
         paintTrees(reads);
     }
 

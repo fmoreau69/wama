@@ -41,7 +41,7 @@
 
   {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='state:asc' placeholder='Rechercher (service, usage, compte…)' %}
 
-  <div class="wama-cat-grid mt-3" id="connectionsGrid" style="--cat-card-min: 300px;">
+  <div class="wama-cat-grid mt-3" id="connectionsGrid" data-addition-form="service" style="--cat-card-min: 300px;">
     {% for r in rows %}
     <div class="wama-cat-card" data-id="{{ r.id }}" data-f-famille="{{ r.family }}" data-f-type="{{ r.kind }}"
          data-f-etat="{{ r.state }}" data-s-state="{{ r.rank }}" data-s-label="{{ r.label }}"
@@ -203,8 +203,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   host.addEventListener('click', function (e) {
     if (e.target.closest('[data-connect-folder]')) {
-      const opener = document.getElementById('btnAddMount');
-      if (opener) opener.click(); else message("L'explorateur de fichiers n'est pas affiché sur cette page.", true);
+      if (!WamaAdditions.here('folder')) message("L'explorateur de fichiers n'est pas affiché sur cette page.", true);
     } else if (e.target.closest('#channelLinkBtn')) { linkChannel(); }
   });
   host.addEventListener('keydown', function (e) {

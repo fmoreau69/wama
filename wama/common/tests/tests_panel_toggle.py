@@ -371,6 +371,10 @@ class HeaderAndFooterDoNotOverlapTest(SimpleTestCase):
         # Un élément coupé EXPRÈS n'est pas un débordement ; un élément caché non plus.
         self.assertIn("x === 'hidden' || x === 'clip'", ui_smoke_layout.JS_OUT_OF_SCREEN)
         self.assertIn('checkVisibility', ui_smoke_layout.JS_OUT_OF_SCREEN)
+        # What scrolls aside ON PURPOSE says so where it is written, and its style does scroll (2026-12-29).
+        for name in ('_card_processes.html', '_batch_processes.html'):
+            self.assertIn('class="wcv3-proc-flow" data-scrolls-aside', _read(COMMON.parent.parent / 'templates' / 'common' / name))
+        self.assertIn("a.hasAttribute('data-scrolls-aside') && x !== 'visible'", ui_smoke_layout.JS_OUT_OF_SCREEN)
         self.assertGreaterEqual(len(ui_smoke_layout.screen_pages()), 10)
 
 

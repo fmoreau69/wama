@@ -1,0 +1,21 @@
+{% comment %}Les MEMBRES d'un projet (`services/projects.people`, 2026-12-29), dans la fiche de son classeur : le serveur dit ce
+que ce compte peut y faire. Mené par `wama-binders.js` (`data-project-members`).{% endcomment %}
+<div class="wama-project-members" data-project-members="{{ people.project }}">
+  <h4 class="h6">{{ people.label }}</h4>
+  <ul>
+    {% for m in people.members %}<li data-member="{{ m.username }}">
+      <span>{{ m.name }}{% if m.me %} (vous){% endif %}</span>
+      {% if m.can_change %}<select class="form-select form-select-sm w-auto" data-member-role aria-label="Rôle de {{ m.name }}">
+        {% for r in people.roles %}<option value="{{ r.key }}"{% if r.key == m.role %} selected{% endif %}>{{ r.label }}</option>{% endfor %}
+      </select>{% else %}<span class="wama-cat-badge">{{ m.role_label }}</span>{% endif %}
+      {% if m.can_remove %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-member-remove>{% if m.me %}Quitter ce projet{% else %}Retirer{% endif %}</button>{% endif %}
+    </li>{% endfor %}
+  </ul>
+  {% if people.can_add %}<form class="d-flex flex-wrap gap-1 align-items-center" data-member-add>
+    <input name="person" class="form-control form-control-sm w-auto" required autocomplete="off" placeholder="identifiant ou adresse e-mail" aria-label="Personne à ajouter">
+    <select name="role" class="form-select form-select-sm w-auto" aria-label="Son rôle">
+      {% for r in people.roles %}<option value="{{ r.key }}"{% if r.key == 'member' %} selected{% endif %}>{{ r.label }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-user-plus me-1"></i>Ajouter</button>
+  </form>{% endif %}
+</div>

@@ -26,7 +26,7 @@ class BinderKind:
     #: `(user) -> {clé: nom}` — ce que ce compte peut désigner.
     subjects: Optional[Callable] = None
     #: `(user, clé) -> {'title', 'description', 'rows': [(libellé, valeur)], 'url'}` ; appelée sur une clé
-    #: de `subjects` seulement.
+    #: de `subjects` seulement. `people`, facultatif : des membres et leurs gestes (`projects.people`), sous leur libellé.
     sheet: Optional[Callable] = None
     #: `(user, nom) -> clé` — créer ce qu'il désigne ; None : il se dépose sur la page de `registry`.
     create: Optional[Callable] = None
@@ -39,6 +39,9 @@ def _registry_page(key: str) -> str:
 
     from wama.common.registries import REGISTRIES
     return reverse(REGISTRIES[key].url_name) if key else ''
+
+
+MEMBERS = 'Membres'
 
 
 # ── Projet ───────────────────────────────────────────────────────────────────────────────────────
@@ -58,9 +61,10 @@ def _project_sheet(user, code) -> dict:
     project = projects.mine(user).get(code=code)
     people = [f"{m.user.get_full_name() or m.user.username} ({m.get_role_display().lower()})"
               for m in project.memberships.select_related('user').order_by('added_at')]
-    return {'title': project.name, 'description': project.description, 'url': '', 'rows': [
+    return {'title': project.name, 'description': project.description, 'url': '',
+            'people': {'label': MEMBERS, **projects.people(user, project)}, 'rows': [
         ('Unité porteuse', project.owner_org.name if project.owner_org_id else ''),
-        ('Membres', ', '.join(people)),
+        (MEMBERS, ', '.join(people)),
         ('Expérimentations', ', '.join(sorted(projects.experiments(user, code).values())))]}
 
 

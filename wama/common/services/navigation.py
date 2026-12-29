@@ -359,7 +359,17 @@ def find_page(user, page: str):
         names = [entry['key'], entry['label'], *entry.get('aliases', ())]
         if wanted in (_bare(fold(n)) for n in names):
             return entry, pages
-    return _document_page(user, page, pages), pages
+    return _addition(user, page) or _document_page(user, page, pages), pages
+
+
+def _addition(user, name: str) -> dict | None:
+    """Ce qui s'AJOUTE (`common/additions.py`, 2026-12-29) que `name` désigne — `add-<clé>` ou son libellé : la page où il se
+    fait, sa fenêtre ouverte. Hors de la liste des pages, que l'erreur d'`open_page` complète."""
+    from wama.common.additions import offered
+    wanted = _bare(fold(name))
+    return next(({'key': f"add-{row['key']}", 'label': row['label'], 'world': '', 'url': row['url'],
+                  'description': row['label'], 'aliases': []} for row in offered(user)
+                 if wanted in (_bare(fold(f"add-{row['key']}")), _bare(fold(row['label'])))), None)
 
 
 def _document_page(user, name: str, pages: list) -> dict | None:

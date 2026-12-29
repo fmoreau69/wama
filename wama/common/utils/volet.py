@@ -1269,6 +1269,8 @@ GESTURE_NEEDS = {
               "volet aussi (en pixels) — en onglet, il a la taille de celui qui le porte",
     'collapse': "la brique doit être sur la page, et dépliée",
     'expand': "la brique doit être sur la page, et repliée",
+    'rename': "les briques doivent former un groupe imbriqué — pas des onglets, ni une brique qui a déjà son nom, "
+              "comme « Mes fichiers » — et le nom doit changer",
 }
 
 
@@ -1288,9 +1290,10 @@ def arrangement(page: str, user) -> dict:
     """Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
     `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre), ses
     `side_panels` (les volets : leur bord, `tab_of` quand l'un est un onglet de l'autre, `inner` pour celui
-    qui, au même bord, est du côté du centre, et leur taille quand le compte l'a réglée) et l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
+    qui, au même bord, est du côté du centre, et leur taille quand le compte l'a réglée), ses `groups` (les briques
+    imbriquées qui ont un titre à elles : leur nom, leurs briques) et l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
     (`WamaLayout.show`). {} si rien ne la nomme."""
-    from wama.common.surfaces import BRICKS, SIDE_PANELS, side_panel_edge, side_panel_host
+    from wama.common.surfaces import BRICKS, SIDE_PANELS, nest_groups, side_panel_edge, side_panel_host
     from wama.common.utils.layout_engine import play
     home = layout_home(page, user)
     if home is None:
@@ -1309,6 +1312,8 @@ def arrangement(page: str, user) -> dict:
                              'edge': side_panel_edge(current.get('side_panels'), p, current.get('docked')),
                              **({'tab_of': host} if (host := side_panel_host(current.get('docked'), p)) else {})}
                             for p, name in SIDE_PANELS.items() if not getattr(home['declaration'], 'nests', None)],
+            'groups': [{'name': title, 'bricks': ids} for node in (current.get('nests') or {}).values()
+                       for title, ids in nest_groups(node)],
             'arrangement': played['said']}
 
 
@@ -1320,7 +1325,7 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
     qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille,
     s'épingle à un autre bord, à côté de l'autre volet (`target`) ou en onglet de lui, et passe devant ses
-    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows}`. Rend
+    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows, title}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
     from wama.common.surfaces import SIDE_PANELS, arranging
     from wama.common.utils.layout_engine import GESTURES, play

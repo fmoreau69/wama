@@ -57,10 +57,10 @@ class NoTemplateRecopiesItsMenuEntryTest(SimpleTestCase):
         request = RequestFactory().get(reverse('common:licenses_catalog'))
         request.resolver_match = resolve(request.path)
         context = {'request': request}
-        self.assertEqual({'label': 'AGENTS.md', 'icon': 'fa-file-lines'},
+        self.assertEqual({'label': 'AGENTS.md', 'icon': 'fa-file-lines', 'adds': {}},
                          page_heading(context, 'AGENTS.md', 'fa-file-lines'))
         menu = account_page_of('common:licenses_catalog')
-        self.assertEqual({'label': menu['label'], 'icon': menu['icon']}, page_heading(context))
+        self.assertEqual({'label': menu['label'], 'icon': menu['icon'], 'adds': {}}, page_heading(context))
         self.assertIsNone(account_page_of(''))
         self.assertIsNone(account_page_of('common:no_such_page'))
 

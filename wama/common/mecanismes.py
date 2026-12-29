@@ -4466,6 +4466,14 @@ MECHANISMS = (
                        'wama/common/templates/common/_brick_title_actions.html',
                        'wama/common/services/ui_smoke_layout.py'),
               symbol='WamaPanels'),         # global de base.html : compté par son symbole
+    Mechanism('additions', "Ce qui s'ajoute (les « + »)",
+              "Un ajout se déclare UNE fois (`ADDITIONS` : nom, icône, page, groupe, condition). Un registre, une brique "
+              "ou une page du compte n'en écrit que la clé (`adds`) ; le « + » de leur titre, le menu « + » de l'en-tête et "
+              "`open_page` de l'assistant le lisent. Un seul geste l'ouvre (`WamaAdditions` : `on` pour un script, "
+              "`data-addition-form` pour un formulaire), sur place ou par `#add=<clé>` sur sa page",
+              'wama/common/additions.py', 'docs/construction/ui/WAMA_VOLETS.md',
+              annexes=('wama/common/static/common/js/wama-additions.js', 'wama/common/templates/common/_title_adds.html'),
+              symbol='WamaAdditions'),
     Mechanism('touch', "WAMA au doigt (écrans tactiles)",
               "Une règle commune, montée par base.html EN DERNIER, pour tout écran dont le "
               "pointeur principal est un doigt — critère UNIQUE `(pointer: coarse)` : commandes à "

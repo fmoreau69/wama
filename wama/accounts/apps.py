@@ -31,7 +31,7 @@ class AccountsConfig(AppConfig):
                                           "usage des modèles distants, jeton d'API, rattachement.")
         register_account_page('connections', section='mine', label='Mes connexions', icon='fa-plug',
                               tone='info', access='account', url_name='accounts:connections',
-                              order=65,
+                              order=65, adds=('folder', 'service'),
                               description="Les services reliés à WAMA : clés d'API, dossiers "
                                           "distants, canaux de discussion.")
         from .connections import key_rows, register_family

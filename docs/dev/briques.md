@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**307 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**308 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -1390,7 +1390,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (41) :
+- **API publique** (44) :
   - `grid_factor(columns) -> int` — Le facteur qui porte une place de la GRILLE écrite sur `columns` colonnes dans l'unité du jour
   - `row_factor(row_height) -> int` — Le facteur qui porte un rang ou une hauteur écrits en rangées de `row_height` px dans l'unité
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
@@ -1422,6 +1422,9 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `side_panel_edge(side_panels: dict, panel: str, docked: dict=None) -> str` — Le bord où est épinglé le volet `panel` : celui que le compte a choisi, sinon le sien ; en onglet
   - `panel_columns(side_panels: dict, zone: str='panel', docked: dict=None) -> int` — Les colonnes de la zone `zone` d'un volet (celle du droit à défaut) : une, à gauche ou à droite ;
   - `nest_ids(node: dict) -> list` — Les briques d'une composition, dans l'ordre de lecture.
+  - `nest_titled(node: dict) -> bool` — La composition a-t-elle un titre à elle : le nom d'une brique mère (`name`), ou celui que le compte lui a
+  - `nest_groups(node: dict) -> list` — Les groupes TITRÉS d'une composition, `[(titre, [briques])]`, le plus extérieur d'abord.
+  - `nest_title(raw) -> str` — Le nom qu'un compte donne à un groupe : une ligne, au plus `NEST_TITLE_MAX` caractères ('' : aucun). La règle
   - `nest_shape(node: dict) -> dict` — La composition sans l'onglet OUVERT de ses groupes : un état de lecture, pas une disposition.
   - `nest_label(node: dict, title) -> str` — Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
   - `mother_names() -> dict` — Les briques MÈRES qui se rangent en une composition nommée, `{clé: nom}` : celles du registre qui déclarent
@@ -3296,7 +3299,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (242) :
+- **API publique** (243) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3335,7 +3338,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `adopt_page_layout(user, layout: int) -> dict` — Give this user's page the layout (agencement) `layout` — one shared with the user, a
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
-  - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
+  - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0, title:…` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
   - `set_brick_opacity(user, opacity: int=None) -> dict` — Set how visible the frame and the background of the bricks are on every page of this user while the
   - `set_card_density(user, density: str) -> dict` — Set how much the cards of every queue of this user show. Whatever the density, the card one touches is shown
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
@@ -3495,6 +3498,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
+  - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
@@ -4360,6 +4364,18 @@ Dimensionnement déclaratif des pistes de card — dépend de l'app, des actions
 Card d'entrée dépliable commune — les 6 modalités du partial : dépôt, URL, médiathèque, lot, dossier, live + slot de référence typé (extra_zone) — auto-init. v4 : un onglet par PORT, ses tuiles dans un ordre CONSTANT sur tous les ports — Importer · Médiathèque · URL, du plus proche au plus distant (Fabien, 2026-10-01, `CARD_DESIGN §11.11 B`). L'URL du port principal se DÉRIVE de `WAMA_INGEST` du modèle du domaine (`source_ingest.port_url_source`, 2026-11-23) ; la card qui crée câble son bouton (`wama-input-slots.js`, un lot d'une ligne)
 
 - **Domicile** : `wama/common/static/common/js/wama-new-item-card.js` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
+
+### Ce qui s'ajoute (les « + »)
+
+Un ajout se déclare UNE fois (`ADDITIONS` : nom, icône, page, groupe, condition). Un registre, une brique ou une page du compte n'en écrit que la clé (`adds`) ; le « + » de leur titre, le menu « + » de l'en-tête et `open_page` de l'assistant le lisent. Un seul geste l'ouvre (`WamaAdditions` : `on` pour un script, `data-addition-form` pour un formulaire), sur place ou par `#add=<clé>` sur sa page
+
+- **Domicile** : `wama/common/additions.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md](../construction/ui/WAMA_VOLETS.md)
+- **Module** : CE QUI S'AJOUTE dans WAMA, dit une fois (2026-12-29, `WAMA_VOLETS §3-ter`, `decision:menu-faire-entrer`).
+- **API publique** (4) :
+  - `class Addition`
+  - `register(addition: Addition) -> Addition`
+  - `offered(user) -> list` — Ce que `user` peut ajouter, dans l'ordre des groupes : `[{key, label, icon, group, url, opener, args}]`.
+  - `of_page(url_name: str) -> tuple` — Les clés qu'offre le titre de la page servie par `url_name` : celles de ses registres et de sa page du compte.
 
 ### Chips méta des cards
 
@@ -5304,7 +5320,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
   - `readable_binder(user, pk) -> Binder`
   - `tree(user, *, received: bool=False) -> list` — Les classeurs du compte — ceux qu'on lui partage, avec `received` — dans l'ordre de l'ARBRE (chacun
   - `with_descendants(user, pk) -> set` — Le classeur et tous ceux qu'il contient, à toute profondeur.
-  - `create(user, name, *, parent=None, tone: str='') -> Binder` — Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée.
+  - `create(user, name, *, parent=None, tone: str='', kind: str='', subject: str='') -> Binder` — Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée. `kind` : né avec
   - `update(user, pk, *, name=None, tone=None) -> Binder`
   - `set_kind(user, pk, kind, subject: str='', *, new_name: str='') -> Binder` — Donner son TYPE au classeur (`binder_kinds`) et ce qu'il désigne ; `new_name` CRÉE ce qu'il désigne
   - `take_out(row) -> tuple` — Sortir le classeur de l'arbre : `(celui qui le contenait, ceux qu'il contient)`.
@@ -6581,7 +6597,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (242) :
+- **API publique** (243) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6620,7 +6636,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `adopt_page_layout(user, layout: int) -> dict` — Give this user's page the layout (agencement) `layout` — one shared with the user, a
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
-  - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0) -> dict` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
+  - `arrange_page_brick(user, page: str, gesture: str, brick: str, target: str='', side: str='', index: int=None, zone: str='', width: float=0, rows: int=0, title:…` — Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
   - `set_brick_opacity(user, opacity: int=None) -> dict` — Set how visible the frame and the background of the bricks are on every page of this user while the
   - `set_card_density(user, density: str) -> dict` — Set how much the cards of every queue of this user show. Whatever the density, the card one touches is shown
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
@@ -6780,6 +6796,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_binder_kinds(user) -> dict` — The kinds a binder can have, and what the user can attach to each: one of their projects, one of the
   - `read_binder(user, binder_id: int) -> dict` — What one of the user's binders, or one they received, contains, grouped by family (an app's cards and batches, datasets,
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
+  - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
   - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the

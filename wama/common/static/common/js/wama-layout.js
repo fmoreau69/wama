@@ -1959,6 +1959,32 @@
         if (node.brick !== undefined) return [node.brick];
         return [].concat.apply([], node[nestDir(node)].map(nestIds));
     }
+    /** Une composition a-t-elle un TITRE à elle : le nom d'une brique mère du registre (`name`), ou celui que le
+     *  compte lui a donné (`title`, 2026-12-29) ? Pure. */
+    function titled(node) { return !!(node.name || node.title); }
+    /** Le plus long nom d'un groupe (`surfaces.NEST_TITLE_MAX`), et ce nom en une ligne ('' : aucun). Pure. */
+    var NEST_TITLE_MAX = 40;
+    function cleanTitle(text) {
+        return Array.from(String(text || '').split(/\s+/).filter(Boolean).join(' ')).slice(0, NEST_TITLE_MAX).join('').trim();
+    }
+    /** `tree` dont la composition faite des briques d'une brique mère de `home` (`{tête: composition nommée}`, ce que
+     *  la page déclare), toutes et elles seules, en prend le nom — refaite à la main, c'est elle (2026-12-29). La
+     *  règle de `surfaces._name_nest`. Pure. */
+    function nestNamed(tree, home) {
+        Object.keys(home || {}).forEach(function (head) {
+            var name = home[head].name, want = nestIds(home[head]).sort().join('|');
+            if (name) tree = (function walk(part) {
+                if (part.brick !== undefined || part.name === name) return part;
+                if (part.rows && !titled(part) && nestIds(part).sort().join('|') === want) {
+                    var out = withKids(part, part.rows);
+                    out.name = name;
+                    return out;
+                }
+                return withKids(part, part[nestDir(part)].map(walk));
+            })(tree);
+        });
+        return tree;
+    }
     /** Une part ramenée à sa forme UNIQUE — la règle de `surfaces._clean_nest_node` : une
      *  composition d'une seule part EST cette part (le poids de la mère gardé), une part dans le même
      *  sens que sa mère s'y fond (ses poids répartis dans le sien), un onglet n'a ni poids ni hauteur,
@@ -1984,7 +2010,7 @@
                     delete tab.h;
                     parts.push(tab);
                 });
-            } else if (kept[dir] && !kept.name) {
+            } else if (kept[dir] && !titled(kept)) {
                 var inner = kept[dir].reduce(function (s, p) { return s + p.size; }, 0) || 1;
                 kept[dir].forEach(function (p) { parts.push(withSize(p, round4(kept.size * p.size / inner))); });
             } else {
@@ -1992,12 +2018,13 @@
             }
         });
         if (!parts.length) return null;
-        var name = dir === 'rows' ? node.name : undefined;
-        if (parts.length === 1 && (!name || parts[0].brick !== undefined)) return holding(node, withSize(parts[0], size));
+        var name = dir === 'rows' ? node.name : undefined, title = dir === 'rows' && !name ? cleanTitle(node.title) : '';
+        if (parts.length === 1 && (!(name || title) || parts[0].brick !== undefined)) return holding(node, withSize(parts[0], size));
         var out = {};
         out[dir] = parts;
         out.size = size;
         if (name) out.name = name;
+        if (title) out.title = title;
         if (dir === 'tabs') out.active = active || nestIds(parts[0])[0];
         return holding(node, out);
     }
@@ -2024,6 +2051,7 @@
         var out = {}, dir = nestDir(node);
         out[dir] = node[dir].map(nestShape);
         if (node.name) out.name = node.name;
+        if (node.title) out.title = node.title;
         if (node.tabs) out.active = node.active;
         return out;
     }
@@ -2036,6 +2064,7 @@
             out[d] = n[d].map(function (c) { return walk(typeof c === 'string' ? { brick: c } : c, d); });
             out.size = 1;
             if (n.name) out.name = n.name;
+            if (n.title) out.title = n.title;
             if (n.tabs) out.active = n.active;
             return out;
         }
@@ -2163,7 +2192,7 @@
         var path = nestPathOf(node, [id]) || [], out = [];
         for (var depth = 0; depth <= path.length; depth++) {
             var part = nestPartAt(node, path.slice(0, depth));
-            if (!part.tabs && !part.name && !tabbed && visibleIds(part, shown)[0] === id) out.push(nestIds(part));
+            if (!part.tabs && !titled(part) && !tabbed && visibleIds(part, shown)[0] === id) out.push(nestIds(part));
             tabbed = !!part.tabs;
         }
         return out;
@@ -2431,7 +2460,7 @@
             content.appendChild(bar);
             if (wire) wire(bar);
         }
-        if (node.name) {
+        if (titled(node)) {
             var title = nestTitle(node, path.length > 0);
             content.appendChild(title);
             if (wire) wire(title);
@@ -2463,12 +2492,14 @@
         });
     }
 
-    /** Le TITRE d'une brique mère (`node.name`, 2026-12-28) : la poignée qui la tire d'un bloc — `inner`, elle est
+    /** Le TITRE d'une brique mère (`node.name`, 2026-12-28), ou d'un groupe que le compte a nommé (`node.title`,
+     *  2026-12-29) : la poignée qui la tire d'un bloc — `inner`, elle est
      *  une part ; sinon elle est le panneau. Le moteur y pose son nom (`wire`). */
     function nestTitle(node, inner) {
         var bar = document.createElement('div');
         bar.className = 'wama-brick-head wama-nest-title has-tools' + (inner ? ' is-member' : '');
-        bar.dataset.nestName = node.name;
+        bar.dataset.nestName = node.name || '';
+        bar.dataset.nestTitle = node.title || '';
         bar.dataset.nestIds = JSON.stringify(nestIds(node));
         return bar;
     }
@@ -2694,7 +2725,7 @@
         path = path || [];
         node[dir].forEach(function (part, i) {
             // (Un groupe d'onglets commence par sa barre, une brique mère par son titre.)
-            var el = content.children[node.tabs || node.name ? i + 1 : i], at = path.concat(i);
+            var el = content.children[node.tabs || titled(node) ? i + 1 : i], at = path.concat(i);
             if (!el) return;
             el.style.setProperty('--wama-nest-weight', dir === 'rows' ? (shares[at.join('.')] || 0).toFixed(2)
                                                                       : String(weightOf(part)));
@@ -2745,7 +2776,7 @@
         /** Pose à `at` le panneau de l'arbre `tree` : un groupe d'onglets, une brique seule, une
          *  composition. */
         function put(tree, at, grid) {
-            tree = nestRoot(tree);
+            tree = nestNamed(nestRoot(tree), layout.home);
             var head = nestIds(tree)[0];
             store(tree);
             if (tree.tabs) host.tabs(layout.tabs[head], at, grid);
@@ -2808,7 +2839,7 @@
      *    renested()              les compositions ont changé : garder, outils, bords.
      *  Une composition est un panneau, ou un ONGLET d'un groupe (2026-12-22) : chaque geste vaut
      *  pareil dans les deux, sur l'arbre du panneau entier (`placing.whole`).
-     *  Rend `{groupOf, treeOf, whole, can, nest, join, move, detach, resize, compose, dissolveAll}`. */
+     *  Rend `{groupOf, treeOf, whole, can, nest, join, move, detach, name, resize, compose, dissolveAll}`. */
     function nests(host) {
         var layout = host.layout, panels = placing(host), treeOf = panels.treeOf;
         function nestHead(id) { return groupOf(layout.nests, id); }
@@ -2967,6 +2998,36 @@
             host.reshared(head);
             return true;
         }
+        /** NOMMER un groupe (2026-12-29, Fabien : une imbrication faite à la main « n'a pas créé de brique mère portant
+         *  un onglet de nom ») : la composition que forment les briques `ids` — une brique seule : la plus proche qui la
+         *  porte — reçoit le titre `text`, au-dessus d'elle ; vide, elle le perd. Des briques CÔTE À CÔTE le portent
+         *  au-dessus d'elles toutes. Faux pour des onglets, qui se nomment par leur contenu, pour une brique mère du
+         *  registre, qui a son nom, et si rien ne change. */
+        function name(ids, text) {
+            var key = panelOf(layout, ids[0]), all = panels.whole(key), path = nestPathOf(all, ids);
+            if (!panels.open('rename') || !path) return false;
+            var part = nestPartAt(all, path), up = function () { path = path.slice(0, -1); part = nestPartAt(all, path); };
+            if (part.brick !== undefined) {
+                if (!path.length) return false;
+                up();
+                if (part.columns && path.length && nestPartAt(all, path.slice(0, -1)).title
+                    && nestPartAt(all, path.slice(0, -1)).rows.length === 1) up();
+            }
+            text = cleanTitle(text);
+            if (part.tabs || part.name || (part.title || '') === text) return false;
+            var next = nestEdit(all, path, function (group) {
+                var out = group.rows ? withKids(group, group.rows) : holding(group, { rows: [withSize(group, 1)], size: weightOf(group) });
+                if (!group.rows) delete out.rows[0].h;
+                delete out.title;
+                if (text) out.title = text;
+                return out;
+            });
+            restack(function () {
+                var t = host.take(key);
+                panels.settle(key, next, t.at, t.grid);
+            });
+            return true;
+        }
         /** REFORME la composition `tree` que la page déclare, ses briques étant chacune un panneau (« Disposition par
          *  défaut ») : à la place de la première, sur la hauteur de toutes. */
         function compose(tree) {
@@ -2990,7 +3051,7 @@
             });
             layout.nests = {};
         }
-        return { groupOf: nestHead, treeOf: treeOf, whole: panels.whole, can: can, nest: nest, join: join, move: move, detach: detach,
+        return { groupOf: nestHead, treeOf: treeOf, whole: panels.whole, can: can, nest: nest, join: join, move: move, detach: detach, name: name,
                  resize: resize, compose: compose, dissolveAll: dissolveAll };
     }
 
@@ -3164,6 +3225,12 @@
                 if (!nestHead(id)) return tabbing.leave(id);
                 nesting.detach(id);
                 return true;
+            },
+            /** NOMMER le groupe que forment ces briques (une seule : le plus proche qui la porte) : un titre au-dessus
+             *  d'elles ; vide, il s'en va. */
+            rename: function (id, text) {
+                var ids = [].concat(id);
+                return canArrange(keyOf(ids[0])) && nesting.name(ids, text);
             },
             /** Sortir de son groupe l'ONGLET qui porte `id` (le plus proche ; une LISTE : celui que ces
              *  briques forment), entier — sa composition le suit. */
@@ -3733,6 +3800,8 @@
      *                                      forment, le panneau entier comme un de ses niveaux ;
      *                                      sortir d'UN niveau : de sa composition, sinon de ses onglets ;
      *                                      une LISTE : la sous-composition de ces briques, d'un bloc ;
+     *    rename(id, title)                 nommer le groupe imbriqué que ces briques forment (2026-12-29) — une
+     *                                      seule : le plus proche qui la porte ; '' : lui retirer ce nom ;
      *    shift(id, delta)                  la ranger parmi ses sœurs (-1 : avant, 1 : après) ;
      *    superpose(into, id, index?)       superposer en onglet, à la place `index` (2026-12-21) : à un
      *                                      panneau ou un onglet, par sa tête ; à une brique d'une
@@ -3758,7 +3827,7 @@
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
                     'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab',
-                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand'];
+                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand', 'rename'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -3772,7 +3841,7 @@
     var GATES = { remove: ['removable'], move: ['movable'], nest: ['movable'], unnest: ['movable'],
                   pin: ['movable', 'dockable'], openWindow: ['movable', 'dockable'], superpose: ['movable'],
                   leaveTab: ['movable'], resize: ['resizable'], resizePart: ['resizable'], insert: ['movable'],
-                  shift: ['movable'], reorderTab: ['movable'] };
+                  shift: ['movable'], reorderTab: ['movable'], rename: ['movable'] };
     /** La brique d'emplacement `slot` permet-elle `gesture` ? Un moteur le lit pour montrer ou
      *  non la croix, la poignée, l'épingle ; `adopt` le fait respecter aux gestes nommés. */
     function allows(slot, gesture) {
@@ -3938,7 +4007,7 @@
             if (part.rows) {
                 return part.rows.reduce(function (sum, kid, i) {
                     return sum + (isShownPart(kid, view) ? ask(kid) + (i ? 1 : 0) : 0);
-                }, part.name ? view.title : 0);
+                }, titled(part) ? view.title : 0);
             }
             // Côte à côte : la plus haute, bornée à la fenêtre — sauf une hauteur choisie à la main.
             return part.columns.reduce(function (most, kid) {
@@ -3985,7 +4054,7 @@
             var px = kids.map(function (_, i) { return shown[i] ? mine : 0; });
             if (part.rows) {
                 var on = kids.map(function (_, i) { return i; }).filter(function (i) { return shown[i]; });
-                var room = mine - (part.name ? view.title : 0) - Math.max(0, on.length - 1);
+                var room = mine - (titled(part) ? view.title : 0) - Math.max(0, on.length - 1);
                 // Une hauteur choisie à la main passe d'abord, tant que chaque autre garde son titre.
                 var chosen = on.filter(function (i) { return heldRows(kids[i], view) > 0; });
                 var rest = on.filter(function (i) { return chosen.indexOf(i) < 0; });
@@ -4397,7 +4466,7 @@
         narrows: narrows,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, homeDocks: homeDocks, edges: edges, edgeNodes: edgeNodes, sideNodes: sideNodes, isSide: isSide, menuAt: menuAt,
-        nests: nests, nestIds: nestIds, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt, nextAim: nextAim,
+        nests: nests, nestIds: nestIds, titled: titled, cleanTitle: cleanTitle, nestNamed: nestNamed, nestTidy: nestTidy, nestRoot: nestRoot, nestPut: nestPut, nestAt: nestAt, nestFind: nestFind, levelAt: levelAt, nextAim: nextAim,
         nestPathOf: nestPathOf, nestPartAt: nestPartAt, nestBlocks: nestBlocks, nestHeld: nestHeld, nestSplit: nestSplit,
         nestOpen: nestOpen, nestTab: nestTab, frontTab: frontTab, visibleIds: visibleIds, titleLevels: titleLevels,
         tabBar: tabBar, nestBar: nestBar, paintTabs: paintTabs, keptOf: keptOf,

@@ -816,6 +816,15 @@ class PanelBricksTest(TestCase):
                 self.assertIn(f'nest(columns({b},{a}))', play('shift', a, index=1))
                 self.assertEqual({b, *left_nests()}, set(home['layout']()['nests']), 'the head is the first')
                 self.assertTrue(home['layout']()['frozen'], 'the padlock stays as it was')
+                # A group takes a name, above its bricks side by side too, and gives it back (2026-12-29).
+                groups = lambda: [g for g in get_page_bricks(self.account, page)['groups'] if a in g['bricks']]    # noqa: E731
+                self.assertIn(f'nest(columns({b},{a}))', play('rename', a, title='My  group'))
+                self.assertEqual([{'name': 'My group', 'bricks': [b, a]}], groups())
+                self.assertIn('My group', str(layout_changes(home['declaration'], home['layout']())))
+                self.assertIn('nom doit changer', arrange_page_brick(self.account, page, 'rename', a, title='My group')['error'])
+                play('rename', f'{a},{b}', title='Renamed')
+                self.assertIn(f'nest(columns({b},{a}))', play('rename', a, title=''))
+                self.assertEqual([], groups())
                 self.assertNotRegex(play('unnest', a), rf'nest\((?:rows|columns)\([^()]*\b({a}|{b})\b')
                 self.assertIn(f'tabs({b},{a})', play('superpose', a, target=b))
                 self.assertEqual(b, (play('showTab', b), home['layout']()['tabs'][b]['active'])[1])
@@ -886,6 +895,17 @@ class PanelBricksTest(TestCase):
             self.account, 'common', gesture, brick, **how)['arrangement']['left']
         self.assertIn(f'nest(rows({two},{one},', left('shift', one, index=1))
         self.assertRegex(left('unnest', one), rf'(?<!\(){one}|\({one},nest|,{one},')
+        # Taken out then put back anywhere among its sisters, it makes the mother whole again : same name (2026-12-29).
+        mine = lambda: get_page_bricks(self.account, 'common')['groups']                       # noqa: E731
+        self.assertEqual([len(nest_ids(node)) - 1], [len(group['bricks']) for group in mine()])
+        self.assertIn('déjà son nom', arrange_page_brick(self.account, 'common', 'rename', two, title='Else')['error'])
+        for brick in nest_ids(node)[2:]:
+            left('unnest', brick)
+        self.assertEqual([], mine(), 'one brick left is no longer the mother')
+        for brick in (one, *nest_ids(node)[2:]):
+            left('nest', brick, target=two, side='bottom')
+        (whole,), (kept,) = mine(), layout_home('common', self.account)['layout']()['nests'].values()
+        self.assertEqual((sorted(nest_ids(node)), node['name']), (sorted(whole['bricks']), kept['name']))
         reset_page_layout(self.account, 'common')
         self.assertIn(','.join(nest_ids(node)), get_page_bricks(self.account, 'common')['arrangement']['left'], 'regrouped')
 
@@ -1781,7 +1801,7 @@ class CentreBricksTest(TestCase):
         # (The deposit is a WINDOW since 2026-12-28, opened by the « + » of « Temporaires » : no piece of the panel.)
         for hook in ('#filemanager-dropzone', '#fmFetchUrlForm'):
             self.assertEqual(['fmDepositModal'], [el.find_parent(class_='modal')['id'] for el in soup.select(hook)], hook)
-        pieces = soup.select('[data-fm-section], #btnAddMount, [data-wama-binders]')
+        pieces = soup.select('[data-fm-section], [data-wama-adds="folder"], [data-wama-binders]')
         self.assertGreaterEqual(len(pieces), 6, pieces)
         for piece in pieces:
             self.assertTrue(piece.get('data-wama-brick') or piece.find_parent(attrs={'data-wama-brick': True}), piece)
@@ -1801,8 +1821,10 @@ class CentreBricksTest(TestCase):
         # What a title offers beside the fold is DECLARED by its brick (2026-12-27, Fabien : « tout ce qui diverge
         # entre ces différentes briques ») : one « + », one icon to its page, on every section alike, and nowhere else.
         # The « + » of « Applications » asks for an access: it is there while something is left to ask (2026-12-28).
-        from wama.accounts.access_options import may_ask
-        kept = lambda key: '' if key == 'app_files' and not may_ask(self.account) else BRICKS[key].adds   # noqa: E731
+        # What each adds, and whether this account may, is declared once (`common/additions.py`, 2026-12-29).
+        from wama.common.additions import offered
+        may = {row['key']: row['label'] for row in offered(self.account)}
+        kept = lambda key: ' · '.join(may[add] for add in BRICKS[key].adds if add in may)   # noqa: E731
         for key in sections:
             brick, offers = BRICKS[key], soup.select(f'[data-wama-brick="{key}"] > .wama-title-actions > *')
             self.assertEqual([said for said in (kept(key), *brick.page[1:]) if said], [o['title'] for o in offers], key)

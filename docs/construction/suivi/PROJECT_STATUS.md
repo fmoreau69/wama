@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**103** décision(s) en attente.
+**99** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -33,8 +33,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
-  - `decision:menu-faire-entrer` — un bouton « + » dans l'en-tête, court (fichiers, classeurs et projets, connaissances, connexions, atelier), lu des déclarations des…
-  - `decision:place-des-projets` — un projet reste un TYPE de classeur, que le « + » de « Mes classeurs » offre directement (unanimité du concile), au lieu de la section «…
   - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
@@ -458,7 +456,7 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
   d'usage de la médiathèque dans l'arbre. ⚠ Cette seconde passe n'est pas relue à neuf : ses gardes et leurs contre-épreuves la tiennent.
 - ⏳ Antérieur, vu en route : le Composer déborde de l'écran sur tablette et téléphone (`common.layout.screens`, 28 pages sur 29).
 - ⚠ Une disposition gardée AVANT garde ses briques séparées (trois, deux comptes) : « Disposition par défaut » les réunit.
-- ⏳ **À Fabien** : `decision:menu-faire-entrer` et `decision:place-des-projets` (avis du concile et cartographie au domicile). Rien n'est construit.
+- ✅ `decision:menu-faire-entrer` et `decision:place-des-projets` : acceptées et construites le 2026-12-29 (palier de ce jour).
 - **Rouges d'autres sessions, laissés** : `tests_check_templates` (`shares.html:103`), `tests_surfaces` (`…says_its_key…`, `…the_page_fills…`, `…read_from_the_code…`,
   `TrackLanesTest…`), `tests_volet.test_une_page_sans_section…`, budget des routes sans outil (95 contre 94).
 
@@ -562,3 +560,20 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   converter (`tests_process_pipeline`).
 - ⏳ Jamais essayé avec un vrai poste ; `decision:recorder-logiciel-des-flux`, `decision:recorder-derive-d-horloge` ; le Data Analyzer reste à construire ;
   registre des appareils ; dossier distant ; juger `recorder_01` et le promouvoir.
+
+## §PALIER — 2026-12-29, « BRIQUES UI : LE « + » DE L'EN-TÊTE, UN GROUPE PORTE UN NOM, LES MEMBRES D'UN PROJET » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 le portage des pages (session neuve, `WAMA_VOLETS §3-ter`)
+
+**Décisions de Fabien** (2026-12-29) : `menu-faire-entrer` et `place-des-projets`, acceptées. Domicile : `WAMA_VOLETS §3-ter`, `WAMA_COLLABORATION §4.9`.
+- ✅ **« Mes fichiers » absent chez lui** : sa disposition gardée nommait chaque brique et l'emportait sur la composition. Corrigé à la LECTURE, sa ligne
+  en base n'est pas touchée. Un groupe imbriqué à la main se nomme (« Nommer ce groupe »), se tire par son titre, se renomme.
+- ✅ **Ajouts déclarés une fois** (`common/additions.py`) : registres, briques et pages n'en écrivent que la clé ; « + » des titres, « + » de l'en-tête,
+  `open_page` de l'assistant. Sept registres d'éléments de compte n'en offrent pas, chacun avec sa raison (`tests_additions.WITHOUT_ADDITION`).
+- ✅ **Projets** : « Nouveau projet » au « + » de « Mes classeurs » ; membres ajoutés, changés, retirés (`manage_project_member`).
+- ✅ **Composer** : pas de débordement, c'est le contrôle qui accusait à tort un défilement voulu (`data-scrolls-aside`).
+- **Preuves** : seize contre-épreuves rouges ; deux relectures à neuf des droits ; au navigateur `common.additions` 9/9, `surface_layout` 31/31, `layout.screens` 128/128, `page_controls` 43/43,
+  `media_library.explorer` 9/9.
+- ⏳ L'histoire des membres d'un projet n'est écrite nulle part ; un projet ne se renomme pas encore par son auteur (`WAMA_COLLABORATION §4.9`).
+- **Rouges d'autres sessions, laissés** : `test_a_section_the_page_fills_is_rendered`, `test_a_button_says_its_key_from_the_registry_not_from_its_brick`,
+  `test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur`, `TrackLanesTest.test_the_view_offers…`, `test_no_decision_reads_a_django_flag`
+  (`draw_snapshot.py:265`), `test_the_platform_section_keeps_its_pages` (« Formats de données »), `EveryCreatorTakesAnAddressTest` (avatarizer),
+  budget des routes sans outil (94 mesurées, budget 95).

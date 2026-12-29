@@ -949,8 +949,8 @@ def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
     médiathèque"), a page of their account menu ("mon profil", "mon journal", "mes partages",
     "les registres", "la documentation"…), one document of the documentation ("ouvre la doc
     WAMA_LLM"), a TAB of an application ("montre l'aide du Transcriber", "l'onglet À propos"), a
-    DEMONSTRATION replayed on an application's page ("montre-moi comment marche le Converter"), or
-    the EDITING page of one of their items ("ouvre la correction de la transcription 12").
+    DEMONSTRATION replayed on an application's page ("montre-moi comment marche le Converter"), the
+    window that ADDS something ("ouvre l'ajout d'un projet", 'add-project'), or the EDITING page of one of their items ("ouvre la correction de la transcription 12").
 
     In the web chat the page opens by itself in the user's browser once your answer has been
     written and read aloud: just say where you are taking them. On another surface (a channel),
@@ -963,7 +963,8 @@ def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
 
     Args:
         page: the page's key or its name as shown in the menus (e.g. 'anonymizer',
-              'Transcriber', 'Médiathèque', 'Profil', 'Mon journal', 'Registres').
+              'Transcriber', 'Médiathèque', 'Profil', 'Mon journal', 'Registres'); or 'add-' and what is
+              added ('add-binder', 'add-folder'…): the error lists them. It opens the window, fills nothing.
         domain: the domain to open the application on (its key or its label, e.g. 'document',
               'Vidéo'); empty = the one the user chose last.
         tab: a tab of an application's page — 'direct', 'queue' (File d'attente), 'console',
@@ -987,11 +988,13 @@ def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
     # (`wama-assistant-chat.js::applyActions`), le pont qui sert aussi `fold_side_panels`.
     if refusal := _signed_in_refusal(user, "Navigation"):
         return refusal
+    from wama.common.additions import offered
     from wama.common.services.navigation import absolute_url, find_page
     entry, pages = find_page(user, page)
     if entry is None:
         return {'error': f"Page inconnue ou non accessible : « {page} ».",
-                'pages': [{'key': p['key'], 'label': p['label']} for p in pages]}
+                'pages': [{'key': p['key'], 'label': p['label']} for p in pages],
+                'additions': [{'key': f"add-{a['key']}", 'label': a['label']} for a in offered(user)]}
     url, label = entry['url'], entry['label']
     if (domain or '').strip():
         # Les liens du titre de la page (`navigation.domain_links`) : le domaine se nomme par sa
@@ -1397,7 +1400,7 @@ def add_page_brick(user, page: str, brick: str) -> dict:
 
 @tool_effect(WRITE)
 def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = '', side: str = '',
-                       index: int = None, zone: str = '', width: float = 0, rows: int = 0) -> dict:
+                       index: int = None, zone: str = '', width: float = 0, rows: int = 0, title: str = '') -> dict:
     """
     Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
     does: move it, put it inside another brick, stack it as a tab, pin it to an edge, resize
@@ -1417,7 +1420,8 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  (to `index`), 'pin' (to the window edge `side`, beside `target` if given; empty
                  `side`: back in the page; `side` 'left_panel' or 'right_panel': as a tab of that
                  side panel; `index` 0: before `target` instead of after it), 'resize', 'collapse' (fold to its title), 'expand'
-                 (unfold).
+                 (unfold), 'rename' (give the group of nested bricks `brick` belongs to, or that the listed
+                 bricks form, the name `title`, shown above them; empty `title`: take that name away).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
                  the composition, or the tab, they form, as one block. For 'resize', 'pin', 'superpose' and
                  'showTab' also a side panel of the page: 'left_panel' or 'right_panel' (pinned at the top
@@ -1435,6 +1439,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  when it is at the top or the bottom (120 to 1200).
         rows:    for 'resize': the height in rows of 11.5 px. Neither width nor rows: the brick
                  follows its content again, a side panel takes back the width of the page.
+        title:   for 'rename': the name of the group, 40 characters at most.
 
     Returns:
         {"page", "arrangement": {place: str}, "message"} or {"error"} (what the gesture needs).
@@ -1448,7 +1453,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
         return {'error': "side : top, bottom, left ou right (pour pin, aussi left_panel ou right_panel) ; "
                          "zone : centre, panel ou left."}
     done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
-                         width=max(float(width or 0), 0),
+                         width=max(float(width or 0), 0), title=str(title or ''),
                          rows=int(rows or 0) or (0 if width else 'content'))
     if 'error' in done:
         return done
@@ -9181,11 +9186,11 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
         action:    'create', 'update' (name and/or tone), 'move', 'kind' or 'delete'.
         binder_id: the `id` from list_my_binders (every action but 'create').
         name:      its name ('create', 'update') ; with 'kind' and no subject, the name of the NEW project
-                   to create and attach.
+                   to create and attach. A new project = 'create' with kind='project' and its name.
         parent_id: the binder to put it in ('create', 'move'); 0 = at the root.
         tone:      'blue', 'orchid', 'amber', 'green', 'coral' or 'grey' ('create', 'update').
-        kind:      'free', 'project' or 'experiment' ('kind').
-        subject:   the `key` of the project or experiment, from list_binder_kinds ('kind').
+        kind:      'free', 'project' or 'experiment' ('kind', 'create').
+        subject:   the `key` of the project or experiment, from list_binder_kinds ('kind', 'create').
         consent:   the user validated the `statement` returned with `consent_required` ('move').
 
     Returns:
@@ -9193,7 +9198,7 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
     """
     def manage(binders):
         if action == 'create':
-            row = binders.create(user, name, parent=parent_id or None, tone=tone)
+            row = binders.create(user, name, parent=parent_id or None, tone=tone, kind=kind, subject=subject)
         elif action == 'update':
             row = binders.update(user, binder_id, name=name or None, tone=tone or None)
         elif action == 'move':
@@ -9207,6 +9212,35 @@ def manage_my_binder(user, action: str, binder_id: int = 0, name: str = '', pare
             return {'error': f"Action inconnue : {action!r} (create, update, move, kind, delete)."}
         return {'done': True, 'id': row.pk, 'name': row.name}
     return _binder_call(user, 'Action', manage)
+
+
+@tool_effect(WRITE)
+def manage_project_member(user, project: str, person: str, role: str = '', remove: bool = False,
+                          confirm: bool = False) -> dict:
+    """
+    Add someone to one of the user's projects, change their role, or take them out; a member can also leave
+    by naming themselves. Only the project's owner and its leads change others. A new member sees everything
+    shared with the project, now and later. The person is notified. The members are in the `sheet` of the
+    project's binder (read_binder).
+
+    Args:
+        project: its `key`, from the 'project' subjects of list_binder_kinds.
+        person:  the username or e-mail address of a WAMA account (the username to remove).
+        role:    'lead', 'member' (default), 'partner' or 'viewer' (reads only).
+        remove:  true takes the person out; what is shared only with the project closes to them.
+        confirm: required when the gesture opens or closes something: the answer says what, for the user to agree.
+
+    Returns:
+        {"member", "name", "role", "added", "changed"} or {"removed", "name", "left"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Action'):
+        return refusal
+    from wama.common.services import projects
+    try:
+        return (projects.remove_member(user, project, person, agreed=_truthy(confirm)) if _truthy(remove)
+                else projects.set_member(user, project, person, role, agreed=_truthy(confirm)))
+    except projects.ProjectRefused as exc:
+        return _unconfirmed(str(exc)) if exc.confirm else {'error': str(exc)}
 
 
 @tool_effect(WRITE, approval='Classer dans un classeur partagé',
@@ -10142,6 +10176,7 @@ TOOL_REGISTRY = {
     'list_binder_kinds': list_binder_kinds,
     'read_binder': read_binder,
     'manage_my_binder': manage_my_binder,
+    'manage_project_member': manage_project_member,
     'file_in_binder': file_in_binder,
     'filter_by_binder': filter_by_binder,
     'launch_binder': launch_binder,
@@ -10415,6 +10450,7 @@ TOOL_APP_OVERRIDE = {
     'save_my_style':         None,
     'read_binder':           None,
     'manage_my_binder':      None,
+    'manage_project_member': None,
     'file_in_binder':        None,
     'filter_by_binder':      None,
     'launch_binder':         None,
@@ -12822,6 +12858,7 @@ ROUTE_TOOLS = {
     'common:api_card_history': 'undo_item_gestures',
     'common:api_styles': 'list_styles',            # both : `prompt_skills.styles_for`
     'common:api_binders_act': 'manage_my_binder',
+    'common:api_project_members': 'manage_project_member',    # both : `services/projects.py`
     'common:api_binder_launch': 'launch_binder',              # both : `binder_launch`
     'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',

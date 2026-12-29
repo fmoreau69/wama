@@ -2,7 +2,7 @@
 
 Lecture de la BASE seule : ni `ensure_mounted` ni test du point de montage — un partage mort y
 bloquerait la page. Le démontage et le dépôt des résultats sont les routes de l'explorateur, et
-« connecter » ouvre SA fenêtre (`#btnAddMount`) : aucun second formulaire.
+« connecter » ouvre SA fenêtre (l'ajout `folder`, `common/additions.py`) : aucun second formulaire.
 """
 from django.urls import reverse
 

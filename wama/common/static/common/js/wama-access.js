@@ -2,8 +2,8 @@
  * wama-access.js — DEMANDER un accès, CRÉER au bac à sable (2026-12-28, `WAMA_VOLETS §3-ter`) : les deux « + » qui
  * font entrer une application, où qu'ils soient (l'explorateur, le menu Applications).
  *
- *   [data-wama-request-access]   demander un métier ou une application du bac à sable qu'on n'a pas ;
- *   [data-wama-create-sandbox]   créer une application au bac à sable (qui développe seulement).
+ *   l'ajout `access`        demander un métier ou une application du bac à sable qu'on n'a pas ;
+ *   l'ajout `sandbox_app`   créer une application au bac à sable (qui développe seulement) — `common/additions.py`.
  *
  * Ce qui se demande et d'où une app peut naître vient du serveur (`accounts.access_options`,
  * `sandbox.creation_choices`) ; la boîte est celle de WAMA (`WamaApp.ask`). Rien n'est écrit ici.
@@ -77,14 +77,9 @@
         }).catch(failed);
     }
 
-    document.addEventListener('click', function (ev) {
-        var asked = ev.target.closest && ev.target.closest('[data-wama-request-access], [data-wama-create-sandbox]');
-        if (!asked) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (asked.hasAttribute('data-wama-request-access')) requestAccess();
-        else createSandbox();
-    }, true);
+    if (!global.WamaAdditions) return;                 // page de base d'avant la relance : ses anciens boutons attendent
+    global.WamaAdditions.on('access', requestAccess);
+    global.WamaAdditions.on('sandbox_app', createSandbox);
 
     global.WamaAccess = { request: requestAccess, createSandbox: createSandbox };
 })(window);

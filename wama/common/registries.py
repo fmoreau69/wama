@@ -224,6 +224,8 @@ class Registry:
     #: famille dont le partage emporte un CONTENU (un classeur, 2026-12-26, `sharing.content_of`) :
     #: `follow(row, person=None)`, `carried_objects(row)`, `share_subjects(row)`.
     gestures: str = ''
+    #: Ce que le « + » du titre de sa page ajoute : des clés d'`additions.ADDITIONS` (2026-12-29).
+    adds: Tuple[str, ...] = ()
     #: Les MODES de partage (`sharing.SHARE_MODES`) que la modale commune « Partager… » offre aux
     #: éléments de cette famille, quand ce ne sont pas des cards (2026-12-01, un document du RAG :
     #: « le même geste, la même modale ») — la surface est la clé du registre, l'élément la ligne

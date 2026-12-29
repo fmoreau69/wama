@@ -20,11 +20,15 @@ def page_heading(context, title='', icon=''):
     la route de la requête) — l'en-tête commun et le titre de l'onglet les lisent, aucun gabarit ne
     les recopie (2026-10-16). Un titre ou une icône PASSÉ explicitement l'emporte : une page hors
     menu (la lecture d'un doc, titrée par le doc lu) dit le sien. '' quand rien ne le déclare —
-    `tests_catalog_heading` exige qu'aucune page catalogue n'en soit là."""
+    `tests_catalog_heading` exige qu'aucune page catalogue n'en soit là. `adds` : son « + » (`common/additions.py`)."""
+    from ..additions import of_page
     from ..app_registry import account_page_of
+    from .wama_bricks import title_adds
     match = getattr(context.get('request'), 'resolver_match', None)
-    page = account_page_of(getattr(match, 'view_name', '') or '') or {}
-    return {'label': title or page.get('label', ''), 'icon': icon or page.get('icon', '')}
+    route = getattr(match, 'view_name', '') or ''
+    page = account_page_of(route) or {}
+    return {'label': title or page.get('label', ''), 'icon': icon or page.get('icon', ''),
+            'adds': title_adds(context, of_page(route))}
 
 
 @register.simple_tag(takes_context=True)

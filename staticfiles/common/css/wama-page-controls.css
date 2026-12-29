@@ -16,6 +16,23 @@
 /* À gauche, après « Applications » : la barre reste équilibrée et le logo au centre. */
 .wama-header-left .wama-page-controls { margin-left: .6rem; }
 
+/* Le « + » de l'en-tête, et celui du titre d'une page : le « + » des titres de l'explorateur (`filemanager.css`), en ligne. */
+.wama-header-left .wama-header-add { padding-inline: .5rem !important; }
+/* Les deux volets ouverts sur une petite fenêtre (barre de 504 px à 1024) : « Applications » cède derrière son icône —
+   la barre débordait de 30 px avant même le « + » (mesuré le 2026-12-29). */
+@container wama-header (max-width: 560px) {
+    .wama-header-left .wama-header-label {
+        position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important;
+        margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important;
+        white-space: nowrap !important; border: 0 !important;
+    }
+    .wama-header-left i { margin-right: 0 !important; }
+}
+/* On dispose la page : la barre est au bandeau, le « + » lui laisse sa place (débord mesuré à 360 et 1024 px). */
+.wama-header.wama-arranging .wama-header-add { display: none !important; }
+.wama-title-actions.is-inline { position: static; display: inline-flex; vertical-align: middle; }
+.wama-title-actions.is-inline > * { width: 1.8rem; height: 1.8rem; font-size: .95rem; }
+
 /* Le bouton des volets et le menu d'affichage qu'il ouvre : un seul bouton en deux parts. */
 .wama-header .dropdown-toggle-split { padding: 8px 6px !important; }
 @container wama-header (max-width: 480px) { .wama-header .dropdown-toggle-split { display: none !important; } }

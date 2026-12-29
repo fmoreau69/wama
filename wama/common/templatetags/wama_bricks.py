@@ -1,7 +1,6 @@
 """Ce que le TITRE d'une brique offre, lu à sa déclaration (`surfaces.UIBrick.adds`, `.page`)."""
 from django import template
 from django.urls import reverse
-from django.utils.safestring import mark_safe
 
 register = template.Library()
 
@@ -20,20 +19,20 @@ def brick_name(key):
     return BRICKS[key].name
 
 
-@register.simple_tag(takes_context=True)
-def may_request_access(context):
-    """Reste-t-il à cette personne un métier ou une application à DEMANDER (`accounts.access_options`) ?"""
-    from wama.accounts.access_options import may_ask
-    return may_ask(context.get('user'))
+def title_adds(context, keys) -> dict:
+    """Le « + » d'un titre : ce que ce compte peut ajouter parmi `keys` (`_title_adds.html`) ; {} : pas de « + »."""
+    offers = context.get('wama_additions')
+    offers = {row['key']: row for row in (offers() if callable(offers) else offers or ())}
+    found = [offers[key] for key in keys if key in offers]
+    return {'keys': ' '.join(row['key'] for row in found), 'many': len(found) > 1,
+            'title': ' · '.join(row['label'] for row in found)} if found else {}
 
 
-@register.inclusion_tag('common/_brick_title_actions.html')
-def brick_title_actions(key, hook='', when=True):
-    """Le « + » et l'icône vers la page de la brique `key` ; `hook` : l'attribut par lequel le script de la
-    page prend le « + » (`data-binder-new`, `id="btnAddMount"`), écrit dans le gabarit ; `when` : faux, le « + »
-    n'est pas là — rien à ajouter pour ce compte."""
+@register.inclusion_tag('common/_brick_title_actions.html', takes_context=True)
+def brick_title_actions(context, key):
+    """Le « + » et l'icône vers la page de la brique `key`, tels qu'elle les déclare."""
     from wama.common.surfaces import BRICKS
     brick = BRICKS[key]
     route, _, query = (brick.page[0] if brick.page else '').partition('?')
-    return {'adds': brick.adds if when else '', 'hook': mark_safe(hook), 'page_label': brick.page[1] if route else '',
+    return {'adds': title_adds(context, brick.adds), 'page_label': brick.page[1] if route else '',
             'page_url': reverse(route) + (f'?{query}' if query else '') if route else ''}

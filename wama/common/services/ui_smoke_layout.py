@@ -1649,11 +1649,13 @@ SCREENS = (
 
 #: Les éléments VISIBLES qui sortent de l'écran par la droite : un bouton qu'on ne peut plus
 #: atteindre, une barre qui fait défiler son conteneur de côté. Ce qu'un ancêtre coupe EXPRÈS
-#: (`overflow: hidden | clip` — un texte abrégé) n'en est pas.
+#: (`overflow: hidden | clip` — un texte abrégé) n'en est pas, ni ce qui défile de côté dans un cadre qui le
+#: DÉCLARE (`data-scrolls-aside`, 2026-12-29 : la ligne des process d'une card) et tient, lui, dans l'écran.
 JS_OUT_OF_SCREEN = """() => {
     const vw = document.documentElement.clientWidth, out = [];
     const cut = e => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
-        const x = getComputedStyle(a).overflowX; if (x === 'hidden' || x === 'clip') return true; }
+        const x = getComputedStyle(a).overflowX; if (x === 'hidden' || x === 'clip') return true;
+        if (a.hasAttribute('data-scrolls-aside') && x !== 'visible') return a.getBoundingClientRect().right <= vw + 2; }
         return false; };
     for (const e of document.body.querySelectorAll('*')) {
         const r = e.getBoundingClientRect();

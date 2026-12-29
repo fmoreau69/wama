@@ -108,7 +108,7 @@
 n'écrit aucun JS, et un autre catalogue héritera du mécanisme avec les deux mêmes attributs.{% endcomment %}
 <div class="apps-page" data-abo="app" data-abo-url="{% url 'common:api_subscription' %}">
 
-    <h1><i class="fas fa-th-large me-2 text-primary"></i>Catalogue des applications WAMA</h1>
+    <h1><i class="fas fa-th-large me-2 text-primary"></i>Catalogue des applications WAMA{% page_heading as heading %}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h1>
     <p class="subtitle">Vue d'ensemble de toutes les applications — extensions, capacités et état de conformité aux conventions UI.</p>
 
     {% comment %}ABONNEMENT — le catalogue est le SEUL endroit qui montre tout : ce qu'on s'est

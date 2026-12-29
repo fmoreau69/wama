@@ -266,7 +266,8 @@ LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — sur le ti
                "près du bord vise celui qui contient les autres. Un onglet tiré par son nom sort de "
                "son groupe, une brique imbriquée tirée par son titre sort de son panneau, et vont où "
                "vous les lâchez ; plusieurs briques imbriquées ensemble se tirent d’un bloc par la "
-               "poignée du titre de la première, des onglets par le vide de leur barre. Sur le titre "
+               "poignée du titre de la première, des onglets par le vide de leur barre. Le bouton « Nommer ce "
+               "groupe » de ce titre leur donne un titre à elles, au-dessus ; le crayon de ce titre le change. Sur le titre "
                "d’une brique imbriquée, un panneau s’y superpose en onglet, dans la composition. Retaillez un panneau par son bord ou son coin : le "
                "voisin qui le touche suit, sauf si vous tenez Maj ; dans un panneau, tirez la frontière "
                "de deux briques. Un double-clic sur ce bord ou cette frontière rend la hauteur du "
@@ -718,9 +719,9 @@ class UIBrick:
     #: garde un saut sur ←/→ pendant la lecture. Le réglage d'un compte passe encore par-dessus.
     part_keys: dict = field(default_factory=dict, hash=False, compare=False)
     #: Ce que son TITRE offre en plus du repli (2026-12-27, `WAMA_VOLETS §3-ter`), dit une fois pour que tout
-    #: titre se lise pareil (`{% brick_title_actions %}`) : le nom de ce que son « + » ajoute, et la page où
+    #: titre se lise pareil (`{% brick_title_actions %}`) : ce que son « + » ajoute (clés d'`additions`), et la page où
     #: se gère ce qu'elle range, (nom de la route — `?…` compris —, ce que dit l'icône).
-    adds: str = ''
+    adds: tuple = ()
     page: tuple = ()
     #: La teinte de son icône quand AUCUNE page n'est à elle (« Temporaires »), dans les teintes du menu.
     tone: str = ''
@@ -1659,11 +1660,17 @@ def clean_layout(surface: Surface, payload) -> dict:
             del docked[panel]
             slots = {i: place for i, place in (slots or {}).items() if i not in own} or None
     # Ce que la page range d'elle-même en brique composée (`volet.left_nests`, 2026-12-28) vaut tant que la
-    # disposition ne dit rien d'aucune de ses briques : celle d'avant la reçoit, celle qui les range la garde.
+    # disposition n'en a rien rangé : celle d'avant la reçoit (`_before_nest`), celle qui les range la garde.
     from wama.common.utils.volet import declared_nests
-    said = {*(slots or {}), *(i for node in nests.values() for i in nest_ids(node)),
-            *(i for group in tabs.values() for i in group['ids']), *(i for rows in docked.values() for r in rows for i in r)}
-    nests.update((head, node) for head, node in declared_nests(surface).items() if not said & set(nest_ids(node)))
+    composed = {*(i for node in nests.values() for i in nest_ids(node)), *(i for group in tabs.values() for i in group['ids']),
+                *(i for rows in docked.values() for r in rows for i in r)}
+    for head, node in declared_nests(surface).items():
+        _name_nest(nests, node)
+        if composed & set(nest_ids(node)):
+            continue
+        given = _before_nest(slots or {}, node)
+        if given is not None:
+            slots, nests[head] = given[0] or None, given[1]
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
             'frozen': payload.get('frozen') is True,
             'docked': docked, 'nests': nests, 'tabs': tabs, 'removed': removed, 'added': added,
@@ -1671,6 +1678,49 @@ def clean_layout(surface: Surface, payload) -> dict:
             'collapsed': _clean_collapsed(payload.get('collapsed'), {
                 **{s.id: getattr(s, 'collapsed', None) is True for s in slots_here},
                 **{f'{ADDED_PREFIX}{key}': False for key in added}})}
+
+
+def _before_nest(slots: dict, node: dict):
+    """La composition `node` que la page déclare, donnée à des places gardées AVANT qu'elle n'existe : `(places,
+    composition)`, None quand le compte a rangé ses briques. Une disposition gardée nomme TOUTES les briques de la page
+    au premier geste, même celles qu'il n'a pas touchées : qu'une seule de la composition y manque dit qu'elle est
+    d'avant (2026-12-29 — « Mes fichiers » ne se montrait pas sur une page disposée la veille). Celles qui y sont doivent
+    être dans le volet, à la suite et dans leur ordre ; sinon le compte les a déplacées, et rien ne bouge. La
+    composition prend la place de la première, et une hauteur réglée à la main reste à sa brique (`h`)."""
+    ids = nest_ids(node)
+    said = [i for i in ids if i in slots]
+    if not said:
+        return slots, node
+    column = sorted((i for i, place in slots.items() if place['zone'] == 'left'), key=lambda i: slots[i]['y'])
+    if len(said) == len(ids) or not set(said) <= set(column):
+        return None
+    first = column.index(said[0])
+    if column[first:first + len(said)] != said or any('brick' not in part for part in node['rows']):
+        return None
+    rows = [{**part, 'h': slots[part['brick']].get('open') or slots[part['brick']]['h']}
+            if slots.get(part['brick'], {}).get('sized') else part for part in node['rows']]
+    place = {k: slots[said[0]][k] for k in ('x', 'y', 'w', 'zone')}
+    return ({**{i: kept for i, kept in slots.items() if i not in said},
+             ids[0]: {**place, 'h': min(MAX_LAYOUT_ROWS, sum(slots[i]['h'] for i in said))}}, {**node, 'rows': rows})
+
+
+def _name_nest(nests: dict, node: dict) -> None:
+    """Une composition de `nests` faite des briques de la brique mère `node`, toutes et elles seules, EST cette mère :
+    elle en prend le nom, donc le titre (2026-12-29, Fabien l'avait refaite à la main : quatre briques l'une sous
+    l'autre, sans rien au-dessus). L'ordre et les tailles restent les siens, un titre choisi aussi. La règle de
+    `wama-layout.js`, `nestNamed`."""
+    name, ids = node.get('name'), set(nest_ids(node))
+
+    def walk(part):
+        if 'brick' in part or part.get('name') == name:
+            return part
+        if set(nest_ids(part)) == ids and 'rows' in part and not nest_titled(part):
+            return {**part, 'name': name}
+        inner = _nest_dir(part)
+        return {**part, inner: [walk(child) for child in part[inner]]}
+
+    if name:
+        nests.update({head: walk(tree) for head, tree in nests.items()})
 
 
 def declared_layout() -> dict:
@@ -1900,6 +1950,30 @@ def nest_ids(node: dict) -> list:
     return [i for child in node[_nest_dir(node)] for i in nest_ids(child)]
 
 
+def nest_titled(node: dict) -> bool:
+    """La composition a-t-elle un titre à elle : le nom d'une brique mère (`name`), ou celui que le compte lui a
+    donné (`title`) ?"""
+    return bool(node.get('name') or node.get('title'))
+
+
+def nest_groups(node: dict) -> list:
+    """Les groupes TITRÉS d'une composition, `[(titre, [briques])]`, le plus extérieur d'abord."""
+    if 'brick' in node:
+        return []
+    own = [(nest_label(node, str), nest_ids(node))] if nest_titled(node) else []
+    return own + [found for child in node[_nest_dir(node)] for found in nest_groups(child)]
+
+
+#: Le plus long nom qu'un compte donne à un groupe de briques imbriquées, en caractères.
+NEST_TITLE_MAX = 40
+
+
+def nest_title(raw) -> str:
+    """Le nom qu'un compte donne à un groupe : une ligne, au plus `NEST_TITLE_MAX` caractères ('' : aucun). La règle
+    de `wama-layout.js`, `cleanTitle`."""
+    return ' '.join(str(raw or '').split())[:NEST_TITLE_MAX].rstrip()
+
+
 def _nest_dir(node: dict) -> str:
     return next(d for d in NEST_DIRECTIONS if d in node)
 
@@ -1914,11 +1988,11 @@ def nest_shape(node: dict) -> dict:
 
 def nest_label(node: dict, title) -> str:
     """Les briques d'une composition en une ligne, `title(id)` leur nom : « a + b », et « a | b » pour des
-    onglets ; une composition NOMMÉE dit le nom de sa brique mère."""
+    onglets ; un groupe TITRÉ dit son titre."""
     if 'brick' in node:
         return title(node['brick'])
-    if node.get('name') in BRICKS:
-        return BRICKS[node['name']].name
+    if node.get('title') or node.get('name') in BRICKS:
+        return node.get('title') or BRICKS[node['name']].name
     names = [nest_label(child, title) for child in node[_nest_dir(node)]]
     return '(' + ' | '.join(names) + ')' if 'tabs' in node else ' + '.join(names)
 
@@ -1969,7 +2043,8 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
     absente, la part prend celle de sa nature. `name` (2026-12-28) : des `rows` qui SONT une brique mère du
     registre (`mother_names`, « Mes fichiers ») portent son nom, donc un titre à elles ; elles ne se fondent pas
     dans une mère du même sens, et ne sont plus elles quand il n'y reste qu'une brique ; la seconde du même nom le
-    perd. Rend la part, ou None si elle est vide."""
+    perd. `title` (2026-12-29) : le nom que le compte a donné à des `rows` qui n'en ont pas du registre — mêmes règles.
+    Rend la part, ou None si elle est vide."""
     if depth > NEST_DEPTH_MAX or not isinstance(node, dict):
         raise ValueError('composition illisible')
     size = node.get('size', 1)
@@ -2003,6 +2078,10 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
         name = None
     if name:
         seen.add(('name', name))
+    title = node.get('title')
+    if not (title is None or isinstance(title, str)):
+        raise ValueError('composition illisible')
+    title = nest_title(title) if direction == 'rows' and not name else ''
     if not (opened is None or isinstance(opened, str)):
         raise ValueError('composition illisible')
     for child in node[direction]:
@@ -2013,17 +2092,19 @@ def _clean_nest_node(node, declared: set, seen: set, depth: int = 0, rows: int =
             if opened in nest_ids(child):           # sa tête a pu quitter la page : l'onglet reste ouvert
                 active = kept.get('active') or nest_ids(kept)[0]
             parts += [{**{k: v for k, v in p.items() if k != 'h'}, 'size': 1.0} for p in kept.get('tabs', [kept])]
-        elif direction in kept and 'name' not in kept:          # même sens : ses parts se fondent dans la mère
+        elif direction in kept and not nest_titled(kept):          # même sens : ses parts se fondent dans la mère
             inner = sum(p['size'] for p in kept[direction])
             parts += [dict(p, size=_weight(kept['size'] * p['size'] / inner)) for p in kept[direction]]
         else:
             parts.append(kept)
     if not parts:
         return None
-    if len(parts) == 1 and (not name or 'brick' in parts[0]):
+    if len(parts) == 1 and (not (name or title) or 'brick' in parts[0]):
         return {**parts[0], 'size': size, **held}
     if name:
         held['name'] = name
+    if title:
+        held['title'] = title
     if direction == 'tabs':
         held['active'] = active or nest_ids(parts[0])[0]
     return {direction: parts, 'size': size, **held}
@@ -2934,21 +3015,21 @@ MOTHER_BRICKS = {'grid': CENTRE_BRICK, 'panel': PANEL_BRICK, 'left': EXPLORER_BR
 for _key, _name, _adds, _page, _what in (
         # Leurs noms (2026-12-28, Fabien) : une brique MÈRE du volet dit « Mes … », comme les pages de ce qui est à la
         # personne ; une fille n'a que son intitulé. La section affichée porte ce nom-là.
-        ('my_files', 'Temporaires', 'Déposer des fichiers, un dossier ou une adresse', (),
+        ('my_files', 'Temporaires', ('my_files',), (),
          "Le dossier temporaire du compte, où l'on dépose des fichiers, un dossier ou une adresse avant de les "
          "envoyer : le « + » de son titre ouvre le dépôt, un fichier se lâche aussi sur la section. Rien n'y entre "
          "dans la médiathèque."),
-        ('binders', 'Mes classeurs', 'Nouveau classeur', ('common:binders', 'Ouvrir la page des classeurs'),
+        ('binders', 'Mes classeurs', ('binder', 'project'), ('common:binders', 'Ouvrir la page des classeurs'),
          "Les classeurs du compte : un clic filtre la file, une card ou un classeur s'y dépose."),
-        ('mounted_folders', 'Dossiers connectés', 'Connecter un dossier distant ou du réseau, sans copie',
+        ('mounted_folders', 'Dossiers connectés', ('folder',),
          ('accounts:connections?family=folder', 'Ouvrir la page des connexions'),
          "Les dossiers distants ou du réseau que le compte a connectés, lus à leur place sans copie ; le « + » de "
          "son titre en connecte un."),
-        ('app_files', 'Applications', 'Demander un métier ou une application que vous n\'avez pas',
+        ('app_files', 'Applications', ('access',),
          ('common:apps_catalog', 'Ouvrir la page des applications'),
          "Les entrées et les sorties de chaque application, rangées comme leur file, celles du bac à sable à part. "
          "Le « + » de son titre demande un accès ; il n'est là que s'il en reste à demander."),
-        ('media_files', 'Médiathèque', 'Ajouter à la médiathèque', ('media_library:index', 'Ouvrir la médiathèque'),
+        ('media_files', 'Médiathèque', ('media',), ('media_library:index', 'Ouvrir la médiathèque'),
          "Les fichiers gardés du compte, par nature. Un fichier se glisse vers une card ou s'y dépose ; le « + » de "
          "son titre ouvre l'ajout sans quitter la page.")):
     register_brick(UIBrick(key=_key, name=_name, description=_what, adds=_adds, page=_page, tone='' if _page else 'warning',

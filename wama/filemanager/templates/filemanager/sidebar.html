@@ -66,7 +66,7 @@
                    même flèche, même retrait, dans tous les thèmes. Les gestes d'un titre sont déclarés par sa
                    brique (`UIBrick.adds`, `.page`) et posés à côté de lui, jamais dedans.{% endcomment %}
                 <div class="wama-explorer-box jstree-default-dark" data-wama-brick="binders">
-                    {% brick_title_actions 'binders' 'data-binder-new' %}
+                    {% brick_title_actions 'binders' %}
                     <details class="wama-binders jstree-no-dots" data-wama-binders data-page-url="{{ binders_url }}">
                         <summary class="wama-explorer-section jstree-closed"><i class="jstree-icon jstree-ocl"></i><span class="jstree-anchor" style="--wama-app-color: {% brick_color 'binders' %};"><i class="jstree-icon jstree-themeicon jstree-themeicon-custom fa fa-folder-tree"></i>{% brick_name 'binders' %}</span></summary>
                         <div data-binder-tree></div>
@@ -84,22 +84,22 @@
                 {% comment %}Un fichier se dépose SUR la section ; son « + » ouvre la même zone de dépôt, et l'adresse, dans une
                    fenêtre (`#fmDepositModal`, plus bas).{% endcomment %}
                 <div class="wama-explorer-box" data-wama-brick="my_files">
-                    {% brick_title_actions 'my_files' 'data-bs-toggle="modal" data-bs-target="#fmDepositModal"' %}
+                    {% brick_title_actions 'my_files' %}
                     <div data-fm-section="section_user"></div>
                     <p class="wama-explorer-empty">Aucun fichier. Glissez-en ici, ou ouvrez le dépôt avec le « + ».</p>
                 </div>
                 <div class="wama-explorer-box" data-wama-brick="mounted_folders">
-                    {% brick_title_actions 'mounted_folders' 'id="btnAddMount"' %}
+                    {% brick_title_actions 'mounted_folders' %}
                     <div data-fm-section="section_mounts"></div>
                     <p class="wama-explorer-empty">Aucun dossier connecté. Le « + » en connecte un, sans rien copier.</p>
                 </div>
                 <div class="wama-explorer-box" data-wama-brick="app_files">
-                    {% may_request_access as asks %}{% brick_title_actions 'app_files' 'data-wama-request-access' asks %}
+                    {% brick_title_actions 'app_files' %}
                     <div data-fm-section="section_apps"></div>
                 </div>
                 {% comment %}`data-fm-designate` : un fichier glissé d'une autre section s'y dépose comme un fichier du poste.{% endcomment %}
                 <div class="wama-explorer-box" data-wama-brick="media_files" data-fm-designate>
-                    {% brick_title_actions 'media_files' 'data-fm-add-asset' %}
+                    {% brick_title_actions 'media_files' %}
                     <div data-fm-section="section_library"></div>
                     <p class="wama-explorer-empty">Aucun fichier gardé. Glissez-en un ici, ou ajoutez-le avec le « + ».</p>
                 </div>
@@ -118,7 +118,7 @@
 
 <!-- Modal — Déposer dans « Temporaires » (2026-12-28) : la zone et l'adresse que la section portait, telles quelles -->
 {% if user.is_authenticated %}
-<div class="modal fade" id="fmDepositModal" tabindex="-1" aria-labelledby="fmDepositTitle" aria-hidden="true">
+<div class="modal fade" id="fmDepositModal" data-addition-form="my_files" tabindex="-1" aria-labelledby="fmDepositTitle" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content bg-body text-body-emphasis border-secondary">
             <div class="modal-header border-secondary py-2">

@@ -1562,14 +1562,15 @@ _ACCOUNT_PAGES: dict = {}
 def register_account_page(key: str, *, section: str, label: str, icon: str, access: str,
                           url_name: str = '', surface: str = '', tone: str = '',
                           color: str = '', order: int = 50, menu: bool = True,
-                          description: str = '') -> None:
+                          description: str = '', adds: tuple = ()) -> None:
     """Déclare une page du COMPTE. Idempotent, comme `register_surface`.
 
     `url_name` OU `surface` (jamais les deux) : la route de la page, ou la surface déclarée à
     laquelle elle renvoie. `icon` : classe Font Awesome (`fa-…`) ; `tone` : teinte Bootstrap de
     l'icône (`info`, `warning`…) ou `color` : une couleur CSS. `order` : rang dans sa section.
     `menu=False` : ouvrable par l'assistant, sans entrée dans le menu du compte (la cloche a sa
-    propre place dans l'en-tête). `description` : ce que l'assistant lit pour choisir la page.
+    propre place dans l'en-tête). `description` : ce que l'assistant lit pour choisir la page. `adds` : le « + » de
+    son titre (`common/additions.py`), pour une page sans registre qui le déclare.
     """
     if section not in ACCOUNT_SECTIONS:
         raise ValueError(f"section {section!r} inconnue pour {key!r} "
@@ -1584,7 +1585,7 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
     _ACCOUNT_PAGES[key] = {'key': key, 'section': section, 'label': label, 'icon': icon,
                            'access': access, 'url_name': url_name, 'surface': surface,
                            'tone': tone, 'color': color, 'order': order, 'menu': menu,
-                           'description': description}
+                           'description': description, 'adds': tuple(adds)}
 
 
 def account_pages() -> list:

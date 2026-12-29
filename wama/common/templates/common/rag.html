@@ -48,7 +48,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
 {% block content %}
 <div class="container rag-page">
   <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-    <h1 class="mb-0">Mon RAG</h1>
+    {% page_heading as heading %}<h1 class="mb-0">{{ heading.label }}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h1>
     {% refresh_button "rag" %}
   </div>
   <p class="subtitle">
@@ -93,7 +93,7 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
   l'adresse d'une page. L'ajout passe par la porte d'écriture commune (`common:rag_ajouter`), au niveau
   choisi au-dessus de la card ; ce qui est entré se dit DANS la card (`_rag_entry_result.html`) et
   la liste se relit sans recharger la page.{% endcomment %}
-  <div id="ragEntry" data-url="{% url 'common:rag_ajouter' %}">
+  <div id="ragEntry" data-addition-form="rag" data-url="{% url 'common:rag_ajouter' %}">
     {% comment %}Le NIVEAU de ce qui entre par la card : la même liste que le sous-menu du geste
     (`index.rag_levels`), le défaut du profil présélectionné.{% endcomment %}
     <div class="d-flex align-items-center gap-2 mb-2">

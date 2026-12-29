@@ -251,7 +251,8 @@ class SurfacesTest(_Sandbox):
             # The tree SERVED says the words of the « + » and the gesture it carries, not that there is one.
             (served,) = [n for root in build_file_tree(self.dev) if root['id'] == 'section_apps'
                          for n in root['children'] if n['id'] == 'world_sandbox']
-            self.assertEqual({'label', 'gesture'}, set(served['adds']))
+            self.assertEqual({'label', 'key'}, set(served['adds']))
+            self.assertEqual('sandbox_app', served['adds']['key'], 'an addition declared once (`common/additions.py`)')
             self.assertIn('bac à sable', served['adds']['label'])
 
     def test_the_shares_page_lists_the_opened_app_and_revokes_it(self):

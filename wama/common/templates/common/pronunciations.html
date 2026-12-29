@@ -69,7 +69,7 @@
       s'impose à personne. Un administrateur peut la rendre système. Tout ce que vous partagez se
       retrouve dans <a href="{% url 'common:shares' %}">Mes partages</a>.
     </p>
-    <form id="prNew" class="d-flex flex-wrap gap-1 align-items-center">
+    <form id="prNew" data-addition-form="pronunciation" class="d-flex flex-wrap gap-1 align-items-center">
       <input name="term" class="form-control form-control-sm w-auto" maxlength="80" required placeholder="terme (ex. git)">
       <select name="language" class="form-select form-select-sm w-auto" aria-label="Langue de la voix">
         {% for code, label in languages %}<option value="{{ code }}"{% if code == 'fr' %} selected{% endif %}>{{ label }}</option>{% endfor %}

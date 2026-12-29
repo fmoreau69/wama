@@ -16,7 +16,7 @@ Variables : `app`, `domain`, `batch_info` (ceux de `_batch_card.html`). Rien à 
 {% if batch_steps %}
 <div class="wcv3-processes wama-batch-processes" data-batch-processes>
   <span class="wcv3-lbl">Étapes du lot</span>
-  <span class="wcv3-proc-flow">
+  <span class="wcv3-proc-flow" data-scrolls-aside>
   {% for p in batch_steps %}
     {% if not forloop.first %}<i class="fas fa-arrow-right-long wcv3-proc-sep" aria-hidden="true"></i>{% endif %}
     <span class="wcv3-proc" data-process="{{ p.key }}" title="{{ p.label }} : à jour sur {{ p.done }} card{{ p.done|pluralize }} sur {{ p.active }}{% if p.plan %} — {{ p.plan }}{% endif %}">

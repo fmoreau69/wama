@@ -309,7 +309,7 @@
             }, 0) };
         }
         /** Joue le geste `name` (`CONTRACT`) sur `id` ; `how` : `{target, side, index, zone, width (part
-         *  de la largeur, 0 à 1 ; d'un volet, en px), rows (rangées, ou 'content')}`. Vrai s'il a eu lieu. */
+         *  de la largeur, 0 à 1 ; d'un volet, en px), rows (rangées, ou 'content'), title}`. Vrai s'il a eu lieu. */
         function play(name, id, how) {
             var key = keyOf([].concat(id)[0]), target = how.target;
             if (!Layout.may(layout, name)) return false;
@@ -325,6 +325,7 @@
                 return api.nest(id, target, how.side);
             }
             if (name === 'superpose') return api.superpose(target, id, how.index);
+            if (name === 'rename') return api.rename(id, how.title);
             if (name === 'pin') return api.pin(id, how.side, target, how.index === 0);
             if (name === 'shift' || name === 'reorderTab') return api[name](id, how.index);
             if (name === 'resize' && Layout.SIDE_PANELS[id]) {

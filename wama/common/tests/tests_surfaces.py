@@ -1315,7 +1315,7 @@ class SurfaceLayoutTest(TestCase):
         # drop ; the grid leaves it alone, the title of the first brick shown still moves the whole panel
         self.assertIn("draggable: { handle: '.wama-brick-head', cancel: MEMBER_HEAD },", engine)
         # (2026-12-28 : under the title of a MOTHER brick, every daughter is only herself)
-        self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead || !!tree.name));", engine)
+        self.assertIn("rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead || Layout.titled(tree)));", engine)
         self.assertIn('function () { nesting.detach(ids); return true; });',
                       engine.split('function pullPart(ids)', 1)[1].split('\n        }\n', 1)[0])
         self.assertIn('[root].concat(SIDES.map(function (zone) { return sideRoots[zone]; }), dockFrame,\n'
@@ -1642,13 +1642,82 @@ class SurfaceLayoutTest(TestCase):
         found, (head, home), = surface('anonymizer', 'review'), *left_nests().items()
         bare = clean_layout(found, {'frozen': True})
         self.assertEqual((left_nests(), False), (bare['nests'], is_arranged(bare)))
-        placed = clean_layout(found, {'slots': {nest_ids(home)[-1]: {'x': 0, 'y': 0, 'w': 1, 'h': 4, 'zone': 'left'}},
-                                      'columns': 48, 'row_height': 11.5})
+        placed = clean_layout(found, {'slots': {one: {'x': 0, 'y': 4 * i, 'w': 1, 'h': 4, 'zone': 'left'}
+                                                for i, one in enumerate(nest_ids(home))}, 'columns': 48, 'row_height': 11.5})
         self.assertEqual(({}, True), (placed['nests'], is_arranged(placed)))
         shuffled = {**home, 'rows': list(reversed(home['rows']))}
         self.assertTrue(is_arranged({**bare, 'nests': {nest_ids(shuffled)[0]: shuffled}}))
         served = served_layout(found, bare)
         self.assertEqual((left_nests(), mother_names()), (served['home'], served['names']))
+
+    def test_a_layout_kept_before_the_mother_brick_still_receives_it(self):
+        """2026-12-29 (Fabien, WAMA relaunched : « je ne voyais pas la brique UI composée […] Mes fichiers ») : the first
+        gesture on a page keeps the place of EVERY brick, so a page arranged before a composition existed named some of
+        its bricks and never got it. One missing says the layout is older ; bricks moved by hand stay where they are."""
+        from wama.common.surfaces import clean_layout, nest_ids, surface
+        from wama.common.utils.volet import left_nests
+        found, (head, home), = surface('anonymizer', 'review'), *left_nests().items()
+        ids = nest_ids(home)
+
+        def kept(order, **more):
+            slots = {one: {'x': 0, 'y': 10 * i, 'w': 1, 'h': 10, 'zone': 'left', **more.get(one, {})}
+                     for i, one in enumerate(order)}
+            return clean_layout(found, {'slots': slots, 'columns': 48, 'row_height': 11.5})
+        for gone in ids:
+            with self.subTest(missing=gone):
+                rest = [i for i in ids if i != gone]
+                old = kept(['binders', *rest])
+                self.assertEqual({head: home}, old['nests'])
+                self.assertEqual({'binders', head}, set(old['slots']), 'one panel, in place of the first')
+                self.assertEqual(10, old['slots'][head]['y'])
+                self.assertEqual(old, clean_layout(found, old), 'read again, the same')
+        tall = kept(ids[:-1], **{ids[1]: {'h': 30, 'sized': True}})
+        self.assertEqual([None, 30, *[None] * (len(ids) - 2)], [part.get('h') for part in tall['nests'][head]['rows']])
+        # What the account arranged itself stays : another order, another zone, a brick between them, all of them said.
+        for case, layout in (('order', kept([ids[1], ids[0]])), ('zone', kept(ids[:-1], **{ids[0]: {'zone': 'grid'}})),
+                             ('between', kept([ids[0], 'binders', ids[1]])), ('all', kept(ids))):
+            with self.subTest(case=case):
+                self.assertEqual({}, layout['nests'])
+
+    def test_a_group_made_by_hand_has_a_title_of_its_own(self):
+        """2026-12-29 (Fabien : his nest « juxtapose les briques […] mais n'a pas créé de brique mère portant un onglet de
+        nom ») : the bricks of a registry mother put together by hand ARE that mother, whatever their order ; any other
+        group takes the name the account gives it (`title`). The server and the browser give the SAME tree."""
+        from py_mini_racer import MiniRacer
+
+        from wama.common.surfaces import NEST_TITLE_MAX, _clean_nests, _name_nest, clean_layout, nest_groups, nest_ids, surface
+        from wama.common.utils.volet import left_nests
+        engine = MiniRacer()
+        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS).read_text(encoding='utf-8'))
+        a, b, c = ({'brick': one, 'size': 1.0} for one in 'abc')
+        for case, tree, said in (
+                ('named', {'rows': [a, b], 'title': '  My   group '}, ['My group']),
+                ('too long, not only letters', {'rows': [a, b], 'title': '\U0001f3b5' * (NEST_TITLE_MAX + 5)}, ['\U0001f3b5' * NEST_TITLE_MAX]),
+                ('inside another', {'rows': [c, {'rows': [a, b], 'title': 'In', 'size': 2.0}]}, ['In']),
+                ('side by side', {'rows': [{'columns': [a, b], 'size': 1.0}], 'title': 'Above'}, ['Above']),
+                ('one left', {'rows': [c, {'rows': [a], 'title': 'In', 'size': 1.0}]}, []),
+                ('empty', {'rows': [a, b], 'title': ' '}, []),
+                ('on columns, which have no room for it', {'columns': [a, b], 'title': 'No'}, [])):
+            with self.subTest(case=case):
+                (_head, server), = _clean_nests({nest_ids(tree)[0]: tree}, None, set('abc'), 1).items()
+                self.assertEqual(json.loads(engine.eval(f'JSON.stringify(window.WamaLayout.nestRoot({json.dumps(tree)}))')), server)
+                self.assertEqual(said, [name for name, _ids in nest_groups(server)])
+        with self.assertRaises(ValueError):
+            _clean_nests({'a': {'rows': [a, b], 'title': ['x']}}, None, set('abc'), 1)
+        (head, home), = left_nests().items()
+        bare = {'rows': list(reversed(home['rows']))}
+        other = {'rows': [{'brick': 'binders', 'size': 1.0}, *home['rows']]}
+        for case, tree, name in (('another order', bare, home['name']), ('already called something', {**bare, 'title': 'Mine'}, None),
+                                 ('beside a brick', {'columns': [{'brick': 'binders', 'size': 1.0}, {**bare, 'size': 1.0}]}, home['name']),
+                                 ('one brick more', other, None), ('one less', {'rows': bare['rows'][1:]}, None)):
+            with self.subTest(case=case):
+                nests = {nest_ids(tree)[0]: tree}
+                browser = json.loads(engine.eval(f'JSON.stringify(window.WamaLayout.nestNamed({json.dumps(tree)}, {json.dumps(left_nests())}))'))
+                _name_nest(nests, home)
+                self.assertEqual({nest_ids(tree)[0]: browser}, nests)
+                self.assertEqual(name is not None, f'"name": "{home["name"]}"' in json.dumps(nests))
+        kept = clean_layout(surface('anonymizer', 'review'), {'nests': {nest_ids(bare)[0]: bare}})
+        self.assertEqual({nest_ids(bare)[0]: {**bare, 'name': home['name']}}, kept['nests'])
 
     def test_a_composed_brick_is_one_tree_whatever_the_gesture(self):
         """The composed brick in V8, on the SERVED file (marche 4, 2026-12-21) — the rule of the
@@ -3466,7 +3535,7 @@ class LayoutInterfaceTest(SimpleTestCase):
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
     DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow',
                  'superpose', 'showTab', 'leaveTab', 'resize', 'resizePart', 'insert', 'shift', 'reorderTab',
-                 'collapse', 'expand']
+                 'collapse', 'expand', 'rename']
 
     #: The gestures of the contract that ask no permission of the brick, each with its reason — every
     #: other gesture has its line in `WamaLayout.GATES`.
@@ -3508,7 +3577,7 @@ class LayoutInterfaceTest(SimpleTestCase):
             self.assertIn(inner, body[:body.index('\n        }\n')], gesture)
         # Those that depend on no engine are the interface's (2026-12-23, `arranging`) : the page and
         # the engine without a screen (the assistant's) play the same ones, neither rewrites them.
-        shared = ('nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab', 'reorderTab', 'collapse', 'expand')
+        shared = ('nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab', 'reorderTab', 'collapse', 'expand', 'rename')
         common, headless = _js('common/js/wama-layout.js'), _js('common/js/wama-layout-headless.js')
         body = common[common.index('function arranging(host) {'):common.index('function widthIn(')]
         for name in shared:

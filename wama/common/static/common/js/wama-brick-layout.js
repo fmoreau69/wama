@@ -470,10 +470,11 @@
         /** Les briques que montre la brique mère dont `bar` est le titre. */
         function motherShown(bar) { return JSON.parse(bar.dataset.nestIds).filter(isShown); }
         /** Le titre d'une brique MÈRE (`WamaLayout.fillNest`, 2026-12-28) : son nom — l'élément que la page montre
-         *  déjà, sinon celui du registre —, et le triangle qui replie toutes ses filles à leur titre. */
+         *  déjà, sinon celui du registre, ou celui que le compte lui a donné —, et le triangle qui replie toutes ses
+         *  filles à leur titre. */
         function wireTitle(bar) {
-            var name = (layout.names || {})[bar.dataset.nestName] || bar.dataset.nestName;
-            var own = opts.motherTitle && opts.motherTitle(bar.dataset.nestName);
+            var key = bar.dataset.nestName, name = bar.dataset.nestTitle || (layout.names || {})[key] || key;
+            var own = key && opts.motherTitle && opts.motherTitle(key);
             bar.title = name;
             if (own) { bar.classList.add('has-own-title'); bar.appendChild(own); return; }
             var title = document.createElement('span');
@@ -835,7 +836,7 @@
         /** Le nom des briques `ids` prises ensemble : celui de la brique mère qu'elles forment, sinon les leurs. */
         function namesOf(ids) {
             var all = nesting.whole(panelOf(ids[0])), part = Layout.nestPartAt(all, Layout.nestPathOf(all, ids) || []);
-            if (part.name && Layout.nestIds(part).length === ids.length) return (layout.names || {})[part.name] || part.name;
+            if (Layout.titled(part) && Layout.nestIds(part).length === ids.length) return part.title || (layout.names || {})[part.name] || part.name;
             var shown = ids.filter(isShown);
             return (shown.length ? shown : ids).map(titleOf).join(' + ');
         }
@@ -921,7 +922,7 @@
         }
         /** La barre d'un groupe d'onglets, d'un panneau ou d'une composition — ou le titre d'une brique mère : un clic ouvre, un glisser sort. */
         function wireTabs(bar) {
-            if (bar.dataset.nestName) { wireTitle(bar); return; }
+            if (bar.classList.contains('wama-nest-title')) { wireTitle(bar); return; }
             bar.addEventListener('click', function (ev) {
                 var tab = ev.target.closest('.wama-brick-tab');
                 if (tab) tabbing.show(JSON.parse(tab.dataset.tabIds));
@@ -1143,6 +1144,32 @@
             return Layout.nestBlocks(tree).filter(function (ids) {
                 var part = Layout.nestPartAt(tree, Layout.nestPathOf(tree, ids));
                 return Layout.visibleIds(part, isShown)[0] === id && ids.every(function (one) { return lets(one, 'unnest'); });
+            });
+        }
+        /** Les groupes SANS nom que la brique `id` ouvre, le plus extérieur d'abord, chacun par ses briques : le
+         *  panneau entier — un onglet compris — et ses sous-compositions, sans les groupes d'onglets, dont chaque onglet
+         *  dit déjà le sien. */
+        function unnamedGroups(id, tree) {
+            var whole = Layout.visibleIds(tree, isShown)[0] === id ? [Layout.nestIds(tree)] : [];
+            return whole.concat(blocksOf(id, tree)).filter(function (ids) {
+                var part = Layout.nestPartAt(tree, Layout.nestPathOf(tree, ids));
+                return !part.tabs && !Layout.titled(part) && ids.every(function (one) { return lets(one, 'rename'); });
+            });
+        }
+        /** « Nommer ce groupe » : le seul se nomme ; sinon un menu demande lequel. */
+        function nameGroup(groups, btn) {
+            if (groups.length === 1) askGroupName(groups[0], '');
+            else Layout.menuAt(btn, groups.map(function (ids) {
+                return { icone: 'fas fa-tag', libelle: namesOf(ids), agir: function () { askGroupName(ids, ''); } };
+            }), 'Nommer quel groupe ?');
+        }
+        function askGroupName(ids, name) {
+            global.WamaApp.ask({ title: name ? 'Renommer ce groupe' : 'Nommer ce groupe', danger: false,
+                                 text: name ? 'Sans nom, le titre au-dessus de ces briques s’en va.'
+                                            : 'Un titre se met au-dessus de ces briques : il les tire et les replie ensemble.',
+                                 okLabel: name ? 'Renommer' : 'Nommer',
+                                 input: { label: 'Nom du groupe', value: name } }).then(function (said) {
+                if (said.ok) api.rename(ids, said.value);
             });
         }
         /** « Placer… » : la seule chose à prendre se prend ; sinon un menu demande laquelle. */
@@ -1687,13 +1714,24 @@
             Object.keys(shells).forEach(function (key) {
                 Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
                     bar.classList.toggle('is-member', !!layout.tabs[key] || bar.parentNode.dataset.nestPath !== '');
-                    var old = bar.querySelector(':scope > .wama-brick-layout-tools');
-                    if (old) old.remove();
+                    bar.querySelectorAll(':scope > .wama-brick-layout-tools').forEach(function (old) { old.remove(); });
                 });
             });
             // Sur une colonne (téléphone), rien ne se range : ni flèche, ni « Détacher », ni « Imbriquer »
             // — les gestes nommés y refusent aussi (`canArrange`). La croix et l'épingle restent.
             var wide = arranged = onFullGrid();
+            // Le nom qu'un compte a donné à un groupe se change là où il se lit.
+            if (wide) Object.keys(shells).forEach(function (key) {
+                Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
+                    var ids = JSON.parse(bar.dataset.nestIds);
+                    if (!bar.dataset.nestTitle || !ids.every(function (id) { return lets(id, 'rename'); })) return;
+                    var box = document.createElement('span');
+                    box.className = 'wama-brick-layout-tools';
+                    box.appendChild(toolButton('fa-pen', 'Renommer « ' + bar.dataset.nestTitle + ' »',
+                        function () { askGroupName(ids, bar.dataset.nestTitle); })).classList.add('wama-nest-rename');
+                    bar.appendChild(box);
+                });
+            });
             Object.keys(frames).forEach(function (id) {
                 var rec = frames[id], key = panelOf(id), head = nestHead(id);
                 var tree = head ? layout.nests[head] : null, tabbed = !!layout.tabs[key];
@@ -1705,12 +1743,12 @@
                 // Une brique qui SORT de sa composition par son titre (`dragMembers`) : une fille, pas la
                 // tête d'un panneau, dont le titre le tire entier — dans un groupe d'onglets, toutes.
                 // Sous une brique mère, c'est le titre de celle-ci qui tire le panneau : chaque fille n'est qu'elle.
-                rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead || !!tree.name));
+                rec.head.classList.toggle('is-member', !!tree && (tabbed || !lead || Layout.titled(tree)));
                 var box = rec.layoutTools;
                 if (!box) return;
                 box.innerHTML = '';
                 // Ce qui vaut pour le PANNEAU entier (imbriquer, épingler) est au titre de sa brique mère, quand il en a une.
-                var mother = lead && tree && tree.name && !tabbed ? shells[key].querySelector('.wama-nest-title') : null;
+                var mother = lead && tree && Layout.titled(tree) && !tabbed ? shells[key].querySelector('.wama-nest-title') : null;
                 var whole = mother ? document.createElement('span') : box;
                 if (mother) {
                     whole.className = box.className;
@@ -1736,6 +1774,10 @@
                     block.classList.add('wama-nest-block');
                     block.dataset.nestIds = JSON.stringify(ids);
                 });
+                // Un groupe sans nom en reçoit un depuis le titre de sa première brique.
+                var unnamed = tree && wide && lets(id, 'rename') ? unnamedGroups(id, tree) : [];
+                if (unnamed.length) box.appendChild(toolButton('fa-tag', 'Nommer ce groupe : un titre au-dessus de ses briques',
+                    function (b) { nameGroup(unnamed, b); })).classList.add('wama-nest-rename');
                 // Deux gestes, deux dessins : sortir CETTE brique d'un niveau (ci-dessus), sortir l'ONGLET
                 // entier de son groupe.
                 if (wide && lets(id, 'leaveTab')) tabsOf(id).forEach(function (ids) {
@@ -2793,7 +2835,7 @@
             move: moveGesture, nest: arranging.nest, unnest: arranging.unnest, pin: pinGesture,
             remove: removeGesture, superpose: arranging.superpose, showTab: arranging.showTab, leaveTab: arranging.leaveTab,
             resize: resizeGesture, resizeBy: resizeBy, resizePart: resizePartGesture, insert: insertGesture, shift: arranging.shift, reorderTab: arranging.reorderTab,
-            collapse: arranging.collapse, expand: arranging.expand,
+            collapse: arranging.collapse, expand: arranging.expand, rename: arranging.rename,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

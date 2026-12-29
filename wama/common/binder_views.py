@@ -85,7 +85,7 @@ def _sharing_notice(user, action, data, coords) -> str:
 @login_required
 @require_POST
 def act(request):
-    """Un GESTE, corps JSON `{action, …}` : `create` (name, parent?, tone?, elements?), `update` (pk,
+    """Un GESTE, corps JSON `{action, …}` : `create` (name, parent?, tone?, kind?, subject?, elements?), `update` (pk,
     name?, tone?), `kind` (pk, kind, subject? | new_name?), `move` (pk, parent?), `delete` (pk), `file` / `unfile` (pk, elements), `filter`
     (pk?, surface?). `consent` : le consentement validé, quand un classeur PARTAGÉ reçoit un élément qui
     porte une personne (409 et `statement` sans lui). `agreed` : la personne a lu avec qui elle partage ; sans
@@ -107,7 +107,8 @@ def act(request):
         if action == 'create':
             with transaction.atomic():
                 row = binders.create(user, data.get('name'), parent=data.get('parent'),
-                                     tone=data.get('tone') or '')
+                                     tone=data.get('tone') or '', kind=data.get('kind') or '',
+                                     subject=data.get('subject') or '')
                 done = {'pk': row.pk, **(binders.file(user, row.pk, coords, consent=consent)
                                          if coords else {})}
         elif action == 'update':
@@ -131,6 +132,26 @@ def act(request):
     except binders.BinderRefused as exc:
         return _refused(exc)
     return JsonResponse({'success': True, **done})
+
+
+@login_required
+@require_POST
+def project_members(request):
+    """Les membres d'un projet, depuis la fiche de son classeur (2026-12-29). Corps JSON `{action, project, person,
+    role?, agreed?}` : `set` ajoute ou change le rôle, `remove` retire (ou en sort soi-même). Jumelle de l'outil
+    `manage_project_member`, sur le même service (`services/projects.py`) ; 409 et `confirm` : la règle d'`act`."""
+    from wama.common.services import projects
+    try:
+        data = json.loads(request.body or '{}')
+        gesture = {'set': projects.set_member, 'remove': projects.remove_member}[data['action']]
+        more = {'role': str(data.get('role') or '')} if data['action'] == 'set' else {}
+        code, person = str(data['project']), str(data['person'])
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return JsonResponse({'error': "Demande illisible."}, status=400)
+    try:
+        return JsonResponse({'success': True, **gesture(request.user, code, person, agreed=data.get('agreed') is True, **more)})
+    except projects.ProjectRefused as exc:
+        return JsonResponse({'error': str(exc), **({'confirm': str(exc)} if exc.confirm else {})}, status=exc.status)
 
 
 @login_required

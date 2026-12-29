@@ -73,7 +73,7 @@ Pour la même raison, le bouton de DÉPLIAGE de la card est rendu ici (`_card_un
 {% if processes|length > 1 %}
 <div class="wcv3-processes" style="grid-column:1/-1;" data-processes>
   <span class="wcv3-lbl">Process</span>
-  <span class="wcv3-proc-flow">
+  <span class="wcv3-proc-flow" data-scrolls-aside>
   {% regroup processes by column as columns %}
   {% for col in columns %}{% if col.grouper is not None %}
     {% if not forloop.first %}<i class="fas fa-arrow-right-long wcv3-proc-sep" aria-hidden="true"></i>{% endif %}

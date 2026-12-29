@@ -158,8 +158,10 @@ def _clean_tone(tone) -> str:
     return tone
 
 
-def create(user, name, *, parent=None, tone: str = '') -> Binder:
-    """Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée."""
+def create(user, name, *, parent=None, tone: str = '', kind: str = '', subject: str = '') -> Binder:
+    """Un classeur neuf, rangé dans `parent` s'il est donné. Sans teinte choisie, la moins employée. `kind` : né avec
+    son type — un PROJET neuf porte son nom, sauf `subject`, qui en désigne un existant (`decision:place-des-projets`,
+    2026-12-29 : un projet reste un type de classeur, que « Mes classeurs » offre directement)."""
     from django.db import transaction
 
     from . import binder_sharing
@@ -178,6 +180,8 @@ def create(user, name, *, parent=None, tone: str = '') -> Binder:
             put_in(holder.pk, [row.pk])
             binder_sharing.filed(holder, rows=[row])
             row.refresh_from_db()                 # la portée reçue de `holder`
+        if kind:
+            row = set_kind(user, row.pk, kind, subject, new_name='' if subject else name)
     return row
 
 

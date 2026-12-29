@@ -508,7 +508,7 @@ def check_tree_send_to_menus():
 
 
 #: Les deux « + » qui font entrer une APPLICATION (`wama-access.js`).
-_ASKS_ACCESS, _CREATES_APP = '[data-wama-request-access]', '[data-wama-create-sandbox]'
+_ASKS_ACCESS, _CREATES_APP = '[data-wama-adds="access"]', '[data-wama-adds="sandbox_app"]'
 
 
 def _window_choice(page, opener) -> tuple:
@@ -3922,7 +3922,7 @@ def check_binders():
                 # Le nom proposé est celui du classeur ; `accept_dialogs` valide la boîte.
                 page.wait_for_selector('[data-binder-sheet]', timeout=20000)
                 sheet = page.locator('[data-binder-sheet]').inner_text()
-                verdicts.append((name_a in sheet and 'responsable' in sheet,
+                verdicts.append((name_a in sheet and 'responsable' in sheet.lower(),
                                  f'« Type… » crée le projet, sa fiche nomme son membre ({sheet[:90]!r})'))
                 page.locator('[data-binder-act="unfile"]').first.click()
                 page.wait_for_selector('text=Ce classeur est vide', timeout=20000)
@@ -3958,6 +3958,139 @@ def check_binders():
         ConversionJob.objects.filter(pk__in=[first.pk, second.pk, waiting.pk]).delete()
         for output in [output for _job, output in made] + [source] + ([result] if result else []):
             output.unlink(missing_ok=True)
+    return _bilan(verdicts)
+
+
+#: L'ajout `key` est-il OUVERT ? Une boîte ou une fenêtre visible, ou son formulaire à l'écran, le curseur dedans.
+_ADDITION_OPEN_JS = """key => {
+    const shown = [...document.querySelectorAll('.modal.show, .wama-confirm.show')].some(m => m.offsetHeight);
+    const form = document.querySelector(`[data-addition-form="${key}"]`), r = form && form.getBoundingClientRect();
+    return !location.hash && (shown || (!!form && !form.matches('.modal') && r.height > 0 && r.top < innerHeight && r.bottom > 0
+        && form.contains(document.activeElement))); }"""
+
+
+def _project_member_verdicts(page, person, name) -> list:
+    """La page d'un classeur PROJET : on y ajoute quelqu'un après avoir lu ce que cela lui ouvre, on change son rôle, on
+    le retire ; annuler n'ajoute personne (2026-12-29)."""
+    from wama.common.models import ProjectMembership
+    out, row = [], f'[data-project-members] [data-member="{person.username}"]'
+    held = lambda: _in_thread(lambda: list(ProjectMembership.objects.filter(             # noqa: E731
+        project__name=name, user=person).values_list('role', flat=True)))
+    box = page.locator('.wama-confirm.show')
+
+    def propose():
+        page.fill('[data-member-add] [name="person"]', person.username)
+        page.click('[data-member-add] button[type="submit"]')
+        box.wait_for(state='visible', timeout=10000)
+        return box.inner_text()
+    said = propose()
+    box.locator('[data-confirm-cancel]').click()
+    box.wait_for(state='detached', timeout=5000)
+    out.append((name in said and 'verra tout ce qui est partagé' in said and held() == [],
+                f"ajouter un membre dit d'abord ce qu'il verra ; annuler n'ajoute personne ({said[:80]!r})"))
+    propose()
+    with page.expect_navigation(wait_until='load', timeout=30000):      # la page se relit après chaque geste
+        box.locator('[data-confirm-ok]').click()
+    page.wait_for_selector(row, timeout=20000)
+    out.append((held() == ['member'], f'accepté, il est membre ({held()})'))
+    with page.expect_navigation(wait_until='load', timeout=30000):
+        page.select_option(f'{row} [data-member-role]', 'viewer')
+    out.append((held() == ['viewer'], f'son rôle se change sur sa ligne ({held()})'))
+    page.click(f'{row} [data-member-remove]')
+    box.wait_for(state='visible', timeout=10000)
+    said = box.inner_text()
+    with page.expect_navigation(wait_until='load', timeout=30000):
+        box.locator('[data-confirm-ok]').click()
+    out.append((held() == [] and not page.locator(row).count() and 'ne verra plus' in said, f'retiré, après avoir lu ce qui se referme ({said[:80]!r})'))
+    return out
+
+
+def _in_thread(read):
+    from .ui_smoke_surfaces import _in_plain_thread
+    return _in_plain_thread(read)
+
+
+def check_additions():
+    """Les « + » de WAMA (2026-12-29, `common/additions.py`). (ok, detail) — rien n'y est nommé : le menu de l'en-tête offre
+    ce que ce compte peut ajouter, groupé ; chaque ajout s'OUVRE à son adresse ; depuis une page qui ne l'a pas, sa ligne y
+    mène. Puis un projet naît du « + » de « Mes classeurs », et reçoit un membre (`_project_member_verdicts`)."""
+    from playwright.sync_api import sync_playwright
+
+    from django.contrib.auth import get_user_model
+
+    from wama.common.additions import offered
+    from wama.common.models import Binder, Manifest, Notification, Project
+    from wama.common.services.binder_kinds import KINDS
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+
+    token, uid, person = _test_session_key('converter'), _test_account_id('converter'), get_test_dev_user()
+    if not (token and uid and person) or person.pk == uid:
+        raise SkipScenario('deux comptes de test distincts sont nécessaires')
+    user = get_user_model().objects.get(pk=uid)
+    offers, project = offered(user), KINDS['project'].create_label.rstrip('…')
+    before, verdicts, name = _session_keys(), [], f'Témoin projet {str(uuid.uuid4().int)[:6]}'
+    lines = '.wama-card-menu .wama-cm-item'
+    try:
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token, accept=False)
+            try:
+                resp = page.goto(BASE_URL + PAGE, wait_until='load', timeout=60000)
+                refused = _exiger_la_page(page, resp, PAGE)
+                if refused:
+                    return refused
+                page.click('.wama-header [data-wama-adds=""]')
+                seen = [t.strip() for t in page.locator(lines).all_inner_texts()]
+                parts = page.locator('.wama-card-menu .wama-cm-sep').count() + 1
+                grouped = [row for row in offers if row['group']]
+                verdicts.append((seen == [row['label'] for row in grouped] and parts == len({row['group'] for row in grouped}),
+                                 f"le « + » de l'en-tête offre ce que le compte peut ajouter, groupé ({len(seen)} lignes, {parts} groupes)"))
+                page.keyboard.press('Escape')
+                closed = {}
+                for row in offers:
+                    page.goto('about:blank')
+                    page.goto(BASE_URL + row['url'], wait_until='load', timeout=60000)
+                    try:
+                        page.wait_for_function(_ADDITION_OPEN_JS, arg=row['key'], timeout=8000)
+                    except Exception:
+                        closed[row['key']] = row['url']
+                verdicts.append((not closed, f"chaque ajout s'ouvre à son adresse, qui se nettoie ({len(offers)} ajouts ; restés fermés : {closed})"))
+                page.goto(BASE_URL + PAGE, wait_until='load', timeout=60000)
+                away = next(row for row in grouped if not page.evaluate(
+                    "row => !!document.querySelector(`[data-addition-form='${row.key}']`)", row) and row['key'] == row['opener']
+                    and row['group'] == 'knowledge')
+                page.click('.wama-header [data-wama-adds=""]')
+                page.locator(lines).nth(seen.index(away['label'])).click()
+                page.wait_for_url(lambda url: away['url'].partition('#')[0] in url, timeout=30000)
+                page.wait_for_function(_ADDITION_OPEN_JS, arg=away['key'], timeout=15000)
+                verdicts.append((True, f"depuis une page qui ne l'a pas, sa ligne mène à la sienne, ouverte ({away['key']})"))
+                page.goto(f'{BASE_URL}/common/binders/', wait_until='load', timeout=60000)
+                page.click('h2 [data-wama-adds]')
+                page.locator(f'{lines}:has-text("{project}")').click()
+                box = page.locator('.wama-confirm.show')
+                box.wait_for(state='visible', timeout=10000)
+                asked = box.inner_text()
+                box.locator('[data-confirm-input]').fill(name)
+                with page.expect_navigation(wait_until='load', timeout=30000):       # la page relit ses classeurs
+                    box.locator('[data-confirm-ok]').click()
+                born = lambda: _in_thread(lambda: Binder.objects.filter(user=user, name=name).first())   # noqa: E731
+                _until(lambda: born() is not None, page)
+                binder = born()
+                verdicts.append((binder is not None and binder.kind == 'project' and project in asked,
+                                 f'le « + » de « Mes classeurs » crée un projet et son classeur ({asked[:40]!r})'))
+                page.goto(f'{BASE_URL}/common/binders/{binder.pk}/', wait_until='load', timeout=60000)
+                verdicts += _project_member_verdicts(page, person, name)
+                # La question du serveur (409) a sa ligne à la console : voulue. Une image 3D de la page qu'on quitte aussitôt
+                # (`blob:`) aussi : ces adresses s'enchaînent sans attendre.
+                verdicts.append(_console([e for e in errors if '409 (' not in str(e) and 'blob:' not in str(e)]))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+        Binder.objects.filter(user=user, name=name).delete()
+        born = Project.objects.filter(owner=user, name=name)
+        Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
+        born.delete()
+        Notification.objects.filter(recipient=person, kind='project_member', title__contains=name).delete()
     return _bilan(verdicts)
 
 
@@ -4154,6 +4287,10 @@ def register_menu_scenarios():
              description="Les « + » d'« Applications » (demander un accès) et du « Bac à sable » (créer une app) : "
                          "absents pour qui n'en a pas l'usage, la fenêtre d'un développeur",
              run=lambda ctx: check_access_windows(), timeout_s=180)
+    register(id='common.additions', app='common', stage='ui',
+             description="Les « + » de WAMA : le menu de l'en-tête, chaque ajout ouvert à son adresse, un projet né du "
+                         "« + » de « Mes classeurs » et ses membres",
+             run=lambda ctx: check_additions(), timeout_s=240)
     register(id='media_library.card_menu_state', app='media_library', stage='ui',
              description='Menu « … » d\'une card : état médiathèque PERSISTÉ (+ → ✓) et retrait, '
                          'copie retirée, sortie intacte',

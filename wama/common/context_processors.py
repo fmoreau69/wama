@@ -22,6 +22,7 @@ def volet_defaut(request):
     que `app_modern_base.html` remplit : elles n'ont rien à écrire."""
     from functools import lru_cache, partial
 
+    from wama.common.additions import offered
     from wama.common.app_registry import account_page_of
     from wama.common.utils.volet import (DEFAULT_OPACITY, VOLET_AUCUN, brick_opacity, layout_config,
                                          page_controls_config)
@@ -35,6 +36,8 @@ def volet_defaut(request):
             # L'allure des briques, cadenas fermé (2026-12-26) : posée sur `<html>` par la page de base.
             'brick_opacity': brick_opacity(getattr(request, 'user', None)), 'default_brick_opacity': DEFAULT_OPACITY,
             'panel_layout': lru_cache(maxsize=1)(partial(layout_config, request)),
+            # Ce que ce compte peut AJOUTER (2026-12-29) : lu par les titres, l'en-tête et `wama-additions.js`.
+            'wama_additions': lru_cache(maxsize=1)(partial(offered, getattr(request, 'user', None))),
             'page_controls': partial(page_controls_config, request)}
 
 

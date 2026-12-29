@@ -72,6 +72,7 @@ def _entries_apps() -> dict:
 
 register(Registry(
     key='apps', label='Applications', nature=MEASURE,
+    adds=('access', 'sandbox_app'),
     source="`APP_CATALOG` (déclaré en code) + grille de conformité MESURÉE depuis le code réel",
     refresh=_refresh_apps, count=_count_apps, entries=_entries_apps,
     url_name='common:apps_catalog', manifest_kind='app',
@@ -346,6 +347,7 @@ def _count_binders() -> int:
 # gestes font suivre ses éléments.
 register(Registry(
     key='binders', label='Classeurs', nature=DERIVED,
+    adds=('binder', 'project'),
     source="Lignes `common.Binder` (un auteur) et leurs liens d'appartenance (`common.BinderEntry`)",
     count=_count_binders,
     url_name='common:binders', permission='auth', account_page=True,
@@ -402,6 +404,7 @@ register(Registry(
     # montrait les cinq. Les lignes d'auteur (`PromptSkill`) restent des skills de PROMPT : c'est
     # la seule famille qu'un compte écrit, d'où `in_code` lu sur leurs seuls fichiers.
     key='skills', label='Skills', nature=REDECLARATION,
+    adds=('skill',),
     source="Fichiers `wama/common/prompt_skills/*.md` (skills de prompt et compétences de "
            "l'assistant, système) et lignes `common.PromptSkill` (un auteur et une portée ; "
            "système une fois promues), consignes des rôles `wama-dev-ai/prompts/*.txt`, skills "
@@ -449,6 +452,7 @@ def _entries_pronunciations() -> dict:
 
 register(Registry(
     key='pronunciations', label='Prononciations', nature=DERIVED,
+    adds=('pronunciation',),
     source="Fichier `wama/common/tts/pronunciations.json` (système) et lignes "
            "`common.Pronunciation` (un auteur et une portée ; système une fois promues)",
     count=_count_pronunciations, entries=_entries_pronunciations,
@@ -682,6 +686,7 @@ def _count_datasets() -> int:
 
 register(Registry(
     key='datasets', label='Jeux de données', nature=DERIVED,
+    adds=('dataset',),
     source="`manifests/datasets/` (système, un manifeste `dataset` par jeu, écrit à la main) et "
            "manifestes `dataset` en base (`common.Manifest` : un auteur et une portée ; au corpus une "
            "fois promus) ; les jeux eux-mêmes restent où ils sont (partage du labo, dépôts publics)",
@@ -828,6 +833,7 @@ def _themes():
 
 register(Registry(
     key='themes', label='Thèmes', nature=DERIVED,
+    adds=('theme',),
     source="`common/themes.py` — les thèmes déclarés ; leurs valeurs dans `common/css/wama-theme.css`",
     count=lambda: len(_themes()),
     entries=lambda: {t.key: t.to_dict() for t in _themes()},
@@ -863,6 +869,7 @@ register(Registry(
 
 register(Registry(
     key='rag', label='Mon RAG', nature=DERIVED,
+    adds=('rag',),
     source="Ce que l'utilisateur a confié au RAG (`common/memory/`, Postgres + pgvector)",
     url_name='common:rag', permission='auth',
     # Comme « Mes souvenirs » : ce que le compte a confié, et ce qu'on lui PARTAGE (la notification y

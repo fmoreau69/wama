@@ -298,6 +298,95 @@ class BinderTest(TestCase):
         binders.delete(self.me, box.pk)
         self.assertTrue(Project.objects.filter(pk=project.pk).exists())
 
+    def test_a_project_is_offered_directly_and_its_managers_change_its_members(self):
+        """2026-12-29 (`decision:place-des-projets`) : a binder is born a project in one gesture. Its owner and its
+        leads add members, who are told ; a member only leaves ; the owner and the lead stay, whoever asks."""
+        from wama import tool_api
+        from wama.common.models import Manifest, Notification, Project, ProjectMembership, user_projects
+        from wama.common.services import binder_kinds, projects
+
+        def play(user, **payload):
+            self.client.force_login(user)
+            return self.client.post(reverse('common:api_project_members'), json.dumps(payload), content_type='application/json')
+        me, other = self.me.username, self.other.username
+        for key, kind in binder_kinds.KINDS.items():
+            if kind.create:
+                born = tool_api.manage_my_binder(self.me, 'create', name=f'Born {key}', kind=key)
+                self.assertEqual(key, binders.binder_of(self.me, born['id']).kind)
+        project = Project.objects.get(name='Born project')
+        count = binders.binders_of(self.me).count()
+        self._refused(400, binders.create, self.me, 'x', kind='experiment')
+        self.assertEqual(count, binders.binders_of(self.me).count(), 'refused, nothing half made')
+        code = project.code
+        self.assertEqual(404, play(self.other, action='set', project=code, person=other).status_code, 'a stranger')
+        asked = play(self.me, action='set', project=code, person=other)
+        self.assertEqual((409, set()), (asked.status_code, user_projects(self.other)))
+        self.assertIn('verra tout ce qui est partagé', asked.json()['confirm'])
+        self.assertTrue(play(self.me, action='set', project=code, person=other, agreed=True).json()['added'])
+        self.assertEqual({project.pk}, user_projects(self.other))
+        self.assertTrue(Notification.objects.filter(recipient=self.other, kind='project_member').exists())
+        named = lambda: {m['user']: m['role'] for m in Manifest.objects.get(manifest_kind='project', key=code).body['members']}  # noqa: E731
+        self.assertEqual({me: 'lead', other: 'member'}, named())
+        self.assertEqual(403, play(self.other, action='set', project=code, person=other, role='lead').status_code)
+        self.assertEqual(403, play(self.other, action='remove', project=code, person=me, agreed=True).status_code)
+        for person in (me, 'nobody-here'):
+            self.assertIn(play(self.me, action='set', project=code, person=person, role='viewer', agreed=True).status_code, (400, 404))
+        self.assertEqual(400, play(self.me, action='set', project=code, person=other, role='king').status_code)
+        self.assertIn('pourra ajouter et retirer', play(self.me, action='set', project=code, person=other, role='lead').json()['confirm'])
+        self.assertEqual('member', named()[other], 'managing is a right: asked before it is given')
+        self.assertTrue(play(self.me, action='set', project=code, person=other, role='lead', agreed=True).json()['changed'])
+        self.assertEqual('lead', named()[other])
+        self.assertEqual(400, play(self.other, action='remove', project=code, person=me, agreed=True).status_code, 'the owner stays')
+        sheet = binder_kinds.sheet_of(self.me, binders.binders_of(self.me).get(kind='project'))
+        self.assertEqual([(me, False), (other, True)], [(m['username'], m['can_remove']) for m in sheet['people']['members']])
+        page = self.client.get(reverse('common:binders'))
+        self.assertEqual(200, page.status_code)
+        self.client.force_login(self.me)
+        self.assertContains(self.client.get(reverse('common:binder', args=[binders.binders_of(self.me).get(kind='project').pk])), 'data-member-add')
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertTrue(tool_api.manage_project_member(self.other, code, other, remove=True)['awaiting_confirmation'])
+            self.assertTrue(tool_api.manage_project_member(self.other, code, other, remove=True, confirm=True)['left'])
+        self.assertEqual(({me: 'lead'}, set()), (named(), user_projects(self.other)))
+        self.assertIn('error', tool_api.manage_project_member(self.other, code, me, remove=True))
+        self.assertTrue(ProjectMembership.objects.filter(project=project, user=self.me).exists())
+        self.assertFalse(projects.can_manage(self.other, project))
+
+    def test_the_rights_on_the_members_hold_at_their_edges(self):
+        """Two usernames apart by their case only ; a project of the administration, owned by nobody, or led by
+        someone who is not its member ; an address tried gives no name before the project is really opened."""
+        from wama.common.models import Project, ProjectMembership
+        from wama.common.services import projects
+        twin = User.objects.create_user(self.other.username.upper(), password='x')
+        project = Project.objects.create(name='Edge', code='wama-binder-edge')
+        for person, role in ((self.me, 'lead'), (self.other, 'member'), (twin, 'member')):
+            ProjectMembership.objects.create(project=project, user=person, role=role)
+
+        def status(gesture, *args, **more):
+            try:
+                gesture(*args, **more)
+                return 200
+            except projects.ProjectRefused as refusal:
+                return refusal.status
+        self.assertEqual(403, status(projects.remove_member, twin, project.code, self.other.username, agreed=True))
+        self.assertTrue(project.memberships.filter(user=self.other).exists())
+        self.assertEqual([''] * 2, [m['username'] for m in projects.people(twin, project)['members'] if not m['me']])
+        for refused in (status(projects.set_member, self.me, project.code, self.me.username, 'viewer', agreed=True),
+                        status(projects.remove_member, self.me, project.code, self.me.username, agreed=True)):
+            self.assertEqual(400, refused, 'the last lead stays')
+        gone = User.objects.create_user('wama_binder_gone', password='x', is_active=False)
+        ProjectMembership.objects.create(project=project, user=gone, role='lead')
+        self.assertEqual(400, status(projects.remove_member, self.me, project.code, self.me.username, agreed=True),
+                         'an account closed since does not lead')
+        self.assertEqual(200, status(projects.set_member, self.me, project.code, gone.username, 'viewer', agreed=True))
+        led = Project.objects.create(name='Led', code='wama-binder-led', lead=self.me)
+        self.assertEqual(200, status(projects.set_member, self.me, led.code, self.me.username, 'lead', agreed=True))
+        self.other.email, self.other.first_name = 'edge@example.org', 'Camille'
+        self.other.save()
+        with self.assertRaises(projects.ProjectRefused) as asked:
+            projects.set_member(self.me, led.code, 'edge@example.org')
+        self.assertTrue(asked.exception.confirm)
+        self.assertNotIn('Camille', str(asked.exception))
+
     def test_every_queue_page_carries_the_address_of_its_binders(self):
         """The submenu, the chips and the filter hang on this one attribute, given by the common tag."""
         from wama.common.templatetags.wama_actions import _binders_url

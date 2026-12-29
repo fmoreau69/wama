@@ -4462,8 +4462,26 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         noms en HTML (`force_text`, qui vaut pour toutes les sections) ; « Ajouter au RAG » refusait un fichier de sa
         médiathèque ; un fichier à la fois sortie d'app et média gardé se retrouve de nouveau dans ses deux sections. Gardes :
         `test_no_account_reads_outside_the_media_tree`, et trois gestes de `media_library.explorer` ;
-      - ⏳ vu en route, antérieur et non corrigé : la card du **Composer** déborde de l'écran sur tablette et téléphone (les
-        puces de process facultatifs, de 45 à 199 px, `common.layout.screens`) ; les vingt-huit autres pages tiennent.
+      - ✅ la card du **Composer** ne déborde pas (constat corrigé le 2026-12-29) : la ligne de ses process défile de côté, exprès
+        (décision du 2026-12-10, `wama-card-v3.css`). C'est `common.layout.screens` qui ne le savait pas. Un défilement voulu se
+        DÉCLARE désormais dans son gabarit (`data-scrolls-aside`), et le contrôle exige que son cadre, lui, tienne dans l'écran.
+  - ✅ **UN GROUPE FAIT À LA MAIN PEUT PORTER UN NOM** (2026-12-29 ; Fabien : *« l'imbrication […] juxtapose les briques les unes en
+    dessous des autres, mais n'a pas créé de brique mère portant un onglet de nom »*) :
+      - **pourquoi « Mes fichiers » manquait chez lui** : une disposition gardée nomme CHAQUE brique ; la sienne datait d'avant la
+        composition, elle l'emportait. Sa ligne en base n'est pas touchée : c'est la LECTURE qui répare. Les filles d'une mère
+        réunies dans un même groupe le lui rendent, titre compris, même faites à la main (`surfaces._name_nest`) ; une disposition
+        gardée avant que la mère existe la reçoit (`_before_nest`) ;
+      - **à la main** : cadenas ouvert, déposer une brique sur le BORD d'une autre les imbrique ; l'étiquette « Nommer ce groupe » du
+        premier titre lui donne une barre à son nom, par où on le tire ; le crayon la renomme, un nom vide l'enlève. Le nom est un
+        `title` de la composition (40 caractères), gardé avec la disposition, à côté du `name` d'une mère du registre ;
+      - un groupe sans nom reste sans barre : ceux qui existent ne changent pas d'allure ;
+      - ⏳ deux bords connus : un groupe nommé remis en onglets ou côte à côte perd son nom (seule une pile de rangées en porte
+        un) ; et ajouter une brique à une mère du registre regroupera chez les comptes qui avaient séparé ses filles sans en
+        changer l'ordre (`_before_nest` lit « une brique manque » comme « disposition d'avant ») ;
+      - geste `rename` au contrat (`WamaLayout.CONTRACT`), donc à l'assistant (`arrange_page_brick(..., title=…)`).
+    Gardes : `test_a_group_made_by_hand_has_a_title_of_its_own`,
+    `test_a_layout_kept_before_the_mother_brick_still_receives_it` ; au
+    navigateur, `_group_name_gestures` (`common.surface_layout`).
     Gardes : `test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks`,
     `test_a_mother_brick_keeps_its_name_while_two_of_its_daughters_are_together`,
     `test_the_media_library_is_a_section_read_and_never_changed_from_here`, `test_one_window_says_all_that_is_left_to_ask`,
@@ -4475,16 +4493,16 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     | ce qui entre | où, aujourd'hui | fenêtre appelable d'ailleurs ? | qui |
     |---|---|---|---|
     | fichiers, dossier, adresse | « Temporaires », et la card d'entrée de chaque app | ✅ | compte |
-    | classeur ; projet, par le TYPE d'un classeur | « Mes classeurs » | ✅ (le projet : seulement depuis un classeur existant) | compte |
+    | classeur, projet | « Mes classeurs » | ✅ | compte |
     | dossier connecté (réseau, nuage) | « Dossiers connectés », « Mes connexions » | ✅ | compte (un dossier du serveur : administrateur) |
     | fichier de médiathèque, voix au micro | « Médiathèque » | ✅ | compte |
     | accès à un métier, à une app | « Applications », « Mon profil », la page des apps | ✅ | compte |
     | app au bac à sable | « Bac à sable », sous-menu de l'en-tête | ✅ | développeur |
-    | document au RAG | « Mon RAG », le menu d'une card ou d'un fichier | ❌ card dans la page | compte |
-    | jeu de données (manifeste) | « Jeux de données » | ❌ | compte |
-    | skill, style ; prononciation | leurs pages | ❌ formulaire dans la page | compte |
-    | thème tiré d'une charte | « Mon profil » (« Thèmes » y mène) | ❌ fenêtre propre à la page | compte |
-    | clé d'API, canal de discussion | « Mes connexions » | ❌ | compte |
+    | document au RAG | « Mon RAG », le menu d'une card ou d'un fichier | ✅ (2026-12-29) | compte |
+    | jeu de données (manifeste) | « Jeux de données » | ✅ (2026-12-29) | compte |
+    | skill, style ; prononciation | leurs pages | ✅ (2026-12-29) | compte |
+    | thème tiré d'une charte | « Mon profil » (« Thèmes » y mène) | ✅ (2026-12-29) | compte |
+    | clé d'API, canal de discussion | « Mes connexions » | ✅ mène à la page | compte |
     | pipeline | le Studio : il se dessine | sans objet | métiers communication, ingénierie |
     | média d'une banque ; mot-clé de prompt | la médiathèque | ❌ | compte |
     | modèle, librairie | leurs pages | ❌ | développeur (installer une librairie : administrateur) |
@@ -4493,12 +4511,12 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     | périphérique, contrôleur | RIEN : le micro, la caméra et l'écran s'ouvrent dans l'app qui s'en sert | — | — (`WAMA_VISION_COMPLET §11.4`, `ROADMAP §32.8`) |
 
     Un registre dont les lignes viennent du CODE n'a rien à ajouter : formats, entrées des cards, langues, briques, licences,
-    backends, documentation. **Vu en route, non corrigé** : aucun geste de WAMA n'ajoute un MEMBRE à un projet (la seule
-    écriture est `projects.py:45`, son créateur) ; une fonction n'a pas de création à l'écran ; un skill et une prononciation se
+    backends, documentation. ✅ Un MEMBRE s'ajoute à un projet depuis le 2026-12-29 (`WAMA_COLLABORATION §4.9`). **Vu en route,
+    non corrigé** : une fonction n'a pas de création à l'écran ; un skill et une prononciation se
     créent dans leur page, sans outil de l'assistant pour les créer.
-  - ⏳ **UN TROISIÈME MENU : CE QU'ON PEUT FAIRE ENTRER** (idée de Fabien, 2026-12-28 : *« le menu des apps et le menu du profil
-    […] 3 menus cohérents et complémentaires […] peut-être pas tout, ce qui est le plus courant et le plus pratique »*). RIEN de
-    construit.
+  - ✅ **UN TROISIÈME MENU : CE QU'ON PEUT FAIRE ENTRER** (idée de Fabien, 2026-12-28 : *« le menu des apps et le menu du profil
+    […] 3 menus cohérents et complémentaires […] peut-être pas tout, ce qui est le plus courant et le plus pratique »*). Construit
+    le 2026-12-29, après l'accord de Fabien.
       - **Avis du concile du 2026-12-28** (six chapeaux, sous le compte de Fabien ; `gemma-4-31b` trois fois, le couloir Albert de
         l'intuition étant indisponible, `gpt-oss-120b`, `qwen4` local ; arbitre `qwen-3.8-27b`). Quatre avis sur cinq, et
         l'arbitre : un bouton « + » dans l'EN-TÊTE, à côté d'« Applications » et du compte, plutôt qu'une brique du volet —
@@ -4510,11 +4528,21 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         (`UIBrick.adds`) ; aucun registre ne dit le sien, et huit des ajouts courants n'ont pas de fenêtre qu'on puisse ouvrir
         d'ailleurs (cartographie ci-dessus). Donc d'abord : un registre DÉCLARE ce qu'on y ajoute, son droit, et sa fenêtre ou
         sa page ; sa page gagne le même « + » sur son titre ; le menu n'est ensuite qu'une lecture de plus.
-      - ⏳ `decision:menu-faire-entrer` — un bouton « + » dans l'en-tête, court (fichiers, classeurs et projets, connaissances,
-        connexions, atelier), lu des déclarations des registres et des briques, réservés et périphériques dehors ?
-      - ⏳ `decision:place-des-projets` — un projet reste un TYPE de classeur, que le « + » de « Mes classeurs » offre
-        directement (unanimité du concile), au lieu de la section « Projets » attendue depuis le 2026-12-17 ? Un projet créé seul
-        n'existe pas aujourd'hui, et rien ne permet d'y ajouter un membre : ce geste manque dans les deux cas.
+      - ✅ `decision:menu-faire-entrer` (Fabien, 2026-12-29 : *« ok pour le menu + et les projets […] ajouter déjà les gestes d'ajout aux
+        registres […] parfaitement aligné et schéma-driven »*). **Un ajout se déclare une fois** (`common/additions.py` : nom,
+        icône, page, groupe, condition). Un registre (`Registry.adds`), une brique (`UIBrick.adds`), une page du compte sans registre
+        (« Mes connexions ») n'en écrivent que la CLÉ. Le lisent : le « + » du titre des sections de l'explorateur et des pages, le
+        « + » de l'en-tête à côté d'« Applications » (ceux qui ont un groupe : fichiers, classeurs et projets, connaissances —
+        RAG et jeux de données —, connexions, atelier), et `open_page` de l'assistant (`add-<clé>`). Plusieurs ajouts : le « + »
+        ouvre le menu commun. Un seul geste ouvre (`wama-additions.js`) : le script qui l'a pris, le formulaire marqué
+        `data-addition-form`, sinon la page qui l'a, à l'adresse `#add=<clé>`. Ouvrir n'ajoute rien, c'est à remplir ;
+      - un compte ne voit que ce qu'il peut faire (droit de la page, puis la condition de l'ajout) ; un visiteur, rien ;
+      - un registre d'éléments de compte qui n'offre pas d'ajout le JUSTIFIE (`tests_additions.WITHOUT_ADDITION`, qui ne peut que
+        baisser) : modèles (réservés), fonctions, pipelines, discussions, mots-clés, agencements, souvenirs ;
+      - la barre à 1024 px, deux volets ouverts, débordait déjà de 30 px : « Applications » y cède derrière son icône ;
+      - ✅ `decision:place-des-projets` (même jour) : un projet reste un TYPE de classeur ; le « + » de « Mes classeurs » offre
+        « Nouveau classeur » et « Nouveau projet ». La section « Projets » attendue depuis le 2026-12-17 ne se fera pas.
+    Gardes : `tests_additions` ; au navigateur, `common.additions` (le menu, chaque ajout ouvert à son adresse, un projet et ses membres).
   - ✅ **LE MENU D'AFFICHAGE du bouton des volets** (2026-12-27, demande de Fabien) : le clic replie toujours les volets, la
     petite flèche à côté ouvre (`wama-page-controls.js`, `data-page-display`) :
       - **« Plein écran »** : la zone centrale seule, sans en-tête, volets ni pied de page, et le plein écran du navigateur

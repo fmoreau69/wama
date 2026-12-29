@@ -97,8 +97,8 @@ class NotificationFamily:
 #: « [WAMA] » en tête du sujet : un filtre de messagerie sur ce préfixe les range à part.
 NOTIFICATION_FAMILIES = (
     NotificationFamily('shares', "Partages reçus",
-                       "Un élément qu'on vous partage, ou qu'on vous propose de recevoir.",
-                       ('share_received', 'share_offered')),
+                       "Un élément qu'on vous partage, ou qu'on vous propose de recevoir ; un projet où l'on vous ajoute.",
+                       ('share_received', 'share_offered', 'project_member')),
     NotificationFamily('requests', "Demandes à répondre",
                        "Une demande qui attend votre réponse : retirer un partage, reprendre un "
                        "élément dont son propriétaire se dessaisit, répondre au nom d'un niveau.",

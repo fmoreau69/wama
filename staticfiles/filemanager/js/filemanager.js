@@ -199,7 +199,7 @@
                 button.type = 'button';
                 button.title = adds.label;
                 button.setAttribute('aria-label', adds.label);
-                button.setAttribute(adds.gesture, '');
+                button.dataset.wamaAdds = adds.key;
                 button.innerHTML = '<i class="fas fa-plus"></i>';
                 box.appendChild(button);
                 el.appendChild(box);
@@ -1373,7 +1373,6 @@
     }
 
     // ── Mount — connecteur de dossier (aucune copie de fichiers) ────────────
-    const btnAddMount    = document.getElementById('btnAddMount');
     const mountModalEl   = document.getElementById('mountModal');
     const mountPathInput = document.getElementById('mountPathInput');
     const mountPathStatus= document.getElementById('mountPathStatus');
@@ -1387,8 +1386,7 @@
     let _pathReady = false;
     let _browserFlowActive = false;
 
-    btnAddMount?.addEventListener('click', () => {
-        if (!mountModalEl) return;
+    if (mountModalEl && window.WamaAdditions) WamaAdditions.on('folder', () => {
         if (mountPathInput)  { mountPathInput.value = ''; mountPathInput.classList.remove('is-valid','is-invalid'); }
         if (mountNameInput)  mountNameInput.value = '';
         if (mountPathStatus) mountPathStatus.innerHTML = '';
@@ -1929,7 +1927,7 @@
         const section = document.querySelector('[data-fm-section="section_library"]')?.closest('[data-wama-brick]');
         if (!section) return;
         const add = files => MediaPicker.open({ browse: true, add: !files, files, onAdded: refreshTree });
-        document.addEventListener('click', e => { if (e.target.closest('[data-fm-add-asset]')) add(); });
+        if (window.WamaAdditions) WamaAdditions.on('media', () => add());
         takeDrops(section, list => add(list.map(item => item.file)));
         section.addEventListener('filemanager:designate', e => {
             const files = e.detail.files.filter(f => !f.asset);      // un asset lâché chez lui y est déjà

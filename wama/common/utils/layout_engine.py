@@ -19,7 +19,7 @@ SCRIPTS = ('vendors/gridstack-13.3.0/gridstack-all.js', 'common/js/wama-layout.j
 #: Les gestes du contrat (`WamaLayout.CONTRACT`) qui se jouent sans la page. Les autres ont déjà leur
 #: outil (retirer, poser : `volet.remove_brick`, `add_brick`), ou demandent un navigateur (une fenêtre).
 GESTURES = ('move', 'insert', 'nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab',
-            'reorderTab', 'pin', 'resize', 'collapse', 'expand')
+            'reorderTab', 'pin', 'resize', 'collapse', 'expand', 'rename')
 #: Le temps laissé à V8 (s) : un geste se joue en millisecondes, charger gridstack en une demi-seconde.
 TIMEOUT_S = 20
 

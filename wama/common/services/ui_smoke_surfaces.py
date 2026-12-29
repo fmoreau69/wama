@@ -3934,10 +3934,11 @@ _EXPLORER_TITLES_JS = """() => {
     return out; }"""
 
 
-def _test_account_may_ask():
+def _test_account_additions():
     from django.contrib.auth import get_user_model
-    from wama.accounts.access_options import may_ask
-    return may_ask(get_user_model().objects.get(pk=_test_account_id('converter')))
+
+    from wama.common.additions import offered
+    return {row['key']: row['label'] for row in offered(get_user_model().objects.get(pk=_test_account_id('converter')))}
 
 
 def _explorer_titles(page, verdict, where):
@@ -3956,8 +3957,8 @@ def _explorer_titles(page, verdict, where):
             f"{where} : leurs lignes ont le même retrait et le même pas ({ {k: t['row'] for k, t in seen.items()} })")
     verdict(all(t['color'] in t['menu'] for key, t in seen.items() if BRICKS[key].page) and len({t['color'] for t in seen.values()}) == len(seen),
             f"{where} : l'icône d'un titre a la couleur de sa page au menu ({ {k: (t['color'], t['menu']) for k, t in seen.items()} })")
-    asks = _in_plain_thread(_test_account_may_ask)       # le « + » d'Applications : seulement s'il reste à demander
-    declared = {key: [said for said in ('' if key == 'app_files' and not asks else BRICKS[key].adds, *BRICKS[key].page[1:]) if said]
+    may = _in_plain_thread(_test_account_additions)      # ce que CE compte peut ajouter (`common/additions.py`)
+    declared = {key: [said for said in (' · '.join(may[add] for add in BRICKS[key].adds if add in may), *BRICKS[key].page[1:]) if said]
                 for key in seen}
     offered = {key: [a[0] for a in t['actions']] for key, t in seen.items()}
     verdict(declared == offered and all(a[3] for t in seen.values() for a in t['actions'])
@@ -4008,6 +4009,8 @@ def _title_gestures(page, verdict):
     _mother_gesture(page, verdict, 'page jamais agencée')
     for brick, window in (('mounted_folders', '#mountModal'), ('binders', '.modal.show [data-confirm-input]')):
         page.click(f'[data-wama-brick="{brick}"] .wama-title-actions button')
+        if brick == 'binders':       # deux ajouts : le « + » offre un menu (2026-12-29)
+            page.locator('.wama-card-menu .wama-cm-item').first.click()
         try:
             page.wait_for_selector(window, state='visible', timeout=5000)
             asked = True
@@ -5594,6 +5597,63 @@ def _mother_block_gestures(page, verdict):
     page.click('.wama-layout-banner [data-page-layout="reset"]')
     page.evaluate(_AT_REST_JS)
     verdict(left() == home and min(tall()) > 10, f"« Disposition par défaut » la reforme à sa place ({left()}, {tall()})")
+    _group_name_gestures(page, verdict, daughters, name, other, bar, left)
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    verdict(left() == home, f"… et le nom d'un groupe s'en va avec elle ({left()})")
+
+
+#: Les titres de groupe à l'écran : leur texte, s'il est au-dessus de TOUTES ses briques, et leur largeur sur celle du volet.
+_GROUP_TITLES_JS = """() => [...document.querySelectorAll('.wama-nest-title')].filter(e => e.offsetHeight).map(bar => {
+    const r = bar.getBoundingClientRect(), ids = JSON.parse(bar.dataset.nestIds);
+    const below = ids.map(id => window.WamaLayout.page().elementOf(id)).filter(e => e.offsetHeight).map(e => e.getBoundingClientRect());
+    return {name: bar.title, above: below.every(b => b.top >= r.bottom - 1 && b.left >= r.left - 1 && b.right <= r.right + 1), ids}; })"""
+
+
+def _group_name_gestures(page, verdict, daughters, name, other, bar, left):
+    """Une imbrication faite À LA MAIN (2026-12-29, Fabien : elle « juxtapose les briques […] mais n'a pas créé de
+    brique mère portant un onglet de nom ») : les filles d'une brique mère rassemblées à la souris la refont, titre
+    compris ; un autre groupe reçoit le sien par « Nommer ce groupe », le garde au serveur, le change, le perd."""
+    def settle():
+        page.evaluate(_AT_REST_JS)
+        return page.evaluate(_GROUP_TITLES_JS)
+
+    def answer(text):
+        page.locator('.modal.show input[type="text"]').fill(text)
+        page.click('.modal.show [data-confirm-ok]')
+        page.wait_for_function("() => !document.querySelector('.modal.show')", timeout=5000)
+        return settle()
+    first, *others = daughters
+    for one in daughters:
+        page.evaluate("id => { const p = window.WamaLayout.page(); while (p.unnest(id)); }", one)
+    alone = settle()
+    for one in others:                                            # la dernière posée se range juste sous la première
+        _page_drag(page, one, first, 'inside')
+    titles = settle()
+    mother = [t for t in titles if set(t['ids']) == set(daughters)]
+    verdict(not alone and len(mother) == 1 and mother[0]['name'] == name and mother[0]['above'] and page.locator(bar).is_visible(),
+            f"ses filles rassemblées à la main refont « {name} », son titre au-dessus d'elles ({alone} → {titles}, {left()})")
+    page.evaluate("id => window.WamaLayout.page().unnest(id)", first)
+    settle()
+    _page_drag(page, first, other, 'right')                       # côte à côte
+    bare = settle()
+    tool = page.locator('.wama-brick-section .wama-nest-rename')
+    offered = tool.count()
+    tool.first.click()
+    titles = answer('  Mon   coin ')
+    pair = {first, other}
+    mine = [t for t in titles if set(t['ids']) == pair]
+    verdict(offered >= 1 and not [t for t in bare if set(t['ids']) == pair] and len(mine) == 1 and mine[0]['name'] == 'Mon coin' and mine[0]['above'],
+            f"« Nommer ce groupe » met un titre au-dessus de deux briques côte à côte ({offered} bouton(s), {titles})")
+    kept = page.evaluate("async () => { await window.WamaLayout.page().saved(); return JSON.stringify(window.WamaLayout.page().kept().layout.nests); }")
+    pen = page.locator('.wama-nest-title .wama-nest-rename')
+    pen.click()
+    titles = answer('Autre nom')
+    verdict('"title":"Mon coin"' in kept and [t['name'] for t in titles if set(t['ids']) == pair] == ['Autre nom'],
+            f"son crayon le change ({kept} → {titles})")
+    page.locator('.wama-nest-title .wama-nest-rename').click()
+    titles = answer('')
+    verdict(not [t for t in titles if set(t['ids']) == pair] and pen.count() == 0, f"… et, vidé, le retire ({titles})")
 
 
 #: Une brique à l'écran : sa taille (celle de son élément, en briques ou non) et celle de toutes les autres,
