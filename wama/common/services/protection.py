@@ -518,8 +518,8 @@ def elements_of(user, coords) -> dict:
 
             from wama.accounts.permissions import is_admin_tier
             seen = Q(owner_id=user.pk) | Q(lead_id=user.pk) | Q(memberships__user_id=user.pk)
-            if is_admin_tier(user):                 # leurs comptes n'existent plus : un administrateur reprend la main
-                seen |= Q(owner=None, lead=None)
+            if is_admin_tier(user):                 # il les lit tous (`projects.listed`), et en DEMANDE la levée
+                seen = Q()
             rows = {str(p.pk): p for p in Project.objects.filter(seen, pk__in=keys).distinct()}
         elif family == BINDERS:
             rows = {str(b.pk): b for b in listable_by(Binder.objects.filter(pk__in=keys), user)}
@@ -664,8 +664,8 @@ def set_level(user, item, level: str) -> dict:
                         "là, ou sortez-en l'élément puis levez-la ici.", status=409)
                 if not _may_lift(user, graph, source):
                     raise ProtectionRefused(
-                        f"Cet élément est tiré d'un autre, protégé ({name}) : seul son propriétaire peut "
-                        "lever cette protection — « Demander à la lever », dans « Protection ».")
+                        f"Cet élément est tiré d'un autre, protégé ({name}) : vous ne levez pas cette protection "
+                        "vous-même — « Demander à la lever », dans « Protection ».")
                 lifted[_id(source)] = given
         if level or lifted:
             row.level, row.lifted, row.set_by = level, lifted, user

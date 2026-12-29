@@ -18,7 +18,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
+from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
                        _test_account_id, _test_session_key, _total_nettoye, accept_dialogs,
                        witness_sample)
 from .ui_smoke_matching import _cookie
@@ -502,7 +502,7 @@ def _played(surface, field, app, path, jeton):
                 page.context.add_cookies(_cookie(jeton))
                 accept_dialogs(page)
                 errors, failed = [], []
-                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
                 page.on('response', lambda r: failed.append(f'{r.status} {r.url.split("?")[0]}')
                         if r.request.method == 'POST' and r.status >= 400 else None)
                 resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=45000)

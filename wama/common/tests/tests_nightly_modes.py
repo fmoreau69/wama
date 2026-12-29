@@ -961,6 +961,30 @@ class CadenceOnTheRealRegistryTest(SimpleTestCase):
                                   if s.stage == 'consistency'], cadence)
 
 
+class ConsoleErrorTest(SimpleTestCase):
+    """A 404 seen once (2026-12-29) stayed without a cause : the browser does not name what it could not load."""
+
+    def test_a_refused_resource_is_named(self):
+        from types import SimpleNamespace
+
+        from wama.common.services.ui_smoke import console_text
+        lost = 'Failed to load resource: the server responded with a status of 404 (Not Found)'
+        said = SimpleNamespace(text=lost, location={'url': 'http://x/media/a.png'})
+        self.assertEqual(f'{lost} http://x/media/a.png', console_text(said))
+        self.assertEqual('boom', console_text(SimpleNamespace(text='boom', location={'url': 'http://x/a.js'})))
+        self.assertEqual(lost, console_text(SimpleNamespace(text=lost, location=None)))
+
+    def test_every_scenario_reads_the_console_through_it(self):
+        import re
+        from pathlib import Path
+
+        from wama.common.services import ui_smoke
+        bare = re.compile(r"on\('console', lambda m: \w+\.append\((?!console_text)(?:f['\"][^{]*(?:\{key\} )?console: \{)?m\.text\b(?!\[)")
+        found = [path.name for path in Path(ui_smoke.__file__).parent.glob('ui_smoke_*.py')
+                 if bare.search(path.read_text(encoding='utf-8'))]
+        self.assertEqual([], found)
+
+
 class ScenarioCleanupTest(SimpleTestCase):
     """A browser scenario clears its witnesses WHATEVER HAPPENS (2026-12-22).
 

@@ -253,11 +253,12 @@ def answer(user, grant, accept: bool) -> dict:
 
 
 def was_asked(user, grant) -> bool:
-    """`user` a été prévenu de cette demande : il la relit, close, même tranchée par un autre."""
+    """`user` a été prévenu de cette demande : il la relit, close, même tranchée par un autre — l'administrateur qui
+    l'arbitrait, tant qu'il l'est."""
     from wama.common.models import Notification
     from wama.common.services.access_requests import request_page_url
-    return Notification.objects.filter(recipient=user, url=request_page_url(grant),
-                                       kind__in=(REQUESTED_KIND, ARBITRATION_KIND)).exists()
+    kinds = (REQUESTED_KIND, ARBITRATION_KIND) if _is_admin(user) else (REQUESTED_KIND,)
+    return Notification.objects.filter(recipient=user, url=request_page_url(grant), kind__in=kinds).exists()
 
 
 def _read_notices(grant) -> None:
@@ -292,7 +293,7 @@ def close_settled() -> int:
             _tell_settled(grant, item)
             closed += 1
         except Exception:
-            logger.warning('[protection] demande %s illisible, laissée ouverte', pk, exc_info=True)
+            logger.warning('[protection] demande %s : fermeture ou annonce en échec', pk, exc_info=True)
     return closed
 
 
@@ -302,12 +303,16 @@ def _tell_settled(grant, item) -> None:
     from wama.common.services.sharing import _family_label, _tell_person
     if item is None or grant.granted_by is None:
         return
-    rest = level_of(item)
-    if not rest:
+    rest, again = level_of(item), offer(item, grant.granted_by, _graph([item]))
+    if not _may_ask(grant.granted_by, item):              # son niveau ne le regarde plus
+        said = "Il n'est plus à vous : sa protection ne se demande plus en votre nom."
+    elif not rest:
         said = "Il n'est plus protégé."
-    elif offer(item, grant.granted_by, _graph([item])):
+    elif again and again['waiting']:
+        said = f"Il est toujours protégé (« {LABELS[rest]} ») : votre autre demande attend encore sa réponse."
+    elif again:
         said = (f"Il est toujours protégé (« {LABELS[rest]} »), mais ce n'est plus à ce compte d'y répondre : vous pouvez "
-                "le redemander.")
+                + ("le lever vous-même." if again['direct'] else "le redemander."))
     else:
         said = f"Il reste protégé (« {LABELS[rest]} ») par ailleurs."
     _tell_person(grant.granted_by, ANSWERED_KIND, f"Votre demande sur « {_label(item)} » n'a plus d'objet",

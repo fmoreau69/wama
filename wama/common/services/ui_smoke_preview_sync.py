@@ -332,7 +332,7 @@ def check_preview_sync(js_root: str = ''):
     from playwright.sync_api import sync_playwright
 
     from .nightly_tests import SkipScenario
-    from .ui_smoke import IGNORED_CONSOLE
+    from .ui_smoke import IGNORED_CONSOLE, console_text
 
     js_root = js_root or os.path.join(settings.BASE_DIR, 'staticfiles', 'common', 'js')
     missing = [f for f in JS_FILES if not os.path.isfile(os.path.join(js_root, f))]
@@ -375,7 +375,7 @@ def _page(browser, url, ignored):
     page = browser.new_page(viewport={'width': 900, 'height': 700})
     errors = []
     page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
-    page.on('console', lambda m: errors.append(f'console: {m.text}') if m.type == 'error' else None)
+    page.on('console', lambda m: errors.append(f'console: {console_text(m)}') if m.type == 'error' else None)
     page.goto(url, wait_until='load')
     return page, (lambda: [e for e in errors if not any(t in e for t in ignored)])
 

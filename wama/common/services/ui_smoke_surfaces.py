@@ -27,7 +27,7 @@ import re
 import time
 from contextlib import ExitStack, contextmanager
 
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _born_since, _drop_new_sessions, _garde_de_montage,
+from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, _born_since, _drop_new_sessions, _garde_de_montage,
                        _in_plain_thread, _purge_created, _session_keys, _test_account_id, _test_session_key,
                        _total_nettoye, witness_sample)
 from .ui_smoke_matching import _cookie
@@ -128,7 +128,7 @@ def _capture_surface(context, token, surface, pk, captured, opened, faults, reve
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
-    page.on('console', lambda m: errors.append(f'console: {m.text}') if m.type == 'error' else None)
+    page.on('console', lambda m: errors.append(f'console: {console_text(m)}') if m.type == 'error' else None)
     url = BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk])
     response = page.goto(url, wait_until='load', timeout=45000)
     if not response or response.status != 200:
@@ -188,7 +188,7 @@ def _failing_brick(context, surface, token, pk, faults, reverse):
     context.add_init_script(script=f'({_FAILING_BRICK_JS})({json.dumps(broken)})')
     page = context.new_page()
     said = []
-    page.on('console', lambda m: said.append(m.text) if m.type == 'error' else None)
+    page.on('console', lambda m: said.append(console_text(m)) if m.type == 'error' else None)
     url = BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk])
     page.goto(url, wait_until='load', timeout=45000)
     page.wait_for_selector('.grid-stack-item .wama-brick-body', timeout=20000)
@@ -6766,7 +6766,7 @@ def _axis_gestures(context, token, surface, pk, verdict, reverse, page_hook=None
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
-    page.on('console', lambda m: errors.append(f'console: {m.text}') if m.type == 'error' else None)
+    page.on('console', lambda m: errors.append(f'console: {console_text(m)}') if m.type == 'error' else None)
     url = BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk])
     page.goto(url, wait_until='load', timeout=45000)
     page.wait_for_selector('.grid-stack-item .wama-brick-body', timeout=20000)
@@ -7269,7 +7269,7 @@ def _output_settings_on(context, token, surface, pk, fed, faults, played, revers
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
-    page.on('console', lambda m: errors.append(f'console: {m.text}') if m.type == 'error' else None)
+    page.on('console', lambda m: errors.append(f'console: {console_text(m)}') if m.type == 'error' else None)
     url = BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk])
     save_path = _settings_url(surface.app, pk)
     names = [p['name'] for p in fed]

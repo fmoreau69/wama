@@ -20,7 +20,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, TEMP_READY, _drop_new_sessions, _exiger_la_page,
+from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, TEMP_READY, _drop_new_sessions, _exiger_la_page,
                        _fichier_temoin, _in_plain_thread, _session_keys, _test_account_id,
                        _test_session_key, accept_dialogs, open_session, set_confirm_extra, set_delete_files)
 from .ui_smoke_matching import _bilan, _cookie, _retirer
@@ -55,7 +55,7 @@ def _ouvrir(p, jeton, accept=True):
     ctx.add_cookies(_cookie(jeton))
     page = ctx.new_page()
     errors = []
-    page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+    page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
     if accept:
         accept_dialogs(page)
@@ -1578,7 +1578,7 @@ def check_tree_delete_in_use():
             ctx.add_cookies(_cookie(jeton))
             page = ctx.new_page()
             errors = []
-            page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
             page.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
             refusal = {'actif': True}
             page.on('dialog', lambda d: _dialogue(d, refusal['actif']))
@@ -4479,7 +4479,7 @@ def _project_transfer_verdicts(page, user, person, name, errors) -> list:
             context = page.context.browser.new_context(viewport={'width': 1500, 'height': 1000})
             context.add_cookies(_cookie(key))
             other = context.new_page()
-            other.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            other.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
             other.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
             if act == 'answer':
                 other.goto(f'{BASE_URL}/common/requests/{offers()[-1][0]}/', wait_until='load', timeout=60000)
@@ -4650,7 +4650,7 @@ def check_card_transfer():
             ctx.add_cookies(_cookie(session_token))
             page = ctx.new_page()
             errors = []
-            page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
             page.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
             try:
                 resp = page.goto(BASE_URL + page_path, wait_until='networkidle', timeout=60000)
@@ -4735,7 +4735,7 @@ def check_batch_transfer():
             ctx.add_cookies(_cookie(session_token))
             page = ctx.new_page()
             errors = []
-            page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
             page.on('pageerror', lambda e: errors.append(f'PAGEERROR {e}'))
             try:
                 resp = page.goto(BASE_URL + page_path, wait_until='networkidle', timeout=60000)

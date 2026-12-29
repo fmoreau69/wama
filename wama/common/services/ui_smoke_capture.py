@@ -16,7 +16,7 @@ L'enregistrement de la médiathèque est gardé par `synthesizer.voice_library_p
 les mains par `common.scene.<clé>.ui` : ils ne se répètent pas ici.
 ⚠ Le compte de test reçoit le niveau administrateur le temps du passage (accès au Face Analyzer).
 """
-from .ui_smoke import BASE_URL, _drop_new_sessions, _exiger_la_page, _session_keys
+from .ui_smoke import BASE_URL, console_text, _drop_new_sessions, _exiger_la_page, _session_keys
 from .ui_smoke_accounts import GL_ARGS, PAGE_TIMEOUT_MS, _admin_session
 from .ui_smoke_matching import _cookie
 from .ui_smoke_scenes import FAKE_CAMERA_ARGS
@@ -89,7 +89,7 @@ def check_capture():
                 def open_page(key):
                     page = ctx.new_page()
                     page.on('pageerror', lambda e: js_errors.append(f"{key} pageerror: {e}"[:200]))
-                    page.on('console', lambda m: js_errors.append(f"{key} console: {m.text}"[:200])
+                    page.on('console', lambda m: js_errors.append(f"{key} console: {console_text(m)}"[:200])
                             if m.type == 'error' else None)
                     url = base + urls[key]
                     resp = page.goto(url, wait_until='load', timeout=PAGE_TIMEOUT_MS)

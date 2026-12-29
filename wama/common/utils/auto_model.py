@@ -196,6 +196,14 @@ def catalog_fields(app_id: str) -> list:
 ASSISTANT_OPENING = 'assistant'
 
 
+def executed_task(opening, task: str = '') -> str:
+    """La tâche sous laquelle un distant s'exécute : celle qu'`options_cloud` NOMME, sinon celle du select.
+    '' pour un select de l'assistant, dont l'appel n'envoie que du texte."""
+    if opening == ASSISTANT_OPENING:
+        return ''
+    return opening if isinstance(opening, str) else (task or '')
+
+
 def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = False, task: str = ''):
     """Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
     `options_cloud`. LA lecture de ce drapeau, pour la liste du select (`automatic=False`) comme
@@ -221,7 +229,7 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
     `task` : la tâche du domaine du select (`options_query`), quand `opening` n'en nomme pas une. Un
     modèle qui reçoit un FICHIER ENTIER (une image, un son : `gate.whole_file_of`) n'est pas TIRÉ chez un
     fournisseur à qui le profil n'envoie rien tel quel (`gate.refusing_keys`, 2026-12-29) : il refuserait.
-    Le choix MANUEL le propose encore : le lancement refuse en disant pourquoi et quoi régler."""
+    Le choix MANUEL le montre GRISÉ, en disant pourquoi et quoi régler (`api_model_options`)."""
     if not opening:
         return None
     try:
@@ -240,10 +248,9 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
                            if declared_llm_source(source) is not None}
             keys = [key for key in keys if split_key(key)[0] in engines]
             if automatic and keys:
-                from wama.common.privacy.gate import refusing_keys, whole_file_of
-                if whole_file_of(opening if isinstance(opening, str) else task):
-                    refused = set(refusing_keys(user, keys))
-                    keys = [key for key in keys if key not in refused]
+                from wama.common.privacy.gate import refusing_keys
+                refused = refusing_keys(user, keys, executed_task(opening, task))
+                keys = [key for key in keys if key not in refused]
         return keys or None
     except Exception:
         logger.debug('[auto_model] modèles distants autorisés illisibles', exc_info=True)

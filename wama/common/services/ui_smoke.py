@@ -69,6 +69,13 @@ IGNORED_CONSOLE = (
 )
 
 
+def console_text(message) -> str:
+    """Une erreur de la console, AVEC l'adresse de la ressource refusée : le navigateur écrit « Failed to load
+    resource: … 404 » sans la nommer (un 404 du 2026-12-29, vu une seule fois, est resté sans cause)."""
+    url = (message.location or {}).get('url') if 'Failed to load resource' in message.text else ''
+    return f'{message.text} {url or ""}'.rstrip()
+
+
 def _session_keys():
     """Clés de session existantes — photo prise AVANT le passage."""
     try:

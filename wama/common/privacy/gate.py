@@ -145,17 +145,20 @@ def whole_file_of(task: str) -> str:
     return ''
 
 
+def _file_kept_text(source: str, nature: str, consequence: str) -> str:
+    from wama.common import external_sources
+    label = getattr(external_sources.by_key().get(source), 'label', '') or source
+    return (f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et "
+            f"{WHOLE_FILES[nature][0]} : {consequence}. Choisir un modèle local, ou "
+            "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
+
+
 def file_refused_text(source: str, nature: str = 'image', unsent: str = '') -> str:
     """Ce qu'on dit quand un fichier reste sur la machine parce que le profil protège les données de
     cet hébergement — un seul texte pour l'OCR, la description et la transcription. `unsent` : la
     phrase propre à l'appelant (« la page n'a pas été envoyée »)."""
-    from wama.common import external_sources
     from wama.common.utils.llm_utils import CALL_NOT_SENT_TEXT
-    label = getattr(external_sources.by_key().get(source), 'label', '') or source
-    why, said = WHOLE_FILES[nature]
-    return (f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et {why} : "
-            f"{unsent or said} ({CALL_NOT_SENT_TEXT}). Choisir un modèle local, ou "
-            "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
+    return _file_kept_text(source, nature, f"{unsent or WHOLE_FILES[nature][1]} ({CALL_NOT_SENT_TEXT})")
 
 
 def picture_refusal(user, source: str) -> str:
@@ -164,16 +167,19 @@ def picture_refusal(user, source: str) -> str:
     return '' if privacy_gate(user, source) is None else file_refused_text(source)
 
 
-def refusing_keys(user, keys) -> list:
-    """Parmi des clés de catalogue DISTANTES, celles à qui le profil de `user` n'envoie aucun fichier
-    ENTIER (image, son) : le tirage automatique les écarte, les retenir ferait échouer l'appel. Lu en un
-    seul lieu, `auto_model.cloud_keys_for` : le lancement, la prévision et la relève d'un WAMA saturé
-    voient la même liste (2026-12-29 ; jusque-là le Describer et le tri des pages l'appliquaient chacun,
-    et ni l'OCR ni la transcription)."""
+def refusing_keys(user, keys, task: str) -> dict:
+    """`{clé: raison}` des modèles DISTANTS de `keys` à qui le profil de `user` n'envoie pas le fichier que
+    `task` leur donnerait ENTIER (image, son : `whole_file_of`) — vide pour une tâche de texte. Une règle,
+    deux lecteurs : le tirage automatique les écarte (`auto_model.cloud_keys_for`, donc le lancement, la
+    prévision et la relève d'un WAMA saturé), le menu les GRISE avec cette raison (`api_model_options` ;
+    il les proposait encore le 2026-12-29, et le refus ne se disait qu'au lancement)."""
     from wama.common.utils.model_keys import split_key
-    refusing = {source for source in {split_key(key)[0] for key in keys}
-                if privacy_gate(user, source) is not None}
-    return sorted(key for key in keys if split_key(key)[0] in refusing)
+    nature = whole_file_of(task)
+    if not nature:
+        return {}
+    said = {source: _file_kept_text(source, nature, 'ce modèle ne recevrait rien')
+            for source in {split_key(key)[0] for key in keys} if privacy_gate(user, source) is not None}
+    return {key: said[split_key(key)[0]] for key in keys if split_key(key)[0] in said}
 
 
 def _refused(reason: str, target: str):

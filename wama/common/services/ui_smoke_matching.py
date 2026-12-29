@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _messages_a_l_ecran, _test_session_key,
+from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, _messages_a_l_ecran, _test_session_key,
                        _verdict_d_arrivee, _wav_silence, witness_glb)
 
 # Les selects de modale (avatarizer) peuvent être hors écran : on pose `value` + `change` par
@@ -97,7 +97,7 @@ def check_voice_language_matching(app: str, url_path: str, ids: dict):
                 ctx.add_cookies(_cookie(jeton))
                 page = ctx.new_page()
                 erreurs = []
-                page.on('console', lambda m: erreurs.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: erreurs.append(console_text(m)) if m.type == 'error' else None)
                 resp = page.goto(BASE_URL + url_path, wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
                                        resp.status if resp else None, url_path)
@@ -235,7 +235,7 @@ def check_vocals_matching():
                 ctx.add_cookies(_cookie(jeton))
                 page = ctx.new_page()
                 erreurs = []
-                page.on('console', lambda m: erreurs.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: erreurs.append(console_text(m)) if m.type == 'error' else None)
                 resp = page.goto(BASE_URL + '/composer/', wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
                                        resp.status if resp else None, '/composer/')
@@ -305,7 +305,7 @@ def check_imager_enrich_trigger():
             ctx.add_cookies(_cookie(jeton))
             page = ctx.new_page()
             erreurs = []
-            page.on('console', lambda m: erreurs.append(m.text) if m.type == 'error' else None)
+            page.on('console', lambda m: erreurs.append(console_text(m)) if m.type == 'error' else None)
             resp = page.goto(BASE_URL + '/imager/', wait_until='networkidle')
             v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
                                    resp.status if resp else None, '/imager/')
@@ -357,7 +357,7 @@ def check_imager_style_menu():
                 page = ctx.new_page()
                 errors = []
                 # Un fichier média absent est celui d'une AUTRE card de la file : pas de ce geste.
-                page.on('console', lambda m: errors.append(m.text) if m.type == 'error'
+                page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error'
                         and '/media/' not in (m.location or {}).get('url', '') else None)
                 resp = page.goto(BASE_URL + '/imager/', wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
@@ -481,7 +481,7 @@ def check_voice_library_pick(app: str, url_path: str, ids: dict):
                 ctx.add_cookies(_cookie(jeton))
                 page = ctx.new_page()
                 errors = []
-                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
                 resp = page.goto(BASE_URL + url_path, wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
                                        resp.status if resp else None, url_path)
@@ -1374,7 +1374,7 @@ def check_media_library_natures_3d(url_path: str = '/media-library/'):
                 ctx.add_cookies(_cookie(jeton))
                 page = ctx.new_page()
                 erreurs = []
-                page.on('console', lambda m: erreurs.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: erreurs.append(console_text(m)) if m.type == 'error' else None)
                 page.on('response', lambda r: erreurs.append(f'404 {r.url}') if r.status == 404 else None)
                 resp = page.goto(BASE_URL + url_path + '?tab=object3d', wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
@@ -1517,7 +1517,7 @@ def check_media_library_thumbnails(url_path: str = '/media-library/'):
                 ctx.add_cookies(_cookie(token))
                 page = ctx.new_page()
                 errors = []
-                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
                 page.on('response', lambda r: errors.append(f'404 {r.url}') if r.status == 404 else None)
                 resp = page.goto(BASE_URL + url_path + '?tab=image', wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
@@ -1605,7 +1605,7 @@ def check_media_library_connected_add(url_path: str = '/media-library/'):
                 ctx.add_cookies(_cookie(token))
                 page = ctx.new_page()
                 errors = []
-                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
                 resp = page.goto(BASE_URL + url_path + '?tab=image', wait_until='networkidle')
                 v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page),
                                        resp.status if resp else None, url_path)
@@ -1693,7 +1693,7 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
             ctx.add_cookies(_cookie(token))
             page = ctx.new_page()
             errors = []
-            page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+            page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
             for address, answer in answers.items():
                 page.route(address, lambda route, _r, answer=answer: route.fulfill(
                     status=200, content_type='application/json', body=_json.dumps(answer)))

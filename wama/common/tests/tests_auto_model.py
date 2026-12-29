@@ -502,7 +502,7 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
         """2026-12-29 (Fabien) : a voice or a picture cannot be pseudonymised, so a hosting the account asks
         to mask receives none. On EVERY select of the catalogue : « auto » leaves it out — the launch, the
         forecast and the relief of a saturated WAMA read these same keys —, a select that sends TEXT keeps it
-        (the gate rewrites the text), and the manual choice still offers it (the launch says why)."""
+        (the gate rewrites the text), and the manual choice still shows it (greyed, next test)."""
         from unittest import mock
         from wama.common.app_registry import APP_CATALOG
         from wama.common.privacy.gate import whole_file_of
@@ -531,6 +531,37 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
         self.assertLessEqual({'reader.backend', 'reader.second_model', 'describer.vision_model'},
                              set(natures['image']))
         self.assertIn('transcriber.llm_model', natures[''], 'a language model receives text')
+
+    def test_the_menu_greys_what_the_profile_would_refuse_and_says_what_to_set(self):
+        """2026-12-29 : the menu offered it, and the refusal came once the task was launched. On EVERY select
+        that opens the remote models : greyed exactly where « auto » leaves it out, the reason in its title."""
+        from unittest import mock
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.privacy.gate import whole_file_of
+        from wama.common.utils.auto_model import catalog_fields, executed_task
+        self.client.force_login(self.user)
+        served = ([('albert:m', 'M'), ('local', 'L')],
+                  [{'id': 'albert:m', 'execution': 'cloud'}, {'id': 'local'}])
+        seen = set()
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value={'albert:m'}), \
+                mock.patch('wama.model_manager.services.get_registry_models', return_value=served):
+            for app in APP_CATALOG:
+                for field in catalog_fields(app):
+                    opening, task = field.get('options_cloud'), (field.get('options_query') or {}).get('task')
+                    if not (opening and task) or not cloud_keys_for(opening, self.user, automatic=False):
+                        continue
+                    sent = whole_file_of(executed_task(opening, task))
+                    seen.add(sent)
+                    for gesture in ('none', 'pseudonymize', 'occult'):
+                        with self.subTest(app=app, field=field['name'], gesture=gesture), \
+                                mock.patch('wama.common.privacy.gate.gesture_for', return_value=gesture):
+                            answer = self.client.get('/model-manager/api/models/options/', {
+                                'task': task, 'cloud': '1' if opening is True else opening}).json()
+                            greyed = {o['value']: o['title'] for g in answer['groups'] for o in g['options']
+                                      if isinstance(o, dict) and o.get('disabled')}
+                            self.assertEqual(['albert:m'] if sent and gesture != 'none' else [], list(greyed))
+                            self.assertTrue(all('Envoyer tel quel' in said for said in greyed.values()))
+        self.assertLessEqual({'audio', 'image', ''}, seen)
 
     def test_a_caller_passing_its_own_keys_keeps_control(self):
         keys, allowed = self._draw(self.CLOUD_FIELD, cloud_keys={'anthropic:x'})

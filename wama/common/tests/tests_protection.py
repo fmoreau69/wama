@@ -169,7 +169,7 @@ class LiftingAProtectionTest(_People):
         source = _card(self.owner)
         mine = _copy_of(source, self.other)
         set_level(self.owner, source, SENSITIVE)
-        with self.assertRaisesMessage(ProtectionRefused, 'seul son propriétaire'):
+        with self.assertRaisesMessage(ProtectionRefused, 'Demander à la lever'):
             set_level(self.other, mine, '')
         set_level(self.other, mine, SENSITIVE)
         set_level(self.owner, source, '')
@@ -473,7 +473,8 @@ class AskingToLiftTest(_People):
         self.assertEqual(['revoked', 'offered'], [self._lines(e)[0].state for e in (mine, beside)])
 
     def test_a_project_left_by_its_owner_and_lead_is_in_the_hands_of_an_administrator(self):
-        """Fabien, 2026-12-29: what comes from a deleted account must never stay blocked."""
+        """Fabien, 2026-12-29: what comes from a deleted account must never stay blocked ; and as long as someone
+        holds it, the administrator asks — a project is read by every administrator (`projects.listed`)."""
         from wama.common.services.protection import elements_of
         from wama.common.services.protection_requests import ask
         gone = User.objects.create_user('prot_gone', password='x')
@@ -481,7 +482,13 @@ class AskingToLiftTest(_People):
         ProjectMembership.objects.create(project=project, user=self.other, role='viewer')
         set_level(gone, project, LOCKED)
         where = [('projects', 'element', str(project.pk))]
-        self.assertFalse(elements_of(self.admin, where), 'a project someone holds stays theirs')
+        stranger = User.objects.create_user('prot_passer', password='x')
+        self.assertFalse(elements_of(stranger, where), 'it is not everybody\'s')
+        self.assertTrue(elements_of(self.admin, where))
+        with self.assertRaises(ProtectionRefused):
+            set_level(self.admin, project, '')
+        self.assertEqual((0, 1), tuple(ask(self.admin, project)[k] for k in ('lifted', 'asked')))
+        self.assertEqual(gone.pk, self._lines(project)[0].beneficiary_id)
         gone.delete()
         self.assertTrue(elements_of(self.admin, where))
         project.refresh_from_db()
@@ -499,10 +506,34 @@ class AskingToLiftTest(_People):
         ask(self.other, mine)
         (line,) = self._lines(mine)
         answer_any(self.admin, line, True)
-        for person, status in ((self.second, 200), (self.admin, 200), (self.other, 200),
-                               (User.objects.create_user('prot_stranger', password='x'), 404)):
+        def reads(person, status):
             self.client.force_login(person)
             self.assertEqual(status, self.client.get(request_page_url(line)).status_code, person.username)
+        for person, status in ((self.second, 200), (self.admin, 200), (self.other, 200),
+                               (User.objects.create_user('prot_stranger', password='x'), 404)):
+            reads(person, status)
+        with mock.patch('wama.common.services.protection_requests._is_admin', return_value=False):
+            reads(self.second, 404)                    # an administrator no more
+
+    def test_what_a_closed_request_says_is_what_is_left_to_do(self):
+        """Another request still waits ; the element changed hands (its level is no longer the asker's business)."""
+        from wama.common.models import Notification
+        from wama.common.services.protection_requests import _tell_settled, ask
+        source, mine = self._drawn()
+        ask(self.other, mine)
+        (line,) = self._lines(mine)
+
+        def said():
+            _tell_settled(line, mine)
+            return Notification.objects.filter(recipient=self.other, kind='protection_answered').latest('pk').body
+        self.assertIn('attend encore', said())
+        type(line).objects.filter(pk=line.pk).update(state='revoked')
+        self.assertIn('redemander', said())
+        type(mine).objects.filter(pk=mine.pk).update(user=self.second)
+        mine.refresh_from_db()
+        body = said()
+        self.assertIn("n'est plus à vous", body)
+        self.assertNotIn('Sensible', body)
 
     def test_a_whole_selection_is_swept_once_and_a_failure_undoes_nothing(self):
         from django.db import transaction
@@ -516,8 +547,11 @@ class AskingToLiftTest(_People):
                 set_level(self.owner, second, LOCKED)
         swept = [call for call in self._committed(both) if call is protection_requests.close_settled]
         self.assertEqual(1, len(swept))
-        with mock.patch.object(protection_requests, '_marks_of', side_effect=RuntimeError):
-            set_level(self.owner, first, '')
+        source, mine = self._drawn()
+        protection_requests.ask(self.other, mine)
+        with mock.patch.object(protection_requests, '_marks_of', side_effect=RuntimeError) as read:
+            self._committed(set_level, self.owner, first, '')
+        self.assertTrue(read.called)
         self.assertEqual('', level_of(first))
 
     def test_a_request_outlived_by_the_facts_lifts_nothing(self):

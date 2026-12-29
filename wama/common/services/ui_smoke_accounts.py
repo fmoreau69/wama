@@ -23,7 +23,7 @@ rendu dans le `finally` — jamais une session forgée sur un compte réel (skil
 réservée aux admins). Il prêtait le groupe `admin`, qui ne fait plus d'administrateur depuis le
 2026-10-21 (le niveau du profil est la seule définition).
 """
-from .ui_smoke import (BASE_URL, _drop_new_sessions, _exiger_la_page, _in_plain_thread, _session_keys,
+from .ui_smoke import (BASE_URL, console_text, _drop_new_sessions, _exiger_la_page, _in_plain_thread, _session_keys,
                        open_session)
 from .ui_smoke_matching import _cookie
 
@@ -103,7 +103,7 @@ def check_constellation():
                 ctx.add_cookies(_cookie(session.session_key))
                 page = ctx.new_page()
                 page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
-                page.on('console', lambda m: js_errors.append(f"console: {m.text}"[:200])
+                page.on('console', lambda m: js_errors.append(f"console: {console_text(m)}"[:200])
                         if m.type == 'error' else None)
                 page.on('request', lambda r: posts.append(r.url) if r.method == 'POST' else None)
 
@@ -283,7 +283,7 @@ def check_user_edit(screenshot=None):
                 ctx.add_cookies(_cookie(session.session_key))
                 page = ctx.new_page()
                 page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
-                page.on('console', lambda m: js_errors.append(f"console: {m.text}"[:200])
+                page.on('console', lambda m: js_errors.append(f"console: {console_text(m)}"[:200])
                         if m.type == 'error' else None)
                 page.on('request', lambda r: posts.append(r.url) if r.method == 'POST' else None)
 
@@ -409,7 +409,7 @@ def check_usage_limits(screenshot=None):
                 ctx.add_cookies(_cookie(session.session_key))
                 page = ctx.new_page()
                 page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
-                page.on('console', lambda m: js_errors.append(f"console: {m.text}"[:200])
+                page.on('console', lambda m: js_errors.append(f"console: {console_text(m)}"[:200])
                         if m.type == 'error' else None)
                 # Le refus VOULU (50 %) répond 400, que la console dit sans nommer l'URL : on relève
                 # l'URL nous-mêmes (motif de `ui_smoke`), pour n'écarter que ce refus-là.

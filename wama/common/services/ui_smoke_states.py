@@ -14,7 +14,7 @@ Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_matching` et `ui_smoke
 réutilise les briques et ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright
 (`SynchronousOnlyOperation`).
 """
-from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _LotRefuse, _born_since, _drop_new_sessions,
+from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, _LotRefuse, _born_since, _drop_new_sessions,
                        _exiger_la_page, _monter_un_lot_par_gabarit, _purge_created, _session_keys,
                        _test_session_key)
 from .ui_smoke_matching import _bilan, _cookie
@@ -64,7 +64,7 @@ def _ouvrir(p, jeton):
     ctx.add_cookies(_cookie(jeton))
     page = ctx.new_page()
     erreurs = []
-    page.on('console', lambda m: erreurs.append(m.text) if m.type == 'error' else None)
+    page.on('console', lambda m: erreurs.append(console_text(m)) if m.type == 'error' else None)
     page.on('pageerror', lambda e: erreurs.append(f'PAGEERROR {e}'))
     return nav, page, erreurs
 

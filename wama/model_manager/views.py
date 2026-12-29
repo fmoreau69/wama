@@ -1316,6 +1316,10 @@ def api_model_options(request):
     if held in RANK and held:
         note(level=held)
         closed = set(cloud_keys or ()) - set(cloud_keys_for(opening, request.user, automatic=False) or ())
+    # Le PROFIL n'envoie pas un fichier entier à certains hébergements : la règle du tirage, montrée ici.
+    from wama.common.privacy.gate import refusing_keys
+    from wama.common.utils.auto_model import executed_task
+    kept_home = refusing_keys(request.user, cloud_keys or (), executed_task(opening, task))
     mode_filter = {}
     if request.GET.get('mode'):
         from wama.common.utils.app_modes import mode_model_filter
@@ -1362,6 +1366,9 @@ def api_model_options(request):
             options.append({'value': mid, 'label': f"{libelle} — hébergement non souverain", 'disabled': True,
                             'title': "Cet élément porte des données marquées « Données sensibles » : aucun modèle "
                                      "au-delà d'un hébergement souverain ne les traite."})
+        elif mid in kept_home or d.get('model_key') in kept_home:
+            options.append({'value': mid, 'label': f"{libelle} — refusé par vos réglages", 'disabled': True,
+                            'title': kept_home.get(mid) or kept_home[d['model_key']]})
         elif d.get('defect'):
             # Un défaut MESURÉ et validé (`model_quality.declared_defect`, 2026-10-28) : même
             # grisage, SA raison — le libellé court au select, l'explication au survol.
