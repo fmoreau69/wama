@@ -944,6 +944,8 @@ est rendue dès qu'un modèle déclare le port `prompt` (imager, composer, synth
 writer, translator) — l'anonymizer seul en est exclu, son port étant porté par un réglage.
 - **Décisions de Fabien (25/11)** : ① la card d'entrée v4 ne sert qu'à configurer une NOUVELLE entrée
   — elle n'affiche jamais les entrées d'une card sélectionnée (essayé par le passé : perturbant) ;
+  *(2026-12-29 : question rouverte par Fabien sous une autre forme, une card d'entrée portée par CHAQUE card :
+  `CARD_DESIGN §11.2`, « imbriquer la card d'entrée ».)*
   ② la cellule de prompt dans la v4 de TOUTE app qui en a un ; ③ les entrées d'une card EXISTANTE
   (prompt compris) s'éditent dans la modale ⚙ ET le volet (état ②), synchronisés avec la card DE LA
   FILE ; ④ pas de rappel du prompt dans le volet sans sélection (état ① = la file) ; ⑤ accord de

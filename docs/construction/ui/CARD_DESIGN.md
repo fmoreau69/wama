@@ -1214,6 +1214,34 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       S2 (« masque les réglages et l'état ») est inexact, sa ligne les montre — le dossier ne le disait pas.
     - **Proposé à Fabien** : B ; S1, qui garde l'alignement des colonnes de la file et se plie sur une ligne en
       Compact par la règle existante ; C1, la card touchée se montrant de toute façon entière avec son pied.
+  - ⏳ `decision:card-entree-imbriquee` — **proposition de Fabien du 2026-12-29** : ne plus déployer la section
+    Entrée de l'en-tête ; IMBRIQUER la card d'entrée actuelle, telle quelle, dans l'onglet « Éléments d'entrée » de
+    la card. La 1ʳᵉ card de la file reste une simple card d'entrée ; ajoutée à la file, la card montre son second
+    onglet. Remplace, si elle est retenue, la forme « entrée sur toute la largeur, autres sections en bande
+    verticale » décrite plus haut (23/12) ; le reste de la forme (en-tête, corps, pied, densités) ne bouge pas.
+    - **Noms, déjà décidés le 23/12** : « Éléments d'entrée » (l'onglet, ce qu'on modifie) et « Prévisualisation ».
+      « Entrée » reste la section de l'en-tête et la face de l'aperçu (`preview_utils.INPUT_FACE`) ; à l'intérieur
+      de l'onglet, les ports gardent leur nom (« Audio de travail »…).
+    - **Maquettes** : première partie de `docs/card_designs/card_unique_pied_de_lot_maquette.html` (la vraie card
+      d'entrée, rendue par son gabarit) : en attente, ajoutée, fichier changé, plusieurs ports, card née d'une autre.
+    - **Tension à lever** : `INPUT_MODEL_MATCHING §6.13`, décision ① du 25/11 (la card d'entrée n'affiche jamais les
+      entrées d'une card choisie : perturbant) visait la card UNIQUE du haut de page ; ici chaque card porte la sienne.
+      Sa décision ③ (éditer dans la ⚙ ET le volet) serait à restreindre pour les fichiers : l'onglet, seul lieu.
+    - **Déjà réglé** : remplacer seulement à l'arrêt, le résultat devient périmé et reste lisible (26/11), l'ancien
+      fichier est libéré (`port_fields.store_port_inputs`).
+    - **Mesuré dans le code — ce qui existe** : le gabarit se rend à la demande avec d'autres identifiants, un seul à
+      la fois (`studio.views.api_entry_card`, `ENTRY_CARD_IDS` ; 37 à 71 ms, 8 à 13 Ko) ; sa brique JS se rebranche
+      sur un fragment (`WamaInputSlots.wire`) et montre un fichier désigné par son chemin (`renderFiles`).
+      **Ce qui manque** : (1) montrer dans la card d'entrée les fichiers que la card tient déjà (le Studio les liste
+      à côté) ; (2) une route commune qui écrit les ports d'une card existante, et son outil d'assistant (seul
+      `make_item_views(settings_file=…)` le fait, pour UN champ : la voix du synthesizer) ; (3) la péremption : la
+      photo d'une étape porte réglages, coupe, images clés, amont et variations, aucune clé pour le FICHIER d'entrée
+      (`process_pipeline`, `@upstream` à `@members`) ; (4) les onglets dans une card : `utils/card_layout` lit un
+      groupe d'onglets l'un sous l'autre.
+    - **À trancher** : le bouton d'une card existante (« Mettre à jour » / « Mettre à jour et relancer », proposés) ;
+      une card née d'une autre (lecture seule, lien vers sa source, proposé) ; plusieurs fichiers déposés dans une
+      card à un seul fichier (refus expliqué, proposé) ; la card mère d'un lot sans source, dont l'onglet serait la
+      liste des fichiers du lot (ajouter = une card de plus ; retirer = supprimer la card, après confirmation, proposé).
 
   🧭 **Décisions de Fabien du 2026-12-23, après le concile** :
   - **Profondeur en mosaïque — DÉCIDÉ** : le niveau porté par la ligne de continuité, le lien
