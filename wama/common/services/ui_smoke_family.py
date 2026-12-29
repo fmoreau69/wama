@@ -452,16 +452,19 @@ def _entered(page, lot, stem, inner, piece, deep, deepest) -> list:
     page.evaluate("""(id) => { const c = (document.querySelector('.tab-pane[data-domain].active') || document).querySelector(
                                     '.wama-card[data-id="' + id + '"]:not(.is-batch)');
                                 c.replaceWith(c.cloneNode(true)); }""", str(stem.pk))
-    # Les flèches SORTENT du lot où l'on est entré (2026-12-29) : ↑ depuis sa première card mène à ce qui la précède
-    # dans la file, en liste comme en mosaïque ; elles y restaient enfermées.
+    # Les flèches SORTENT du lot où l'on est entré (2026-12-29) : ↑ depuis sa première card passe par la mère du lot
+    # (elle se voit), puis mène à ce qui la précède dans la file, en liste comme en mosaïque.
     for grid in (False, True):
         layout(grid)
         card.click(position={'x': 6, 'y': 6}, timeout=10000)
         page.wait_for_timeout(300)
-        page.keyboard.press('ArrowUp')
-        page.wait_for_timeout(700)
-        out = look()
-        verdicts.append((not out['entered'] and out['at'] not in (None, *wanted),
+        for _press in range(2):
+            page.keyboard.press('ArrowUp')
+            page.wait_for_timeout(700)
+            out = look()
+            if not out['entered']:
+                break
+        verdicts.append((not out['entered'] and out['at'] not in (None, *wanted, f'lot {deep.pk}'),
                          f'↑ sort du lot où l\'on est entré ({"mosaïque" if grid else "liste"} : arrivé sur {out["at"]})'))
         if out['entered']:
             break

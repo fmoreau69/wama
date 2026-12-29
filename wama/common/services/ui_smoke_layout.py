@@ -2121,7 +2121,11 @@ _MOSAIC_LOT_JS = """() => {
         const lines = kids.map(c => { const a = getComputedStyle(c, '::after');
             return a.content === 'none' ? 0 : Math.round(parseFloat(a.height) || 0); });
         const unlined = kids.filter((c, i) => !lines[i]).map(c => c.dataset.id);
-        const m = r(mother), k = kids.length ? r(kids[0]) : null;
+        // Un lot en PIED de sa card (2026-12-29) : la tuile qui le porte est cette card, ses filles la suivent.
+        const holder = f.closest('.wama-derived.is-attached');
+        let source = holder && mother.matches('.is-lot-foot') ? holder.previousElementSibling : null;
+        while (source && !source.matches('.wama-card')) source = source.previousElementSibling;
+        const m = r(source || mother), foot = r(mother), k = kids.length ? r(kids[0]) : null;
         const sameRow = k && Math.abs(k.top - m.top) < 20 && k.left > m.left
             && !others.some(c => { const b = r(c); return Math.abs(b.top - m.top) < 20 && b.left > m.left && b.left < k.left; });
         const nextRow = k && k.top > m.top + 20 && Math.abs(k.left - lefts[0]) <= 1;
@@ -2131,7 +2135,8 @@ _MOSAIC_LOT_JS = """() => {
         const link = getComputedStyle(mother, '::before');
         return {lot: f.closest('.batch-group').dataset.batchId, kids: kids.length, off, unlined, level, lines,
                 follows: !!(sameRow || nextRow),
-                linked: !level || (link.content !== 'none' && parseFloat(link.width) > 0)};
+                linked: source ? Math.abs(foot.left - m.left) <= 1 && Math.abs(foot.right - m.right) <= 1
+                        && foot.top > m.top && Math.abs(foot.bottom - m.bottom) <= 2 : !level || (link.content !== 'none' && parseFloat(link.width) > 0)};
     }).filter(Boolean);
     return {open: lots.length > 0, lots};
 }"""
@@ -2141,7 +2146,8 @@ def mosaic_lot_checks(grid):
     """[(ok, libellé)] — CHAQUE lot ouvert dans la mosaïque se déplie DANS LA CONTINUITÉ (2026-12-10,
     décision de Fabien, `CARD_DESIGN §4`) : ses cards suivent sa mère, sur les colonnes de la file
     (ni bande pleine largeur, ni grille à elles), chacune sous la ligne de continuité du lot. Un lot
-    RANGÉ sous une card dit son étage par cette ligne, et sa mère est reliée à sa source (2026-12-23)."""
+    RANGÉ sous une card dit son étage par cette ligne, et sa mère est reliée à sa source (2026-12-23) : elle en est le
+    PIED, dans la même tuile (2026-12-29)."""
     if not grid or not grid.get('open'):
         return [(False, "aucun lot ouvert dans la mosaïque")]
     checks = []
@@ -2216,6 +2222,9 @@ def check_lot_output_menu(path: str, page_hook=None):
                     page.wait_for_timeout(500)
                     page.evaluate(_OPEN_A_LOT_JS)
                     page.wait_for_timeout(700)
+                    # Les cards s'ouvrent en éventail (`wama-fan-in`, une échelle) : les colonnes se mesurent APRÈS.
+                    page.wait_for_function("""() => ![...document.querySelectorAll('.collapse.show > .wama-card')]
+                        .some(c => c.getAnimations().some(a => a.playState !== 'finished'))""", timeout=10000)
                     grid = page.evaluate(_MOSAIC_LOT_JS)
                     _collect('mosaïque', mosaic_lot_checks(grid), errors, faults, steps)
                     ctx.close()

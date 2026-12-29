@@ -111,7 +111,7 @@ place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les m�
                 <span class="filename wcv3-in-name"><i class="fas fa-layer-group" aria-hidden="true"></i>
                     <span data-batch-field="title">{{ batch_info.identity.title|default:'Batch' }}</span></span>
                 <span class="wcv3-in-props"><span data-batch-field="total_label">{{ batch_info.obj.total }} élément{{ batch_info.obj.total|pluralize }}</span>
-                    <span data-batch-field="details">{{ batch_info.identity.details|join:' · ' }}</span></span>
+                    {% if batch_info.identity.details %}<span data-batch-field="details">{{ batch_info.identity.details|join:' · ' }}</span>{% endif %}</span>
             </div>
             <div class="wcv3-sec wcv3-sec--settings">
                 <span class="wcv3-lbl">Réglages communs</span>

@@ -93,9 +93,11 @@
 
     /** Une card que la file ne MONTRE pas en ce moment : son entrée est masquée par le filtre d'un classeur
      *  (`wama-binders.js`), ou elle est hors du lot où l'on est entré (`wama-queue-depth.js`). Un parcours ou
-     *  une sélection groupée ne l'atteint pas — un lot REPLIÉ, lui, reste dans la file. */
-    function masked(card) {
+     *  une sélection groupée ne l'atteint pas — un lot REPLIÉ, lui, reste dans la file. `beyond` : le reste de la
+     *  file, autour de ce lot, compte aussi (la flèche qui en SORT). */
+    function masked(card, beyond) {
         if (card.closest('.wama-binder-hidden')) return true;
+        if (beyond) return false;
         const queue = card.closest('[data-queue-entered]');
         const root = queue && queue.querySelector('.wama-depth-root');
         return !!root && !root.contains(card);

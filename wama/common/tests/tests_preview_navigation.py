@@ -1346,9 +1346,9 @@ class OnePreviewBrickTest(SimpleTestCase):
         ignored them : `itemId !== null` only)."""
         panel = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
         body = panel[panel.index('function moveSelection('):panel.index('if (cfg.keyboardNav !== false)')]
-        self.assertIn('stops = queueStops(entries), boxes = entries.map(_box)', body)
-        self.assertIn('gridStop(stops, boxes, {', body)
-        self.assertIn('beyondShown(stops, boxes, dir)', body, 'and they come out of the lot they entered')
+        self.assertIn('gridStop(queueStops(entries), entries.map(_box)', body)
+        self.assertLess(body.index('entries = stopEntries(true);'), body.index('beyondShown(queueStops(entries)'),
+                        'and they come out of the lot they entered : the whole queue counts then')
         self.assertIn('WamaQueueDepth.reveal(el)', panel[panel.index('function _reveal('):panel.index('function _box(')])
         self.assertIn('selectBatch(e.batch)', body)
         self.assertIn("CARD_MOVES[act] && (itemId !== null || batchId !== null)", panel)

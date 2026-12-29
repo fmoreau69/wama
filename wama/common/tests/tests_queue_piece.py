@@ -319,7 +319,7 @@ class FamilyOfACardTest(SimpleTestCase):
             self.assertEqual(1, head.count(part), part)
         zone = head[head.index('wama-batch-open'):head.index('wcv3-sec--actions')]
         self.assertNotIn('<button', zone, 'a gesture is not an opening')
-        for field in ('title', 'total_label', 'details', 'success_count', 'total', 'running_count', 'failure_count', 'progress'):
+        for field in ('title', 'total_label', 'success_count', 'total', 'running_count', 'failure_count', 'progress'):
             self.assertIn(f'data-batch-field="{field}"', zone, 'what `updateBatchHeader` keeps up to date')
         self.assertRegex(head, r'Sur les <span data-batch-field="total">2</span> cards')
         self.assertIn('data-lot-state="PENDING"', head)

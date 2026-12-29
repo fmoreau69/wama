@@ -1392,11 +1392,11 @@
     // ⚠ Une card écartée par un FILTRE (`.wama-f-hors-filtre`, posé par la barre de filtrage
     // commune, sur elle ou sur son enrobage) n'est pas un arrêt : sans cela ↑/↓ sélectionnait des
     // cards invisibles (relevé par Fabien sur le model manager, 2026-09-23).
-    function stopEntries() {
+    function stopEntries(beyond) {
       return Array.prototype.slice.call(qc.querySelectorAll(CARD_SEL + ', ' + BATCH_SEL))
         .filter(function (el) {
           return !el.closest('.wama-f-hors-filtre')
-            && !(global.WamaQueue && WamaQueue.masked && WamaQueue.masked(el));
+            && !(global.WamaQueue && WamaQueue.masked && WamaQueue.masked(el, beyond));
         })
         .map(function (el) {
           if (el.matches(BATCH_SEL)) return { batch: el.dataset[BATCH_ATTR] || '', el: el };
@@ -1424,11 +1424,11 @@
         ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
     }
     function moveSelection(dir, count, axis) {
-      const entries = stopEntries(), stops = queueStops(entries), boxes = entries.map(_box);
-      let i = gridStop(stops, boxes, { id: itemId, batch: batchId }, dir, count, axis);
-      // Au bord de la grille d'un lot où l'on est ENTRÉ, la file continue : la flèche en sort.
-      if (i < 0 && axis === 'y' && (qc.closest('[data-queue-entered]') || qc.querySelector('[data-queue-entered]'))) {
-        i = beyondShown(stops, boxes, dir);
+      let entries = stopEntries(), i = gridStop(queueStops(entries), entries.map(_box), { id: itemId, batch: batchId }, dir, count, axis);
+      // Au bord du lot où l'on est ENTRÉ, la file continue : la flèche en sort.
+      if (i < 0 && axis && (qc.closest('[data-queue-entered]') || qc.querySelector('[data-queue-entered]'))) {
+        entries = stopEntries(true);
+        i = beyondShown(queueStops(entries), entries.map(_box), dir);
       }
       if (i < 0) return;
       const e = entries[i];
