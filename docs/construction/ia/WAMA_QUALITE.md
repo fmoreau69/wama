@@ -3393,8 +3393,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     ✅ **Les deux corrections rejouées en service le 2026-12-29** (même extrait, mêmes moteurs) : la fusion
 >     de la card du 28/12, pivot Qwen3-ASR en un bloc de 75 s, rend 6 segments au lieu d'un ; une card neuve
 >     rend 7 passages (pivot Canary, déjà découpé : rien à recouper) et ses propositions nomment les modèles.
->     La file GPU ne s'est pas arrêtée ce jour-là : l'arrêt ci-dessous n'est pas reproduit.
->     ⏳ **La file GPU s'est arrêtée pendant l'essai** (28/12, de 14:33 à la relance de 14:55) : mesuré à
+>     La file GPU ne s'est pas arrêtée ce jour-là.
+>     ✅ **La file GPU s'est arrêtée pendant l'essai** (28/12, de 14:33 à la relance de 14:55) : mesuré à
 >     14:50, 22,6 Go pris, environ 10 Go de modèles déclarés, aucune tâche en cours, et chaque card
 >     redemandait sa place toutes les 45 s. Cause PROBABLE, non prouvée : le worker garde le cache CUDA
 >     d'un calcul réussi (`task_skeleton`, `release_cached_vram` n'est appelé qu'après un échec), puis
@@ -3402,6 +3402,7 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     une réussite, puis vider ce cache avant de différer une card (`_differer_faute_de_vram`).
 >     ✅ *Fait le même jour (§10.14, « La carte occupée n'est pas un échec du modèle ») : 13,4 Go de mémoire vide mesurés au worker
 >     sans tâche ; vidée à la fin de chaque process GPU et avant toute attente, et les modèles inutilisés laissent la place.*
+>     Vérifié le 2026-12-29 : 2 Go relâchés par un calcul restent réservés par le process, 0 après `release_cached_vram`.
 >     ⚠ D'anciennes cards de `008a_EARH`, réunion ÉCARTÉE (§ ci-dessus), portent encore des mesures.
 >   - **Le Transcriber, premier adoptant** : process `best_version` (« Meilleure version »), après les
 >     locuteurs ; résumé et cohérence en dépendent. Glu `workers._best_version_step` *(remplacée le jour
@@ -5869,6 +5870,10 @@ débruitage, génération de texte (une seule note de code).
    environnement neuf, « transformers_2 » : à NE PAS valider. Mesuré le 2026-12-29 (`INFRA_WSL_VS_WINDOWS`) : l'environnement
    existant « transformers » les porte, sept librairies suffisent, tout s'y importe. ⏳ Restent une vraie transcription de
    VibeVoice-ASR-HF avec ces versions (le seul modèle qui y tourne), la nouvelle proposition par la route, puis manifeste, backend et essai.
+   Le 2026-12-29 après-midi, l'accord de Fabien pour remplacer les propositions est donné, la transcription refusée faute de place
+   (17 Go demandés, 11,0 libres) alors que WAMA n'en déclarait que 0,5 : 19 moteurs sur 45 vidaient le cache de la carte AVANT que leurs
+   cycles soient ramassés, et le worker gardait des poids déchargés (Parakeet : 2,4 Go sur 4,7, mesuré ; 0 après correction). ✅ Rendu au
+   contrat commun, après tout déchargement (`backends/base._wrap_unload`) ; sert à la relance des workers.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de
