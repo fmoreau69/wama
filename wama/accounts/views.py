@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.generic import ListView, View, DetailView, TemplateView
 from django.views.generic.edit import CreateView, UpdateView
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from functools import wraps
 
 from .models import IDENTITY_FIELDS, LoginForm, UserProfile
@@ -1369,32 +1369,29 @@ def user_add(request):
 
 
 @admin_required
+@require_GET
+def user_contents(request, user_id):
+    """Ce que contient un compte, en comptes par famille — la fenêtre « Supprimer » (`closure.inventory`)."""
+    from .closure import inventory
+    return JsonResponse({'success': True, **inventory(get_object_or_404(User, id=user_id))})
+
+
+@admin_required
+@require_POST
 def user_delete(request, user_id):
-    """Delete a user."""
-    if request.method == 'POST':
-        try:
-            user = get_object_or_404(User, id=user_id)
-
-            # Prevent deleting yourself
-            if user == request.user:
-                return JsonResponse({'success': False, 'error': 'Vous ne pouvez pas vous supprimer vous-même'})
-
-            # Prevent deleting anonymous user
-            if user.username == 'anonymous':
-                return JsonResponse({'success': False, 'error': 'L\'utilisateur anonymous ne peut pas être supprimé'})
-
-            username = user.username
-            user.delete()
-
-            return JsonResponse({
-                'success': True,
-                'message': f'Utilisateur {username} supprimé'
-            })
-
-        except Exception as e:
-            return JsonResponse({'success': False, 'error': str(e)})
-
-    return JsonResponse({'success': False, 'error': 'Méthode non autorisée'})
+    """SUPPRIMER un compte avec les choix de l'administrateur (`closure.close`) : ce qui est partagé change de
+    propriétaire, le reste est supprimé ou transféré ; le compte est fermé aussitôt et part quand plus rien
+    n'attend. Jusqu'au 2026-12-29, un simple `user.delete()` : tout partait d'un coup, le partagé compris."""
+    from .closure import ERASE, ClosureRefused, close
+    account = get_object_or_404(User, id=user_id)
+    try:
+        report = close(request.user, account, request.POST.get('choice') or ERASE,
+                       request.POST.get('recipient') or '', force=request.POST.get('force') == '1')
+    except ClosureRefused as refusal:
+        return JsonResponse({'success': False, 'error': str(refusal)})
+    return JsonResponse({'success': True, **report,
+                         'message': f"Compte {report['username']} fermé, sa suppression est en cours. "
+                                    "Vous serez prévenu quand elle sera finie, ou s'il reste un choix à faire."})
 
 
 @admin_required

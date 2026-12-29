@@ -1,6 +1,19 @@
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.contrib.auth.admin import UserAdmin
 
 from wama.accounts.models import UserProfile, AppAccessPolicy
+
+admin.site.unregister(get_user_model())
+
+
+@admin.register(get_user_model())
+class AccountAdmin(UserAdmin):
+    """Un compte ne se supprime pas d'ici : la cascade effacerait ce qu'il a partagé et rendrait système ce qui lui était
+    privé. La page des utilisateurs le fait, avec ses choix (`accounts.closure`, 2026-12-29)."""
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(UserProfile)

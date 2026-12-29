@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**100** décision(s) en attente.
+**99** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -93,7 +93,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
 - **[Collaboration — partage et notifications](../exploitation/WAMA_COLLABORATION.md)**
   - `decision:partage-cle-uuid` — Ajout du 2026-10-31 — un élément à clé UUID ne se partage pas (constat, décision à prendre). Les routes communes d'un ÉLÉMENT acceptent…
   - `decision:retirer-un-modele-a-son-auteur` — Modèles (AIModel, owner facultatif) : à trancher par Fabien — « retirer » le modèle d'un auteur, est-ce retirer la LIGNE du catalogue ou…
-  - `decision:compte-supprime` — À la suppression d'un compte, que deviennent les versions, les souvenirs et les co-auteurs de ses éléments (étape 7) ? (À QUI revient un…
   - `decision:responsables-lus-annuaire` — Proposé : responsables lus d'abord dans l'annuaire (le responsable SUPANN de l'unité), un responsable suppléant
   - `decision:export-projet-complet` — Faut-il un export « projet complet » (le manifeste PLUS ses cards et fichiers, en archive) ? C'est un autre geste, celui de l'export d'app…
   - `decision:co-edition-simultanee` — décision d'infrastructure, plus tard : WAMA tourne en WSGI synchrone (gunicorn), sans WebSocket (wama/settings.py:496 évite même le nom «…
@@ -502,10 +501,10 @@ les deux décisions du matin y sont refermées.
 - ✅ **Joués contre WAMA relancé** (17:59) : `common.protection_request` 11/11, `common.card_protection` 13/13 ; aucune protection ni
   demande d'essai laissée en base.
 - 🔚 **Deux sessions neuves, dans cet ordre** : 1. masquer les données personnelles d'un SON (`ROADMAP §16.4bis`) ; 2. les choix à la
-  suppression d'un COMPTE (`ROADMAP §29`, « SURVEILLANCE GÉNÉRALE », et `decision:compte-supprime`).
+  suppression d'un COMPTE — ✅ fait le soir même (`§PALIER` de 20:30, plus bas) : reste la première.
 - 🔚 *(repris du journal du 27/12)* au portage des apps, les menus encore écrits à la main (blocs « UN MENU SANS SA LISTE GARDE LA
   VALEUR ENREGISTRÉE » et « CHAQUE RÉGLAGE À SA CARD »).
-- ⚠ Limites de cette session : `df37d2b36` n'est pas relu à neuf (cas de bord, gardés par des tests éprouvés) ; le menu des modèles
+- ✅ *(soldées le soir même, `§PALIER` de 20:30)* Limites de cette session : `df37d2b36` n'est pas relu à neuf (cas de bord, gardés par des tests éprouvés) ; le menu des modèles
   propose encore à la main un moteur distant que le profil refuse, et le refus se dit au lancement ; un fichier introuvable vu une
   fois à un premier passage du geste, jamais reproduit.
 - **Contrôles attendus** : `check_docs` 0 cassée sur 5 667 ; `check_skills` 0 défaut franc ; `tests_protection` et
@@ -554,3 +553,19 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - **Rouges d'autres sessions** : `tests_tool_api_coverage` ×3 (budget des routes, 94 contre 95, ×2 ; `add_to_avatarizer`),
   `test_the_substrate_imports_no_world_for_its_tools`, `test_the_platform_section_keeps_its_pages` (« Formats de données »). Six blocs de doc générée et
   90 manifestes sont à régénérer : aucun ne vient de cette session, ils attendent les fichiers non commités des autres.
+
+## §PALIER — 2026-12-29 (20:30), « SUPPRIMER UN COMPTE AVEC DES CHOIX ; LES RESTES DE LA PROTECTION » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web, workers, beat), puis jouer `accounts.closure.ui` en service — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
+
+- ✅ **Le compte supprimé** : règle, choix et limites en `WAMA_COLLABORATION §4.8`, « Le compte SUPPRIMÉ ». Rien n'est réinventé : la cession, le
+  retrait et le transfert d'un élément, ceux de la purge. Mécanisme `account_closure`.
+- ✅ **Trouvé en route, corrigé** : l'héritier d'un élément PROTÉGÉ ne pouvait jamais accepter la reprise ; un transfert qui échouait en fin de
+  course laissait la card sans son fichier (déplacé, jamais remis) ; l'administration de Django supprimait un compte par cascade.
+- ✅ **Les trois limites de la clôture de 18:30** : `df37d2b36` relu à neuf et corrigé ; un moteur distant refusé par le compte est grisé dans le
+  menu des modèles ; le « fichier introuvable » est le visage 3D de l'assistant (`vendors/avatars/`, non versionné), absent d'un serveur
+  d'essai — WAMA en service le sert.
+- **Preuves** : 42 tests de la suppression, chaque garde rouge quand on casse ce qu'elle surveille ; partage, protection, retrait, fichiers et
+  pipelines rejoués verts ; geste `accounts.closure.ui` joué sur un serveur d'essai, sa contre-épreuve rouge.
+- ⚠ **Pas relu à neuf** : les corrections du second relecteur (effacement RGPD déjà demandé, retour des fichiers, une transaction par card).
+- **Rouges d'avant, rejoués identiques sur l'arbre principal** : `tests_pipeline_provenance` ×2 (`fake_launch(warnings=)`, 404 contre 403),
+  `EveryAppPipelineTest` (corpus d'imager et de converter), `NoDecisionReadsADjangoFlagTest` (`draw_snapshot.py:265`), `tests_limits` ×4,
+  `AccessKindTests` et `PreregisterTests` (un compte et une règle laissés dans la base de test), `OneFileOneOwnerTest`, `tests_tool_api_coverage` ×4.

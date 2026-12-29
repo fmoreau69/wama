@@ -1043,6 +1043,22 @@ def _settle(owner, entry, element_model) -> None:
                   url='', app=entry._meta.app_label, item=entry)
 
 
+def removals_awaiting(person):
+    """Le compte `person` va être supprimé : rend le geste qui, une fois sa ligne partie, règle (`_settle`) les retraits
+    pour tous qui n'attendaient plus que lui — sa réponse part avec lui, rien d'autre ne les réveillerait."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import target
+    asked = {(g.object_type, g.object_id): (g.granted_by, target(g), _element_model(g)) for g in _open(
+        ObjectGrant.objects.filter(beneficiary=person, offered=True, level=ObjectGrant.LEVEL_REMOVE)
+        .select_related('granted_by'))}
+
+    def settle():
+        for owner, obj, model in asked.values():
+            if owner is not None and obj is not None and not removal_pending(obj):
+                _settle(owner, obj, model)
+    return settle
+
+
 def removal_deadlines(now=None) -> dict:
     """Le passage de nuit (`card_transfer.answer_deadlines`), pour les deux demandes de retrait :
     une demande sans réponse est relancée une fois après `share_reminder_days` ; après
@@ -1347,7 +1363,7 @@ def _answer_erasure(user, grant, accept: bool, reason: str = '') -> dict:
 
 
 def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, drawn=False,
-          origin: str = '', stopped: bool = False, told: bool = True, asked_at=None) -> dict:
+          origin: str = '', stopped: bool = False, told: bool = True, asked_at=None, because: str = '') -> dict:
     """EFFACER `entry` partout (2026-12-24) : les demandes qui l'attendaient se closent ; chacun de
     ceux qui l'avaient le perd et en est prévenu ; les documents du RAG tirés de lui partent chez
     tout le monde (`memory.index.erase_items_from_rag`) ; l'entrée part par le geste de retrait de
@@ -1364,6 +1380,7 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
     était en cours, son traitement a été arrêté (`_erase_copies`). `drawn` : ce que `owner` en avait tiré
     est effacé ensuite, chacun par ce même geste (`_erase_drawn`, 2026-12-27) ; `told=False` : l'un
     d'eux — l'avis de l'élément d'origine le compte, son propriétaire n'en reçoit pas un par piste.
+    `because` : pourquoi, quand ce n'est pas une demande RGPD (le compte de son propriétaire est supprimé).
     `asked_at` : le jour de la demande — ce qui a été tiré de lui depuis reste, et se dit. Rend
     `{'erased', 'persons', 'rag_documents', 'files', 'copies', 'drawn', 'kept'}` — `kept` : la phrase de
     ce que `owner` en avait tiré et garde (`lineage.left_to`), dite aussi dans son avis."""
@@ -1434,9 +1451,10 @@ def erase(owner, entry, element_model, *, by=None, expired=False, copies=False, 
             f"{len(resisting)} élément(s) que vous en avez tirés n'ont pas pu être effacés : "
             f"{', '.join(resisting[:3])}{' …' if len(resisting) > 3 else ''}.")
     asker = (f"l'auteur de « {origin} », dont c'était une copie" if origin else "son propriétaire")
+    asked = because or f"{asker} en a demandé l'effacement (RGPD)"
     if persons:
         notify_in_app(persons, 'access_revoked', f"« {label} » a été effacé",
-                      body=(f"{family} : {asker} en a demandé l'effacement (RGPD). Il n'existe plus "
+                      body=(f"{family} : {asked}. Il n'existe plus "
                             "dans WAMA."), url='', app=app)
     if origin:
         # Une COPIE effacée avec son origine : son titulaire n'a rien demandé, il en est prévenu.

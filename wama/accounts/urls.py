@@ -66,6 +66,8 @@ urlpatterns = [
     path('users/<int:user_id>/details/', views.user_details, name='user-details'),
     path('users/directory/', views.directory_lookup, name='directory-lookup'),
     path('users/directory/preregister/', views.directory_preregister, name='directory-preregister'),
+    # Ce que contient un compte, puis sa suppression avec des choix (`closure`, 2026-12-29).
+    path('users/<int:user_id>/contents/', views.user_contents, name='user-contents'),
     path('users/<int:user_id>/delete/', views.user_delete, name='user-delete'),
     path('users/<int:user_id>/role/', views.user_update_role, name='user-update-role'),
     path('users/<int:user_id>/edit/', views.user_edit, name='user-update-identity'),

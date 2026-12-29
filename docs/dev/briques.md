@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**312 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**313 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -620,7 +620,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (49) :
+- **API publique** (50) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -630,6 +630,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `catalog_domain(app_id: str)` — DOMAINE déclaré au schéma de l'app pour son select de modèle, ou None.
   - `catalog_field(app_id: str, domain: str=None)` — Le paramètre `options_source='catalog'` du schéma de l'app (le premier), ou None — le
   - `catalog_fields(app_id: str) -> list` — TOUS les paramètres `options_source='catalog'` de l'app — ceux de chacun de ses schémas
+  - `executed_task(opening, task: str='') -> str` — La tâche sous laquelle un distant s'exécute : celle qu'`options_cloud` NOMME, sinon celle du select.
   - `cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool=False, task: str='')` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None, when_saturated: bool=False)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `opens_remote(app_id: str, user, name: str=None) -> bool` — « auto » peut-il retenir un DISTANT pour `user` à ce select — d'emblée, ou quand WAMA est saturé ?
@@ -2342,7 +2343,7 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 - **Domicile** : `wama/common/services/source_quota.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Quotas des SERVICES EXTERNES — une seule brique pour tous (`ROADMAP §8d` étape 3, 2026-10-14).
-- **API publique** (17) :
+- **API publique** (18) :
   - `saturation_scope(user, source: str) -> str` — Portée de la limite de `source` pour `user` — elle tient à la CLÉ : la sienne s'il l'a
   - `note_saturation(source: str, *, scope: str, seconds: float, reason: str, model: str='') -> None` — Note `source` saturée pour la portée `scope` (`saturation_scope`, ou `ALL_KEYS` pour une
   - `saturated_sources(scopes: dict) -> dict` — {source: motif} des sources notées saturées — `scopes` : {source: portée de la clé}. Une
@@ -2356,6 +2357,7 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
   - `learn_from_refusal(source: str, scope: str, model: str='', *, retry_after_s: float=0.0, now: float=None) -> int` — Un refus de débit RÉEL : ce qui a été servi sur la fenêtre devient le plafond de cette
   - `exhausted(source: str, scope: str, model: str='', now: float=None) -> str` — '' si `source` peut encore servir `model` à cette clé ; sinon le motif — le plafond (déclaré
   - `in_background()` — Le temps d'un travail que personne n'attend (un banc) : ses appels passent par
+  - `time_waited() -> float` — Ce que ce travail de fond a passé à ATTENDRE un plafond, en secondes : qui chronomètre un modèle le
   - `background_room(source: str, scope, model: str='', *, sleep=time.sleep, clock=time.time) -> bool` — Vrai si l'appel peut partir : toujours hors d'un travail de fond. En fond, un plafond CONNU
   - `pace_interval(source: str) -> float` — L'écart minimal entre deux appels que les plafonds DÉCLARÉS de `source` imposent, en
   - `wait_for_room(source: str, scope: str, model: str='', *, max_wait_s: float=10.0, sleep=time.sleep, clock=time.time) -> bool` — Attend que `source` puisse recevoir un appel de cette clé, au plus `max_wait_s` secondes.
@@ -2962,7 +2964,7 @@ UNE règle pour toute recherche de WAMA (2026-12-29, demande de Fabien), des deu
   - `worth_translating(query) -> bool` — Des MOTS, pas un identifiant ni une phrase.
   - `account_language(user) -> str`
   - `english_query(query: str, user=None) -> str` — `query` dans la langue de la recherche, la requête telle quelle si rien ne la traduit : la recherche
-  - `also_searched(query: str, user=None) -> list` — Ce qu'une recherche cherche EN PLUS de `query` : sa traduction en anglais — ou, si elle est déjà
+  - `also_searched(query: str, user=None) -> list | None` — Ce qu'une recherche cherche EN PLUS de `query` : sa traduction en anglais — ou, si elle est déjà
 
 ### Pages qu'un utilisateur peut ouvrir (« emmène-moi sur… »)
 
@@ -3181,19 +3183,21 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
 
 - **Domicile** : `wama/common/services/backend_proposals.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : BACKENDS PROPOSÉS par le rôle `backend` (marche B2) — contrôles, résolution simulée, smoke, puis le geste « Valider » qui ÉCRIT le module dans `wama/common/backends/`.
-- **API publique** (38) :
+- **API publique** (41) :
   - `backends_dir() -> Path`
   - `outputs_dir() -> Path`
   - `contract_for_task(task: str) -> tuple` — (module, classe) du contrat qu'un backend écrit pour `task` doit implémenter.
   - `required_methods(contract: tuple) -> set` — Méthodes abstraites que le contrat laisse à implémenter — lues par AST, jamais importées
-  - `contract_must_read(contract: tuple) -> dict` — `{méthode: (paramètres…)}` que le CONTRAT déclare impossibles à ignorer (`MUST_READ`, lu par
+  - `contract_must_read(contract: tuple, declaration: str='MUST_READ') -> dict` — `{méthode: (paramètres…)}` que le CONTRAT déclare impossibles à ignorer (`MUST_READ`, lu par
+  - `declared_unread(cls, attrs: dict, supported, contract: tuple) -> dict` — `{capacité: paramètre}` que la classe DÉCLARE (attribut, ou `capabilities` d'un modèle servi) sans
   - `model_id_of(model_key: str) -> str` — Identifiant que `SUPPORTED_MODELS` doit déclarer — la règle de `backend_for_model`,
-  - `pip_engine_roots(engine: str) -> dict` — `{module d'import: dossier installé}` de la librairie PIP du moteur (route library, canal
-  - `engine_code_roots(engine: str) -> list` — Les dossiers du CODE du moteur : son clone s'il est vendorisé, sinon les paquets installés
+  - `pip_engine_roots(engine: str, environment: str='') -> dict` — `{module d'import: dossier installé}` de la librairie PIP du moteur (route library, canal
+  - `engine_code_roots(engine: str, environment: str='') -> list` — Les dossiers du CODE du moteur : son clone s'il est vendorisé, sinon les paquets installés
   - `supported_entry_errors(model_id: str, entry, code: str=None) -> list` — Erreurs de l'entrée `SUPPORTED_MODELS[model_id]` d'un modèle installé : `model_key` (s'il
   - `replacing_loaders(engine: str, entry: str, root=None) -> str` — Ce qu'un backend appelle À LA PLACE de `entry`, une fonction (ou une classe, par son
   - `import_name(name) -> bool` — `name` peut-il être un nom d'IMPORT (`paquet` ou `paquet.sous_module`) ? Un nom de
   - `check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> dict` — Contrôles de FORME d'un module de backend proposé. `ok` = aucune erreur.
+  - `unbounded_generation(tree, cls) -> int` — La ligne d'un `generate()` appelé HORS de toute boucle par une transcription qui ne borne pas la
   - `identifier_given_to_component_paths(cls) -> str` — Le nom de l'argument de `load()` que la classe passe TEL QUEL à `component_paths`, ou ''.
   - `simulate_resolution(code: str, *, module: str, engine: str, model_id: str, task: str='') -> dict` — La résolution que l'inventaire fera APRÈS écriture : le vivier réel + cette entrée.
   - `smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: Path, here_only: bool=False) -> dict` — Exécute le backend proposé SUR CPU, sans l'écrire dans le paquet — un essai par CONTRAT
@@ -3201,6 +3205,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
   - `off_scale_progress(progress) -> list` — Les valeurs qu'un rappel de progression a reçues et qui ne sont PAS un pourcentage (0-100) —
   - `failure_text(error, module: str='', code: str='') -> str` — Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
   - `smoke_speech_clip()` — `(SystemAsset de parole, chemin de sa référence | None)` de l'extrait du smoke, ou
+  - `transcribed_long(backend, clip_path, reference, language, folder: Path) -> str` — Ce que l'essai reproche à la transcription d'un extrait LONG, ou '' : la SUITE y est-elle ? Cohere
   - `bounded_memory(budget_gb: float)` — Borne l'espace d'adresses du processus à ce qu'il tient + `budget_gb` le temps du bloc, puis
   - `restored_long(backend, clip_path, folder: Path, module: str='', code: str='') -> dict` — La restauration d'un extrait LONG (`SMOKE_RESTORE_LONG_SECONDS`) par le chemin de la porte
   - `restored_audio_verdict(output_path, asked_path, duration: float) -> dict` — Ce qu'on peut DIRE d'un son restauré sans juger sa qualité (le smoke ne juge jamais une
@@ -3395,7 +3400,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (249) :
+- **API publique** (251) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3557,6 +3562,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `preregister_accounts(user, unit: str='', usernames: list=None, confirm: bool=False) -> dict` — Prepare the WAMA accounts of people who have none, from the institution's directory: every
   - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
   - `activate_accounts(user, usernames: list, confirm: bool=False) -> dict` — Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
+  - `get_account_contents(user, username: str) -> dict` — Count what a WAMA account contains, before deleting it: elements by family, how many are shared
+  - `delete_account(user, username: str, choice: str='erase', recipient: str='', include_blocked: bool=False, confirm: bool=False) -> dict` — Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
   - `list_usage_limits(user) -> dict` — Read the limits that apply to the user's account: how long cards and temporary files are kept,
   - `set_usage_limit(user, key: str, value: int=None, subject_type: str='me', subject: str='', confirm: bool=False) -> dict` — Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
   - `get_account_details(user, username: str) -> dict` — Read the record of one WAMA account, as the right panel of the accounts page shows it: its
@@ -3806,7 +3813,7 @@ Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12
 
 ### Propositions de manifestes (geste « Valider »)
 
-Le cycle sandbox → vérifié → promu (WAMA_MANIFEST_ARCHITECTURE §4) reçoit son premier appelant (29/09) : un rôle LLM DÉPOSE son manifeste au magasin (bac à sable), le model manager en montre le PLAN (champs comblés, divergences NON appliquées, erreurs), « Valider » SUPERPOSE à l'extraction en ne comblant que des vides (un manifeste brut effaçait la licence), projette, promeut, exporte au corpus ; « Rejeter » ne passe pas par un_ingest, qui déferait une projection jamais faite. Depuis le 18/10 (ROADMAP §29) la file lit la DEMANDE de promotion, plus le privé, et valider rend l'élément au SYSTÈME, plus à l'admin qui valide. Depuis le 08/11 la FILE est une brique commune (`_proposals_queue.html` + `wama-proposals.js`), montée sur la page du registre de ce qu'elle propose (librairies : `kind=library` ; model manager : `kind=model` + backends) — décision de Fabien du 07/11, WAMA_VOLETS §2 ; la fin d'une tâche qui a proposé ouvre la page du registre de sa famille (`dev_tools.proposals_page`)
+Le cycle sandbox → vérifié → promu (WAMA_MANIFEST_ARCHITECTURE §4) reçoit son premier appelant (29/09) : un rôle LLM DÉPOSE son manifeste au magasin (bac à sable), le model manager en montre le PLAN (champs comblés, divergences NON appliquées, erreurs), « Valider » SUPERPOSE à l'extraction en ne comblant que des vides (un manifeste brut effaçait la licence) — sauf les valeurs que le kind déclare REMPLAÇABLES (`ManifestKind.revise` : la version d'une librairie dans un environnement à part) —, projette, promeut, exporte au corpus ; « Rejeter » ne passe pas par un_ingest, qui déferait une projection jamais faite. Depuis le 18/10 (ROADMAP §29) la file lit la DEMANDE de promotion, plus le privé, et valider rend l'élément au SYSTÈME, plus à l'admin qui valide. Depuis le 08/11 la FILE est une brique commune (`_proposals_queue.html` + `wama-proposals.js`), montée sur la page du registre de ce qu'elle propose (librairies : `kind=library` ; model manager : `kind=model` + backends) — décision de Fabien du 07/11, WAMA_VOLETS §2 ; la fin d'une tâche qui a proposé ouvre la page du registre de sa famille (`dev_tools.proposals_page`)
 
 - **Domicile** : `wama/common/manifests/proposals.py` · **doc** : [docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md](../construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md)
 - **Module** : PROPOSITIONS de manifestes — le geste de validation qui manquait entre un rôle LLM et l'ingest.
@@ -3865,7 +3872,7 @@ Réécrit une vidéo en passant chaque image par une transformation de l'app, en
 
 ### Routage des poids hors HuggingFace
 
-QUATRE leviers pour tenir la règle « modèle principal catégorisé, sous-dépendances au cache partagé » (ROADMAP §5b), et le choix est imposé par la LIB, pas par le goût : A `cache_dir=` — B un CHEMIN local (`poids_locaux`) — C la variable propre à la lib, posée dans settings (`DEEPFACE_HOME`, `TTS_HOME`, `DOCTR_CACHE_DIR`) — D `hf_cache_scope`, DERNIER RECOURS déclaré. ⚠ B vaut pour CHAQUE fichier qu'une lib tire elle-même par son NOM, pas seulement pour le modèle : les voix de Kokoro partaient au cache partagé au premier usage (`kokoro_backend.local_voice`, 2026-11-03). ⚠ D restaure l'environnement mais JAMAIS LES FICHIERS : ce que la lib télécharge pendant la fenêtre reste dans le dossier du modèle — c'est ainsi que `timm/resnet18` a atterri chez table-transformer. Zéro mutation d'environnement dans le code aujourd'hui
+QUATRE leviers pour tenir la règle « modèle principal catégorisé, sous-dépendances au cache partagé » (ROADMAP §5b), et le choix est imposé par la LIB, pas par le goût : A `cache_dir=` — B un CHEMIN local (`poids_locaux`) — C la variable propre à la lib, posée dans settings (`DEEPFACE_HOME`, `TTS_HOME`, `DOCTR_CACHE_DIR` ; `USE_HUB_KERNELS` coupe le code que transformers tirerait du Hub à chaque chargement) — D `hf_cache_scope`, DERNIER RECOURS déclaré. ⚠ B vaut pour CHAQUE fichier qu'une lib tire elle-même par son NOM, pas seulement pour le modèle : les voix de Kokoro partaient au cache partagé au premier usage (`kokoro_backend.local_voice`, 2026-11-03). ⚠ D restaure l'environnement mais JAMAIS LES FICHIERS : ce que la lib télécharge pendant la fenêtre reste dans le dossier du modèle — c'est ainsi que `timm/resnet18` a atterri chez table-transformer. Zéro mutation d'environnement dans le code aujourd'hui
 
 - **Domicile** : `wama/common/utils/hf_weights.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Poids d'un modèle rangés dans SON dossier — pour les libs qui n'acceptent pas `cache_dir=`.
@@ -5376,7 +5383,7 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
 
 - **Domicile** : `wama/common/utils/media_paths.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : WAMA Common - Media Path Utilities
-- **API publique** (40) :
+- **API publique** (41) :
   - `get_app_media_path(app_name: str, user_id: Union[int, str], subfolder: str='input') -> Path` — Get the absolute path for an app's user-specific media folder.
   - `class OutsideMediaRoot(ValueError)` — Le chemin demandé sort de MEDIA_ROOT (traversée `..`, dossier frère, absolu étranger).
   - `resolve_under_media_root(candidate, *, must_exist: bool=True)` — Résout un chemin — absolu, ou RELATIF à MEDIA_ROOT — et GARANTIT qu'il y reste.
@@ -5388,7 +5395,8 @@ Emplacements canoniques des entrées/sorties par app et par utilisateur (`app_me
   - `app_media_dir(app_name: str, user_id: Union[int, str], subfolder: str='input') -> str` — Dossier média d'une app, RELATIF à `MEDIA_ROOT` — la FORME du chemin, en un seul endroit.
   - `get_relative_media_path(app_name: str, user_id: Union[int, str], subfolder: str, filename: str) -> str` — Get the relative path for storing in Django FileField.
   - `note_copy(rel: str) -> None`
-  - `copies_undone_on_failure()` — La base annule ses lignes quand un geste échoue, pas les fichiers qu'il a copiés : ceux que plus rien ne désigne
+  - `move_file(source, target) -> None` — Déplace un fichier de `media/`, son dossier d'arrivée créé — remis à sa place si le geste en cours échoue
+  - `copies_undone_on_failure()` — La base annule ses lignes quand un geste échoue, pas ses fichiers : ceux qu'il a déplacés (`move_file`) reviennent,
   - `copy_into_app_input(source_path, app_name: str, user_id, subfolder: str='input', allowed_exts=None, *, for_instance=None, field=None, provenance_kind='temp', p…` — Copy a source file into an app's media folder with collision-safe naming.
   - `in_user_home(rel_path, user_id) -> bool` — Ce chemin (relatif à `MEDIA_ROOT`) est-il DANS l'arbre de CET utilisateur ?
   - `reference_or_copy(source_path, app_name: str, user_id, subfolder: str='input', allowed_exts=None, *, for_instance=None, field=None, provenance_kind=None, prove…` — POINTER le fichier s'il est déjà dans l'arbre de l'utilisateur, le COPIER sinon.
@@ -6397,6 +6405,30 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
   - `drop_from_report(key: str) -> None` — Une source retirée ne se compte plus dans le dernier rapport.
   - `last_report() -> dict | None` — Le dernier rapport ÉCRIT, ou None — la page l'affiche sans jamais sonder elle-même.
 
+### Suppression d'un compte, avec ses choix
+
+Vide un compte par les gestes d'un élément, jamais par la cascade de la base : ce qu'il a partagé change de propriétaire (la décision de `card_transfer`, celle de la purge), le reste est supprimé ou transféré à une personne, ce que personne ne peut reprendre attend le choix exprès d'un administrateur, ses fichiers partent sauf ceux qu'un autre compte emploie. En deux temps : fermé aussitôt, supprimé quand plus rien n'attend de réponse (`advance`, rejouable, repris chaque nuit). `element_models` lit les déclarations : une app neuve y entre seule. Page des utilisateurs, et l'assistant (`get_account_contents`, `delete_account`)
+
+- **Domicile** : `wama/accounts/closure.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
+- **Module** : SUPPRIMER UN COMPTE, avec des choix — ce qu'il contient ne part plus d'un seul coup (2026-12-29).
+- **API publique** (16) :
+  - `class ClosureRefused(ValueError)` — La suppression d'un compte ne se fait pas : le motif, pour l'administrateur.
+  - `class Entry(NamedTuple)` — Ce qui part d'un bloc : un lot, une card seule, un asset — ou une ligne de catalogue (`row`).
+  - `element_models() -> list` — Chaque modèle dont une ligne est un ÉLÉMENT de travail à son `user` : les sources du journal (cards de
+  - `catalogue_rows(account) -> list` — Les lignes de catalogue dont il est l'AUTEUR (familles « système et auteurs » : skills, thèmes, modèles…), et
+  - `entries(account) -> list` — Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue.
+  - `home_of(account_id) -> Path`
+  - `inventory(account) -> dict` — Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant.
+  - `plan_of(account) -> dict` — Ce qui a été choisi pour un compte en cours de suppression ; {} pour tout autre.
+  - `closing_accounts() -> list`
+  - `refusal(admin, account) -> str` — Pourquoi `admin` ne supprime pas `account`, ou ''.
+  - `close(admin, account, choice: str=ERASE, recipient: str='', force: bool=False) -> dict` — Le geste de l'administrateur : le compte est FERMÉ aussitôt, son choix est gardé, et le travail part en
+  - `cancel(account) -> bool` — Le compte est RÉACTIVÉ : sa suppression s'arrête là. Les reprises qu'ELLE proposait et qui sont encore sans
+  - `advance(account, again: bool=True) -> dict` — Traite tout ce qui reste de `account`, et le supprime quand plus rien n'attend. Rejouable : ce qui est parti
+  - `delete_account(account) -> int` — La ligne du compte part (ce qui lui reste, par cascade), puis ses fichiers. Rend le nombre de fichiers
+  - `forget_home(account_id, chunk: int=500) -> tuple` — Supprime les fichiers de `users/<id>/` que plus RIEN ne désigne — à appeler une fois le compte parti. Rend
+  - `advance_all() -> dict` — Chaque nuit, après les délais des reprises : ce qui a reçu sa réponse avance. Un compte qui résiste n'arrête
+
 ### Taxonomie des natures & vocabulaire d'entrée
 
 Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/3d — `text` RETIRÉ le 2026-08-30, arbitrage §S2bis.6bis : les fichiers texte sont des documents, la saisie est le jeton de RÔLE `prompt`) : détecte la nature d'un nom de fichier (`category_of_path`, défaut 'document') et normalise un vocabulaire (`normalize_types`) ; un MONDE pousse ses extensions par `register_category_extensions` (dataset ← sonde wama_data), jamais en dur. Porte AUSSI la déclaration par app de ce qu'elle accepte — `input_types` (les natures) et `input_extensions` (les extensions) — d'où le manifeste tire `body.ports.inputs[].types` et `body.identity.input_extensions`, l'axe UX ses `accepts` de domaine, le gabarit généré son `accept=` de dropzone, et la vue générée sa dérivation de nature CONTRAINTE au vocabulaire déclaré
@@ -6715,7 +6747,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (249) :
+- **API publique** (251) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6877,6 +6909,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `preregister_accounts(user, unit: str='', usernames: list=None, confirm: bool=False) -> dict` — Prepare the WAMA accounts of people who have none, from the institution's directory: every
   - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
   - `activate_accounts(user, usernames: list, confirm: bool=False) -> dict` — Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
+  - `get_account_contents(user, username: str) -> dict` — Count what a WAMA account contains, before deleting it: elements by family, how many are shared
+  - `delete_account(user, username: str, choice: str='erase', recipient: str='', include_blocked: bool=False, confirm: bool=False) -> dict` — Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
   - `list_usage_limits(user) -> dict` — Read the limits that apply to the user's account: how long cards and temporary files are kept,
   - `set_usage_limit(user, key: str, value: int=None, subject_type: str='me', subject: str='', confirm: bool=False) -> dict` — Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
   - `get_account_details(user, username: str) -> dict` — Read the record of one WAMA account, as the right panel of the accounts page shows it: its

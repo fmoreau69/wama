@@ -26,6 +26,9 @@ STYLE_BY_KIND = {
     'access_request': ('fa-user-lock', 'info'),
     # Un compte créé à la première connexion attend sa validation (`accounts.moderation`).
     'account_pending': ('fa-user-clock', 'warning'),
+    # La suppression d'un compte (`accounts.closure`, 2026-12-29) : finie, ou retenue par ce que personne ne reprend.
+    'account_closed': ('fa-user-slash', 'success'),
+    'account_closing_blocked': ('fa-user-slash', 'warning'),
     'access_granted': ('fa-user-check', 'success'),
     'access_request_refused': ('fa-user-times', 'danger'),
     'access_revoked': ('fa-user-slash', 'warning'),

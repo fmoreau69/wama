@@ -396,9 +396,13 @@ class AccountsPageTests(TestCase):
         moderation.pending_login(back)
         local = User.objects.create_user('local.closed', password='x', is_active=False)
         service = User.objects.create_user('anonymous', is_active=False)
-        states = moderation.account_states([zoe, lea, tom, gone, back, local, service, self.admin])
+        leaving = User.objects.create_user('on.the.way.out', is_active=False)
+        from wama.accounts import closure
+        closure._keep(leaving, {'choice': closure.ERASE})
+        states = moderation.account_states([zoe, lea, tom, gone, back, local, service, leaving, self.admin])
         self.assertEqual({zoe.pk: 'preregistered', lea.pk: 'pending', tom.pk: 'preregistered',
                           gone.pk: 'disabled', back.pk: 'returning', local.pk: 'disabled', service.pk: 'disabled',
+                          leaving.pk: 'closing',
                           self.admin.pk: 'active'}, states)
         self.assertEqual(set(states.values()), set(moderation.ACCOUNT_STATES))
         self.assertEqual('pending', moderation.account_state(lea))

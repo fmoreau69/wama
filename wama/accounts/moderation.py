@@ -121,12 +121,13 @@ def pending_login(user, request=None) -> None:
 #: inactif n'est pas « inactif » tout court : PRÉ-INSCRIT, personne n'a rien demandé (un
 #: administrateur l'a préparé depuis l'annuaire) ; EN ATTENTE, sa titulaire est venue et attend ;
 #: DÉSACTIVÉ, il a servi et un administrateur l'a fermé (2026-11-25) ; FERMÉ, DEMANDE À REVENIR, sa
-#: titulaire s'est présentée depuis (décision de Fabien, 2026-12-04).
-STATE_ACTIVE, STATE_PENDING, STATE_PREREGISTERED, STATE_RETURNING, STATE_DISABLED = (
-    'active', 'pending', 'preregistered', 'returning', 'disabled')
+#: titulaire s'est présentée depuis (décision de Fabien, 2026-12-04) ; SUPPRESSION EN COURS, un administrateur
+#: l'a demandée et des réponses sont attendues (`closure`, 2026-12-29).
+STATE_ACTIVE, STATE_PENDING, STATE_PREREGISTERED, STATE_RETURNING, STATE_DISABLED, STATE_CLOSING = (
+    'active', 'pending', 'preregistered', 'returning', 'disabled', 'closing')
 ACCOUNT_STATES = {STATE_ACTIVE: 'Actif', STATE_PENDING: 'En attente',
                   STATE_PREREGISTERED: 'Pré-inscrit', STATE_RETURNING: 'Fermé, demande à revenir',
-                  STATE_DISABLED: 'Désactivé'}
+                  STATE_DISABLED: 'Désactivé', STATE_CLOSING: 'Suppression en cours'}
 
 
 def accounts_that_asked(user_ids) -> set:
@@ -155,13 +156,17 @@ def account_states(users) -> dict:
     """`{pk: état}` pour `users` — trois lectures en base pour toute la liste, quel que soit son
     nombre. Pré-inscrit : un compte d'ANNUAIRE (`permissions.is_directory_account`), inactif,
     jamais entré, et que personne n'a demandé."""
+    from .closure import closing_accounts
     from .permissions import is_directory_account
     users = list(users)
+    closing = {u.pk for u in closing_accounts()} if any(not u.is_active for u in users) else set()
     asked = accounts_that_asked(u.pk for u in users if not u.is_active)
     states = {}
     for user in users:
         if user.is_active:
             states[user.pk] = STATE_ACTIVE
+        elif user.pk in closing:                # même si la personne s'est présentée depuis : c'est ce qui se passe
+            states[user.pk] = STATE_CLOSING
         elif user.last_login is not None:
             states[user.pk] = STATE_RETURNING if user.pk in asked else STATE_DISABLED
         elif user.pk in asked:
@@ -260,6 +265,8 @@ def _welcome_on_activation(sender, instance, created, **kwargs):
     if created:
         return
     if getattr(instance, '_old_active', None) is False and instance.is_active:
+        from .closure import cancel
+        cancel(instance)                       # rouvrir un compte annule sa suppression
         # Une personne jamais venue et qui n'a rien demandé ne lit pas « votre compte a été
         # validé » : elle apprend qu'il existe (`PREREGISTERED_WELCOME`).
         came = instance.last_login is not None or instance.has_usable_password()

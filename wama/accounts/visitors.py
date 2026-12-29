@@ -10,9 +10,7 @@ partent quand la base n'en compte plus (`REMOVAL_LEDGER`).
 from __future__ import annotations
 
 import logging
-import shutil
 from datetime import timedelta
-from pathlib import Path
 
 from django.conf import settings
 from django.utils import timezone
@@ -28,6 +26,7 @@ def purge_expired(now=None, dry_run: bool = False) -> dict:
     """Détruit les identités de visiteur sans geste depuis `ttl()` : éléments (cascade) ET
     fichiers (`media/users/<id>/`). Rend {'purged': n, 'kept': k, 'dry_run': bool}."""
     from django.contrib.auth import get_user_model
+    from wama.accounts.closure import delete_account
     from wama.accounts.permissions import VISITOR_ACCOUNT_PREFIX
     now = now or timezone.now()
     cutoff = now - ttl()
@@ -41,13 +40,7 @@ def purge_expired(now=None, dry_run: bool = False) -> dict:
         summary['purged'] += 1
         if dry_run:
             continue
-        home = Path(settings.MEDIA_ROOT) / 'users' / str(user.pk)
-        try:
-            if home.is_dir():
-                shutil.rmtree(home)
-        except OSError as exc:
-            logger.warning('[visiteur] dossier %s non supprimé : %s', home, exc)
         username = user.username
-        user.delete()
+        delete_account(user)
         logger.info('[visiteur] identité %s purgée (dernier geste : %s)', username, last_seen)
     return summary

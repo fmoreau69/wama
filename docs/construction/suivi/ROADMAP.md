@@ -4731,14 +4731,14 @@ manifestes, etc ? »*
     part, trois par élément supprimé (sur trente-deux).
   - **Limites connues** : le crochet ne voit ni un programme qui construit ses chemins lui-même, ni une requête SQL directe,
     et une session ouverte avant lui ne le charge pas ; une valeur CALCULÉE par un outil (un compte, une moyenne) ne cite
-    personne ; un journal technique peut porter un nom de fichier ; un projet n'a pas de page, il se protège par
-    l'assistant ; un manifeste exporté d'un élément verrouillé est une sortie, pas un porteur de niveau ; le classeur
+    personne ; un journal technique peut porter un nom de fichier ; un manifeste exporté d'un élément verrouillé est une sortie, pas un porteur de niveau ; le classeur
     protégé d'un AUTRE, visible du propriétaire de la card, la protège aussi (les personnes s'entendent) ; une card qui
     partageait le fichier d'une card de la MÊME app, puis change d'entrée après un résultat, ne garde rien de l'ancienne.
   - ✅ **Lever la protection posée par un AUTRE — décidé par Fabien le 2026-12-29** (ex-question « protection-compte-parti ») : *« un
     administrateur doit pouvoir garder la main […] avec acceptation du propriétaire s'il existe encore. Si le propriétaire n'existe
     plus, l'administrateur reprend la main sur l'élément »*. Construit le même jour (`common/services/protection_requests.py`).
-    - **Qui demande** : le propriétaire de l'élément, arrêté par la marque d'un autre ; un administrateur, sur ce qu'il voit.
+    - **Qui demande** : le propriétaire de l'élément, arrêté par la marque d'un autre ; un administrateur, sur ce qu'il voit
+      (tous les projets compris, qu'il lit dans « Projets »).
       « Protection ▸ Demander à la lever » au clic droit, et l'outil `request_protection_lift` de l'assistant.
     - **Qui répond**, marque par marque : le propriétaire de ce qui la porte ; si cela a été supprimé, le compte qui l'avait posée ;
       si ce compte n'existe plus, un administrateur, avec l'accord du propriétaire de l'élément quand il agit sur celui d'un autre.
@@ -4753,7 +4753,10 @@ manifestes, etc ? »*
     - **Confirmé par Fabien le même jour** : « le propriétaire » dont l'accord compte est celui qui TIENT la protection (un
       administrateur qui la fait lever sur la copie d'un tiers demande à la source ; le tiers est prévenu ensuite). Et une protection
       n'empêche jamais de SUPPRIMER son élément : ce qui vient d'un compte supprimé ne doit **jamais** rester bloqué. Un projet que
-      ni propriétaire ni responsable ne tiennent plus revient, lui aussi, à un administrateur.
+      ni propriétaire ni responsable désigné ne tiennent plus revient, lui aussi, à un administrateur.
+    - **La reprise d'un élément PROTÉGÉ dont son propriétaire s'est dessaisi s'accepte** (corrigé le 2026-12-29 au soir) : l'héritier
+      recevait un refus à chaque « oui », l'accord du propriétaire lui étant redemandé ; la protection suit l'élément. Celui qui est
+      TIRÉ de l'élément protégé d'un autre ne se propose à personne : refusé tout de suite, en le disant.
     - ⚠ Limites : la réponse ne change pas de PROPRIÉTAIRE (c'est la cession, qui existe) ; un compte DÉSACTIVÉ existe encore, donc
       lui seul répond ; une demande ne se retire pas depuis sa page ; un administrateur ne voit pas les éléments privés des autres.
   - ✅ Le son envoyé à un moteur distant : refusé quand le compte masque ses données (ex-question « son-distant-pseudonymise »),
@@ -11599,19 +11602,16 @@ proprement et en profondeur. »*
      request_promotion`) ; les fichiers : à la médiathèque ou supprimés (à rediscuter) ;
      ↳ *(relevé du 2026-12-26 : tranché le 23/12 et livré pour la suppression d'un élément
      (`161cfb02e`), le niveau, puis les collaborateurs, puis les lecteurs, les administrateurs en
-     dernier ; reste à le brancher sur la suppression d'un COMPTE.)*
+     dernier ; branché sur la suppression d'un COMPTE le 2026-12-29.)*
   2. les **liens orphelins** des autres familles, sur le modèle de `media_integrity` ;
   3. les **gardes** : ce que la surveillance relève se montre à la supervision, jamais appliqué
      sans décision.
-- **Demande de Fabien, 2026-12-29** : *« à la suppression du compte, il faudrait des choix de suppression de ce que contient le
-  compte »*. Vérifié le même jour : rien n'est construit pour un COMPTE. La page des comptes demande un simple « Êtes-vous sûr »,
-  puis efface tout d'un coup, partages compris. Ce que l'écran devra proposer, avec les gestes qui existent déjà pour un ÉLÉMENT :
-  un relevé de ce que contient le compte ; ce qui est partagé, cédé (`card_transfer.relinquish_element`) ; ce qui ne l'est pas,
-  supprimé ou transféré à quelqu'un (« Transférer à… ») ; les fichiers libérés, comme au retrait d'une card. La purge des
-  durées de conservation ne remplace pas ce geste : elle ne connaît que des comptes qui existent. **En attendant, DÉSACTIVER un compte
-  (même page) plutôt que le supprimer** : ce geste n'efface rien.
-- **Mesuré le 2026-12-09** : supprimer un compte efface aujourd'hui ses éléments par cascade, SANS
-  le geste de retrait, et **le modèle privé d'un compte supprimé deviendrait système** — l'inverse
+- ✅ **Point 1, le compte supprimé, construit le 2026-12-29** (demande de Fabien le même jour : *« à la suppression du compte, il
+  faudrait des choix de suppression de ce que contient le compte »*) : un relevé de ce qu'il contient, ce qui est partagé cédé, le reste
+  supprimé ou transféré, les fichiers libérés — par les gestes d'un élément et ceux de la purge. Domicile :
+  `WAMA_COLLABORATION §4.8`, « Le compte SUPPRIMÉ ». ⏳ Restent les points 2 (liens orphelins des autres familles) et 3 (gardes).
+- **Mesuré le 2026-12-09, avant ce geste** : supprimer un compte effaçait ses éléments par cascade, SANS
+  le geste de retrait, et **le modèle privé d'un compte supprimé serait devenu système** — l'inverse
   de la règle. La mesure (les clés, leur nombre, les deux qui changent la nature d'une ligne) vit en
   `WAMA_COLLABORATION §4.8`, son domicile ; elle ne se recopie pas ici.
 

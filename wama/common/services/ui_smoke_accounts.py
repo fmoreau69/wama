@@ -345,6 +345,156 @@ def check_user_edit(screenshot=None):
     return (not faults), ' · '.join(faults or steps)
 
 
+#: Le compte que `check_account_closure` crée, supprime, et ne laisse jamais ; son lecteur, un compte de test déclaré.
+LEAVING_ACCOUNT, LEAVING_READER = 'wama_pw_leaving', 'wama_ui_smoke_v3'
+JS_CLOSURE = """() => { const f = document.getElementById('closeAccountForm');
+    return { said: f.querySelector('[data-contents]').textContent, choices: !f.querySelector('[data-choices]').classList.contains('d-none'),
+             ready: !f.querySelector('[type="submit"]').disabled, fault: f.querySelector('[data-error]').textContent,
+             asks: !f.elements.recipient.classList.contains('d-none'), valid: f.checkValidity() }; }"""
+
+
+def check_account_closure(screenshot=None, page_hook=None):
+    """(ok, détail) de la SUPPRESSION d'un compte, avec ses choix (2026-12-29), sur un compte créé pour l'occasion :
+    deux skills, l'un partagé avec un autre compte de test.
+
+    1. « Supprimer » ouvre la fenêtre : elle COMPTE ce que contient le compte, dit ce qui est partagé, ne nomme rien ;
+    2. « Transférer » demande la personne, et n'envoie rien sans elle ; « Annuler » non plus ;
+    3. supprimé : la ligne dit « Suppression en cours », ce qui n'était pas partagé est parti, le reste attend ;
+    4. la fenêtre rouverte le dit ; la personne accepte, le geste refait finit : le compte n'est plus, le skill
+       partagé est à elle ;
+    et zéro erreur JS. Les étapes 3 et 4 passent par le worker (`common.close_account`)."""
+    import time
+
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.models import ObjectGrant, PromptSkill
+    from wama.common.services.access_requests import answer_any
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.sharing import share_with_person
+
+    from .ui_smoke import console_text
+    User = get_user_model()
+    names = {'private': 'wama_temoin_closure_private', 'shared': 'wama_temoin_closure_shared'}
+    reader = User.objects.filter(username=LEAVING_READER, is_active=True).first()
+    if reader is None:
+        raise SkipScenario(f"compte de test `{LEAVING_READER}` absent")
+    users_url = f"{BASE_URL.rstrip('/')}{reverse('accounts:user-management')}"
+
+    def clean():
+        PromptSkill.objects.filter(name__in=names.values()).delete()
+        User.objects.filter(username=LEAVING_ACCOUNT).delete()
+
+    def until(condition, seconds=60):
+        """`condition()` lue en base jusqu'à ce qu'elle soit vraie — le worker a son rythme."""
+        deadline = time.monotonic() + seconds
+        while not _in_plain_thread(condition):
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(1)
+        return True
+
+    clean()
+    sessions_before = _session_keys()
+    granted = _admin_session()
+    if granted is None:
+        raise SkipScenario(f"compte de test `{ACCOUNT}` absent")
+    user, previous_tier, session = granted
+    faults, steps, js_errors, posts = [], [], [], []
+    try:
+        leaving = User.objects.create_user(LEAVING_ACCOUNT)
+        skills = {key: PromptSkill.objects.create(owner=leaving, name=name) for key, name in names.items()}
+        share_with_person(leaving, skills['shared'], None, reader, 'read')
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                ctx = browser.new_context(viewport={'width': 1600, 'height': 950})
+                ctx.add_cookies(_cookie(session.session_key))
+                page = ctx.new_page()
+                page.on('pageerror', lambda e: js_errors.append(f"pageerror: {e}"[:200]))
+                page.on('console', lambda m: js_errors.append(f"console: {console_text(m)}"[:300])
+                        if m.type == 'error' else None)
+                page.on('request', lambda r: posts.append(r.url) if r.method == 'POST' and r.url.endswith('/delete/') else None)
+                if page_hook:
+                    page_hook(page)
+
+                def window():
+                    page.click(f'.delete-user-btn[data-user-id="{leaving.pk}"]')
+                    page.wait_for_selector('#closeAccountModal.show', timeout=10000)
+                    page.wait_for_selector('#closeAccountForm [type="submit"]:not([disabled])', timeout=30000)
+                    page.wait_for_timeout(400)
+                    return page.evaluate(JS_CLOSURE)
+
+                resp = page.goto(users_url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                wrong = _exiger_la_page(page, resp, users_url)
+                if wrong:
+                    return wrong
+                # 1. Ce que la fenêtre dit.
+                seen = window()
+                if ': 2 (dont 1 partagé)' not in seen['said'] or '1 élément est partagé' not in seen['said']:
+                    faults.append(f"la fenêtre ne compte pas ce que contient le compte : « {seen['said'][:200]} »")
+                if any(name in seen['said'] for name in names.values()):
+                    faults.append("la fenêtre nomme un élément privé")
+                if screenshot:
+                    page.screenshot(path=screenshot)
+                steps.append('la fenêtre compte sans nommer')
+
+                # 2. Un transfert demande sa personne ; rien ne part sans elle, ni par « Annuler ».
+                page.check('#closeTransfer')
+                page.click('#closeAccountForm [type="submit"]')
+                page.wait_for_timeout(500)
+                seen = page.evaluate(JS_CLOSURE)
+                if not seen['asks'] or seen['valid'] or posts:
+                    faults.append(f"transfert sans destinataire : champ {seen['asks']}, {len(posts)} envoi(s)")
+                page.click('#closeAccountModal .btn-secondary[data-bs-dismiss="modal"]')
+                page.wait_for_selector('#closeAccountModal', state='hidden', timeout=10000)
+                if posts:
+                    faults.append("« Annuler » a envoyé une requête")
+                steps.append('transfert sans destinataire retenu, Annuler')
+
+                # 3. Supprimer : fermé, le privé parti, le partagé attend.
+                window()
+                with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
+                    page.click('#closeAccountForm [type="submit"]')
+                row = page.locator(f'tr.user-row[data-user-id="{leaving.pk}"]')
+                if 'Suppression en cours' not in row.inner_text():
+                    faults.append(f"la ligne du compte ne le dit pas : « {row.inner_text()[:120]} »")
+                offers = lambda: ObjectGrant.objects.filter(                                   # noqa: E731
+                    granted_by=leaving, level=ObjectGrant.LEVEL_OWN, offered=True, state=ObjectGrant.STATE_OFFERED)
+                if not until(lambda: offers().exists() and not PromptSkill.objects.filter(pk=skills['private'].pk).exists()):
+                    return False, ' · '.join(faults + ["60 s après, la suppression n'a pas avancé : le worker sert-il "
+                                                       "`common.close_account` ?"])
+                steps.append('« Suppression en cours », le privé supprimé, le partagé proposé')
+
+                # 4. Rouverte, la fenêtre dit ce qui attend ; la reprise acceptée, le geste refait finit.
+                page.wait_for_timeout(1500)
+                seen = window()
+                if 'en cours' not in seen['said'] or '1 élément partagé attend' not in seen['said']:
+                    faults.append(f"la fenêtre rouverte ne dit pas ce qui attend : « {seen['said'][:200]} »")
+                _in_plain_thread(lambda: answer_any(reader, offers().get(), True))
+                with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
+                    page.click('#closeAccountForm [type="submit"]')
+                if not until(lambda: not User.objects.filter(pk=leaving.pk).exists()):
+                    faults.append("la reprise acceptée, le compte est toujours là")
+                owner = _in_plain_thread(lambda: PromptSkill.objects.filter(
+                    pk=skills['shared'].pk).values_list('owner__username', flat=True).first())
+                if owner != LEAVING_READER:
+                    faults.append(f"le skill partagé est à {owner!r}")
+                steps.append('reprise acceptée : compte supprimé, le partagé à son héritier')
+            finally:
+                browser.close()
+    finally:
+        from wama.accounts.permissions import set_account_tier
+        clean()
+        set_account_tier(user, previous_tier)
+        session.delete()
+        _drop_new_sessions(sessions_before)
+    if js_errors:
+        faults.append(f"erreurs JS : {js_errors[:4]}")
+    return (not faults), ' · '.join(faults or steps)
+
+
 #: La valeur posée par le geste de « Seuils et limites » : PLUS LARGE que le défaut (400 %), pour qu'un
 #: traitement lancé pendant les quelques secondes du passage ne soit jamais arrêté plus tôt — et non
 #: entière en multiple, ce que la page en % rend possible (2026-12-23). Plus large encore que la règle
@@ -759,7 +909,7 @@ def check_welcome_window():
 
 
 def register_account_scenarios():
-    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui`, `accounts.usage_limits.ui`,
+    """Enregistre `accounts.constellation.ui`, `accounts.user_edit.ui`, `accounts.closure.ui`, `accounts.usage_limits.ui`,
     `accounts.profile_digest.ui` et `accounts.welcome.ui`."""
     from wama.common.services.nightly_tests import register
     register(
@@ -780,6 +930,14 @@ def register_account_scenarios():
                      "erreur JS"),
         run=lambda ctx: check_user_edit(),
         timeout_s=120, vram_gb=0.0,
+    )
+    register(
+        id="accounts.closure.ui", app="accounts", stage="ui",
+        description=("Suppression d'un compte : la fenêtre compte ce qu'il contient sans rien nommer, un transfert "
+                     "demande sa personne, Annuler n'envoie rien ; supprimé, le privé part et le partagé attend son "
+                     "héritier ; accepté, le compte n'est plus — zéro erreur JS (compte créé pour l'occasion)"),
+        run=lambda ctx: check_account_closure(),
+        timeout_s=240, vram_gb=0.0,
     )
     register(
         id="accounts.constellation.ui", app="accounts", stage="ui",

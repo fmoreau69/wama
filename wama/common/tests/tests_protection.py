@@ -8,7 +8,8 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from wama.common.models import Binder, BinderEntry, ElementProtection, LineageLink, Project, ProjectMembership
+from wama.common.models import (Binder, BinderEntry, ElementProtection, LineageLink, ObjectGrant, Project,
+                                ProjectMembership)
 from wama.common.services import lineage, protection
 from wama.common.services.protection import LOCKED, SENSITIVE, ProtectionRefused, level_of, set_level
 
@@ -164,6 +165,36 @@ class LiftingAProtectionTest(_People):
         set_level(self.owner, blurred, '')
         self.assertEqual(['', SENSITIVE], [level_of(blurred), level_of(raw)])
         self.assertEqual('', level_of(_copy_of(blurred, self.owner)), 'ce qui en est tiré suit la levée')
+
+    def test_the_heir_of_a_protected_element_can_accept_it_and_the_protection_follows(self):
+        """2026-12-29 : its owner had let it go, the heir was asked for the OWNER's agreement — nobody could accept."""
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.protection import level_of
+        from wama.common.services.sharing import share_with_person
+        from wama.common.tests.tests_person_sharing import _batch, _job, _job_model
+        from wama.common.utils.item_views import discard_element
+        owner, reader = (User.objects.create_user(name, password='x') for name in ('prot_leaving', 'prot_next'))
+        job = _job(owner, batch=_batch(owner))
+        share_with_person(owner, job, _job_model(), reader, 'read')
+        set_level(owner, job, 'locked')
+        discard_element(job)
+        answer_any(reader, ObjectGrant.objects.get(level=ObjectGrant.LEVEL_OWN, state=ObjectGrant.STATE_OFFERED), True)
+        job.refresh_from_db()
+        self.assertEqual((reader.pk, 'locked'), (job.user_id, level_of(job)))
+
+    def test_what_is_drawn_from_another_s_protected_element_is_not_offered_to_an_heir(self):
+        """The heir could never accept it : refused at once, in plain words, rather than an offer without issue."""
+        from wama.common.services.sharing import RefusDePartage, share_with_person
+        from wama.common.tests.tests_person_sharing import _batch, _job, _job_model
+        from wama.common.utils.item_views import discard_element
+        source = _job(self.owner, batch=_batch(self.owner))
+        copy = _copy_of(source, self.other)
+        reader = User.objects.create_user('prot_would_be_heir', password='x')
+        share_with_person(self.other, copy, _job_model(), reader, 'read')
+        set_level(self.owner, source, LOCKED)
+        with self.assertRaisesMessage(RefusDePartage, "tiré d'un élément protégé qui n'est pas à vous"):
+            discard_element(copy)
+        self.assertFalse(ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_OWN).exists())
 
     def test_someone_elses_source_is_not_lifted_by_who_drew_from_it(self):
         source = _card(self.owner)
@@ -385,6 +416,16 @@ class AskingToLiftTest(_People):
             ask(self.owner, theirs)
         with self.assertRaisesMessage(ProtectionRefused, 'demandez-la là'):
             ask(self.admin, theirs)
+        # A project nobody owns any more : its administrators only.
+        from wama.common.services.sharing import partager
+        project = Project.objects.create(code='prot-orph', name='O', owner=self.second)
+        ProjectMembership.objects.create(project=project, user=self.owner)
+        filed = _card(self.owner)
+        partager(self.owner, filed, 'project', project_id=project.pk)
+        set_level(self.second, project, LOCKED)
+        Project.objects.filter(pk=project.pk).update(owner=None)
+        with self.assertRaisesMessage(ProtectionRefused, "seul un administrateur peut l'y lever"):
+            ask(self.owner, filed)
 
     def test_lifting_at_the_source_closes_what_was_asked(self):
         from wama.common.services.protection_requests import ask

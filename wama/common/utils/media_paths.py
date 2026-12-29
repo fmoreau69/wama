@@ -13,6 +13,7 @@ This ensures:
 import contextvars
 import logging
 import os
+import shutil
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -272,25 +273,54 @@ def note_copy(rel: str) -> None:
         made.append(rel)
 
 
+#: Et ses DÉPLACEMENTS, `(d'où, vers où)` en chemins absolus (`move_file`).
+_moves_made = contextvars.ContextVar('moves_made', default=None)
+
+
+def move_file(source, target) -> None:
+    """Déplace un fichier de `media/`, son dossier d'arrivée créé — remis à sa place si le geste en cours échoue
+    (`copies_undone_on_failure`) : sinon sa card, revenue à son propriétaire, désignerait un fichier parti (2026-12-29)."""
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.move(source, target)
+    made = _moves_made.get()
+    if made is not None:
+        made.append((source, target))
+
+
+def _put_back(moves) -> None:
+    for source, target in reversed(moves):
+        try:
+            if not os.path.exists(source):
+                os.makedirs(os.path.dirname(source), exist_ok=True)
+                shutil.move(target, source)
+        except OSError:
+            logger.exception('fichier non remis à sa place : %s → %s', target, source)
+
+
 @contextmanager
 def copies_undone_on_failure():
-    """La base annule ses lignes quand un geste échoue, pas les fichiers qu'il a copiés : ceux que plus rien ne désigne
-    partent ici. À poser AUTOUR de la transaction du geste."""
-    made, token = [], None
+    """La base annule ses lignes quand un geste échoue, pas ses fichiers : ceux qu'il a déplacés (`move_file`) reviennent,
+    ceux qu'il a copiés et que plus rien ne désigne partent. À poser AUTOUR de la transaction du geste."""
+    made, moves, token, moves_token = [], [], None, None
     try:
-        token = _copies_made.set(made)
+        token, moves_token = _copies_made.set(made), _moves_made.set(moves)
         yield
     except Exception:
         _copies_made.reset(token)
+        _moves_made.reset(moves_token)
         token = None
         from wama.common.services.sharing import drop_orphan_copies
+        _put_back(moves)
         drop_orphan_copies(made)
         raise
     finally:
         if token is not None:
             _copies_made.reset(token)
+            _moves_made.reset(moves_token)
             for rel in made:
                 note_copy(rel)
+            if (outer := _moves_made.get()) is not None:
+                outer.extend(moves)
 
 
 def copy_into_app_input(source_path, app_name: str, user_id, subfolder: str = 'input',

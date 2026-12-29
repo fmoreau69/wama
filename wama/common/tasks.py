@@ -429,7 +429,23 @@ def share_answer_deadlines_task():
     summary = answer_deadlines()
     if any(summary.values()):
         logger.info("[partage] délais des reprises : %s", summary)
+    # Un compte en cours de suppression attendait peut-être l'une de ces réponses (2026-12-29).
+    from wama.accounts.closure import advance_all
+    closing = advance_all()
+    if closing['closing']:
+        logger.info("[comptes] suppressions en cours : %s", closing)
     return summary
+
+
+@shared_task(name='common.close_account')
+def close_account_task(account_id):
+    """La suppression d'un compte, demandée par un administrateur (`accounts.closure.close`) : céder ce qui est
+    partagé, supprimer ou transférer le reste, puis le compte quand plus rien n'attend."""
+    from django.contrib.auth import get_user_model
+
+    from wama.accounts.closure import advance
+    account = get_user_model().objects.filter(pk=account_id).first()
+    return advance(account) if account is not None else {}
 
 
 @shared_task(name='common.send_notification_digests')

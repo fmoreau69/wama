@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load wama_static %}
 
 {% block title %}Gestion des utilisateurs - WAMA{% endblock %}
 
@@ -214,6 +215,9 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
                                         {% elif item.state == 'returning' %}
                                         <span class="badge bg-warning text-dark status-badge"
                                               title="Compte fermé par un administrateur ; la personne s'est présentée depuis">{{ item.state_label }}</span>
+                                        {% elif item.state == 'closing' %}
+                                        <span class="badge bg-danger status-badge"
+                                              title="Un administrateur a demandé sa suppression : le détail s'ouvre par « Supprimer »">{{ item.state_label }}</span>
                                         {% elif item.state == 'preregistered' %}
                                         <span class="badge bg-info text-dark status-badge"
                                               title="Compte préparé depuis l'annuaire : la personne n'est pas encore venue et n'a rien demandé">{{ item.state_label }}</span>
@@ -483,10 +487,52 @@ La modale ne porte aucune donnée : elle lit `accounts:directory-lookup`.{% endc
     </div>
 </div>
 {% endif %}
+
+{% comment %}SUPPRIMER un compte, avec des choix (2026-12-29, demande de Fabien) : la fenêtre dit d'abord ce qu'il
+contient — des comptes, jamais un nom d'élément — puis demande ce que devient ce qui n'est partagé avec personne.
+Sa logique : `accounts/js/account-closure.js`.{% endcomment %}
+<div class="modal fade" id="closeAccountModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content bg-body text-body-emphasis border-secondary" id="closeAccountForm">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title"><i class="fas fa-trash"></i> Supprimer le compte <span data-name></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body small">
+                <div data-contents aria-live="polite">Lecture de ce que contient le compte…</div>
+                <fieldset class="mt-3 d-none" data-choices>
+                    <legend class="fs-6">Ce qu'il n'a partagé avec personne</legend>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="choice" value="erase" id="closeErase" checked>
+                        <label class="form-check-label" for="closeErase">Le supprimer, fichiers compris</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="choice" value="transfer" id="closeTransfer">
+                        <label class="form-check-label" for="closeTransfer">Le transférer à une personne</label>
+                    </div>
+                    <input type="text" class="form-control form-control-sm mt-1 d-none" name="recipient" autocomplete="off"
+                           placeholder="Identifiant ou adresse e-mail" aria-label="La personne qui reçoit">
+                    <div class="form-check mt-3">
+                        <input class="form-check-input" type="checkbox" name="force" value="1" id="closeForce">
+                        <label class="form-check-label" for="closeForce">Effacer aussi, chez tout le monde, ce que personne ne peut reprendre</label>
+                    </div>
+                    <div class="text-body-secondary ms-4">Sinon le compte reste fermé, et vous choisirez à ce moment-là.</div>
+                </fieldset>
+                <div class="alert alert-danger py-2 mt-3 mb-0 d-none" data-error role="alert"></div>
+            </div>
+            <div class="modal-footer border-secondary">
+                <span class="text-body-secondary small me-auto">« Désactiver » ferme le compte sans rien effacer.</span>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="submit" class="btn btn-danger" disabled>Supprimer le compte</button>
+            </div>
+        </form>
+    </div>
+</div>
 {% endblock %}
 
 {% block javascript %}
 {{ block.super }}
+<script src="{% static_v 'accounts/js/account-closure.js' %}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const csrfToken = '{{ csrf_token }}';
@@ -868,34 +914,6 @@ document.addEventListener('DOMContentLoaded', function() {
             .catch(error => {
                 console.error('Error:', error);
             });
-        });
-    });
-
-    // Delete user
-    document.querySelectorAll('.delete-user-btn').forEach(btn => {
-        btn.addEventListener('click', function() {
-            const userId = this.dataset.userId;
-            const username = this.dataset.username;
-
-            if (confirm(`Êtes-vous sûr de vouloir supprimer l'utilisateur "${username}" ?`)) {
-                fetch(`/accounts/users/${userId}/delete/`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRFToken': csrfToken
-                    }
-                })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        location.reload();
-                    } else {
-                        alert('Erreur: ' + data.error);
-                    }
-                })
-                .catch(error => {
-                    console.error('Error:', error);
-                });
-            }
         });
     });
 

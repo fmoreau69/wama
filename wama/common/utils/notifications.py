@@ -110,9 +110,11 @@ NOTIFICATION_FAMILIES = (
     NotificationFamily('arbitrations', "Arbitrages",
                        "Pour les administrateurs : un retrait refusé ou resté sans réponse, à "
                        "trancher — un seul arbitrage par élément —, un effacement RGPD à valider, une "
-                       "protection que plus aucun compte ne tient.",
+                       "protection que plus aucun compte ne tient, la suppression d'un compte que "
+                       "quelque chose retient.",
                        ('removal_arbitration', 'removal_arbitration_reminder', 'removal_level_admin',
-                        'erasure_requested', 'erasure_reminder', 'protection_arbitration')),
+                        'erasure_requested', 'erasure_reminder', 'protection_arbitration',
+                        'account_closing_blocked')),
     NotificationFamily('outcomes', "Issues",
                        "La réponse à une demande, un partage retiré, un élément qui revient.",
                        ('removal_answered', 'removal_done', 'removal_kept', 'ownership_returned',

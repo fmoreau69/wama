@@ -24,7 +24,6 @@ autant que partager.
 """
 import logging
 import os
-import shutil
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -161,7 +160,7 @@ def _hand_over_files(objects, new_owner) -> dict:
     from django.conf import settings
     from wama.common.utils.file_references import (card_files, listed_paths, referenced_outside,
                                                    repoint)
-    from wama.common.utils.media_paths import copy_into_app_input
+    from wama.common.utils.media_paths import copy_into_app_input, move_file
     from wama.common.utils.queue_duplication import _note_released, copy_subfolder, home_owner, owns_file
 
     def files_of(obj):
@@ -184,8 +183,7 @@ def _hand_over_files(objects, new_owner) -> dict:
                 if name not in moved_to:
                     new = _moved_path(name, app, obj.user_id, new_owner.pk)
                     target = os.path.join(settings.MEDIA_ROOT, new)
-                    os.makedirs(os.path.dirname(target), exist_ok=True)
-                    shutil.move(os.path.join(settings.MEDIA_ROOT, name), target)
+                    move_file(os.path.join(settings.MEDIA_ROOT, name), target)
                     repoint(name, new)               # toutes les cards de l'ensemble, provenances, note
                     moved_to[name] = new
                     moved += 1
@@ -226,7 +224,7 @@ def _hand_over_inputs(obj, new_owner):
     DÉPLACÉ chez le nouveau ; sinon COPIÉ chez lui. La ligne lui appartient ensuite."""
     from django.conf import settings
     from wama.common.utils.file_references import is_referenced_elsewhere
-    from wama.common.utils.media_paths import copy_into_app_input
+    from wama.common.utils.media_paths import copy_into_app_input, move_file
     from wama.common.utils.port_fields import input_rows
     from wama.common.utils.queue_duplication import owns_file, release_held_file
     for row in input_rows(obj):
@@ -237,8 +235,7 @@ def _hand_over_inputs(obj, new_owner):
                     name, label=row._meta.label, pk=row.pk, field='file'):
                 new = _moved_path(name, row.app, obj.user_id, new_owner.pk)
                 target = os.path.join(settings.MEDIA_ROOT, new)
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.move(source, target)
+                move_file(source, target)
             else:
                 _dest, new = copy_into_app_input(source, row.app, new_owner.pk)
                 if not owns_file(obj, name):
@@ -253,7 +250,9 @@ def _make_theirs(obj, new_owner, fields, lists=None, *, keep_shares: bool = Fals
     chemins ne voit changer que les ENTRÉES copiées (`lists` : {champ: {ancien: nouveau}}).
     `keep_shares` (la reprise d'un élément dont le propriétaire se dessaisit, 2026-12-23) : sa
     portée reste — l'élément continue de vivre chez ceux qui l'ont reçu. Un modèle qui garde trace de son
-    ANCIEN propriétaire le déclare (`change_hands` : un asset, la card dont il sort)."""
+    ANCIEN propriétaire le déclare (`change_hands` : un asset, la card dont il sort). Une ligne de catalogue (un
+    skill, un thème) change d'AUTEUR par le même chemin (`owner_field_of`, 2026-12-29)."""
+    from wama.common.models import owner_field_of
     from wama.common.utils.file_references import relocated_list
     obj.refresh_from_db()
     if hasattr(type(obj), 'change_hands'):
@@ -263,18 +262,44 @@ def _make_theirs(obj, new_owner, fields, lists=None, *, keep_shares: bool = Fals
         setattr(obj, name, value)
     for name, mapping in (lists or {}).items():
         setattr(obj, name, relocated_list(getattr(obj, name), mapping))
-    obj.user = new_owner
+    setattr(obj, owner_field_of(type(obj)), new_owner)
     for name, value in (('visibility', 'private'), ('scope_org_unit', None), ('scope_project', None)):
         if not keep_shares and any(f.name == name for f in obj._meta.concrete_fields):
             setattr(obj, name, value)
+    _free_name(obj)
     obj.save()
 
 
+#: Le refus d'une ligne sans nom à elle, que son nouveau propriétaire a déjà.
+ALREADY_THEIRS = "son nouveau propriétaire en a déjà un identique"
+
+
+def _free_name(obj) -> None:
+    """Un nom que le nouveau propriétaire a déjà pris est numéroté, comme celui d'un asset (`change_hands`). Une ligne
+    sans nom à elle (une prononciation : un mot, une langue) qu'il a déjà ne se cède pas."""
+    from django.core.exceptions import ValidationError
+    from wama.common.registries import family_of
+    if family_of(obj) is None:
+        return
+    base = getattr(obj, 'name', '')
+    for n in range(2, 100):
+        try:
+            obj.validate_unique()
+            obj.validate_constraints()
+            return
+        except ValidationError:
+            if not base:
+                break
+            obj.name = f'{base} ({n})' if ' ' in base else f'{base}-{n}'
+    raise RefusDePartage(ALREADY_THEIRS)
+
+
 def _check_transferable(user, objects):
+    from wama.common.models import owner_field_of, owner_id_of
     for obj in objects:
-        if not any(f.name == 'user' for f in obj._meta.concrete_fields):
+        if not any(f.name == owner_field_of(type(obj)) for f in obj._meta.concrete_fields):
             raise RefusDePartage("cet élément n'est pas transférable (pas de propriétaire direct)")
-        if obj.user_id != getattr(user, 'pk', None):
+        if owner_id_of(obj) != getattr(user, 'pk', None):
             raise RefusDePartage("seul le propriétaire peut transférer")
         from wama.common.services.process_runs import OPEN_STATES
         if getattr(obj, 'status', '') in OPEN_STATES:
@@ -294,9 +319,11 @@ def _bring_inputs_back(elements) -> None:
             raise RefusDePartage(str(exc)) from exc
 
 
-def _consent(user, objects, recipient, consent: bool):
+def _consent(user, objects, recipient, consent: bool, accepted: bool = False):
     """`[(élément, sujet, ce qu'on dit de sa protection)]` à consentir (une card qui porte une personne, un
-    élément protégé) ; lève s'il manque l'accord."""
+    élément protégé) ; lève s'il manque l'accord. `accepted` : l'héritier reprend ce dont `user` s'est DESSAISI
+    (`answer_cession`) — le propriétaire l'a décidé en le retirant, et sa protection le suit : l'accord ne se
+    redemande pas à celui qui reprend, qui ne pouvait donc jamais accepter (2026-12-29)."""
     from wama.common.services.protection import DECIDED_IN_WAMA, held_by_another, told_of
     from wama.common.services.protection_context import a_person_decides
     if reason := held_by_another(user, objects):
@@ -305,7 +332,7 @@ def _consent(user, objects, recipient, consent: bool):
     told = told_of(objects)
     if told and not a_person_decides():
         raise RefusDePartage(DECIDED_IN_WAMA)
-    if (subjects or told) and not consent:
+    if (subjects or (told and not accepted)) and not consent:
         raise TransferConsentRequired(subjects[0][1] if subjects else '', recipient.username, told)
     return subjects + ([(objects[0], '', told)] if told else [])
 
@@ -350,19 +377,20 @@ def _still_shared(objects, new_owner, it: str) -> str:
 
 
 def transfer_card(user, element, recipient, consent: bool = False, *,
-                  keep_shares: bool = False) -> dict:
+                  keep_shares: bool = False, accepted: bool = False) -> dict:
     """Cède `element` (une card de `user`) à `recipient`. Rend un compte-rendu
     `{'to', 'moved', 'copied', 'lot'}` ; lève `RefusDePartage` (motif pour l'utilisateur) ou
     `TransferConsentRequired` (le texte à valider). `keep_shares` : la REPRISE d'un élément dont
     `user` se dessaisit (`answer_cession`) — ses partages restent, la reprise prévient elle-même."""
     from wama.common.utils.notifications import notify_in_app
     _check_transferable(user, [element])
-    subjects = _consent(user, [element], recipient, consent)
+    subjects = _consent(user, [element], recipient, consent, accepted)
 
     from wama.common.services.lineage import left_text, left_to
     from wama.common.utils.derived_cards import cut_families
+    from wama.common.utils.media_paths import copies_undone_on_failure
     kept = left_text(left_to(user, [element]))           # lu AVANT que la card change de mains
-    with transaction.atomic():
+    with copies_undone_on_failure(), transaction.atomic():
         _bring_inputs_back([element])
         _keep_protection([element])
         cut_families([element], recipient)
@@ -388,7 +416,7 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
 
 
 def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
-                 keep_shares: bool = False) -> dict:
+                 keep_shares: bool = False, accepted: bool = False) -> dict:
     """Cède un LOT ENTIER (2026-10-01, demande de Fabien : « un trou important ; le fonctionnement
     d'un batch est proche de celui d'une card ») : le lot ET toutes ses cards changent de
     propriétaire d'un bloc. Rien ne sort du lot — c'est le lot qui part, rangé tel quel chez le
@@ -400,12 +428,13 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
     elements = list(batch_elements(lot, element_model))
     objects = [lot, *elements]
     _check_transferable(user, objects)
-    subjects = _consent(user, objects, recipient, consent)
+    subjects = _consent(user, objects, recipient, consent, accepted)
 
     from wama.common.services.lineage import left_text, left_to
     from wama.common.utils.derived_cards import cut_families
+    from wama.common.utils.media_paths import copies_undone_on_failure
     kept = left_text(left_to(user, objects))
-    with transaction.atomic():
+    with copies_undone_on_failure(), transaction.atomic():
         _bring_inputs_back(elements)
         _keep_protection(objects)
         cut_families(objects, recipient)
@@ -936,6 +965,11 @@ def _cession_refusal(objects) -> str:
         cede = "cédez-le par « Transférer à… », ou " if place_of(objects[0]) == 'votre file' else ''
         return (f"cet élément partagé contient {subject} : il ne change pas de propriétaire sans votre "
                 f"consentement — {cede}retirez d'abord ses partages pour le supprimer")
+    from wama.common.models import owner_field_of
+    from wama.common.services.protection import held_by_another
+    owner = getattr(objects[0], owner_field_of(type(objects[0])), None) if objects else None
+    if owner is not None and (reason := held_by_another(owner, objects)):
+        return f"{reason} — retirez d'abord ses partages pour le supprimer"      # personne ne pourrait l'accepter
     return ''
 
 
@@ -1151,15 +1185,16 @@ def answer_cession(user, grant, accept: bool) -> dict:
     l'élément (`transfer_card` / `transfer_lot`, ses partages gardés), clôt ses propres droits de
     lecture sur lui (il en est propriétaire) et retire les propositions faites en même temps ;
     refuser passe à l'étape suivante quand plus personne de la sienne n'attend."""
-    from wama.common.models import ObjectGrant, ReceivedEntry, owner_id_of
+    from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.access_requests import (AccessRequestRefused, _label, close_request,
                                                       target, withdraw_offers)
     from wama.common.services.sharing import _family_label, instance_page
     from wama.common.utils.batch_common import batch_model_for
     from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.media_paths import copies_undone_on_failure
     from wama.common.utils.preview_registry import PreviewRegistry
     report = {}
-    with transaction.atomic():
+    with copies_undone_on_failure(), transaction.atomic():
         grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
         if grant.state != ObjectGrant.STATE_OFFERED:
             raise AccessRequestRefused('cette proposition a déjà reçu une réponse')
@@ -1172,19 +1207,11 @@ def answer_cession(user, grant, accept: bool) -> dict:
             element_model = PreviewRegistry.get_model(grant.surface) if grant.surface else None
             is_lot = element_model is not None and type(obj) is batch_model_for(element_model)
             objects = _ceded_objects(obj, element_model)
-            report = (transfer_lot(owner, obj, element_model, user, keep_shares=True) if is_lot
-                      else transfer_card(owner, obj, user, keep_shares=True))
+            report = (transfer_lot(owner, obj, element_model, user, keep_shares=True, accepted=True) if is_lot
+                      else transfer_card(owner, obj, user, keep_shares=True, accepted=True))
             close_request(grant, owner, ObjectGrant.STATE_GRANTED)
             withdraw_offers(_cession_lines(obj).exclude(pk=grant.pk))
-            from django.db.models import Q
-            mine = Q()
-            for o in objects:
-                mine |= Q(object_type=o._meta.label, object_id=o.pk)
-            ObjectGrant.in_force().filter(mine, beneficiary=user,
-                                          level__in=ObjectGrant.VISIBLE_LEVELS).update(
-                state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now(), through_binder=None)
-            ReceivedEntry.objects.filter(mine, recipient=user).delete()
-            keepers = _persons_in_force(objects, exclude=user)
+            take_over(owner, user, obj, objects)
         else:
             close_request(grant, owner, ObjectGrant.STATE_REFUSED)
             if not _cession_lines(obj).filter(state=ObjectGrant.STATE_OFFERED).exists():
@@ -1196,16 +1223,32 @@ def answer_cession(user, grant, accept: bool) -> dict:
                       body=(f"{_family_label(obj)} : il est désormais à {user.username}, avec ses "
                             "fichiers ; ses autres partages restent."),
                       url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
-        if keepers:
-            # Ceux qui l'avaient reçu le GARDENT : un changement de main ne se fait pas dans leur dos
-            # (2026-12-23, proposition validée par Fabien).
-            notify_in_app(keepers, 'ownership_changed',
-                          f"« {_label(obj)} » a changé de propriétaire",
-                          body=(f"{_family_label(obj)} : {owner.username} s'en est dessaisi, "
-                                f"{user.username} l'a repris. Votre accès reste le même ; il ne peut "
-                                "vous être retiré qu'avec votre accord."),
-                          url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
     return {'state': grant.state, **report}
+
+
+def take_over(owner, user, obj, objects, said: str = '') -> None:
+    """`user` vient de recevoir `obj` (et ses `objects`) avec ses partages (`keep_shares`) : ses propres droits de
+    lecture sur lui se closent — il en est propriétaire —, et ceux qui le GARDENT l'apprennent : un changement de main
+    ne se fait pas dans leur dos (2026-12-23, proposition validée par Fabien). Une reprise acceptée, et l'élément d'un
+    compte supprimé que personne n'a repris (`accounts.closure`, qui le dit : `said`)."""
+    from django.db.models import Q
+    from wama.common.models import ObjectGrant, ReceivedEntry
+    from wama.common.services.access_requests import _label
+    from wama.common.services.sharing import _family_label, instance_page
+    from wama.common.utils.notifications import notify_in_app
+    mine = Q()
+    for o in objects:
+        mine |= Q(object_type=o._meta.label, object_id=o.pk)
+    ObjectGrant.in_force().filter(mine, beneficiary=user, level__in=ObjectGrant.VISIBLE_LEVELS).update(
+        state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now(), through_binder=None)
+    ReceivedEntry.objects.filter(mine, recipient=user).delete()
+    keepers = _persons_in_force(objects, exclude=user)
+    if keepers:
+        notify_in_app(keepers, 'ownership_changed', f"« {_label(obj)} » a changé de propriétaire",
+                      body=(f"{_family_label(obj)} : "
+                            + (said or f"{owner.username} s'en est dessaisi, {user.username} l'a repris.") + " "
+                            "Votre accès reste le même ; il ne peut vous être retiré qu'avec votre accord."),
+                      url=instance_page(obj) or '', app=obj._meta.app_label, item=obj)
 
 
 def _persons_in_force(objects, exclude=None) -> list:
