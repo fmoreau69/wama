@@ -56,6 +56,22 @@ plus qu'une étape due, ses poids : moteur et backend servent déjà.
 qu'une proposition est appliquée. Après un « Valider » de backend, le code neuf ne sert qu'après
 la relance de WAMA (web et workers) — relance que l'agent ne fait pas lui-même.
 
+### 1 bis. Où une librairie s'installe — l'environnement EXISTANT le plus proche d'abord
+
+Fabien, 2026-12-29 : *« je ne veux pas multiplier les venv »*. L'ordre n'est jamais choisi à la main, la route
+le mesure (`model_installer.settle_library_constraints` puis `environment_answer`) : (1) l'environnement
+principal ; (2) un environnement à part déjà construit où rien ne bouge ; (3) l'environnement à part existant le
+plus proche des exigences, sa pile ESSAYÉE dans un dossier jetable ; (4) un environnement neuf, seulement si
+aucun ne passe, avec la raison de chacun (`discarded`). Avant de recommander un « Valider » :
+
+- une proposition d'environnement NEUF se lit d'abord par `discarded` : une raison qui n'est pas une rupture
+  mesurée ni un essai en échec est un défaut de la route, à corriger là ;
+- un environnement existant MIS À JOUR (`update`) porte déjà des modèles : l'essai dit que tout s'importe, pas
+  que leurs résultats sont les mêmes. Rejouer un vrai lancement de chacun (`models` du plan) après l'installation ;
+- une fois la proposition refaite ailleurs, la file ne doit plus porter les restes de l'ancienne pile.
+
+Détail : `docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md`, « L'ENVIRONNEMENT EXISTANT D'ABORD ».
+
 ## 2. Lire une proposition de backend avant de la recommander
 
 Le rôle écrit sa proposition dans `wama-dev-ai/outputs/` (un fichier `backend_…json` par passage). Lire, dans cet ordre :

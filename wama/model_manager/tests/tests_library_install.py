@@ -453,7 +453,11 @@ class TheVenvIsNotMovedTest(TestCase):
         from unittest.mock import patch
         self._library()
         calls, run = self._pip(lambda cmd: 'Would install probe-lib-1.0 Django-0.0.1')
+        # The trial of an existing side environment (`try_stack`) has its own guard : the machine may
+        # have one, and it is not the venv this test protects.
         with patch('subprocess.run', side_effect=run), \
+                patch('wama.model_manager.services.environment_builder.try_stack',
+                      return_value={'ok': False, 'error': 'not tried'}), \
                 patch('wama.model_manager.services.model_installer._replay_patches') as patches:
             res = install_library('probe-lib', apply=True)
         self.assertFalse(res['ok'])
@@ -595,7 +599,9 @@ class TheVenvIsNotMovedTest(TestCase):
         for case, (would_install, wanted) in cases.items():
             with self.subTest(case=case):
                 calls, run = self._pip(would_install)
-                with patch('subprocess.run', side_effect=run):
+                with patch('subprocess.run', side_effect=run), \
+                        patch('wama.model_manager.services.environment_builder.try_stack',
+                              return_value={'ok': False, 'error': 'not tried'}):
                     settled = settle_library_constraints('probe-lib==1.0')
                 self.assertEqual(wanted, settled['constraints'])
                 # A brought package's modules are READ in its published archive (`pip download`,
@@ -1068,9 +1074,12 @@ class LibraryEnvironmentsTest(TestCase):
 
     def test_what_the_reference_cannot_take_gets_an_environment_of_its_own(self):
         """Nothing resolves in the reference environment: the answer is a measured environment —
-        an existing clean one, else a NEW one whose overrides are what the reference would move."""
+        an existing one that takes it clean, else an existing one brought up to date after a real trial
+        (2026-12-29: « je ne veux pas multiplier les venv » — a package that would move there used to be
+        enough to propose a new one), a NEW one only when no existing one stands the trial, and why."""
         from unittest.mock import patch
         from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder as eb
         from wama.model_manager.services import model_installer as mi
         moved = {'ok': True, 'would_install': ['probe-lib-2.0', 'shared-lib-3.0'],
                  'retrogradations': [{'paquet': 'shared-lib', 'installee': '1.0',
@@ -1089,12 +1098,189 @@ class LibraryEnvironmentsTest(TestCase):
         moved = {**moved, 'resolved': {
             'probe-lib': {'name': 'probe-lib', 'version': '2.0', 'requirements': ['shared-lib>=3']},
             'shared-lib': {'name': 'shared-lib', 'version': '3.0', 'requirements': []}}}
-        with fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('side', 'linux', {})), \
-                patch.object(mi, 'simuler_installation', return_value=moved):
-            settled = mi.settle_library_constraints('probe-lib==2.0')
+        answers = {}
+        for trial in (True, False):
+            with fake_environments(('main', 'linux', {'shared-lib': '1.0'}),
+                                   ('side', 'linux', {'shared-lib': '2.0'})), \
+                    patch.object(eb, 'try_stack', return_value={'ok': trial, 'error': 'peft breaks'}) as tried, \
+                    patch.object(mi, 'simuler_installation', return_value=moved):
+                answers[trial] = mi.settle_library_constraints('probe-lib==2.0')['environment']
+            self.assertEqual(('side', ['probe-lib==2.0', 'shared-lib==3.0']),
+                             (tried.call_args.args[0], sorted(tried.call_args.args[1])))
+        self.assertEqual(('side', False, True, ['shared-lib==3.0']),
+                         tuple(answers[True][k] for k in ('environment', 'new', 'update', 'companions')))
+        self.assertIn('shared-lib 2.0 → 3.0', answers[True]['note'])
         self.assertEqual(('probe_lib', True, ['shared-lib==3.0']),
-                         (settled['environment']['environment'], settled['environment']['new'],
-                          settled['environment']['companions']))
+                         tuple(answers[False][k] for k in ('environment', 'new', 'companions')))
+        self.assertNotIn('update', answers[False])
+        self.assertIn('peft breaks', answers[False]['note'])
+        # Where nothing moves, the trial is played all the same ; an environment being written is
+        # neither a yes nor a no : no new one is proposed for that.
+        alone = {**clean, 'resolved': {'probe-lib': {'name': 'probe-lib', 'version': '2.0', 'requirements': []}}}
+        for trial, expected in (({'ok': True}, ('side', False, None)),
+                                ({'ok': False, 'error': 'backend breaks'}, ('probe_lib', True, None)),
+                                ({'ok': False, 'error': 'no network', 'undone': True},
+                                 ('side', False, 'no network'))):
+            with self.subTest(trial=trial), \
+                    fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('side', 'linux', {})), \
+                    patch.object(eb, 'try_stack', return_value=trial) as tried, \
+                    patch.object(mi, 'simuler_installation', side_effect=lambda *_a, environment='', **_kw:
+                                 alone if environment == 'side' else moved):
+                answer = mi.environment_answer('probe-lib==2.0', {})
+                self.assertEqual(expected, (answer['environment'], answer['new'], answer.get('refusal')))
+                tried.assert_called_once_with('side', ['probe-lib==2.0'])
+                tried.reset_mock()
+                with eb.environment_written('side'):
+                    held = mi.environment_answer('probe-lib==2.0', {})
+                self.assertEqual((False, 'side'), (held['new'], held['environment']))
+                self.assertTrue(held['refusal'])
+                tried.assert_not_called()
+        with fake_environments(('main', 'linux', {}), ('side', 'linux', {})), \
+                patch('subprocess.run', side_effect=subprocess.TimeoutExpired('pip', 300)):
+            late = mi.simuler_installation('probe-lib==2.0', environment='side')
+            settled = mi.settle_library_constraints('probe-lib==2.0')
+        self.assertTrue(settled['undone'], 'the role keeps what was proposed')
+        # A failure at ANY step of the measure, not only the first : the role would replace what waits.
+        moves = {'ok': True, 'would_install': [], 'retrogradations': [
+            {'paquet': 'shared-lib', 'installee': '1.0', 'deviendrait': '3.0'}], 'resolved': {
+            'new-lib': {'name': 'new-lib', 'version': '1.0', 'requirements': []}}}
+        for brings, answers_in_order in (((), [late]), ((), [{'ok': False, 'error': 'no'}, late]),
+                                         (('new-lib-1.0',), [late]),
+                                         (('new-lib-1.0',), [{**moves, 'retrogradations': []}, late])):
+            with self.subTest(brings=brings, steps=len(answers_in_order)), \
+                    fake_environments(('main', 'linux', {'shared-lib': '1.0'})), \
+                    patch.object(mi, 'published_modules', return_value=['new_lib']), \
+                    patch.object(mi, 'simuler_installation', side_effect=[
+                        {**moves, 'would_install': list(brings)}, *answers_in_order]):
+                self.assertTrue(mi.settle_library_constraints('probe-lib==2.0').get('undone'))
+        for undone in (True, False):
+            with fake_environments(('main', 'linux', {'shared-lib': '1.0'})), \
+                    patch.object(mi, 'simuler_installation', return_value=moves), \
+                    patch.object(mi, 'settle_environment_stack', return_value={
+                        'ok': False, 'error': late['error'] if undone else 'conflict'}):
+                self.assertEqual(undone, bool(mi.settle_library_constraints('probe-lib==2.0').get('undone')))
+        self.assertTrue(eb.passing_failure('ConnectTimeoutError(<pip…>)'))
+        self.assertFalse(eb.passing_failure('No matching distribution found for probe-lib==2.0'))
+        for failing in (lambda *_a, environment='', **_kw: late,
+                        lambda *_a, environment='', floors=None, **_kw:
+                        moved if not isinstance(_a[0], list) else {'ok': False, 'error': 'ReadTimeoutError'}):
+            with fake_environments(('main', 'linux', {'shared-lib': '1.0'}),
+                                   ('side', 'linux', {'shared-lib': '2.0'})), \
+                    patch.object(mi, 'simuler_installation', side_effect=failing):
+                answer = mi.environment_answer('probe-lib==2.0', {})
+            self.assertEqual((False, True, True), (answer['new'], bool(answer.get('refusal')),
+                                                   answer.get('undone')), answer)
+
+    def test_the_closest_existing_environment_is_tried_first_and_what_works_there_keeps_working(self):
+        """The nearest is the one where the least stops working, then moves ; one where a library
+        DECLARED there would break is set aside, named. Declared last, `near` is still tried first."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        resolved = {'ok': True, 'would_install': [], 'retrogradations': [
+            {'paquet': 'shared-lib', 'installee': '1.0', 'deviendrait': '3.0'}], 'resolved': {
+            'probe-lib': {'name': 'probe-lib', 'version': '2.0', 'requirements': ['shared-lib>=3']},
+            'shared-lib': {'name': 'shared-lib', 'version': '3.0', 'requirements': []}}}
+
+        def simulate(spec, floors=None, **_kw):
+            return {'ok': False, 'error': 'no newer user-lib'} if floors else resolved
+        held = {'shared-lib': '1.0', 'user-lib': ('1.0', ['shared-lib<2'])}
+        Library.objects.create(key='user-lib', name='user-lib', pip_spec='user-lib==1.0',
+                               environment_specs={'held': 'user-lib==1.0'}, is_allowed=True)
+        tried = []
+
+        def trial(name, stack):
+            tried.append(name)
+            return {'ok': name == 'far', 'error': 'broken import'}
+        with fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('held', 'linux', held),
+                               ('far', 'linux', held), ('near', 'linux', {'shared-lib': '1.0'})), \
+                patch.object(mi, 'simuler_installation', side_effect=simulate), \
+                patch.object(eb, 'try_stack', side_effect=trial):
+            answer = mi.environment_answer('probe-lib==2.0', {})
+        self.assertEqual(['near', 'far'], tried, 'the closest first ; the one that would break never')
+        self.assertEqual(('far', False), (answer['environment'], answer['new']))
+        self.assertIn('user-lib', answer['note'], 'what stops working there is said')
+        self.assertEqual({'held', 'near'}, set(answer['discarded']))
+        self.assertIn('user-lib', answer['discarded']['held'])
+        self.assertIn('broken import', answer['discarded']['near'])
+        # One that could not be tried does not stop the others ; alone left, it stops a NEW one.
+        for far, expected in ((True, ('far', False, None)), (False, ('near', False, 'busy'))):
+            with self.subTest(far=far), \
+                    fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('far', 'linux', held),
+                                      ('near', 'linux', {'shared-lib': '1.0'})), \
+                    patch.object(mi, 'simuler_installation', side_effect=simulate), \
+                    patch.object(eb, 'try_stack', side_effect=lambda name, _stack: (
+                        {'ok': False, 'error': 'busy', 'undone': True} if name == 'near'
+                        else {'ok': far, 'error': 'broken import'})):
+                answer = mi.environment_answer('probe-lib==2.0', {})
+            self.assertEqual(expected, (answer['environment'], answer['new'], answer.get('refusal')))
+
+    def test_a_stack_is_tried_over_the_venv_and_leaves_nothing(self):
+        """`try_stack`: the packages go to a throwaway folder read over the venv — pip never writes in
+        the environment —, the probe imports what is declared there, what the stack brings and the
+        backends of its models ; its failure is the answer, and the folder is gone."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        Library.objects.create(key='user-lib', name='user-lib', pip_spec='user-lib==1.0',
+                               environment_specs={'side': 'user-lib==1.0'}, is_allowed=True)
+        folders = []
+
+        def pip(python, specs, *, no_deps=False, constraints=None, timeout=0, options=(), bound=False):
+            folders.append(Path(options[options.index('--target') + 1]))
+            info = folders[-1] / 'new_lib-3.0.dist-info'
+            info.mkdir()
+            (info / 'METADATA').write_text('Metadata-Version: 2.1\nName: new-lib\nVersion: 3.0\n')
+            (info / 'top_level.txt').write_text('new_lib\n_private\n')
+            self.assertEqual((['new-lib==3.0'], True, True), (specs, no_deps, bound))
+            return {'ok': True, 'written': [], 'error': ''}
+        probe = {'ok': False, 'failed': {'user_lib': 'ImportError: x'}, 'outside': {}, 'error': 'red'}
+        fine = {'ok': True, 'failed': {}, 'outside': {}}
+        with fake_environments(('main', 'linux', {}), ('side', 'linux', {'user-lib': '1.0'})) as root, \
+                patch.object(mi, 'run_pip_install', side_effect=pip) as laid, \
+                patch.object(eb, 'probe_environment', side_effect=[probe, fine]) as probed:
+            top = next((root / 'venvs' / 'side').glob('lib/python3.12/site-packages/user_lib-*'))
+            (top / 'top_level.txt').write_text('user_lib\n')
+            red = eb.try_stack('side', ['new-lib==3.0'])
+            loose = eb.try_stack('side', ['new-lib'])
+        self.assertFalse(red['ok'])
+        self.assertIn('user_lib', red['error'])
+        self.assertEqual({'user_lib', 'new_lib'}, set(probed.call_args_list[0].args[1]))
+        self.assertEqual(str(folders[0]), probed.call_args_list[0].kwargs['overlay'])
+        self.assertFalse(folders[0].exists(), 'the trial leaves nothing')
+        self.assertFalse(loose['ok'], 'the locks of the route hold for a trial too')
+        self.assertEqual(1, laid.call_count)
+        # What the environment could not import WITHOUT the stack is not its doing.
+        for before, ok in ((probe, True), (fine, False)):
+            with fake_environments(('main', 'linux', {}), ('side', 'linux', {'user-lib': '1.0'})), \
+                    patch.object(mi, 'run_pip_install', side_effect=pip), \
+                    patch.object(eb, 'probe_environment', side_effect=[probe, before]) as probed:
+                self.assertEqual(ok, eb.try_stack('side', ['new-lib==3.0'])['ok'])
+            self.assertFalse(probed.call_args.kwargs.get('overlay'), 'the witness reads the venv alone')
+        # A package the environment holds already, one of whose modules never imported there ; and a trial
+        # that could not take place says so : it is no answer about the stack.
+        broken = {'ok': False, 'failed': {'new_lib': 'ImportError: old'}, 'outside': {}, 'error': 'red'}
+        silent = {'ok': False, 'error': 'django does not start'}
+        for probes, laid, expected in (
+                ([broken, broken], pip, (True, None)), ([broken, silent], pip, (False, True)),
+                ([silent, silent], pip, (False, True)), ([silent, fine], pip, (False, None)),
+                ([{'ok': False, 'error': 'TimeoutExpired: probe'}, fine], pip, (False, True)),
+                ([], [{'ok': False, 'error': 'ReadTimeoutError'}], (False, True)),
+                ([], [{'ok': False, 'error': 'no matching distribution'}], (False, None)),
+                ([], [OSError('disk')], (False, True))):
+            with self.subTest(expected=expected, probes=probes), \
+                    fake_environments(('main', 'linux', {}), ('side', 'linux', {'user-lib': '1.0',
+                                                                               'new-lib': '2.0'})) as root, \
+                    patch.object(mi, 'run_pip_install', side_effect=laid), \
+                    patch.object(eb, 'probe_environment', side_effect=probes) as probed:
+                top = next((root / 'venvs' / 'side').glob('lib/python3.12/site-packages/new_lib-*'))
+                (top / 'top_level.txt').write_text('new_lib\n')
+                tried = eb.try_stack('side', ['new-lib==3.0'])
+                self.assertEqual(expected, (tried['ok'], tried.get('undone')), tried)
+                if probes:
+                    self.assertIn('new_lib', probed.call_args.args[1], 'the witness reads what is there')
 
     # ── The STACK of an environment (2026-12-07): measured to a fixed point ───────────────────
     #: The reference: `diff` wants a hub, `tr` refuses a hub 1.x, `qt` is pinned to `tr` 4.0 —
@@ -1282,7 +1468,8 @@ class EnvironmentBuildTest(TestCase):
         self.assertTrue(ninja_linked)
         self.assertTrue(reference_kept, 'replacing a distribution in the new venv keeps the reference')
         self.assertTrue(built)
-        self.assertEqual(['nvidia-nccl-cu12==2.27.5', 'torch==2.9.1+cu128'], pip_constraints)
+        self.assertEqual(['nvidia-nccl-cu12==2.27.5', 'torch==2.9.1+cu128', 'probe-lib==2.0'], pip_constraints,
+                         'the frozen stack, then the measured one')
         mocks[3].assert_called_once_with('flux')
         lib.refresh_from_db()
         self.assertEqual({'flux': '2.0'}, lib.installed_versions)
@@ -1368,7 +1555,10 @@ class EnvironmentBuildTest(TestCase):
             released = cache.get(BUILD_LOCK_PREFIX + 'flux') is None
         self.assertTrue(res['ok'], res)
         pins = ['filelock==3.0', 'torch==2.9.1+cu128']
-        self.assertEqual([(['other-lib==1.0'], False, pins), (['probe-lib==2.0'], True, pins)], calls)
+        # The measured stack bounds the real command too : a release published since was never tried.
+        bounds = pins + plan['plan']['build']['stack']
+        self.assertIn('probe-lib==2.0', bounds)
+        self.assertEqual([(['other-lib==1.0'], False, bounds), (['probe-lib==2.0'], True, bounds)], calls)
         self.assertEqual([(['other-lib==1.0'], pins, False), (['probe-lib==2.0'], pins, True)],
                          simulated[:2], 'the plan simulates the very commands the build runs')
         self.assertIn('probe-lib', plan['plan']['build']['libraries'])
@@ -1456,9 +1646,9 @@ class EnvironmentBuildTest(TestCase):
             python = flux / 'bin' / 'python'
             python.write_text(
                 '#!/bin/sh\n'
-                f'PYTHONPATH="{flux}:{root / "venvs" / "flux_2"}:{root}" exec "{sys.executable}" '
+                f'PYTHONPATH="$PYTHONPATH:{flux}:{root / "venvs" / "flux_2"}:{root}" exec "{sys.executable}" '
                 f'-c "import sys; sys.prefix = \'{flux}\'; code = sys.argv.pop(1); exec(code)" '
-                '"$2" "$3" "$4"\n',
+                '"$2" "$3" "$4" "$5"\n',
                 encoding='utf-8')
             python.chmod(python.stat().st_mode | stat.S_IEXEC)
             probe_script = eb.PROBE
@@ -1469,6 +1659,13 @@ class EnvironmentBuildTest(TestCase):
             # venv it passes, broken it fails.
             served = eb.probe_environment('flux', ['inside_mod'], code=['sibling_mod'])
             broken = eb.probe_environment('flux', ['inside_mod'], code=['no_such_backend'])
+            # A folder read over the venv (`try_stack`) : its modules count as the venv's, no other.
+            trial = root / 'trial'
+            trial.mkdir()
+            (trial / 'trial_mod.py').write_text('', encoding='utf-8')
+            over = eb.probe_environment('flux', ['inside_mod', 'trial_mod'], overlay=str(trial))
+            without = eb.probe_environment('flux', ['inside_mod', 'trial_mod'])
+            still = eb.probe_environment('flux', ['sibling_mod'], overlay=str(trial))
         self.assertIn('django.setup()', probe_script)
         self.assertTrue(fine['ok'], fine)
         self.assertFalse(sibling['ok'])
@@ -1476,6 +1673,362 @@ class EnvironmentBuildTest(TestCase):
         self.assertEqual(['no_such_mod'], list(missing['failed']))
         self.assertTrue(served['ok'], served)
         self.assertEqual(['no_such_backend'], list(broken['failed']))
+        self.assertTrue(over['ok'], over)
+        self.assertEqual(['trial_mod'], list(without['failed']))
+        self.assertEqual(['sibling_mod'], list(still['outside']))
+
+    # ── An environment ALREADY built is brought up to date in one block (2026-12-29) ─────────
+    def _update(self, *, probe=None, trial=None, side=None, resolved=None, apply=True, waiting=('dep',),
+                needs=(), meanwhile=None, inside=None, resting=None):
+        """`probe-lib` 2.0 asked in `side`, built with 1.0, where it moves `dep` and brings `extra` —
+        both declared there, not allowed yet. `meanwhile()` runs between the plan and the lock,
+        `inside(answer)` before the throwaway venvs leave. Returns (answer, steps of the gestures)."""
+        import contextlib
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.common.utils import service_supervision
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        steps = []
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                               environment_specs={'side': 'probe-lib==2.0'}, is_allowed=True)
+        for key in waiting:
+            Library.objects.create(key=key, name=key, pip_spec=f'{key}==2.0',
+                                   environment_specs={'side': f'{key}==2.0'})
+        resolved = resolved or {'probe-lib': ('2.0', ['dep>=2']), 'dep': ('2.0', [])}
+        moving = {'ok': True, 'would_install': [], 'retrogradations': [
+            {'paquet': 'dep', 'installee': '1.0', 'deviendrait': '2.0'}],
+            'resolved': {k: {'name': k, 'version': v, 'requirements': r}
+                         for k, (v, r) in resolved.items()}}
+
+        def pip(python, specs, *, no_deps=False, constraints=(), options=(), bound=False, **_kw):
+            self.assertTrue(bound, 'what is put back after a kill stops with its worker')
+            steps.append(('pip', sorted(specs), no_deps))
+            self.pip_calls.append((set(constraints or ()), list(options)))
+            return {'ok': True, 'written': [s.replace('==', '-') for s in specs], 'error': ''}
+        self.pip_calls, self.rest_states, taken, real_lock = [], [], [], eb.environment_written
+
+        def lock(environment, **kw):
+            taken.append(environment)
+            if meanwhile and len(taken) == 2:           # the first one is the ordinary installation's
+                meanwhile()
+            return real_lock(environment, **kw)
+
+        def run(argv, **_kw):
+            steps.append(('uninstall', argv[argv.index('-y') + 1:]))
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        def tried(environment, stack, locked=False):
+            steps.append(('trial', sorted(stack)))
+            return trial or {'ok': True, 'error': ''}
+
+        def probed(*_a, **_kw):
+            steps.append(('probe',))
+            return probe or {'ok': True, 'failed': {}, 'outside': {}}
+
+        @contextlib.contextmanager
+        def rest(service, say=None, before=None):
+            if resting:
+                raise resting
+            steps.append(('rest', service))
+            self.rest_states.append(before)
+            try:
+                yield True
+            finally:                                    # what the real one does
+                steps.append(('left off' if service_supervision.half_written('side') else 'restart', service))
+        versions = {'probe-lib': '2.0', 'dep': '2.0', 'extra': '2.0'}
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0'}),
+                               ('side', 'linux', side or {'probe-lib': '1.0', 'dep': '1.0'})), \
+                patch.object(mi, 'simuler_installation', return_value=moving), \
+                patch.object(mi, 'run_pip_install', side_effect=pip), \
+                patch.object(mi, 'environment_needs', return_value=list(needs)), \
+                patch.object(mi, 'probe_compiled', return_value=''), \
+                patch.object(mi, '_replay_patches', return_value={'ok': True}), \
+                patch.object(eb.subprocess, 'run', side_effect=run), \
+                patch.object(eb, 'environment_written', side_effect=lock), \
+                patch.object(eb, 'try_stack', side_effect=tried), \
+                patch.object(eb, 'probe_environment', side_effect=probed), \
+                patch.object(service_supervision, 'service_at_rest', rest), \
+                patch('wama.common.services.library_index.environment_version',
+                      side_effect=lambda dist, environment='': versions.get(dist)
+                      if environment == 'side' and ('probe',) in steps else '1.0'):
+            try:
+                answer = install_library('probe-lib', apply=apply, environment='side')
+            except SystemExit as stop:                  # a worker being stopped
+                answer = stop
+            if inside:
+                inside(answer)
+        return answer, steps
+
+    def test_an_installation_that_moves_packages_of_a_side_environment_updates_it_whole(self):
+        """It was refused (« déplacerait des paquets ») though the stack had been measured and
+        validated for that very environment. One command, tried first, the service at rest while the
+        venv is written ; what the validated stack draws is allowed by the request."""
+        plan, seen = self._update(apply=False)
+        self.assertEqual((True, '', ['dep'], []), (
+            plan['ok'], plan['plan']['update']['refusal'], plan['plan']['update']['granted'], seen))
+        self.assertFalse(Library.objects.get(key='dep').is_allowed, 'a plan allows nothing')
+        # Validated, not allowed yet : what the plan shows holds the library one asks for.
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        Library.objects.update(is_allowed=False)
+        Library.objects.create(key='tied-lib', name='tied-lib', pip_spec='tied-lib==1.0',
+                               environment_specs={'side': 'tied-lib==2.0'})
+
+        def simulate(specs, **_kw):
+            versions = [s.split('==') for s in ([specs] if isinstance(specs, str) else specs)]
+            needs = {'probe-lib': ['dep>=2'], 'tied-lib': ['dep>=2']}
+            return {'ok': True, 'resolved': {n: {'name': n, 'version': v, 'requirements': needs.get(n, [])}
+                                             for n, v in [*versions, ('dep', '2.0')]}}
+        with fake_environments(('main', 'linux', {}), ('side', 'linux', {
+                'probe-lib': '1.0', 'dep': '1.0', 'tied-lib': ('1.0', ['dep<2'])})), \
+                patch.object(mi, 'environment_needs', return_value=[]), \
+                patch.object(mi, 'simuler_installation', side_effect=simulate):
+            plan = eb.update_plan('side', asked='probe-lib')
+        self.assertEqual(('', ['probe-lib', 'dep', 'tied-lib'], []),
+                         (plan['refusal'], plan['granted'], plan['ruptures']),
+                         'and the one the stack moved forward, that nothing draws')
+        Library.objects.all().delete()
+        done, seen = self._update()
+        self.assertTrue(done['ok'], done)
+        stack = ['dep==2.0', 'probe-lib==2.0']
+        self.assertEqual([('trial', stack), ('rest', 'environment_side'), ('pip', stack, False),
+                          ('probe',), ('restart', 'environment_side')], seen)
+        rows = {lib.key: (lib.is_allowed, lib.installed_versions) for lib in Library.objects.all()}
+        self.assertEqual({'probe-lib': (True, {'side': '2.0'}), 'dep': (True, {'side': '2.0'})}, rows)
+        self.assertLessEqual(set(stack), self.pip_calls[0][0], 'nothing but the stack that was tried')
+
+    def test_the_plan_is_measured_again_when_the_environment_changed_before_the_lock(self):
+        done, seen = self._update(meanwhile=lambda: Library.objects.filter(key='dep').delete())
+        self.assertFalse(done['ok'])
+        self.assertIn('dep==2.0', done['error'], 'nobody declares it there any more')
+        self.assertEqual([], seen, 'neither the trial, nor the service, nor pip')
+
+    def test_an_update_killed_on_the_way_is_undone_when_a_worker_starts_again(self):
+        """2026-12-29 : the versions of before lived in the memory of the worker. Killed, the venv stayed half
+        written and said « built », its service off for good. The mark carries them : what needs the
+        environment waits, nothing else writes there, and a starting worker puts everything back."""
+        from unittest.mock import patch
+        from wama.common.services.environment_runner import _restart_stuck, awaited_environment, run_glue
+        from wama.common.utils import service_supervision as supervision
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        from wama.model_manager.tasks import recover_updates_task
+        state = {'held': False, 'asked': True}
+        seen = {}
+
+        def after(answer):
+            seen['stopped'] = isinstance(answer, SystemExit)
+            seen['marked'] = supervision.interrupted_updates()
+            with self.assertRaises(ServiceNotReady):
+                run_glue('side', print, None, SimpleNamespace(model_key='a:model'))
+            seen['trial'] = trial_of('side', ['dep==2.0'])
+            seen['install'] = mi.pip_install_packages(['dep==1.0'], environment='side')['error']
+            seen['service'] = supervision.control_service('environment_side', 'start')
+            seen['row'] = awaited_environment(object())
+            self.pip_calls.clear()
+            with patch('wama.common.utils.notifications.notify_admins') as notice, \
+                    patch.object(supervision, 'place_order', return_value=(True, '')) as order:
+                with eb.environment_written('side', recovering=True):
+                    self.assertEqual({}, recover_updates_task(), 'a living update is left alone')
+                with patch.object(mi, '_replay_patches', return_value={'ok': False, 'tail': 'a patch lost'}):
+                    self.assertIn('a patch lost', recover_updates_task()['side'])
+                seen['still'] = supervision.interrupted_updates()
+                _restart_stuck('environment_side', 'a job')
+                seen['done'] = recover_updates_task()
+                seen['notices'], seen['orders'] = notice.call_count, order.call_args_list
+            seen['left'] = supervision.interrupted_updates()
+        from types import SimpleNamespace
+        trial_of = eb.try_stack
+        with patch.object(eb, '_note_laid', side_effect=SystemExit), \
+                patch.object(recover_updates_task, 'delay') as asked, \
+                patch('wama.common.services.library_index.model_executor', return_value=dict), \
+                patch('wama.common.services.library_index.executor_libraries', return_value=['probe-lib']), \
+                patch.object(supervision, 'service_state', return_value=state):
+            _answer, steps = self._update(inside=after)
+        self.assertTrue(seen['stopped'])
+        self.assertEqual((['side'], ['side'], []), (seen['marked'], seen['still'], seen['left']))
+        self.assertEqual((False, True), (seen['trial']['ok'], seen['trial']['undone']))
+        self.assertFalse(seen['service'][0], 'nobody starts a service on a half-written venv')
+        self.assertIn("en cours d'écriture", seen['service'][1])
+        self.assertIn('interrompue', seen['install'])
+        self.assertEqual(({'side': ''}, 2), (seen['done'], seen['notices']))
+        self.assertEqual([('environment_side', 'restart')], [c.args for c in seen['orders']],
+                         'a stuck job is alive : nothing is written yet under it, its order goes through')
+        self.assertEqual('side', seen['row'], 'its task waits there, it is not sent to the reference')
+        asked.assert_called_once_with()
+        self.assertEqual(['rest', 'left off', 'rest', 'left off', 'rest', 'restart'],
+                         [step[0] for step in steps if step[0] in ('rest', 'left off', 'restart')])
+        self.assertEqual([state] * 3, self.rest_states, 'the hold of the route is not an administrator\'s')
+        self.assertIn(('pip', ['dep==1.0', 'probe-lib==1.0'], True), steps)
+        self.assertIn('--force-reinstall', self.pip_calls[-1][1], 'a half-written package says its version')
+        # Stopped BEFORE the first write (the service was finishing its work) : nothing to undo.
+        Library.objects.all().delete()
+        with patch.object(supervision, 'environment_service', return_value='environment_side'):
+            self._update(resting=SystemExit, inside=lambda _a: self.assertEqual(
+                [], supervision.interrupted_updates()))
+        # Stopped once the write has started, then a recovery that is stopped too : the mark stays.
+        Library.objects.all().delete()
+        with patch.object(eb, '_lay_overrides', side_effect=SystemExit):
+            self._update(inside=lambda _a: self.assertEqual(
+                (['side'], True), (supervision.interrupted_updates(), supervision.half_written('side'))))
+        with patch.object(mi, '_replay_patches') as replayed:
+            self.assertEqual('', eb._put_back('side', {}), 'killed before the first write')
+        replayed.assert_not_called()
+
+    def test_a_program_that_writes_a_venv_dies_with_the_one_that_waits_for_it(self):
+        """A pip that outlives its worker would write under the next one, the lock gone."""
+        import time
+        from wama.common.utils.process_control import start_ticks
+        script = ('import subprocess, sys; from wama.common.utils.process_control import dies_with_us; '
+                  'p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"], stdout=2, **%s); '
+                  'print(p.pid, flush=True); sys.stdin.read()')
+        for bound, survives in (('dies_with_us()', False), ('{}', True)):
+            parent = subprocess.Popen([sys.executable, '-c', script % bound], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, text=True, cwd=Path(__file__).resolve().parents[3])
+            child = int(parent.stdout.readline())
+            born = start_ticks(child)
+            self.assertIsNotNone(born)
+            parent.kill()
+            parent.communicate()
+            until = time.monotonic() + (1 if survives else 10)
+            while start_ticks(child) == born and time.monotonic() < until:
+                time.sleep(0.1)
+            self.assertEqual(survives, start_ticks(child) == born, bound)
+            if survives:
+                os.kill(child, 9)
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.model_manager.services import model_installer as mi
+        for bound in (True, False):
+            with patch('subprocess.run', return_value=SimpleNamespace(
+                    returncode=0, stdout='', stderr='')) as run:
+                mi.run_pip_install('python', ['dep==1.0'], bound=bound)
+            self.assertEqual(bound, 'preexec_fn' in run.call_args.kwargs, 'only where the write can be undone')
+
+    def test_only_one_gesture_writes_in_an_environment_and_a_dead_one_holds_nothing(self):
+        import subprocess as processes
+        from django.core.cache import cache
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                               environment_specs={'side': 'probe-lib==1.0'}, is_allowed=True)
+        lock = eb.BUILD_LOCK_PREFIX + 'side'
+        self.addCleanup(cache.delete, lock)
+        with fake_environments(('main', 'linux', {}), ('side', 'linux', {'probe-lib': '1.0'})), \
+                patch.object(mi, 'run_pip_install') as pip, \
+                patch.object(mi, 'simuler_installation') as simulated, \
+                patch.object(processes, 'run') as run:
+            with eb.environment_written('side') as busy:
+                self.assertEqual('', busy)
+                refused = [mi.pip_install_packages(['dep==1.0'], environment='side')['error'],
+                           mi.uninstall_library('probe-lib', apply=True, environment='side')['error'],
+                           eb.try_stack('side', ['dep==1.0'])['error']]
+                with eb.environment_written('main') as reference:
+                    self.assertEqual('', reference, 'the reference is never locked')
+            for mock in (pip, simulated, run):
+                mock.assert_not_called()
+            self.assertIsNone(cache.get(lock))
+            dead = {'pid': os.getpid(), 'ticks': 1}                 # another process had this number
+            cache.set(lock, dead)
+            self.assertFalse(eb.written_now('side'))
+            taking = f'{eb.BUILD_LOCK_PREFIX}taking:side'
+            cache.set(taking, True)
+            with eb.environment_written('side') as busy:
+                self.assertIn('en cours', busy, 'another one is taking it over')
+            self.assertEqual(dead, cache.get(lock))
+            cache.delete(taking)
+            with eb.environment_written('side') as busy:
+                self.assertEqual(('', True), (busy, eb.written_now('side')))
+                cache.set(lock, {'pid': 1, 'ticks': 1})             # expired, taken by another one
+            self.assertIsNotNone(cache.get(lock), 'only its own lock is given back')
+        for error in refused:
+            self.assertIn('en cours', error)
+
+    def test_a_package_rewritten_alone_rests_the_service_and_is_patched_under_the_lock(self):
+        """2026-12-29 : only the whole update did. A library whose own version changes was rewritten under
+        the service that runs it, and a task could enter between pip and the patches."""
+        import contextlib
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.common.utils import service_supervision
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                               environment_specs={'side': 'probe-lib==1.0'}, is_allowed=True)
+        rested, locked = [], []
+
+        @contextlib.contextmanager
+        def rest(service, *_a, **_kw):
+            rested.append(service)
+            yield True
+
+        def replay(_environment=''):
+            locked.append(eb.written_now('side'))
+            return {'ok': True}
+        for installed, expected in (('1.0', 'environment_side'), (None, '')):
+            changes = [{'paquet': 'probe-lib', 'installee': '1.0', 'deviendrait': '2.0'}] if installed else []
+            with fake_environments(('main', 'linux', {}), ('side', 'linux', {'probe-lib': '1.0'})), \
+                    patch.object(mi, 'simuler_installation', return_value={
+                        'ok': True, 'would_install': [], 'retrogradations': changes, 'resolved': {}}), \
+                    patch.object(mi, 'run_pip_install', return_value={'ok': True, 'written': []}) as pip, \
+                    patch.object(mi, '_replay_patches', side_effect=replay), \
+                    patch.object(service_supervision, 'service_at_rest', rest):
+                done = mi.pip_install_packages(['probe-lib==2.0'], environment='side')
+                self.assertEqual((True, {'ok': True}), (done['ok'], done['patches']))
+                self.assertEqual(expected, rested.pop())
+                self.assertFalse(pip.call_args.kwargs.get('bound'), 'nothing would undo it : it ends alone')
+        with fake_environments(('main', 'linux', {}), ('side', 'linux', {'probe-lib': '1.0'})), \
+                patch('subprocess.run') as run, \
+                patch.object(service_supervision, 'service_at_rest', side_effect=RuntimeError('still working')):
+            refused = mi.uninstall_library('probe-lib', apply=True, environment='side')
+        run.assert_not_called()
+        self.assertIn('still working', refused['error'])
+        self.assertEqual([True, True], locked)
+
+    def test_a_failed_trial_writes_nothing_and_a_red_probe_puts_the_versions_back(self):
+        refused, seen = self._update(trial={'ok': False, 'error': 'VibeLike breaks'})
+        self.assertFalse(refused['ok'])
+        self.assertIn('VibeLike breaks', refused['error'])
+        self.assertEqual(['trial'], [step[0] for step in seen], 'neither the service nor pip')
+        # What the trial saw broken BEFORE the stack does not undo the update either ; anything else does.
+        for already, ok in ((['old_mod'], True), ([], False)):
+            Library.objects.all().delete()
+            done, _seen = self._update(trial={'ok': True, 'already': already}, probe={
+                'ok': False, 'failed': {'old_mod': 'ImportError'}, 'outside': {}, 'error': 'red'})
+            self.assertEqual(ok, done['ok'], done.get('error'))
+        Library.objects.all().delete()
+        back, seen = self._update(
+            probe={'ok': False, 'failed': {'dep': 'ImportError'}, 'outside': {}, 'error': 'red'},
+            waiting=('dep', 'extra'), resolved={'probe-lib': ('2.0', ['dep>=2', 'extra']),
+                                                'dep': ('2.0', []), 'extra': ('2.0', [])})
+        self.assertFalse(back['ok'])
+        self.assertIn("revenu à ses versions d'avant", back['error'])
+        self.assertEqual([('uninstall', ['extra']), ('pip', ['dep==1.0', 'probe-lib==1.0'], True),
+                          ('restart', 'environment_side')], seen[-3:])
+        self.assertFalse(Library.objects.filter(key__in=['dep', 'extra'], is_allowed=True).exists(),
+                         'a request that failed allows nothing')
+
+    def test_an_update_that_nobody_declared_or_that_breaks_what_works_there_is_refused(self):
+        undeclared, seen = self._update(waiting=())
+        self.assertIn('dep==2.0', undeclared['error'])
+        self.assertEqual([], seen)
+        side = {'probe-lib': '1.0', 'dep': '1.0', 'served-lib': ('1.0', ['dep<2'])}
+        for needs, ok in ((['served-lib'], False), ([], True)):
+            Library.objects.all().delete()
+            answer, _seen = self._update(side=side, needs=needs)
+            self.assertEqual(ok, answer['ok'], answer.get('error'))
+            if not ok:
+                self.assertIn('served-lib 1.0 exige dep<2', answer['error'])
+            else:
+                self.assertEqual(['served-lib'], [r['distribution'] for r in
+                                                  answer['plan']['update']['ruptures']])
 
     def test_the_route_builds_only_what_it_owns(self):
         from wama.common.tests.helpers import fake_environments
@@ -1841,10 +2394,18 @@ class LibraryUpdatesTest(TestCase):
         with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})), \
                 patch('wama.common.manifests.builtin.library.corpus_manifest', return_value=manifest):
             updated = updated_manifest(lib, 'flux', {'from': '2.0', 'to': '2.1'})
+            # The reference reaches the version of `flux`, or `flux` the one of the reference : both stay
+            # declared, or the library would read as living in `flux` only (2026-12-29).
+            manifest['body']['install'] = {'pip': 'probe-lib==1.0', 'environments': {'flux': 'probe-lib==2.0'}}
             lib.environment_specs = {'flux': 'probe-lib==2.0'}
+            meeting = [updated_manifest(lib, env, {'from': a, 'to': b})['body']['install'] for env, a, b in
+                       (('main', '1.0', '2.0'), ('flux', '2.0', '1.0'))]
+            lib.pip_spec = 'probe-lib==2.0'
             manifest['body']['install'] = {'pip': 'probe-lib==2.0',
                                            'environments': {'flux': 'probe-lib==2.0'}}
             alone = updated_manifest(lib, 'flux', {'from': '2.0', 'to': '2.1'})
+        self.assertEqual([{'pip': f'probe-lib=={v}', 'environments': {
+            'flux': f'probe-lib=={v}', 'main': f'probe-lib=={v}'}} for v in ('2.0', '1.0')], meeting)
         self.assertEqual({'pip': 'probe-lib==1.0',
                           'environments': {'main': 'probe-lib==1.0', 'flux': 'probe-lib==2.1'}},
                          updated['body']['install'])

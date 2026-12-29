@@ -1244,7 +1244,8 @@ NEVER_FITS_CONFIRM_S = 300
 #: heures après (Fabien, 2026-12-28 : « pourquoi ne pas les faire passer dès que le GPU est disponible »).
 #: Moins que la mémoire du lancement, qui garde le début du constat (`LAUNCH_TTL_S`).
 MEASURE_CONFIRM_S = 12 * 3600
-#: Depuis quand (mémoire du lancement) la carte dit ne pas pouvoir faire la place : `{process: instant}`.
+#: Depuis quand (mémoire du lancement) la carte dit ne pas pouvoir faire la place : `{process: constat}`
+#: (`_still_refused`).
 NEVER_FITS_SINCE = 'never_fits_since'
 
 
@@ -1252,7 +1253,9 @@ def _never_fits(ctx, need_gb, process_key='') -> bool:
     """Le cas (a) est-il ÉTABLI ? Plus que la carte entière : oui, aussitôt. Sinon ce que la carte peut
     libérer est un relevé de l'INSTANT (un autre programme, de la mémoire pas encore rendue) : il doit le
     dire `NEVER_FITS_CONFIRM_S` de suite (`MEASURE_CONFIRM_S` pour une mesure de modèle), l'élément attend
-    entre-temps. Chaque process a son constat. Hors d'un lancement, rien ne garde ce temps : le relevé tranche."""
+    entre-temps. « De suite » se vérifie (`_still_refused`, 2026-12-29) : au moins `NEVER_FITS_READINGS` relevés,
+    sans trou entre deux. Chaque process a son constat. Hors d'un lancement, rien ne garde ce temps : le relevé
+    tranche."""
     from wama.common.catalog.measures import is_evaluation_account
     from wama.common.services import resource_governor as gov
     if gov.fits_alone(need_gb) is not False:
@@ -1260,13 +1263,33 @@ def _never_fits(ctx, need_gb, process_key='') -> bool:
         return False
     if need_gb > gov.total_vram_gb() or not ctx.launch:
         return True
-    known, now = dict(ctx.recall(NEVER_FITS_SINCE) or {}), time.time()
-    since = known.get(process_key)
-    if not since:
-        ctx.remember(NEVER_FITS_SINCE, {**known, process_key: now})
-        return False
     measure = is_evaluation_account(getattr(ctx.item, 'user', None))
-    return now - since >= (MEASURE_CONFIRM_S if measure else NEVER_FITS_CONFIRM_S)
+    known = dict(ctx.recall(NEVER_FITS_SINCE) or {})
+    known[process_key], refused = _still_refused(known.get(process_key),
+                                                 MEASURE_CONFIRM_S if measure else NEVER_FITS_CONFIRM_S)
+    ctx.remember(NEVER_FITS_SINCE, known)
+    return refused
+
+
+#: Un refus de la carte se constate au moins ce nombre de fois…
+NEVER_FITS_READINGS = 3
+#: … sans trou plus long que la moitié du temps demandé, et jamais moins que ceci : le worker qui le relit
+#: peut être pris une demi-heure par la tâche d'un autre.
+NEVER_FITS_GAP_S = 1800
+#: Deux lectures d'une même livraison n'en font qu'une.
+NEVER_FITS_APART_S = 5
+
+
+def _still_refused(memo, confirm_s: float) -> tuple:
+    """`(constat, est-il établi ?)` : la carte ne peut pas, relevé après relevé, depuis `confirm_s`. Un trou
+    entre deux relevés recommence le constat — ce que la carte pouvait entre-temps, personne ne l'a lu. Le
+    constat est `{since, last, readings}` ; un autre format (un lancement d'avant) recommence aussi."""
+    now = time.time()
+    if not isinstance(memo, dict) or now - (memo.get('last') or 0) > max(confirm_s / 2, NEVER_FITS_GAP_S):
+        memo = {'since': now, 'last': 0, 'readings': 0}
+    fresh = now - memo['last'] >= NEVER_FITS_APART_S
+    memo = {**memo, 'last': now, 'readings': memo['readings'] + fresh}
+    return memo, now - memo['since'] >= confirm_s and memo['readings'] >= NEVER_FITS_READINGS
 
 
 def _the_card_can(ctx, process_key='') -> None:
@@ -1386,7 +1409,8 @@ def _give_way(task, ctx, item, model, item_id, app_id, error_field, *, node, pro
     raise _StepRefused()
 
 
-#: Ce qu'une attente HORS squelette garde de la carte qui ne peut pas : `{since, message}`, par tâche.
+#: Ce qu'une attente HORS squelette garde de la carte qui ne peut pas, par tâche : le constat (`_still_refused`) et
+#: son `message`.
 CARD_WAIT_KEY = 'wama:card_wait:{}'
 
 
@@ -1426,14 +1450,42 @@ def wait_for_the_card(task, model_key, extra_gb: float = 0.0) -> None:
         if fits:
             cache.delete(memo)
         else:
-            since = (cache.get(memo) or {}).get('since') or time.time()
-            if time.time() - since >= MEASURE_CONFIRM_S:
+            seen, refused = _still_refused(cache.get(memo), MEASURE_CONFIRM_S)
+            if refused:
                 return
-            cache.set(memo, {'since': since, 'message': _never_fits_message(need)}, LAUNCH_TTL_S)
+            cache.set(memo, {**seen, 'message': _never_fits_message(need)}, LAUNCH_TTL_S)
     except Exception:
         logger.warning("place de %s illisible — on tente", model_key, exc_info=True)
         return
     raise task.retry(countdown=DIFFEREMENT_DELAI_S, max_retries=WAIT_RETRIES_UNLIMITED)
+
+
+#: Un passage de banc en cours demande si une personne attend, au plus toutes les … secondes.
+PEOPLE_CHECK_S = 20
+#: Une card qui attend la PLACE de son modèle a eu un essai avant lui (`_turn_to_give`) : elle en a un autre
+#: après ce temps de calcul — moins, le passage passerait son temps à recharger son modèle.
+CARD_TURN_S = 600
+
+
+class TurnToGive:
+    """L'échéance d'un passage de banc (2026-12-29) : le moment où il s'arrête, entre deux éléments
+    (`network_retry.ends_after`) — à la fin de sa nuit (`until`), ou dès qu'une PERSONNE attend sur la file de
+    la carte. Un passage commencé la gardait jusqu'à sa fin, des heures parfois. `given` dit qu'il a cédé :
+    ce qu'il a lu est gardé (`pending_passes`), il se remet en file derrière elle et reprend où il en était."""
+
+    def __init__(self, until=None):
+        self.until, self.given = until, ''
+        self._started = self._asked = time.monotonic()
+
+    def __call__(self, seconds: float = 0) -> bool:
+        from wama.common.services.global_queue import someone_waits
+        from wama.common.utils.network_retry import ends_after
+        now = time.monotonic()
+        if not self.given and now - self._asked >= PEOPLE_CHECK_S:
+            self._asked, who = now, someone_waits()
+            if who == 'queue' or (who == 'card' and now - self._started >= CARD_TURN_S):
+                self.given = who
+        return bool(self.given) or ends_after(self.until, seconds)
 
 
 def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, need_gb,

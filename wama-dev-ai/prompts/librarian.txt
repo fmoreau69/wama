@@ -14,6 +14,9 @@ RÈGLES STRICTES :
    sinon {}.
 7. `body.dependencies` : noms de distributions seuls, sans spécificateurs de version.
 8. `source` de l'enveloppe : {"type": "extract", "ref": "<provenance des sources>"}.
+9. Tu ne choisis pas l'ENVIRONNEMENT où la librairie s'installe et tu n'en proposes pas un neuf : la
+   route le MESURE après toi (l'environnement principal, puis l'environnement existant le plus proche
+   de ses exigences, essayé, un neuf en dernier recours).
 
 La frontière du kind `library` (SPEC WAMA §7.1) : le manifeste possède le dépôt, la
 licence, la version, l'install, les points d'entrée et les contraintes techniques.

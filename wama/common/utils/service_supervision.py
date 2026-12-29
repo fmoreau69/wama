@@ -32,6 +32,8 @@ Ce qui exige les droits root (PostgreSQL, Apache, WSL, la machine) n'est PAS rel
 mot de passe système ne transite jamais par WAMA. Le geste qui COUPE (tout WAMA, un worker en pleine
 tâche) demande le mot de passe WAMA de l'administrateur (`needs_password`, vérifié par la vue).
 """
+import contextlib
+import json
 import os
 import re
 import time
@@ -208,10 +210,39 @@ def environment_python(environment: str) -> Path:
 BUILDING_MARKER = '.wama_building'
 
 
+#: Posé à la racine d'un venv CONSTRUIT pendant qu'une mise à jour y écrit, avec les versions d'avant
+#: (`environment_builder._write_update`) : resté là sans que personne n'écrive, le venv est à moitié écrit.
+UPDATE_MARKER = '.wama_updating'
+
+
+def update_interrupted(environment: str) -> bool:
+    """`environment` porte la marque d'une mise à jour. Que personne n'y écrive, elle a été tuée."""
+    venv = declared_environments().get(environment)
+    return bool(venv) and (venv / UPDATE_MARKER).exists()
+
+
+def half_written(environment: str) -> bool:
+    """La marque dit que l'écriture a COMMENCÉ (des versions à remettre) : aucun service n'y repart. Une
+    marque illisible compte pour oui."""
+    venv = declared_environments().get(environment)
+    try:
+        return bool(venv) and bool(json.loads((venv / UPDATE_MARKER).read_text(encoding='utf-8'))['before'])
+    except FileNotFoundError:
+        return False
+    except Exception:  # noqa: BLE001 — dans le doute, le service attend la reprise
+        return True
+
+
+def interrupted_updates() -> list:
+    """Les environnements qui portent la marque d'une mise à jour, en cours ou tuée."""
+    return [environment for environment in declared_environments() if update_interrupted(environment)]
+
+
 def environment_built(environment: str) -> bool:
     """Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
-    environnement DÉCLARÉ peut attendre sa construction, ou s'y trouver."""
-    return (environment_python(environment).exists()
+    environnement DÉCLARÉ peut attendre sa construction, ou s'y trouver. Un nom que rien ne déclare
+    encore (une proposition qui attend « Valider ») n'est pas construit."""
+    return (environment in declared_environments() and environment_python(environment).exists()
             and not (declared_environments()[environment] / BUILDING_MARKER).exists())
 
 
@@ -258,20 +289,24 @@ def executing_environments() -> list:
                           if environment != reference and environment_built(environment)]
 
 
-def run_in_environment(environment: str, code: str, args=(), timeout: int = 900):
+def run_in_environment(environment: str, code: str, args=(), timeout: int = 900, overlay: str = ''):
     """Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
     service (`start_wama_service`) : son venv dans VIRTUAL_ENV et en tête du PATH, depuis la racine du
     dépôt ; et, plus strict que le lanceur, sans PYTHONPATH ni PYTHONHOME hérités — un import qui ne
     tiendrait que par eux viendrait d'ailleurs que du venv. LA façon de faire tourner du code dans un
     autre environnement que le sien : la sonde de la construction (`environment_builder
     .probe_environment`) et la lecture de ce qu'exporte une librairie
-    (`library_index.environment_exports`). Rend le `subprocess.CompletedProcess` ; un lancement
+    (`library_index.environment_exports`). `overlay` : un dossier de paquets lu AVANT le venv, le seul
+    PYTHONPATH que ce lancement connaisse — l'essai d'une pile sans rien y écrire
+    (`environment_builder.try_stack`). Rend le `subprocess.CompletedProcess` ; un lancement
     impossible (délai, Python absent) LÈVE."""
     import subprocess
     from django.conf import settings
     venv = declared_environments()[environment]
     env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONHOME')}
     env.update(VIRTUAL_ENV=str(venv), PATH=f"{venv / 'bin'}{os.pathsep}{env.get('PATH', '')}")
+    if overlay:
+        env['PYTHONPATH'] = str(overlay)
     return subprocess.run([str(environment_python(environment)), '-c', code, *map(str, args)],
                           capture_output=True, text=True, timeout=timeout, env=env,
                           cwd=str(settings.BASE_DIR))
@@ -354,9 +389,8 @@ def watchdog_state() -> str:
     return 'paused' if (_logs() / 'worker_watchdog.pause').exists() else 'running'
 
 
-def _health(service: str):
-    """Ce que le service dit de lui : `ok`, `loading`, `stopping` ; `busy` s'il tient son port sans
-    répondre à temps (un service en plein calcul) ; None s'il n'écoute pas."""
+def _health_answer(service: str) -> tuple:
+    """`(état, au travail ?)` d'un service, lus de son `/health` — `_health` et `service_at_rest`."""
     import requests
 
     from wama.common.external_sources import base_url, proxies_for
@@ -364,13 +398,20 @@ def _health(service: str):
         response = requests.get(f'{base_url(service)}/health', proxies=proxies_for(service),
                                 timeout=_HEALTH_TIMEOUT)
     except requests.ConnectionError:
-        return None
+        return None, False
     except requests.RequestException:
-        return 'busy'
+        return 'busy', True
     if response.status_code != 200:
-        return 'busy'
-    status = response.json().get('status')
-    return status if status in _STATES else 'ok'
+        return 'busy', True
+    said = response.json()
+    status = said.get('status')
+    return (status if status in _STATES else 'ok'), bool(said.get('busy')) or status == 'busy'
+
+
+def _health(service: str):
+    """Ce que le service dit de lui : `ok`, `loading`, `stopping` ; `busy` s'il tient son port sans
+    répondre à temps (un service en plein calcul) ; None s'il n'écoute pas."""
+    return _health_answer(service)[0]
 
 
 def _resolve_state(health, *, held: bool, launch: bool, wanted: bool, at_start: bool) -> str:
@@ -599,6 +640,19 @@ def control_process(key: str, action: str) -> tuple:
 
 
 def control_service(service: str, action: str) -> tuple:
+    """L'ordre `start`, `stop` ou `restart` d'une PERSONNE (ou d'un appelant) → (accepté ?, message à
+    montrer). Refusé au service d'un environnement qui s'écrit : la route l'a arrêté pour cela, et le
+    relance elle-même."""
+    environment = environment_services().get(service)
+    if environment:
+        from wama.model_manager.services.environment_builder import in_writing
+        if in_writing(environment):
+            return False, (f"L'environnement « {environment} » est en cours d'écriture : son service "
+                           "revient de lui-même à la fin.")
+    return place_order(service, action)
+
+
+def place_order(service: str, action: str) -> tuple:
     """Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer)."""
     from wama.common.external_sources import get
     if service not in declared_services():
@@ -622,3 +676,93 @@ def control_service(service: str, action: str) -> tuple:
     except OSError as exc:
         return False, f"{name} : ordre non déposé ({exc})."
     return True, f"{name} : {'relance' if action == 'restart' else 'démarrage'} demandé."
+
+
+def service_asked(service: str) -> bool:
+    """Ce service tourne, ou quelqu'un l'attend — et aucun administrateur ne l'a arrêté."""
+    return bool(service) and not _flag('held', service).exists() and (
+        _health(service) is not None or _flag('wanted', service).exists() or _flag('launch', service).exists())
+
+
+def service_state(service: str) -> dict:
+    """L'état où `service_at_rest` rendra ce service : `{held, asked}` ({} sans service)."""
+    return {'held': _flag('held', service).exists(), 'asked': service_asked(service)} if service else {}
+
+
+def start_again(service: str, say=None) -> None:
+    """Relance un service que la route avait arrêté. « restart », pas « start » : un arrêt trop lent répond
+    encore, et « déjà en marche » le laisserait s'éteindre sans personne pour le relancer. La surveillance
+    absente, l'ordre l'attend."""
+    accepted, message = place_order(service, 'restart')
+    if not accepted:
+        _flag('held', service).unlink(missing_ok=True)
+        _raise_flag('launch', service)
+        if say:
+            say(f"⚠ le service « {service} » n'est pas encore relancé : {message}")
+
+
+#: Entre deux lectures d'un service qu'on met au repos, et le temps laissé à son arrêt (secondes).
+REST_POLL_S = 5
+REST_STOP_S = 180
+#: Le temps laissé au travail en cours d'un service avant de renoncer à le mettre au repos.
+REST_DRAIN_S = 1800
+
+
+@contextlib.contextmanager
+def service_at_rest(service: str, say=None, before=None):
+    """Le service ARRÊTÉ le temps d'un bloc, puis relancé — pour écrire dans le venv qu'il exécute
+    (`environment_builder.update_environment`) : il garde en mémoire les librairies d'avant, et réécrire
+    un module compilé sous un processus qui le tient casse les processus neufs (2026-12-02).
+
+    Son travail en cours FINIT d'abord (au plus `REST_DRAIN_S`) : au repos veut dire deux lectures de
+    suite sans travail, un envoi pouvant croiser la première — c'est à l'appelant de n'en plus laisser
+    partir (le verrou que lit `environment_runner.run_glue`). Les ordres sont ceux de la supervision
+    (`place_order`). Un service qui n'écoute pas est TENU aussi : il démarre peut-être, ou la
+    surveillance allait le relancer. À la fin, chacun retrouve son état : relancé s'il tournait ou s'il
+    était demandé, laissé éteint sinon, et un arrêt voulu par un administrateur le reste — sauf si son
+    environnement est à moitié écrit (`half_written`) : il reste arrêté, sa reprise le rendra.
+    `before` : l'état d'avant (`service_state`), quand il a été lu plus tôt — la reprise d'une mise à jour
+    tuée trouve l'arrêt posé par la route, et le prendrait pour celui d'un administrateur. `RuntimeError`
+    quand il ne peut pas être mis au repos : rien n'a été écrit. Rend vrai s'il tournait."""
+    if not service:
+        yield False
+        return
+    held, wanted = _flag('held', service), _flag('wanted', service)
+    before, running = before or service_state(service), _health(service) is not None
+    # Ni processus ni surveillance : personne ne le lancera pendant le bloc.
+    stopping = running or watchdog_state() == 'running'
+    deadline, idle = time.monotonic() + REST_DRAIN_S, 0
+    while running and idle < 2:
+        idle = 0 if _health_answer(service)[1] else idle + 1
+        if idle == 2:
+            break
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"le service « {service} » travaille encore : redemander quand il sera libre")
+        if say and not idle:
+            say(f"le service « {service} » finit son travail en cours…")
+        time.sleep(REST_POLL_S)
+    if stopping:
+        accepted, message = place_order(service, 'stop')
+        if not accepted:
+            raise RuntimeError(f"le service « {service} » n'a pas pu être arrêté : {message}")
+    try:
+        # La surveillance efface `wanted` quand elle passe sur un service arrêté : c'est le signe que
+        # son processus, écoutant ou non, a été arrêté.
+        if stopping:
+            _raise_flag('wanted', service)
+        deadline = time.monotonic() + REST_STOP_S
+        while stopping and (_health(service) is not None or wanted.exists()):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"le service « {service} » ne s'arrête pas")
+            time.sleep(REST_POLL_S)
+        yield running
+    finally:
+        if half_written(environment_services().get(service)):
+            _raise_flag('held', service)
+            wanted.unlink(missing_ok=True)
+        elif before['asked']:
+            start_again(service, say)
+        else:
+            wanted.unlink(missing_ok=True)
+            if not before['held']:
+                held.unlink(missing_ok=True)

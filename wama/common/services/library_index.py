@@ -326,7 +326,6 @@ def distribution_modules(dist: str, environment: str = '') -> frozenset[str]:
     dans un processus neuf sous WSL (mesuré le 2026-11-17) —, et l'extraction d'UNE librairie la
     payait pour son monde, dans le geste « Valider » d'une proposition (délai gunicorn : 120 s)."""
     import importlib.metadata as im
-    import inspect
     if environment:
         found = environment_distribution(dist, environment)
         if found is None:
@@ -336,6 +335,14 @@ def distribution_modules(dist: str, environment: str = '') -> frozenset[str]:
             found = im.distribution(dist)
         except im.PackageNotFoundError:
             return frozenset()
+    return modules_of(found)
+
+
+def modules_of(found) -> frozenset[str]:
+    """Les noms d'import d'une distribution LUE (objet `importlib.metadata`) — la règle de
+    `distribution_modules`, pour qui tient déjà la distribution (le dossier d'essai d'une pile,
+    `environment_builder.try_stack`)."""
+    import inspect
     declared = (found.read_text('top_level.txt') or '').split()
     if declared:
         return frozenset(declared)

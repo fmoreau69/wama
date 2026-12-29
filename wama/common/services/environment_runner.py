@@ -113,7 +113,8 @@ def environment_models(environment: str, environments=None) -> list:
 def awaited_environment(row, entries=None) -> str:
     """L'environnement qu'ATTEND le modèle de `row` ('' : aucun) — un environnement secondaire qui a
     un service (`environment_services` : ni la référence, ni un venv Windows), PAS ENCORE CONSTRUIT
-    (en construction, ou jamais construit), où se déclare (`environment_builder
+    (en construction, ou jamais construit) ou EN COURS D'ÉCRITURE (`in_writing` : pip y a ôté un paquet
+    qu'il n'a pas encore reposé), où se déclare (`environment_builder
     .environment_libraries`, les librairies autorisées de son `install.environments`) une librairie
     qu'exige le backend du modèle (`library_index.executor_libraries`). Demandé quand AUCUN
     environnement d'exécution ne le porte (`model_environment`). La tâche y va (`run_glue`) : elle
@@ -130,9 +131,9 @@ def awaited_environment(row, entries=None) -> str:
     wanted = set(executor_libraries(executor))
     if not wanted:
         return ''
-    from wama.model_manager.services.environment_builder import environment_libraries
+    from wama.model_manager.services.environment_builder import environment_libraries, in_writing
     for environment in environment_services().values():
-        if environment_built(environment):
+        if environment_built(environment) and not in_writing(environment):
             continue
         if wanted & {lib.key for lib, *_rest in environment_libraries(environment)}:
             return environment
@@ -215,13 +216,12 @@ def _payload(glue, item, ctx) -> dict:
 
 
 def _building(environment: str) -> bool:
-    """La route construit-elle `environment` EN CE MOMENT ? Le verrou de la construction le dit
+    """La route ÉCRIT-elle `environment` en ce moment — construction ou mise à jour
+    (`update_environment`) ? Le verrou de la construction le dit
     (`environment_builder.BUILD_LOCK_PREFIX`, au cache partagé) — pas le marqueur, qu'une
     construction tuée laisse derrière elle."""
-    from django.core.cache import cache
-
-    from wama.model_manager.services.environment_builder import BUILD_LOCK_PREFIX
-    return bool(cache.get(BUILD_LOCK_PREFIX + environment))
+    from wama.model_manager.services.environment_builder import in_writing
+    return in_writing(environment)
 
 
 def _build_wait(environment: str):
@@ -232,9 +232,9 @@ def _build_wait(environment: str):
     from wama.common.utils.task_skeleton import ServiceNotReady
     from wama.model_manager.services.environment_builder import BUILD_LOCK_TTL
     return ServiceNotReady(
-        f"l'environnement « {environment} » se construit : la tâche attend",
+        f"l'environnement « {environment} » se construit ou se met à jour : la tâche attend",
         countdown=INSTALL_POLL_S, max_attempts=int(BUILD_LOCK_TTL // INSTALL_POLL_S),
-        gave_up=f"l'environnement « {environment} » n'a pas fini de se construire")
+        gave_up=f"l'environnement « {environment} » n'a pas fini de se construire ou de se mettre à jour")
 
 
 #: Une ANNONCE par environnement non construit au plus pendant ce délai (secondes) : chaque tâche qui
@@ -273,8 +273,10 @@ def _restart_stuck(service: str, job_id: str) -> None:
     surveillance — l'équivalent, pour un service, du processus enfant tué après sa grâce
     (`process_control.run_child`). Le worker `gpu` est seul à y envoyer du travail (décision A) :
     la relance n'emporte que ce travail-là, et la carte n'est rendue qu'une fois le calcul arrêté."""
-    from wama.common.utils.service_supervision import control_service
-    accepted, message = control_service(service, 'restart')
+    # `place_order` : un travail encore vivant prouve que la route n'écrit pas encore dans le venv, même si
+    # elle en tient le verrou et attend sa fin.
+    from wama.common.utils.service_supervision import place_order
+    accepted, message = place_order(service, 'restart')
     logger.warning('[environnements] %s ne s\'arrête pas : %s', job_id, message)
     if not accepted:
         raise RuntimeError(message)
@@ -312,9 +314,13 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
         raise IsolatedElsewhere(f"l'environnement « {environment} » n'a pas de service (celui de "
                                 "référence, dont seuls les workers exécutent les tâches, un venv "
                                 "Windows, ou un nom inconnu) : ce modèle ne peut pas s'exécuter d'ici")
+    # En construction, ou construit et en train d'être MIS À JOUR (2026-12-29, le même verrou) : la route
+    # y écrit, son service est arrêté.
+    if _building(environment):
+        from wama.model_manager.services.environment_builder import ask_recovery
+        ask_recovery(environment)
+        raise _build_wait(environment)
     if not environment_built(environment):
-        if _building(environment):
-            raise _build_wait(environment)
         _announce_unbuilt(environment, str(getattr(ctx, 'model_key', '') or ''))
         raise IsolatedElsewhere((environment_action_refusal(environment) or
                                  f"l'environnement « {environment} » n'est pas construit")

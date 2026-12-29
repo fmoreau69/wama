@@ -115,12 +115,14 @@ class ThreeCasesTest(_Base):
             with held, self.assertRaises(_Retry):
                 self._defer(15.5, launch='held-1')
             clock[0] += skeleton.NEVER_FITS_CONFIRM_S
+            with held, self.assertRaises(_Retry, msg='two readings are not a constant refusal'):
+                self._defer(15.5, launch='held-1')
             self.assertFalse(self._defer(15.5, free=16.0, launch='held-1'), 'a step that starts clears it too')
-            for wait in (2, skeleton.NEVER_FITS_CONFIRM_S - 1):
+            for wait in (2, skeleton.NEVER_FITS_CONFIRM_S, 1):
                 clock[0] += wait
-                with held, self.assertRaises(_Retry):
+                with held, self.assertRaises(_Retry, msg='two readings of one delivery are one'):
                     self._defer(15.5, launch='held-1')
-            clock[0] += 1
+            clock[0] += skeleton.NEVER_FITS_APART_S
             with held:
                 self.assertTrue(self._defer(15.5, launch='held-1'))
             self.assertEqual('FAILURE', self._status())
@@ -133,7 +135,10 @@ class ThreeCasesTest(_Base):
             self.assertEqual(1, RunOutcome.objects.filter(signal='echec', object_id=self.item.pk).count())
             get_user_model().objects.filter(pk=self.user.pk).update(username=EVALUATION_USERNAME)
             self.item = self.model.objects.get(pk=self.item.pk)
-            for wait, refused in ((0, False), (3 * 3600, False), (skeleton.MEASURE_CONFIRM_S, True)):
+            # « In a row » is checked (2026-12-29) : a hole of seven hours between two readings starts the
+            # count again, and the twelve hours need their three readings.
+            for wait, refused in ((0, False), (3 * 3600, False), (7 * 3600, False), (2 * 3600, False),
+                                  (5 * 3600, False), (4 * 3600, False), (3600, True)):
                 clock[0] += wait
                 with held, self.subTest(wait=wait):
                     if refused:
@@ -191,7 +196,7 @@ class ThreeCasesTest(_Base):
                 self.assertEqual(('test:bench',), made.call_args.kwargs['keep'])
             return waited
         self.assertLess(skeleton.MEASURE_CONFIRM_S, skeleton.LAUNCH_TTL_S, 'its count would be forgotten first')
-        day = skeleton.MEASURE_CONFIRM_S + 1
+        day, half = skeleton.MEASURE_CONFIRM_S + 1, skeleton.MEASURE_CONFIRM_S / 2
         self.assertTrue(play())
         self.assertTrue(play(retries=9, after=10 * day), 'fits alone : no ceiling')
         self.assertEqual('', skeleton.card_refusal(_task()))
@@ -208,10 +213,39 @@ class ThreeCasesTest(_Base):
         self.assertTrue(play(room=(True, 9.0), someone='card'), 'one try for the card that waits')
         self.assertFalse(play(room=(True, 9.0), someone='card'), 'then its own turn')
         self.assertTrue(play(fits=False))
-        self.assertFalse(play(fits=False, after=day), 'held for hours : tried, and its failure says it')
+        self.assertTrue(play(fits=False, after=day), 'nobody read the card in between : counted anew')
+        self.assertTrue(play(fits=False, after=half))
+        self.assertFalse(play(fits=False, after=half), 'held for hours : tried, and its failure says it')
         for case in ({'room': (True, 9.0)}, {'need': 40.0},
                      {'need': None}, {'served': 'tts'}, {'cloud': True}, {'direct': True}):
             self.assertFalse(play(**case), case)
+
+    def test_a_running_measure_stops_for_a_person_and_soon_enough_for_a_card_in_wait(self):
+        """`TurnToGive` (2026-12-29) : a bench entered by day kept the card to its end, even when a person
+        came just after. Between two items : a person in the QUEUE stops it at once ; a card that waits for
+        its ROOM had its try before it, and gets another after a while. Read at most every 20 s."""
+        from datetime import datetime, timedelta, timezone
+
+        from wama.common.utils import task_skeleton as skeleton
+        from wama.common.utils.network_retry import ends_after
+        clock = [0.0]
+
+        def stops(who, *steps, until=None):
+            clock[0] = 0.0
+            with mock.patch.object(skeleton.time, 'monotonic', side_effect=lambda: clock[0]), \
+                    mock.patch('wama.common.services.global_queue.someone_waits', side_effect=who) as asked:
+                turn = skeleton.TurnToGive(until)
+                seen = []
+                for step in steps:
+                    clock[0] += step
+                    seen.append(ends_after(turn, 5))
+            return seen, turn.given, asked.call_count
+        every = skeleton.PEOPLE_CHECK_S
+        self.assertEqual(([False, False], '', 1), stops(lambda: '', 1, every))
+        self.assertEqual(([False, True, True], 'queue', 1), stops(lambda: 'queue', 1, every, every))
+        self.assertEqual(([False, True], 'card', 2), stops(lambda: 'card', every, skeleton.CARD_TURN_S))
+        past = datetime.now(timezone.utc) - timedelta(seconds=1)
+        self.assertEqual(([True], '', 0), stops(lambda: '', 1, until=past), 'the end of its night still holds')
 
     def test_what_fits_alone_but_not_now_waits_without_a_ceiling_and_says_who_holds(self):
         gov.reserve_vram('wama.x.Big:1#imager:qwen-image-2', 18.0)

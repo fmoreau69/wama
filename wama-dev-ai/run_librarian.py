@@ -105,11 +105,13 @@ def sources_dist(dist_name, version=''):
 
 
 def propose_apart(dist, version):
-    """`--apart` : la version d'une librairie DÉJÀ au corpus, dans un environnement à part — mesurée et
-    proposée sans modèle de langage : tout y est un fait (`library.apart_manifests`)."""
+    """`--apart` : la version d'une librairie DÉJÀ au corpus, dans un environnement à part — l'existant le
+    plus proche de ses exigences s'il l'accueille, essai compris, un neuf en dernier recours —, mesurée
+    et proposée sans modèle de langage : tout y est un fait (`library.apart_manifests`). Les
+    propositions d'une pile mesurée AVANT que celle-ci ne porte plus se retirent de la file."""
     from wama.common.manifests.builtin.library import apart_manifests
     from wama.common.manifests.ingest import validate
-    from wama.common.manifests.proposals import judge, propose
+    from wama.common.manifests.proposals import judge
     manifests, notes = apart_manifests(f'{dist}=={version}')
     for note in notes:
         print(f'[librarian] canal : {note}')
@@ -132,10 +134,18 @@ def propose_apart(dist, version):
     }, ensure_ascii=False, indent=2), encoding='utf-8')
     origin = str(output.relative_to(REPO_ROOT))
     print(f'[librarian] → {origin}')
-    for rank, item in enumerate(manifests):
-        obj = propose(item, origin=origin + (f" (pile de {manifest['key']})" if rank else ''))
+    deposit(manifests, origin)
+
+
+def deposit(manifests, origin):
+    """Dépose la librairie et sa pile (`proposals.propose_stack`), et le dit."""
+    from wama.common.manifests.proposals import propose_stack
+    proposed, dropped = propose_stack(manifests, origin)
+    for obj in proposed:
         print(f'[librarian] proposition en attente de validation : {obj.manifest_kind}:{obj.key}'
               + (f' ({len(obj.errors)} erreur(s))' if obj.errors else ''))
+    if dropped:
+        print(f"[librarian] retirées de la file, la pile mesurée ne les porte plus : {', '.join(dropped)}")
 
 
 def main():
@@ -150,8 +160,9 @@ def main():
                     help="--dist : la version à déclarer (celle qu'une autre librairie requiert, "
                          "dite par sa proposition) ; défaut : l'installée, sinon la dernière publiée")
     ap.add_argument('--apart', action='store_true',
-                    help="--dist et --version : déclarer cette version dans un environnement À PART, "
-                         "sans toucher à celles que la librairie déclare déjà")
+                    help="--dist et --version : déclarer cette version dans un environnement À PART — "
+                         "l'existant le plus proche de ses exigences, essayé, sinon un neuf —, sans "
+                         "toucher à celles qu'elle déclare ailleurs")
     add_llm_arguments(ap, role='dev')
     args = ap.parse_args()
     if args.apart:
@@ -249,7 +260,7 @@ def main():
     # marche. La même simulation que l'installeur jouera (`pip --dry-run`) dit ce qui bougerait ;
     # `no_deps` ou les versions figées se posent ici, mécaniquement, pour le canal pip.
     simulation = None
-    companions = []
+    companions, unmeasured = [], ''
     pip_spec = ((manifest.get('body') or {}).get('install') or {}).get('pip') or ''
     if pip_spec:
         from wama.common.manifests.builtin.library import (companion_manifests,
@@ -257,6 +268,7 @@ def main():
         from wama.model_manager.services.model_installer import settle_library_constraints
         settled = settle_library_constraints(pip_spec)
         simulation = settled.get('simulation')
+        unmeasured = settled['note'] if settled.get('undone') else ''
         if settled.get('note'):
             notes.append(settled['note'])
         write_settled_install(manifest, settled)
@@ -309,14 +321,11 @@ def main():
     # La proposition entre au MAGASIN, en bac à sable, comme celle du rôle `model` (2026-10-01) :
     # c'est là que le geste « Valider » du model manager la trouve. Sans ce dépôt, un manifeste
     # de librairie ne pouvait entrer au corpus que par un terminal.
+    if unmeasured:
+        # Un manifeste sans sa mesure remplacerait celui qui attend, et retirerait sa pile de la file.
+        raise SystemExit(f'[librarian] rien n\'est déposé — {unmeasured}')
     if cle:
-        from wama.common.manifests.proposals import propose
-        obj = propose(manifest, origin=str(sortie.relative_to(REPO_ROOT)))
-        print(f'[librarian] proposition en attente de validation : {obj.manifest_kind}:{obj.key}'
-              + (f' ({len(obj.errors)} erreur(s))' if obj.errors else ''))
-        for companion in companions:
-            other = propose(companion, origin=f"{sortie.relative_to(REPO_ROOT)} (pile de {cle})")
-            print(f'[librarian] pile : {other.manifest_kind}:{other.key} proposée à côté')
+        deposit([manifest, *companions], str(sortie.relative_to(REPO_ROOT)))
     print(f'[librarian] validation : {len(erreurs)} erreur(s)'
           + (f' — {erreurs[:3]}' if erreurs else ' — manifeste VALIDE'))
     if verite:

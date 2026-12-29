@@ -111,6 +111,16 @@ class ValidateurLibraryTest(SimpleTestCase):
                          '« audio_sep »', 'requises : beartype'):
             self.assertTrue(any(expected in line for line in said), (expected, said))
         self.assertFalse(any(line.endswith(', m') for line in said), said)
+        # 2026-12-29 (Fabien : « je ne valide rien tant qu'on n'est pas sûr de là où ça s'installe ») :
+        # each place with its version, and whether validating leads to a NEW environment.
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('side', 'linux', {})):
+            places = accepts({'body': {**self._body('MIT'), 'install': {'pip': 'x==1.0', 'environments': {
+                'main': 'x==1.0', 'side': 'x==2.0', 'brand_new': 'x==3.0'}}}})
+        for expected, line in zip(('x==1.0 dans l\'environnement principal « main »',
+                                   '« side » : il existe déjà', '« brand_new » : il n\'existe pas encore'),
+                                  places, strict=True):
+            self.assertIn(expected, line)
 
 
 class CorpusLibraryTest(SimpleTestCase):
@@ -181,6 +191,8 @@ class EveryImportedLibraryIsSeededTest(SimpleTestCase):
                         "mécanisme `console`) — mort",
         'locate_anything_worker': "script de WAMA (`scripts/`), chargé par le backend — pas une "
                                   "librairie",
+        'role_utils': "module de WAMA (`wama-dev-ai/`, dossier jamais importé par son nom), mis sur le chemin "
+                      "par `tests_dev_ai_task_role`",
         # `pypdf` en est sorti le 2026-12-01 : le repli mort de `media_probe` est retiré, avec PyPDF2.
         # `rosbags` en est sorti le 2026-11-06 : installé par la route (décision de Fabien).
     }
@@ -457,9 +469,14 @@ class LibraryEnvironmentsManifestTest(TestCase):
         from wama.common.models import Library
         from wama.common.tests.helpers import fake_environments
         with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})):
-            homes = [Library(key='x', pip_spec='x==1', environment_specs=specs).home_environment()
-                     for specs in ({}, {'flux': 'x==2'}, {'flux': 'x==2', 'main': 'x==1'})]
-        self.assertEqual(['main', 'flux', 'main'], homes)
+            rows = [Library(key='x', pip_spec='x==1', environment_specs=specs) for specs in
+                    ({}, {'flux': 'x==1'}, {'flux': 'x==2'}, {'flux': 'x==1', 'main': 'x==1'})]
+            homes, targets = [r.home_environment() for r in rows], [r.targets() for r in rows]
+        self.assertEqual(['main', 'flux', 'main', 'main'], homes)
+        # 2026-12-29 : `install.pip` at a version no declared environment has speaks of the reference —
+        # transformers and seven others, carried by both venvs, were no longer followed there.
+        self.assertEqual({'main': 'x==1', 'flux': 'x==2'}, targets[2])
+        self.assertEqual({'flux': 'x==1'}, targets[1], 'a library that lives elsewhere only')
 
     def test_what_the_route_measured_is_written_and_a_new_environment_names_only_itself(self):
         """`write_settled_install`: constraints that fit the reference, else the measured
@@ -533,6 +550,20 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertEqual('authored', manifests[0]['source']['type'])
         self.assertEqual(1, len(notes))
         self.assertIn('ghost-dist==1.0', notes[0])
+        # The environment takes the very version the reference has : both are declared, or it would read
+        # as living there only (2026-12-29).
+        same = {'environment': {'environment': 'flux', 'companions': ['huggingface-hub==0.36.2']}}
+        # ... and one that lives THERE only moves whole : `install.pip` follows, or the reference would
+        # read as carrying it.
+        alone = {**corpus, 'body': {'install': {'pip': 'huggingface_hub==0.30.0',
+                                                'environments': {'flux': 'huggingface_hub==0.30.0'}}}}
+        with self._corpus({'huggingface_hub': alone}):
+            moved = library.companion_manifests(same)[0][0]['body']['install']
+        self.assertEqual({'pip': 'huggingface_hub==0.36.2',
+                          'environments': {'flux': 'huggingface_hub==0.36.2'}}, moved)
+        with self._corpus({'huggingface_hub': corpus}):
+            both = library.companion_manifests(same)[0][0]['body']['install']['environments']
+        self.assertEqual({'main': 'huggingface_hub==0.36.2', 'flux': 'huggingface_hub==0.36.2'}, both)
         # 2026-12-24 : what a library brings into the REFERENCE is absent there — nothing to
         # extract ; each one is said with the version to propose, unless the corpus declares it.
         brought = {'constraints': {'no_deps': True},
@@ -552,13 +583,14 @@ class LibraryEnvironmentsManifestTest(TestCase):
         that version stands : proposed, declared there, installed."""
         from unittest.mock import patch
         from wama.common.manifests.builtin import library
-        from wama.common.manifests.proposals import propose
+        from wama.common.manifests.proposals import (pending, propose, propose_stack,
+                                                      stack_origin)
         from wama.common.models import Library
         from wama.model_manager.services import library_updates, model_installer
         corpus = self._manifest({'side': 'env-probe==2.5'})
         answer = {'environment': 'probe_2', 'new': True, 'note': 'measured',
                   'companions': ['shared-lib==3.0']}
-        shared = {'manifest_kind': 'library', 'key': 'shared-lib',
+        shared = {'manifest_kind': 'library', 'key': 'shared-lib', 'name': 'shared-lib',
                   'body': {'install': {'pip': 'shared-lib==1.0'}}}
         with self._corpus({corpus['key']: corpus, 'shared-lib': shared}), \
                 patch.object(model_installer, 'environment_answer', return_value=answer):
@@ -578,7 +610,18 @@ class LibraryEnvironmentsManifestTest(TestCase):
         self.assertEqual([], held, 'the build would refuse the package nothing declares')
         self.assertIn('shared-lib==3.0', notes[-1])
 
+        # Measured again elsewhere, the stack no longer carries `shared-lib` : its proposal leaves the
+        # queue, the ones of another library's stack stay (2026-12-29).
         key = manifests[0]['key']
+        propose(manifests[1], origin=stack_origin('out.json', key))
+        propose({**shared, 'key': 'other-lib', 'name': 'other-lib', 'body': {'install': {'pip': 'other-lib==1.0'}}},
+                origin=stack_origin('out.json', 'another'))
+        proposed, dropped = propose_stack([manifests[0], manifests[1]], 'again.json')
+        self.assertEqual(([key, 'shared-lib'], []), ([o.key for o in proposed], dropped))
+        self.assertEqual(['shared-lib'], propose_stack([manifests[0]], 'elsewhere.json')[1])
+        next(o for o in pending('library') if o.key == key).delete()
+        self.assertEqual(['other-lib'], [o.key for o in pending('library')])
+
         lib = Library.objects.create(
             key=key, name=key, pip_spec='env-probe==2.0', environment_specs={'side': 'env-probe==2.5'},
             extra_info={library_updates.RELEASE_CLASSES_KEY: {'3.0': {'NewForTask': True}}})

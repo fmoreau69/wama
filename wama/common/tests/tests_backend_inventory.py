@@ -615,6 +615,10 @@ class ModelEnvironmentTest(SimpleTestCase):
                 self.addCleanup(cache.delete, BUILD_LOCK_PREFIX + 'flux')
                 with self.assertRaisesRegex(ServiceNotReady, 'se construit'):
                     run_glue('flux', print, None, mock.Mock())
+                # Built, and being brought up to date (2026-12-29) : the same lock, the same wait.
+                (root / 'venvs' / 'flux' / BUILDING_MARKER).unlink()
+                with self.assertRaisesRegex(ServiceNotReady, 'se met à jour'):
+                    run_glue('flux', print, None, mock.Mock())
                 with self.assertRaises(IsolatedElsewhere):
                     run_glue('later', print, None, mock.Mock())
                 self.assertEqual(2, notice.call_count, 'each unbuilt environment has its notice')

@@ -783,12 +783,42 @@ def corpus_library_by_distribution(folder) -> dict:
     return found
 
 
+def set_environment_spec(install: dict, environment: str, spec: str, absent: bool = False) -> None:
+    """Écrit `spec` pour `environment` dans un `body.install`, sans changer où la librairie VIT
+    (`Library.targets` lit `install.pip` : la version d'un environnement déclaré → elle ne vit que là ;
+    une autre → la référence la porte aussi). Deux cas où écrire la seule ligne de l'environnement le
+    changerait (2026-12-29) : la référence se retrouve à la MÊME version que lui → elle se déclare
+    aussi ; une librairie qui ne vit QUE là change de version → `install.pip` suit. `absent` : une
+    librairie installée nulle part, qui ne vivra que dans `environment`."""
+    from wama.common.utils.service_supervision import reference_environment
+
+    def version(pin: str) -> str:
+        return pin.partition('==')[2]
+    declared, own, reference = (dict(install.get('environments') or {}), install.get('pip') or '',
+                                reference_environment())
+    in_reference = bool(own) and not absent and (
+        reference in declared or version(own) not in map(version, declared.values()))
+    if environment == reference:
+        install['pip'] = own = spec
+        if reference in declared:
+            declared[reference] = spec
+    else:
+        declared[environment] = spec
+    if declared and reference not in declared:
+        if in_reference and version(own) in map(version, declared.values()):
+            declared[reference] = own
+        elif not in_reference and version(own) not in map(version, declared.values()):
+            install['pip'] = spec
+    if declared:
+        install['environments'] = declared
+
+
 def companion_manifests(settled: dict) -> tuple:
-    """Les manifestes des AUTRES librairies de la pile d'un environnement neuf (`environment_answer`,
-    `companions`) — chacune déclarée dans cet environnement, à la version mesurée : `(manifestes,
-    notes)`. Le manifeste est celui du corpus quand il existe, sinon celui que la route extrait du
-    paquet installé dans la référence (`extract_library`, comme `manifest_export`), et pour une
-    distribution qu'elle ne porte pas, celui que PyPI publie (`published_manifest`, 2026-12-28 : quatre
+    """Les manifestes des AUTRES librairies de la pile d'un environnement à part — neuf, ou existant
+    qui se met à jour (`environment_answer`, `companions`) — chacune déclarée dans cet environnement, à
+    la version mesurée, qui y remplace celle qu'elle déclarait : `(manifestes, notes)`. Le manifeste est
+    celui du corpus quand il existe, sinon celui que la route extrait du paquet installé dans la
+    référence (`extract_library`, comme `manifest_export`), et pour une distribution qu'elle ne porte pas, celui que PyPI publie (`published_manifest`, 2026-12-28 : quatre
     des onze paquets de la pile de Cohere) ; sans réponse de PyPI, la note le dit, et la
     construction refusera de l'écrire tant qu'elle n'est pas déclarée. Comme une dorsale vient avec
     son adaptateur : chacune se valide, et sans elles la pile ne se construit pas."""
@@ -818,10 +848,12 @@ def companion_manifests(settled: dict) -> tuple:
     manifests, notes = [], []
     for pin in answer.get('companions') or ():
         distribution = spec_distribution(pin)
-        manifest = copy.deepcopy(by_distribution.get(distribution))
+        manifest, published = copy.deepcopy(by_distribution.get(distribution)), False
         if manifest is None:
             try:
-                manifest = extract_library(distribution) or published_manifest(pin)
+                manifest = extract_library(distribution)
+                published = not manifest
+                manifest = manifest or published_manifest(pin)
             except Exception:  # noqa: BLE001 — la note dit ce qui manque, rien n'est deviné
                 manifest = None
         if not manifest:
@@ -829,9 +861,8 @@ def companion_manifests(settled: dict) -> tuple:
                          f"proposer (run_librarian) avant de construire « {environment} »")
             continue
         install = manifest.setdefault('body', {}).setdefault('install', {})
-        install['environments'] = {**(install.get('environments') or {}),
-                                   environment: f"{install.get('pip', '').split('==')[0] or distribution}"
-                                                f"=={pin.split('==', 1)[1]}"}
+        name = (install.get('pip') or '').split('==')[0] or distribution
+        set_environment_spec(install, environment, f"{name}=={pin.split('==', 1)[1]}", absent=published)
         # Sans rôle connu, celui que la spec donne aux DÉPENDANCES d'un moteur (`WAMA_MANIFEST_SPEC §6bis.2`) :
         # « Valider » l'écrit au corpus, où chaque librairie en déclare un.
         identity = manifest['body'].setdefault('identity', {})
@@ -844,7 +875,8 @@ def companion_manifests(settled: dict) -> tuple:
 def apart_manifests(spec: str) -> tuple:
     """`(manifestes, notes)` qui déclarent `spec` (`nom==version`), une librairie que WAMA porte DÉJÀ
     à d'autres versions, dans un environnement À PART — le sien d'abord, puis le reste de la pile
-    mesurée (`environment_answer`). Le manifeste est celui du corpus, augmenté de cet environnement :
+    mesurée (`environment_answer` : l'environnement EXISTANT le plus proche, essayé ; un neuf en dernier
+    recours). Le manifeste est celui du corpus, augmenté de cet environnement :
     les versions déclarées ailleurs restent. Le rôle ordinaire mesure d'abord dans la RÉFÉRENCE, et
     peut répondre des contraintes pour elle, que « Valider » poserait sur la version qui y vit
     (2026-12-28, cohere-transcribe-2.0). Pile refusée, ou dont un paquet ne se déclare pas (la construction
@@ -927,6 +959,7 @@ def library_acceptances(manifest: dict) -> list:
     body = manifest.get('body') or {}
     constraints = body.get('constraints') if isinstance(body.get('constraints'), dict) else {}
     install = body.get('install') if isinstance(body.get('install'), dict) else {}
+    from wama.common.utils.service_supervision import environment_built, reference_environment
     said = []
     for name in constraints.get('unmet_requirements') or ():
         said.append(f"exigence non tenue : {name} — la librairie le demande, l'environnement garde "
@@ -937,8 +970,11 @@ def library_acceptances(manifest: dict) -> list:
         said.append(f"versions figées à l'installation : {', '.join(constraints['pip'])}")
     if constraints.get('build_isolation') is False:
         said.append("construite contre les paquets de l'environnement (`--no-build-isolation`)")
-    for name in (install.get('environments') or {}):
-        said.append(f"installée dans l'environnement à part « {name} »")
+    for name, spec in (install.get('environments') or {}).items():
+        said.append(f"{spec} dans l'environnement principal « {name} »" if name == reference_environment()
+                    else f"{spec} dans l'environnement à part « {name} » : "
+                         + ("il existe déjà, l'installation le met à jour" if environment_built(name)
+                            else "il n'existe pas encore, l'installation le construit"))
     required = [ref.get('key') for ref in manifest.get('requires') or ()
                 if isinstance(ref, dict) and ref.get('kind') == 'library']
     if required:

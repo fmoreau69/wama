@@ -17,6 +17,7 @@ STYLE_BY_KIND = {
     'job_failed': ('fa-times-circle', 'danger'),
     'worker_died': ('fa-server', 'warning'),
     'worker_tasks_interrupted': ('fa-exclamation-triangle', 'warning'),
+    'environment_update_interrupted': ('fa-exclamation-triangle', 'warning'),
     # Une sauvegarde de la nuit manque encore après ses relances (`common.retry_backups`, 2026-12-28).
     'backup_incomplete': ('fa-database', 'warning'),
     # Une tâche demande un environnement déclaré mais pas construit : aux administrateurs, qui le

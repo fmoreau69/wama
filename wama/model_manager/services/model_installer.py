@@ -3309,6 +3309,18 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     refusal = environment_action_refusal(environment)
     if refusal:
         return {'ok': False, 'installed': [], 'error': refusal, 'environment': environment}
+    from .environment_builder import environment_written
+    with environment_written(environment) as busy:
+        if busy:
+            return {'ok': False, 'installed': [], 'error': busy, 'environment': environment}
+        return _simulate_then_install(pkgs, environment, timeout=timeout, no_deps=no_deps,
+                                      constraints=constraints, origin=origin, reinstall=reinstall,
+                                      build_isolation=build_isolation)
+
+
+def _simulate_then_install(pkgs, environment, *, timeout, no_deps, constraints, origin, reinstall,
+                           build_isolation) -> dict:
+    """La fin de `pip_install_packages`, sous le verrou d'écriture d'un environnement à part."""
     # LA GARDE DU VENV (2026-12-02) : simuler ce que l'installation ENTRAÎNERAIT, et refuser ce qui
     # déplacerait un paquet déjà installé. La simulation existait (`simuler_installation`, 09/07)
     # mais ne tournait que pour un PLAN : l'installation réelle allait droit à pip. Vécu ce jour —
@@ -3337,30 +3349,42 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
             return {'ok': False, 'installed': [], 'error': rupture_refusal(ruptures),
                     'simulation': simulation, 'ruptures': ruptures}
     requirement, options = origin_requirement(pkgs[0], origin) if origin else (None, [])
+    from wama.common.utils.service_supervision import (environment_service, reference_environment,
+                                                       service_at_rest)
+    # Un paquet RÉÉCRIT sous le service qui l'exécute : il se met au repos, comme pour une mise à jour.
+    rewrites = reinstall or any(s.get('retrogradations') for s in simulations.values())
+    patches = None
     try:
-        res = run_pip_install(_environment_python(environment),
-                              [requirement] if requirement else pkgs,
-                              no_deps=no_deps or reinstall, constraints=constraints,
-                              timeout=timeout,
-                              options=options + build_options(reinstall=reinstall,
-                                                              build_isolation=build_isolation))
+        with service_at_rest(environment_service(environment) if rewrites else ''):
+            res = run_pip_install(_environment_python(environment),
+                                  [requirement] if requirement else pkgs,
+                                  no_deps=no_deps or reinstall, constraints=constraints,
+                                  timeout=timeout,
+                                  options=options + build_options(reinstall=reinstall,
+                                                                  build_isolation=build_isolation))
+            if res['ok'] and environment != reference_environment():
+                patches = _replay_patches(environment)      # sous le verrou : aucune tâche n'y entre avant
     except Exception as e:
         return {'ok': False, 'installed': [], 'error': f"{type(e).__name__}: {e}"}
     if not res['ok']:
         return {'ok': False, 'installed': [], 'error': res['error']}
     return {'ok': True, 'installed': pkgs, 'written': res['written'], 'environment': environment,
+            **({'patches': patches} if patches else {}),
             'simulation': simulations.get(pkgs[0]) if len(pkgs) == 1 else simulations}
 
 
 def run_pip_install(python, pkgs, *, no_deps: bool = False, constraints=None,
-                    timeout: int = 1800, options=()) -> dict:
+                    timeout: int = 1800, options=(), bound: bool = False) -> dict:
     """LE `pip install` de la route, avec le Python `python` : `{ok, written, error}`. Les verrous
     (spécificateurs, contraintes, origine, kill switch) et la garde du venv sont ceux de l'APPELANT —
     `pip_install_packages`, ou la construction d'un environnement (`environment_builder`, où les
     déplacements sont l'objet même du venv neuf, la pile figée passant en contraintes). `options` :
-    celles qu'une origine déclarée demande (`origin_requirement`) et la réinstallation."""
+    celles qu'une origine déclarée demande (`origin_requirement`) et la réinstallation. `bound` : pip
+    s'arrête avec le processus qui l'attend — pour qui sait remettre ce qu'il laisserait à moitié écrit
+    (mise à jour, construction, dossier d'essai) ; ailleurs il finit seul, un venv sans reprise y gagne."""
     import subprocess
 
+    from wama.common.utils.process_control import dies_with_us
     constraints_path = None
     try:
         # `--no-deps` (2026-09-03) : un pin AMONT trop serré ne doit pas rétrograder une
@@ -3375,7 +3399,8 @@ def run_pip_install(python, pkgs, *, no_deps: bool = False, constraints=None,
         if constraints_path:
             options += ['-c', constraints_path]
         proc = subprocess.run([str(python), '-m', 'pip', 'install', *options, *pkgs],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout,
+                              **(dies_with_us() if bound else {}))
     finally:
         _remove_file(constraints_path)
     if proc.returncode != 0:
@@ -3532,7 +3557,7 @@ def simuler_installation(spec, timeout: int = 300, constraints=None,
             capture_output=True, text=True, timeout=timeout)
         resolved = _pip_report(report_path)
     except Exception as e:
-        return {'ok': False, 'error': f'simulation impossible : {e}'}
+        return {'ok': False, 'error': f'simulation impossible : {type(e).__name__}: {e}'}
     finally:
         _remove_file(constraints_path)
         _remove_file(report_path)
@@ -3930,40 +3955,126 @@ def settle_environment_stack(specs, needed=(), environment: str = '') -> dict:
 def environment_answer(spec: str, reference_simulation: dict) -> dict:
     """L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
     déplacer ses paquets (multi-venv, 2026-12-06 — décision de Fabien : automatique, la validation
-    humaine seulement pour une librairie incompatible avec le venv principal). MESURÉ, jamais deviné :
-      1. un environnement secondaire DÉJÀ construit (Linux) où sa simulation ne déplace rien → lui ;
-      2. sinon un environnement NEUF, construit de la photo du principal : sa PILE mesurée
-         (`settle_environment_stack`, 2026-12-07) — tout ce qu'il aura de différent du principal,
-         figé ; chaque autre distribution de la pile est une librairie qui s'y déclare
-         (`companions`), comme une dorsale vient avec son adaptateur.
-    Retourne `{'environment', 'new', 'note', 'companions'?, 'stack'?, 'simulation'?, 'refusal'?}`."""
+    humaine seulement pour une librairie incompatible avec le venv principal). MESURÉ, jamais deviné,
+    et l'EXISTANT d'abord (Fabien, 2026-12-29 : « je ne veux pas multiplier les venv […] que les
+    nouveaux modèles soient systématiquement testés dans le venv existant le plus proche des
+    requirements ») :
+      1. un environnement secondaire DÉJÀ construit (Linux) où sa simulation ne déplace ni ne rompt
+         rien, et où elle s'essaie → lui ;
+      2. sinon, chacun de ces environnements avec sa PILE mesurée (`settle_environment_stack` : ce qui
+         doit y fonctionner — ses librairies déclarées, celles des modèles qui y tournent — tient), du
+         plus PROCHE au plus loin (`stack_distance`), et ESSAYÉ pour de vrai dans un dossier jetable
+         (`environment_builder.try_stack`) : le premier où l'essai passe. Son installation le met à jour
+         d'un bloc (`update_environment`) ;
+      3. en dernier recours un environnement NEUF, construit de la photo du principal, à sa pile mesurée
+         — la note dit alors pourquoi chaque environnement existant ne convient pas.
+    Un environnement qui n'a pas pu être ESSAYÉ (en cours d'écriture, réseau, délai) n'est ni un oui ni un
+    non : les autres s'essaient, mais aucun neuf ne se propose à cause de lui (`refusal`, `undone`).
+    Chaque autre distribution de la pile est une librairie qui s'y déclare (`companions`), comme une
+    dorsale vient avec son adaptateur. Retourne `{'environment', 'new', 'note', 'update'?,
+    'companions'?, 'stack'?, 'trial'?, 'simulation'?, 'refusal'?, 'discarded'?}`."""
+    from wama.common.manifests.builtin.library import spec_distribution
     from wama.common.utils.service_supervision import (PLATFORM_LINUX, declared_environments,
                                                        environment_built, environment_platform,
                                                        reference_environment)
-    for name in declared_environments():
-        if (name == reference_environment() or environment_platform(name) != PLATFORM_LINUX
-                or not environment_built(name)):
+
+    from wama.common.services.library_index import environment_state
+
+    from .environment_builder import (ask_recovery, environment_libraries, in_writing, passing_failure,
+                                      try_stack)
+    secondary = [name for name in declared_environments()
+                 if name != reference_environment() and environment_platform(name) == PLATFORM_LINUX]
+    existing = [name for name in secondary if environment_built(name)]
+    own, candidates, discarded = spec_distribution(spec), [], {}
+    undecided = {name: 'il est en cours d’écriture' for name in secondary if in_writing(name)}
+    for name in undecided:
+        ask_recovery(name)
+    for name in existing:
+        if name in undecided:
             continue
         simulation = simuler_installation(spec, environment=name)
-        if simulation.get('ok') and not moved_packages(simulation, spec):
-            return {'environment': name, 'new': False, 'simulation': simulation,
-                    'note': f"{spec} s'installe dans l'environnement « {name} » sans y rien déplacer"}
-    from wama.common.manifests.builtin.library import spec_distribution
+        if simulation.get('ok') and not moved_packages(simulation, spec) \
+                and not simulated_ruptures(simulation, name):
+            present = environment_state(name)
+            trial = try_stack(name, sorted(
+                f"{item['name']}=={item['version']}" for key, item in (simulation.get('resolved') or {}).items()
+                if (present.get(key) or {}).get('version') != item['version']))
+            if trial.get('undone'):
+                undecided[name] = trial['error']
+                continue
+            if trial['ok']:
+                return {'environment': name, 'new': False, 'simulation': simulation, 'trial': trial,
+                        'note': f"{spec} s'installe dans l'environnement « {name} » sans y rien déplacer "
+                                "(essayé dans un dossier jetable)"}
+            discarded[name] = f"rien n'y bouge, mais son essai échoue : {trial['error']}"
+
+    def answer(name: str, stack: dict, **more) -> dict:
+        return {'environment': name, 'stack': stack,
+                'companions': [pin for pin in stack['stack'] if spec_distribution(pin) != own], **more}
+
+    def unserved(stack: dict) -> str:
+        """Ce qui ne fonctionnerait pas là, et que rien n'y demande."""
+        names = sorted({r['distribution'] for r in stack['accepted']})
+        return (f" ; ne fonctionneraient pas dans cet environnement (servis par le principal) : "
+                f"{', '.join(names)}" if names else '')
+    for name in existing:
+        if name in discarded or name in undecided:
+            continue
+        needed = {*environment_needs(name),
+                  *(spec_distribution(pin) for _lib, pin, *_rest in environment_libraries(name))}
+        stack = settle_environment_stack(spec, needed=sorted(needed), environment=name)
+        if stack['ok']:
+            candidates.append((stack_distance(stack), name, stack))
+        elif passing_failure(stack['error']):
+            undecided[name] = stack['error']
+        else:
+            discarded[name] = stack['error']
+    for _distance, name, stack in sorted(candidates, key=lambda c: c[:2]):
+        trial = try_stack(name, stack['stack'])
+        if trial.get('undone'):
+            undecided[name] = trial['error']
+            continue
+        if not trial['ok']:
+            discarded[name] = f"sa pile se résout, mais son essai échoue : {trial['error']}"
+            continue
+        said = ', '.join(f"{m['distribution']} {m['reference'] or 'absent'} → {m['environment']}"
+                         for m in stack['moved'])
+        return answer(name, stack, new=False, update=True, trial=trial,
+                      discarded={**discarded, **undecided}, note=(
+            f"l'environnement existant « {name} » l'accueille en se mettant à jour ({said}) ; essayé "
+            f"dans un dossier jetable : ce qui doit y fonctionner s'importe{unserved(stack)}"))
+    for name, error in sorted(undecided.items()):
+        return {'environment': name, 'new': False, 'refusal': error, 'undone': True, 'discarded': discarded,
+                'note': f"l'environnement « {name} » n'a pas pu être essayé ({error}) : redemander ensuite"}
+    why = (' (' + ' ; '.join(f"« {name} » : {reason}" for name, reason in sorted(discarded.items())) + ')'
+           if discarded else '')
     name = new_environment_name(spec)
     stack = settle_environment_stack(spec, needed=environment_needs(name), environment=name)
     if not stack['ok']:
         return {'environment': name, 'new': True, 'stack': stack, 'refusal': stack['error'],
-                'note': (f"aucun environnement ne l'accueille sans déplacer ses paquets, et la pile "
+                'discarded': discarded, **({'undone': True} if passing_failure(stack['error']) else {}),
+                'note': (f"aucun environnement existant ne l'accueille{why}, et la pile "
                          f"d'un environnement NEUF « {name} » ne se résout pas : {stack['error']}")}
-    own = spec_distribution(spec)
-    companions = [pin for pin in stack['stack'] if spec_distribution(pin) != own]
-    accepted = sorted({r['distribution'] for r in stack['accepted']})
-    return {'environment': name, 'new': True, 'companions': companions, 'stack': stack,
-            'note': (f"aucun environnement ne l'accueille sans déplacer ses paquets : un environnement "
-                     f"NEUF « {name} », construit de la photo du principal, où {spec} amènerait "
-                     + (', '.join(companions) or 'ses seules dépendances')
-                     + (f" ; ne fonctionneraient pas dans cet environnement (servis par le "
-                        f"principal) : {', '.join(accepted)}" if accepted else ''))}
+    companions = answer(name, stack)['companions']
+    return answer(name, stack, new=True, discarded=discarded, note=(
+        f"aucun environnement existant ne l'accueille{why} : un environnement NEUF « {name} », "
+        f"construit de la photo du principal, où {spec} amènerait "
+        + (', '.join(companions) or 'ses seules dépendances') + unserved(stack)))
+
+
+def _unmeasured(simulation: dict) -> dict:
+    """La réponse d'une mesure qui n'a pas ABOUTI (réseau, délai) : elle ne dit rien de la librairie."""
+    return {'constraints': {}, 'simulation': simulation, 'undone': True,
+            'note': f"la mesure n'a pas abouti ({simulation['error']}) : redemander ensuite"}
+
+
+def stack_distance(stack: dict) -> tuple:
+    """La DISTANCE d'un environnement construit aux exigences d'une librairie, d'après sa pile mesurée
+    (`settle_environment_stack`) : d'abord ce qui n'y fonctionnerait plus, puis ce qui y changerait de
+    version, puis ce qui s'y ajouterait. Le plus proche est le plus petit."""
+    moved = [m for m in stack['moved'] if m['reference']]
+    return (len({r['distribution'] for r in stack['accepted']}), len(moved),
+            len(stack['moved']) - len(moved))
 
 
 def shadowed_brought(first: dict, brings: list, environment: str) -> dict | None:
@@ -4017,6 +4128,8 @@ def settle_brought_first(spec: str, first: dict, brings: list, environment: str,
     from packaging.utils import canonicalize_name
 
     from wama.common.manifests.builtin.library import spec_distribution
+
+    from .environment_builder import passing_failure
     own = spec_distribution(spec)
     brought = {canonicalize_name(item.rpartition('-')[0]) for item in brings}
     resolved = {canonicalize_name(item.get('name') or key): item
@@ -4033,11 +4146,15 @@ def settle_brought_first(spec: str, first: dict, brings: list, environment: str,
         # Chacun SA librairie, posée sans ses dépendances : tout ce qu'elles apportent est déjà
         # dans `requires`, sauf ce qu'un module installé sert.
         companions = simuler_installation(requires, no_deps=True, environment=environment)
+        if passing_failure(companions.get('error')):
+            return _unmeasured(companions)
         if (not companions.get('ok') or moved_packages(companions)
                 or any(r['requires'] not in shadowed
                        for r in simulated_ruptures(companions, environment, accepted=()))):
             return {}
     alone = simuler_installation(spec, no_deps=True, environment=environment)
+    if passing_failure(alone.get('error')):
+        return _unmeasured(alone)
     if not alone.get('ok') or moved_packages(alone, spec):
         return {}
     ruptures = [r for r in simulated_ruptures(alone, environment, accepted=())
@@ -4080,15 +4197,21 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
          (`settle_brought_first`, `requires` + `no_deps`, 2026-12-24) ;
       3. sinon figer les paquets qui bougeraient à leur version installée (`constraints.pip`) ;
       4. si pip ne résout alors plus, dans l'environnement de RÉFÉRENCE : un ENVIRONNEMENT à part
-         (`environment_answer`, multi-venv 2026-12-06), rendu sous `environment` — la décision
-         humaine porte alors sur lui (le rôle le PROPOSE, un administrateur Valide)."""
+         (`environment_answer`, multi-venv 2026-12-06), l'EXISTANT le plus proche d'abord, un neuf en
+         dernier recours (2026-12-29), rendu sous `environment` — la décision humaine porte alors sur
+         lui (le rôle le PROPOSE, un administrateur Valide).
+    `undone` : la mesure n'a pas abouti (réseau, délai, environnement occupé) — elle ne dit rien de la
+    librairie, et ne remplace pas ce qui était proposé."""
     from packaging.utils import canonicalize_name
 
     from wama.common.services.library_index import environment_version
     from wama.common.utils.service_supervision import reference_environment
 
     environment = _environment(environment)
+    from .environment_builder import passing_failure
     first = simuler_installation(spec, environment=environment)
+    if passing_failure(first.get('error')):
+        return _unmeasured(first)
     if not first.get('ok'):
         return {'constraints': {}, 'simulation': first,
                 'note': f"simulation impossible : {first.get('error')}"}
@@ -4123,6 +4246,8 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
     said = ', '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
     if not brings:
         alone = simuler_installation(spec, no_deps=True, environment=environment)
+        if passing_failure(alone.get('error')):
+            return _unmeasured(alone)
         # Sous `no_deps`, ce que la librairie exige et que l'environnement ne tient pas (une épingle
         # d'amont : `numpy<2`) : NOMMÉ au manifeste, pour que l'administrateur l'accepte en validant
         # (2026-12-15) — l'installation refuse toute autre rupture. Ce qu'une AUTRE distribution
@@ -4146,6 +4271,8 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
             return kept
     pins = [f"{m['paquet']}=={m['installee']}" for m in moved]
     pinned = simuler_installation(spec, constraints=pins, environment=environment)
+    if passing_failure(pinned.get('error')):
+        return _unmeasured(pinned)
     if pinned.get('ok') and not moved_packages(pinned, spec):
         return {'constraints': {'pip': pins}, 'simulation': pinned,
                 'note': f"`constraints.pip` posé ({', '.join(pins)}) : sans lui l'installation "
@@ -4154,9 +4281,11 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
                   "la résolvent")
     if environment != reference_environment():
         return {'constraints': {}, 'simulation': first,
-                'note': f"{unresolved} : décision humaine (l'installeur la refusera telle quelle)"}
+                'note': f"{unresolved} : décision humaine — l'installation mettrait alors "
+                        "l'environnement à jour d'un bloc, après son essai (`update_environment`)"}
     answer = environment_answer(spec, first)
     return {'constraints': {}, 'simulation': first, 'environment': answer,
+            **({'undone': True} if answer.get('undone') else {}),
             'note': f"{unresolved} dans l'environnement de référence : {answer['note']} — "
                     "décision humaine (Valider la proposition)"}
 
@@ -4221,7 +4350,10 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         chaque AUTRE environnement (`elsewhere`) : WAMA connaît tous ses venvs ;
       • un environnement déclaré PAS ENCORE CONSTRUIT se construit (`environment_builder` : photo
         du principal par liens durs, pile torch/CUDA figée, librairies autorisées qui s'y
-        déclarent, patches, sonde) — son plan sous `build`, l'avancement par `progress(status)`.
+        déclarent, patches, sonde) — son plan sous `build`, l'avancement par `progress(status)` ;
+      • un environnement à part CONSTRUIT, où elle déplacerait ou romprait quelque chose, se MET À JOUR
+        d'un bloc (`environment_builder.update_environment`, 2026-12-29) : tout ce qui s'y déclare,
+        d'une commande, essayé d'abord — son plan sous `update`. Jamais le principal, qui ne bouge pas.
     """
     from wama.common.models import Library
     from wama.common.services.library_index import environment_version
@@ -4281,10 +4413,11 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
     # le construire — le même geste, la même décision humaine.
     from wama.common.utils.service_supervision import environment_built
 
-    from .environment_builder import build_environment, build_plan
+    from .environment_builder import (build_environment, build_plan, update_environment,
+                                      update_plan)
     unbuilt = bool(refusal) and environment in declared_environments() \
         and not environment_built(environment)
-    build = build_plan(environment) if unbuilt else {}
+    build = build_plan(environment, asked=key) if unbuilt else {}
     to_build = unbuilt and not build.get('refusal')
     plan = {'library': key, 'spec': spec, 'installed_version': constat,
             'already_satisfied': constat == version_cible and not mismatch and not again,
@@ -4331,6 +4464,10 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                             else supplied_ruptures_excepted(
                                 simulated_ruptures(plan['simulation'], environment), spec,
                                 [r['key'] for r in required]))
+        if (environment != reference and not refusal and not plan['already_satisfied']
+                and (moved_packages(plan['simulation'], spec) or plan['ruptures'])):
+            # Ce que cette librairie seule déplacerait, l'environnement entier le reçoit d'un bloc.
+            plan['update'] = update_plan(environment, asked=key)
         return {'ok': True, 'plan': plan,
                 'would_install': not plan['already_satisfied']
                 or any(r.get('would_install') for r in required)}
@@ -4377,6 +4514,14 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
             plan['simulation'] = res.get('simulation')
             if res.get('ruptures'):
                 plan['ruptures'] = res['ruptures']
+            updated = None
+            if (not res.get('ok') and (res.get('moved') or res.get('ruptures'))
+                    and environment != reference):
+                updated = update_environment(environment, apply=True, progress=progress)
+                plan['update'] = {**updated['plan'], 'step': updated.get('step', ''),
+                                  'models': updated.get('models') or []}
+                res = ({'ok': True, 'written': updated['written']} if updated['ok']
+                       else {**res, 'error': updated['error']})
             if not res.get('ok'):
                 outcome.update({'ok': False, 'error': res.get('error')})
                 answer = (environment_answer(spec, res['simulation'])
@@ -4384,7 +4529,7 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                 return {'ok': False, 'library': key, 'error': res.get('error'), 'plan': plan,
                         **({'moved': res['moved']} if res.get('moved') else {}),
                         **({'environment_answer': answer} if answer else {})}
-            patches = _replay_patches(environment)
+            patches = (updated or res).get('patches') or _replay_patches(environment)
             constat = environment_version(nom_dist, environment)
             written = environment_distribution(nom_dist, environment) if constat == version_cible else None
             error = ''
@@ -4508,13 +4653,24 @@ def uninstall_library(key: str, apply: bool = False, via: str = '', environment:
         from .install_history import opened
         with opened('library', key, name=lib.name or key, action='uninstall', via=via) as outcome:
             outcome.update({'environment': environment})
-            proc = subprocess.run([_environment_python(environment), '-m', 'pip', 'uninstall',
-                                   '-y', dist], capture_output=True, text=True, timeout=600)
-            if proc.returncode != 0:
-                error = (proc.stderr or proc.stdout or '').strip()[-500:]
+
+            from wama.common.utils.service_supervision import environment_service, service_at_rest
+
+            from .environment_builder import environment_written
+            with environment_written(environment) as busy:
+                try:
+                    with service_at_rest('' if busy else environment_service(environment)):
+                        proc = None if busy else subprocess.run(
+                            [_environment_python(environment), '-m', 'pip', 'uninstall', '-y', dist],
+                            capture_output=True, text=True, timeout=600)
+                        if proc is not None and proc.returncode == 0:
+                            patches = _replay_patches(environment)
+                except RuntimeError as exc:         # le service n'a pas pu être mis au repos
+                    busy = str(exc)
+            if busy or proc.returncode != 0:
+                error = busy or (proc.stderr or proc.stdout or '').strip()[-500:]
                 outcome.update({'ok': False, 'error': error})
                 return {'ok': False, 'library': key, 'plan': plan, 'error': error}
-            patches = _replay_patches(environment)
             still = environment_version(dist, environment)
             if still is not None:
                 error = f"pip a répondu ok mais {dist} {still} est toujours installé"

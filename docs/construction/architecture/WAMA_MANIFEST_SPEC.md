@@ -1110,7 +1110,8 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    l'installeur refusait ensuite ces mêmes exigences : la route se contredisait.
    ✅ **Une librairie qui APPORTE des paquets neufs garde aussi les versions installées
    (2026-12-24, décision de Fabien : « On n'ajoute pas un venv pour une seule librairie sans avoir
-   tenté avant avec la version en place »)** : `no_deps` ne valait que pour une librairie qui
+   tenté avant avec la version en place » ; et depuis le 2026-12-29 pas de venv neuf sans avoir essayé
+   l'existant le plus proche, `INFRA_WSL_VS_WINDOWS` « L'ENVIRONNEMENT EXISTANT D'ABORD »)** : `no_deps` ne valait que pour une librairie qui
    n'apporte rien ; celle-ci (audio-separator, qui épingle `rotary-embedding-torch<0.7` face à la
    0.9.1) passait droit à l'environnement neuf. `settle_brought_first` pose ce qu'elle apporte comme
    librairies du `requires` de son enveloppe (`{kind: library, key}`, à la version que pip a

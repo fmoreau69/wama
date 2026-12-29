@@ -222,6 +222,12 @@ class LoadedByTest(TestCase):
                  ('settled', {'defines': True, 'marks': {'transformers': {
                      **mark, 'verdict': 'moves', 'settled': {'note': 'ni no_deps ni versions figées'}}}},
                   'role', None, route_run.LAUNCH, 'rôle « librarian »'),
+                 # 2026-12-29 : the library lives in two environments ; the search already made in one of
+                 # them is enough, the route asks no second one of the administrator.
+                 ('settled elsewhere', {'defines': True, 'marks': {
+                     'main': {**mark, 'verdict': 'moves'},
+                     'transformers': {**mark, 'verdict': 'moves', 'settled': {'note': 'rien'}}}},
+                  'role', None, route_run.LAUNCH, 'rôle « librarian »'),
                  ('breaks', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'breaks'}}},
                   'role', None, route_run.LAUNCH, 'rôle « librarian »'),
                  ('absent', {'defines': False, 'marks': {}},

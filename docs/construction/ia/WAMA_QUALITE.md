@@ -5857,8 +5857,10 @@ débruitage, génération de texte (une seule note de code).
    l'agrandissement, le débruitage et le code.
 7. ⏳ Une card RÉUSSIE sans aucune mesure tient encore la place de son modèle sans être dite (aucun cas en base) ; le rapport d'une
    nuit complétée garde dans `planned.minutes` la durée du premier plan (aucun lecteur).
-8. 🔄 Cohere Transcribe 2.0, installé sans moteur : la route est menée depuis le 2026-12-28 ; elle attend « Valider » sur les onze
-   librairies de l'environnement à part « transformers_2 » (`INFRA_WSL_VS_WINDOWS`), puis son manifeste, son backend et son essai.
+8. 🔄 Cohere Transcribe 2.0, installé sans moteur : la route est menée depuis le 2026-12-28. Elle proposait onze librairies dans un
+   environnement neuf, « transformers_2 » : à NE PAS valider. Mesuré le 2026-12-29 (`INFRA_WSL_VS_WINDOWS`) : l'environnement
+   existant « transformers » les porte, sept librairies suffisent, tout s'y importe. ⏳ Restent une vraie transcription de
+   VibeVoice-ASR-HF avec ces versions (le seul modèle qui y tourne), la nouvelle proposition par la route, puis manifeste, backend et essai.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de
@@ -5875,8 +5877,8 @@ débruitage, génération de texte (une seule note de code).
      carte ne pouvait toujours pas la faire, il le dit et reste dû.
      Avant de prendre la carte, une mesure laisse passer tout traitement d'une personne qui attend dans la file, et laisse un essai à la
      card qui attend la place de son modèle (`task_skeleton._turn_to_give`) : la file seule ne suffit pas (l'imager, le composer et
-     l'avatarizer sont au même palier, un message différé ne relit pas les paliers). ⚠ Reste : la place libérée juste après cet
-     essai peut aller à la mesure ; la card passe alors après elle.
+     l'avatarizer sont au même palier, un message différé ne relit pas les paliers). La place libérée juste après cet essai peut
+     encore aller à la mesure ; depuis le 2026-12-29 elle la rend au plus tard dix minutes après (point 9).
   Gardes : `tests_vram_wait`, `tests_vram_governance`, `tests_measures`, `tests_supervision`, `tests_task_skeleton_contract`.
   5. *Mémoire épuisée EN PLEIN calcul* derrière d'autres modèles : le besoin annoncé était trop court (12,5 Go refusés à une longue
      transcription qui en annonçait 2,5). La tâche repart une fois en demandant aussi la place qui a manqué
@@ -5891,9 +5893,11 @@ débruitage, génération de texte (une seule note de code).
      portaient 0 s, et le découpage du Transcriber prenait 0 pour un audio court. Cinq passes ont manqué de mémoire (26 min d'un bloc,
      22,8 Go demandés). La durée se lit désormais en tête de tâche (`source_ingest._learn_missing_duration`, champ déclaré `duration_field`),
      un double garde la sienne, et les deux découpages la lisent du fichier si elle manque. Gardes : `tests_source_ingest`, `tests_editor`.
-     ⏳ `decision:notes-sans-decoupage` : 49 notes RÉUSSIES depuis le 20/12 ont été prises d'un seul bloc au-delà de la borne du moteur
+     ✅ `decision:notes-sans-decoupage` (accord de Fabien et mesures refaites, 2026-12-29) : 49 notes RÉUSSIES depuis le 20/12 ont été prises d'un seul bloc au-delà de la borne du moteur
      (Qwen3-ASR 0.6B 19, Parakeet 15, Kyutai 8, LinTO 7, dont deux textes vides) ; elles sous-notent ces moteurs. Les remesurer remplace
      des notes en base : accord de Fabien. Whisper et FrWhisper, sans borne, ne sont pas touchés.
+     Refaites, taux d'erreur de mots moyen avant → après : Qwen3-ASR 0.6B 0,857 → 0,359 ; Parakeet 0,810 → 0,317 ; LinTO 0,611 → 0,527
+     (cinq notes ; ses deux textes vides ont maintenant 0,883 et 0,892) ; Kyutai 0,557 → 0,558, donc rien ne change pour lui.
   8. *Un modèle à moitié chargé se rend* (même jour) : VibeVoice s'est chargé pendant qu'un autre modèle prenait la carte (15 min de
      chargement, 11 Go sur 15,5, le reste sur le processeur). L'enveloppe commune des chargements le rend désormais et la tâche attend sa
      place (`common/backends/base._spilled_gb`), sauf s'il est plus grand que la carte ; son empreinte ne s'apprend plus trop petite.
@@ -5907,12 +5911,20 @@ débruitage, génération de texte (une seule note de code).
      (`model_evaluation.enroll`, `retry`) ; une entrée en file, jamais. Un modèle local en délai, lui, ne se reprend plus de lui-même
      qu'une fois (il rejouait son banc toutes les heures sans borne). ⏳ Une mesure reprise de jour part sans échéance : commencée, elle
      garde la carte jusqu'à sa fin, même si une personne arrive juste après.
+     ✅ *Refermé le 2026-12-29* pour les bancs qui savent s'arrêter (`bench.STOPS_AT_DEADLINE` : lecture de pages, traduction, code) :
+     entre deux éléments, le passage demande si une personne attend (`task_skeleton.TurnToGive`, toutes les 20 s au plus), s'arrête
+     comme à l'échéance de sa nuit, se remet en file derrière elle et reprend où il en était. Une card qui attend la PLACE de son modèle
+     a eu son essai avant lui : elle en a un autre après dix minutes. Les autres bancs, courts ou sans réponse gardée, vont à leur fin.
   10. *Seconde relecture à neuf* (même soir), corrigée : la place retenue après un chargement à moitié ne dépasse plus ce que la carte peut
      faire (`task_skeleton._fits_with`) ; cette attente ne s'écrit plus comme une erreur sur la card, et ne compte plus contre un backend
-     à l'essai (`backend_proposals._load_refusal`). ⏳ Relevé, non corrigé : « deux relevés de suite » (`_never_fits`) ne vérifie pas que
-     les relevés se suivent ; « faire de la place » a deux formes, celle du gouverneur (`make_room`) et celle, plus ancienne, de
-     `MemoryManager` (`ensure_free_vram`, `reessayer_apres_liberation`), à réunir ; le modèle « auto » se tire avant que la durée manquante
-     d'une card soit lue (aucun tirage ne la lit aujourd'hui).
+     à l'essai (`backend_proposals._load_refusal`). Relevé ce soir-là, ✅ corrigé le 2026-12-29 :
+     - *un refus se constate de suite* : trois relevés au moins, sans trou de plus de la moitié du temps demandé (30 min au moins) ;
+       sinon le constat recommence (`task_skeleton._still_refused`, une règle pour une card et pour un banc) ;
+     - *« faire de la place » n'a plus qu'une règle* : `MemoryManager.ensure_free_vram` et `reessayer_apres_liberation` passent par
+       `resource_governor.make_room` (les autres process compris, jamais une voix gardée chaude) ; tout décharger dans ce process reste
+       le dernier recours d'un calcul refusé.
+     Pas un défaut : le modèle « auto » se tire avant que la durée manquante d'une card soit lue, et aucun tirage ne lit cette durée.
+     Gardes : `tests_vram_wait`, `tests_vram_ledger`, `tests_measures`.
 
 ---
 

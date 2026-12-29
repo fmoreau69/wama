@@ -237,16 +237,17 @@ def replay_bench_task(self, protocol: str, benchmark: str, model_key: str, limit
     mesurer un modèle déjà mesuré chez un autre fournisseur (`bench.run_bench`). Une carte occupée n'est
     pas un échec du modèle (2026-12-28) : le passage attend sa place (`task_skeleton.wait_for_the_card`),
     et part dès qu'elle vient, après tout traitement d'une personne ; la carte épuisée en plein calcul, il repart une fois
-    en demandant la place qui a manqué (`room_gb`).
+    en demandant la place qui a manqué (`room_gb`). Commencé, il s'arrête entre deux éléments dès qu'une personne
+    attend la carte, et se remet en file derrière elle (`task_skeleton.TurnToGive`, 2026-12-29).
     """
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
 
     import time
 
-    from wama.common.services.resource_governor import release_cached_vram
+    from wama.common.services.resource_governor import celery_priority_for, release_cached_vram
     from wama.common.utils.task_skeleton import (
-        WAIT_RETRIES_UNLIMITED, card_refusal, oom_room_gb, wait_for_the_card)
+        WAIT_RETRIES_UNLIMITED, TurnToGive, card_refusal, oom_room_gb, wait_for_the_card)
 
     from .services.bench import replay
     from .services.model_evaluation import forget_entry, note_entry
@@ -260,9 +261,10 @@ def replay_bench_task(self, protocol: str, benchmark: str, model_key: str, limit
         return [{'model': model_key, 'error': held or None, 'deferred': True}]
     wait_for_the_card(self, model_key, room_gb)
     started = time.monotonic()
+    turn = None if self.request.called_directly else TurnToGive(until)
     try:
         measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold,
-                          deadline=until, **({'remeasure': True} if remeasure else {}))
+                          deadline=turn or until, **({'remeasure': True} if remeasure else {}))
     except Exception as e:
         measures = [{'model': model_key, 'error': f'{type(e).__name__}: {e}'}]
     release_cached_vram()
@@ -270,6 +272,9 @@ def replay_bench_task(self, protocol: str, benchmark: str, model_key: str, limit
     if entry and measures and all(m.get('measured_on') for m in measures):
         forget_entry(model_key, entry)
         return [{'model': m['model'], 'error': None, 'measured_on': m['measured_on']} for m in measures]
+    if turn and turn.given and any(m.get('unfinished') for m in measures):
+        raise self.retry(countdown=0, max_retries=WAIT_RETRIES_UNLIMITED,
+                         priority=celery_priority_for('_measure_replay'))
     failed = '; '.join(str(m['error']) for m in measures if m.get('error'))
     missing = 0.0 if room_gb or self.request.called_directly else oom_room_gb(failed)
     if missing:
@@ -633,6 +638,23 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
     logger.info("[library_action] %s %s → %s", action, key,
                 'ok' if res.get('ok') else res.get('error'))
     return res
+
+
+@shared_task(name='model_manager.recover_updates')
+def recover_updates_task():
+    """Les environnements qu'une mise à jour TUÉE a laissés à moitié écrits, remis à leurs versions d'avant ;
+    les administrateurs en sont prévenus. Envoyée au démarrage d'un worker (`celery.py`)."""
+    from .services.environment_builder import recover_updates
+    done = recover_updates()
+    if done:
+        from wama.common.utils.notifications import notify_admins
+        notify_admins(
+            'environment_update_interrupted', "Mise à jour d'un environnement interrompue",
+            '\n'.join(f"« {environment} » : " + (f"⚠ n'a pas pu être remis à ses versions d'avant ({left}) ; ses "
+                                                 "tâches attendent" if left else "revenu à ses versions d'avant ; "
+                                                 "l'installation est à redemander")
+                      for environment, left in done.items()))
+    return done
 
 
 @shared_task(name='model_manager.measure_release_classes')

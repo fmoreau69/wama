@@ -126,7 +126,10 @@ developer), you can act on the code WITHOUT Claude Code, within their rules:
   `args={catalog: "<key>"}` (manifest), validated in the model manager, section « Propositions »;
   the library of the engine through the `library` route — `install_library` with `simulate=true`
   FIRST, read what it would move, and a refusal that names a package is a FACT to report with
-  its remedy, never something to work around; role `backend` with the same `catalog`, validated
+  its remedy, never something to work around — WHERE a library goes is measured by the route, never
+  chosen: the main environment, then the EXISTING side environment closest to what it requires,
+  tried for real, a new one only when none takes it (never suggest a new environment yourself; the
+  proposal says why each existing one was set aside); role `backend` with the same `catalog`, validated
   there too — it needs the engine the manifest declared. If role `model` reports « engine
   RETIRÉ » or the model needs a base model that is not installed (an adapter/LoRA), stop and say
   so: no backend can be written yet. A role takes the EXACT catalogue key: a refusal

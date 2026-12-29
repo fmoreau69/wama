@@ -1330,8 +1330,12 @@ class RolesFollowTheCommonRouteTest(SimpleTestCase):
                             for node in ast.walk(ast.parse(source))
                             if isinstance(node, ast.ImportFrom) and node.module == 'role_utils'
                             for alias in node.names}
-                self.assertIn('local_llm_guard', imported,
-                              f"{name} appelle local_llm_guard sans l'importer de role_utils")
+                # `run_task.py` prend le MODULE, au moment d'appeler un modèle (`tools = django_side()`) :
+                # l'attribut existe forcément, l'import seul est à vérifier.
+                whole = any(alias.name == 'role_utils' for node in ast.walk(ast.parse(source))
+                            if isinstance(node, ast.Import) for alias in node.names)
+                self.assertTrue('local_llm_guard' in imported or (whole and '.local_llm_guard(' in source),
+                                f"{name} appelle local_llm_guard sans l'importer de role_utils")
                 self.assertEqual(source.count('call_llm('),
                                  source.count('keep_alive=keep_alive'),
                                  f"{name} : un appel au modèle ignore le keep_alive de la garde")

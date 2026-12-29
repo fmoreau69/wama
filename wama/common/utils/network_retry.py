@@ -182,8 +182,12 @@ def failed_retries() -> int:
 
 
 def ends_after(deadline, seconds: float = 0) -> bool:
-    """Ce qui durerait `seconds` finirait après `deadline` (un instant conscient) ; faux sans échéance."""
+    """Ce qui durerait `seconds` finirait après `deadline` (un instant conscient) ; faux sans échéance.
+    `deadline` peut être la QUESTION elle-même (`f(seconds) -> bool`) : une passe qui s'arrête aussi quand
+    une personne attend la carte (`task_skeleton.TurnToGive`)."""
     from datetime import datetime, timedelta, timezone
+    if callable(deadline):
+        return bool(deadline(seconds))
     return deadline is not None and datetime.now(timezone.utc) + timedelta(seconds=seconds) > deadline
 
 

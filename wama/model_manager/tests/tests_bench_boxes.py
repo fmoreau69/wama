@@ -1346,6 +1346,23 @@ class TranslationBenchTest(TestCase):
         night('albert:completed', pairs=[done])
         night('albert:completed', sentences=1, pairs=[other])
         self.assertEqual([[done]], scores('albert:completed'), 'the note in place stays')
+        # By DAY the deadline only says « a person waits » (`TurnToGive`, 2026-12-29) : an outage keeps
+        # its own pair back, the pairs that ended are ranged.
+        from wama.common.utils.task_skeleton import TurnToGive
+        real = Service.translate
+        Service.translate = lambda self, text, source_lang, target_lang, **_: (
+            real(self, text, source_lang, target_lang) if source_lang == 'fr'
+            else {'ok': False, 'error': 'HTTP 503 service unavailable'})
+        by_day = bench._bench_translation
+        for key, until in (('albert:by-day', None),
+                           ('albert:by-night', datetime.now(timezone.utc) + timedelta(hours=1))):
+            with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
+                    mock.patch('wama.common.utils.network_retry.time.sleep'), \
+                    mock.patch('wama.common.utils.network_retry.ends_after', return_value=False), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run'):
+                by_day(mock.Mock(model_key=key, pk=len(key), execution='cloud'), self.reference,
+                       user=mock.Mock(), record=True, deadline=TurnToGive(until))
+        self.assertEqual(([['fr-en']], []), (scores('albert:by-day'), scores('albert:by-night')))
 
     def test_the_note_keeps_the_failures_of_each_pair_recovered_or_not(self):
         """2026-12-25 (Fabien : « garder l'information de l'échec […] conserver la connaissance des

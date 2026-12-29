@@ -106,6 +106,12 @@
             { label: 'Aligner sur la version déclarée', icon: 'fas fa-arrows-rotate', cls: 'btn btn-sm btn-warning',
               when: function (f) { return can.install && f.drift; },
               onClick: function (f) { run(f, 'install'); } },
+            // Déclarée dans un environnement À PART qui ne la porte pas encore à cette version (2026-12-29) :
+            // l'y installer le construit, ou le met à jour d'un bloc (`environment_builder`). Le bouton
+            // « Installer » vise l'environnement où elle vit ; celui-ci, le premier autre qui l'attend.
+            { label: 'Installer dans l’environnement à part', icon: 'fas fa-layer-group', cls: 'btn btn-sm btn-success',
+              when: function (f) { return can.install && !!awaitingEnvironment(f); },
+              onClick: function (f) { run(f, 'install', awaitingEnvironment(f)); } },
             // Déjà à la version déclarée : la RÉÉCRIRE, reconstruite sans le cache de pip — un module
             // compilé contre un autre numpy, des fichiers abîmés (2026-12-09, `install_library
             // --reinstall`). Les gardes de l'installation tiennent, rupture comprise.
@@ -123,6 +129,14 @@
               when: function (f) { return can.install && movingUpdates(f).length > 0; },
               onClick: function (f) { run(f, 'settle', movingUpdates(f)[0].environment); } },
         ];
+    }
+
+    /** Le premier environnement à part où la librairie est déclarée sans y être à cette version ('' : aucun). */
+    function awaitingEnvironment(f) {
+        var waiting = (f.environments || []).filter(function (e) {
+            return e.environment !== f.home && e.declared && e.declared.split('==')[1] !== e.version;
+        });
+        return waiting.length ? waiting[0].environment : '';
     }
 
     /** Les mises à jour relevées qui entrent seules (`library_updates.applicable`, lu par le serveur). */
@@ -182,6 +196,26 @@
                 + esc(r.version) + ' exige ' + esc(r.requirement) + ' (trouvé : '
                 + esc(r.found || 'absent') + ')</div>';
         });
+        // L'environnement à part construit, ou mis à jour d'un bloc : ce qui y change, ce que la demande
+        // autorise en plus, et pourquoi elle est refusée (`environment_builder`).
+        var whole = plan.update || plan.build;
+        if (whole) {
+            [['Refusé : ', whole.refusal ? [whole.refusal] : [], 'danger'],
+             [plan.update ? 'Met à jour l’environnement : ' : 'Construit l’environnement : ', whole.moved, 'muted'],
+             ['Autorise aussi : ', whole.granted, 'muted'],
+             ['Ne fonctionnerait pas dans cet environnement : ',
+              (whole.ruptures || []).map(function (r) { return r.distribution; })
+                  .filter(function (d, i, all) { return all.indexOf(d) === i; }), 'warning']].forEach(function (line) {
+                var items = (line[1] || []).map(function (m) {
+                    return typeof m === 'string' ? m
+                        : m.distribution + ' ' + (m.reference || 'absent') + ' → ' + m.environment;
+                });
+                if (items.length) {
+                    out += '<div class="small text-' + line[2] + ' text-break">' + line[0]
+                        + items.map(esc).join(', ') + '</div>';
+                }
+            });
+        }
         if (s.action === 'plan') {
             if ((sim.would_install || []).length) {
                 out += '<div class="small text-muted text-break">pip installerait : '

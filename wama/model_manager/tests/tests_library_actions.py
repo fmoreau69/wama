@@ -315,9 +315,11 @@ class ThePageAndTheToolsTest(TestCase):
 
     def test_a_library_living_in_another_environment_only_shows_as_installed(self):
         """Like in a single venv: its « live » version is the one of the environment it lives in
-        (`home_environment`), not the reference that does not hold it."""
+        (`home_environment`), not the reference that does not hold it — `pip_spec` is then the version
+        of that environment (`Library.targets`, 2026-12-29)."""
         from wama.common.tests.helpers import fake_environments
-        Library.objects.filter(key='probe-lib').update(environment_specs={'flux': 'probe-lib==2.0'})
+        Library.objects.filter(key='probe-lib').update(pip_spec='probe-lib==2.0',
+                                                       environment_specs={'flux': 'probe-lib==2.0'})
         self.client.force_login(_account('home_admin', 'admin'))
         with fake_environments(('main', 'linux', {}), ('flux', 'linux', {'probe-lib': '2.0'})):
             page = self.client.get(reverse('model_manager:libraries_catalog'))
@@ -416,6 +418,18 @@ class ServedPageScriptTest(SimpleTestCase):
                             ({'plan': True, 'install': True}, vendored),
                             ({'plan': True, 'install': True}, absent)):
             self.assertNotIn(rebuild, list(self._offered(ctx, can, detail)))
+        # Declared in a side environment that does not have that version yet (2026-12-29): its own
+        # gesture, aimed at THAT environment — « Installer » aims at the one the library lives in.
+        apart = 'Installer dans l’environnement à part'
+        rows = [{'environment': 'main', 'version': '1.0.0', 'declared': 'x==1.0.0'},
+                {'environment': 'side', 'version': '', 'declared': 'x==2.0.0'}]
+        both = dict(aligned, key='x', home='main', environments=rows)
+        self.assertIn(apart, list(self._offered(ctx, {'plan': True, 'install': True}, both)))
+        there = dict(both, environments=[rows[0], dict(rows[1], version='2.0.0')])
+        for can, detail in (({'plan': True, 'install': False}, both),
+                            ({'plan': True, 'install': True}, there),
+                            ({'plan': True, 'install': True}, dict(both, home='side'))):
+            self.assertNotIn(apart, list(self._offered(ctx, can, detail)))
         # Une mise à jour qui déplacerait des paquets : la mesure du librarian, pour un administrateur.
         librarian = 'Chercher les contraintes (librarian)'
         moving = dict(installed, drift=False, updates=[{'environment': 'main', 'verdict': 'moves'}])
@@ -472,6 +486,15 @@ class ServedPageScriptTest(SimpleTestCase):
             'plan': {'simulation': {'ok': True, 'would_install': ['<b>x-1</b>'],
                                     'retrogradations': [{'paquet': 'torch', 'installee': '2.9.1',
                                                          'deviendrait': '2.2.2'}]}}}))
+        # An environment built, or brought up to date whole : what changes there, what the request
+        # allows, what would not work there, why it is refused — escaped like the rest (2026-12-29).
+        whole = ctx.eval('WamaLibraryCatalog.stateHtml(%s)' % json.dumps({
+            'state': 'SUCCESS', 'ok': True, 'action': 'plan', 'plan': {'simulation': {}, 'update': {
+                'refusal': '<i>non</i>', 'moved': ['dep 1.0 → 2.0'], 'granted': ['dep'],
+                'ruptures': [{'distribution': 'gradio'}, {'distribution': 'gradio'}]}}}))
+        for said in ('Met à jour l’environnement : dep 1.0 → 2.0', 'Autorise aussi : dep',
+                     'Ne fonctionnerait pas dans cet environnement : gradio<', '&lt;i&gt;non&lt;/i&gt;'):
+            self.assertIn(said, whole)
         self.assertIn('Déplacerait torch : 2.9.1 → 2.2.2', html)
         self.assertIn('&lt;b&gt;x-1&lt;/b&gt;', html)
         self.assertNotIn('<b>x-1</b>', html)

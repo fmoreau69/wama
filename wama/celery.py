@@ -111,6 +111,20 @@ def _wama_settle_dead_predecessor(sender=None, **_kwargs):
         pass
 
 
+# Une mise à jour d'environnement tuée avec son worker (2026-12-29) : le premier worker qui redémarre la
+# fait défaire, hors de son démarrage. Seul le worker de `default`, où tournent les installations, le
+# demande : une fois par démarrage, pas une par worker.
+@worker_ready.connect
+def _wama_recover_interrupted_updates(sender=None, **_kwargs):
+    try:
+        from wama.common.utils.service_supervision import interrupted_updates
+        if 'default' in sender.app.amqp.queues.consume_from and interrupted_updates():
+            from wama.model_manager.tasks import recover_updates_task
+            recover_updates_task.delay()
+    except Exception:
+        pass                            # jamais bloquant pour le démarrage d'un worker
+
+
 # Le même instant DATE les messages de la table `unacked` (2026-10-13) : un message délivré AVANT
 # le démarrage du worker de sa file l'a été à un prédécesseur mort — un orphelin, qui attend
 # l'échéance de visibilité et n'occupe rien. Sans cette date, la file globale le comptait comme la

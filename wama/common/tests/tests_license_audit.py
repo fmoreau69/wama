@@ -161,7 +161,8 @@ class ServiceTermsTest(SimpleTestCase):
         self.assertTrue(written)
         for key, url in written.items():
             self.assertTrue(url.startswith('https://'), key)
-            self.assertEqual('llm', xs.by_key()[key].kind, key)
+            # The publication servers (HAL, arXiv, Semantic Scholar) publish theirs too (2026-12-29).
+            self.assertIn(xs.by_key()[key].kind, ('llm', 'publications'), key)
 
 
 class TransitiveLicencesTest(SimpleTestCase):

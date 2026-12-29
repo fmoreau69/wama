@@ -1721,7 +1721,10 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     unranged = {}
     for path in lasting:
         unranged[by_path[path]['group']] = unranged.get(by_path[path]['group'], 0) + 1
-    if deadline is not None and lasting and record and not kept:
+    # Seulement quand la passe s'est ARRÊTÉE, ou doit finir sa nuit : de jour, une panne du fournisseur ne
+    # retient que sa paire (`task_skeleton.TurnToGive` est l'échéance de tout passage, 2026-12-29).
+    bounded = stopped or taken_up['left'] or getattr(deadline, 'until', deadline) is not None
+    if bounded and lasting and record and not kept:
         for item in entries:
             unranged.setdefault(item['group'], 0)
     ranged = [item for item in entries if item['group'] not in unranged]

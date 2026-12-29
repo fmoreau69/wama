@@ -663,7 +663,8 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
     """Lance un rôle wama-dev-ai en tâche de fond ; il écrit une PROPOSITION en attente de validation, n'applique rien.
 
     role : librarian (args dist | repo ; dist + version + apart: that version of a library WAMA
-        already carries, proposed in an environment of its own), model (catalog | hf, force), scout (hf, dry_run),
+        already carries, proposed in the existing side environment closest to what it requires,
+        tried there first — a new environment only when none takes it), model (catalog | hf, force), scout (hf, dry_run),
     integrator (manifest | candidate, need, dry_run), codegen (app = id d'une app du catalogue, task = NOM
     de sa tâche Celery comme read_document_task, truth = module:fonction de référence — écrit la
     GLU de cette seule tâche ; ce n'est PAS un rôle de modification générale du code : pour cela,

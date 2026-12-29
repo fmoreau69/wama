@@ -2779,4 +2779,6 @@ arrêté). `beat` pose lui-même `logs/beat_sent` à chaque envoi, au moins un p
 (`service_supervision.beat_is_silent`) et la surveillance le remplace, avec son rapport de mort — l'ancien processus part d'abord : deux
 plannings lanceraient tout en double. Gardes : `tests_service_control` (page, script de surveillance, signaux de Celery).
 ✅ L'état « enchaînement fini », qui vit 12 h, ne vaut que pour SA nuit (`nightly_plan._chain_standing(morning)`).
-⏳ À lire après la première nuit : les heures réelles des étapes (journal, `[chain]`).
+✅ Première nuit enchaînée, lue au journal (`[chain]`, 2026-12-29) : départ 01:30:00, modèles et configuration finis à 01:34:57, médias à
+01:40:41, base à 01:42:45, aucune sauvegarde à refaire, purge finie à 01:42:49. Les tests, appelés aussitôt, attendent 02:25 comme prévu : « modèles
+inutilisés » est réservé à 02:10.

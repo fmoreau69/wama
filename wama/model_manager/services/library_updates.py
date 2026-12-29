@@ -425,14 +425,19 @@ def settle_target(lib, environment: str = '') -> tuple:
     if mark.get('verdict') != MOVES:
         return environment, (f"aucune mise à jour qui déplacerait des paquets n'est relevée dans "
                              f"« {environment} »")
+    return environment, settle_elsewhere(lib, environment)
+
+
+def settle_elsewhere(lib, environment: str) -> str:
+    """Pourquoi les contraintes de `lib` ne se cherchent pas dans `environment` ('' : elles s'y cherchent).
+    `constraints` vaut pour TOUS les environnements de la librairie (l'installation et la simulation de
+    chacun les lisent) : mesurées ailleurs que là où elle vit, elles figeraient celui-là sur les versions
+    d'un autre."""
     home = lib.home_environment()
     if len(lib.targets()) > 1 and environment != home:
-        # `constraints` vaut pour TOUS les environnements de la librairie (l'installation et la
-        # simulation de chacun les lisent) : mesurées ailleurs, elles figeraient celui-là sur les
-        # versions d'un autre.
-        return environment, (f"les contraintes d'une librairie valent pour tous ses environnements : "
-                             f"elles se cherchent dans « {home} », pas dans « {environment} »")
-    return environment, ''
+        return (f"les contraintes d'une librairie valent pour tous ses environnements : "
+                f"elles se cherchent dans « {home} », pas dans « {environment} »")
+    return ''
 
 
 def settle(key: str, environment: str = '', user=None, now=None) -> dict:
@@ -513,8 +518,9 @@ def updated_manifest(lib, environment: str, mark: dict) -> dict | None:
     les écrit (`write_settled_install`). L'identité de la librairie (pip, version, dépendances) suit
     l'environnement où elle VIT (`Library.home_environment`) : celui de référence, ou, pour une
     librairie qui ne vit qu'ailleurs, le sien."""
-    from wama.common.manifests.builtin.library import (corpus_manifest, extract_library,
-                                                       spec_distribution, write_settled_install)
+    from wama.common.manifests.builtin.library import (corpus_manifest, set_environment_spec,
+                                                       extract_library, spec_distribution,
+                                                       write_settled_install)
     source = corpus_manifest(lib.key) or extract_library(lib.key)
     if not source:
         return None
@@ -523,10 +529,7 @@ def updated_manifest(lib, environment: str, mark: dict) -> dict | None:
     install = body.setdefault('install', {})
     distribution = spec_distribution(lib.targets().get(environment) or install.get('pip') or lib.key)
     spec = f"{distribution}=={mark['to']}"
-    environments = dict(install.get('environments') or {})
-    if environment in environments:
-        environments[environment] = spec
-        install['environments'] = environments
+    set_environment_spec(install, environment, spec)
     if environment == lib.home_environment():
         install['pip'] = spec
         if mark.get('requires_python'):

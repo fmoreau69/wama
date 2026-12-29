@@ -1021,6 +1021,19 @@ def _pid_alive(pid) -> bool:
     return True
 
 
+def dies_with_us() -> dict:
+    """Les arguments de `subprocess.run` d'un programme que le noyau tue avec le processus qui l'attend
+    (`PR_SET_PDEATHSIG`) : un pip qui survivrait à son worker écrirait encore dans un environnement dont
+    le verrou est tombé avec lui (`environment_builder.environment_written`). Rien sous Windows."""
+    import os
+    import signal
+    if os.name == 'nt':
+        return {}
+    import ctypes
+    prctl = ctypes.CDLL(None).prctl                     # lu ici : après le fork, plus aucun import
+    return {'preexec_fn': lambda: prctl(1, signal.SIGKILL)}
+
+
 def start_ticks(pid) -> int | None:
     """L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
     None s'il n'existe pas, ou ne se lit pas. Deux processus qui se succèdent sous le même numéro n'ont

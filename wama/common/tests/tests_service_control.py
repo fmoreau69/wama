@@ -109,6 +109,96 @@ class OrdersTest(_WithLogs):
         self.assertIn('surveillance', message)
         self.assertEqual(set(), self._flags())
 
+    def test_a_service_rests_once_its_work_is_done_and_starts_again(self):
+        """`service_at_rest` (2026-12-29): the venv a service runs is written while it is stopped —
+        never under its work, and two idle readings in a row (a job may cross the first one). A service
+        that is off gets no order ; one that cannot be stopped raises before anything is written."""
+        readings = [('ok', True), ('ok', False), ('ok', True), ('ok', False), ('ok', False)]
+        orders, waited = [], []
+
+        def control(service, action):
+            orders.append(action)
+            return True, ''
+
+        def watchdog(_seconds=0):
+            # Its passage on a held service : the process, listening or not, is stopped.
+            (self.logs / 'service_wanted.tts_service').unlink(missing_ok=True)
+        states = iter(['ok', 'ok', None, None])
+        with mock.patch.object(supervision, '_health', side_effect=lambda _s: next(states)), \
+                mock.patch.object(supervision, '_health_answer', side_effect=readings), \
+                mock.patch.object(supervision, 'service_asked', return_value=True), \
+                mock.patch.object(supervision, 'place_order', side_effect=control), \
+                mock.patch.object(supervision.time, 'sleep', side_effect=watchdog):
+            with self.assertRaises(ValueError):
+                with supervision.service_at_rest('tts_service', waited.append) as stopped:
+                    self.assertEqual((True, ['stop']), (stopped, orders))
+                    raise ValueError('the block failed')
+        self.assertEqual(['stop', 'restart'], orders, 'started again whatever happened')
+        self.assertEqual(2, len(waited))
+        with mock.patch.object(supervision, '_health', return_value=None), \
+                mock.patch.object(supervision, 'place_order') as control:
+            with supervision.service_at_rest('tts_service') as stopped:
+                self.assertFalse(stopped)
+        control.assert_not_called()
+        with mock.patch.object(supervision, '_health', return_value='ok'), \
+                mock.patch.object(supervision, '_health_answer', return_value=('ok', False)), \
+                mock.patch.object(supervision, 'place_order', return_value=(False, 'pause')), \
+                mock.patch.object(supervision.time, 'sleep'), \
+                self.assertRaisesRegex(RuntimeError, 'pause'):
+            with supervision.service_at_rest('tts_service'):
+                self.fail('nothing is written under a running service')
+        # Not listening, but asked for or starting : it is held too, then finds its own state again.
+        self._watchdog_alive()
+        held, launch = (self.logs / f'service_{kind}.tts_service' for kind in ('held', 'launch'))
+        for before, after in (((), (False, False)), (('wanted',), (False, True)),
+                              (('launch',), (False, True)), (('held',), (True, False)),
+                              (('held', 'wanted'), (True, False))):
+            for flag in ('held', 'wanted', 'launch'):
+                (self.logs / f'service_{flag}.tts_service').unlink(missing_ok=True)
+            for flag in before:
+                (self.logs / f'service_{flag}.tts_service').touch()
+            with self.subTest(before=before), mock.patch.object(supervision, '_health', return_value=None), \
+                    mock.patch.object(supervision.time, 'sleep', side_effect=watchdog):
+                with supervision.service_at_rest('tts_service') as stopped:
+                    self.assertEqual((False, True), (stopped, held.exists()))
+                    self.assertFalse((self.logs / 'service_wanted.tts_service').exists(),
+                                     'the watchdog has passed : a process that did not answer is stopped')
+                self.assertEqual(after, (held.exists(), launch.exists()))
+        # Read before the update that was killed : its hold is the route's, not an administrator's. And a venv
+        # left half written keeps its service off, whatever its state was.
+        given = {'held': False, 'asked': False}
+        for before, interrupted, after in ((given, False, (False, False)),
+                                           ({**given, 'asked': True}, False, (False, True)),
+                                           ({**given, 'asked': True}, True, (True, False))):
+            held.touch()
+            launch.unlink(missing_ok=True)
+            with self.subTest(before=before, interrupted=interrupted), \
+                    mock.patch.object(supervision, '_health', return_value=None), \
+                    mock.patch.object(supervision, 'half_written', return_value=interrupted), \
+                    mock.patch.object(supervision.time, 'sleep', side_effect=watchdog):
+                with supervision.service_at_rest('tts_service', before=before):
+                    pass
+                self.assertEqual(after, (held.exists(), launch.exists()))
+        # Never stopped (the watchdog hangs) while the venv is still half written from before.
+        with mock.patch.object(supervision, '_health', return_value=None), \
+                mock.patch.object(supervision, 'half_written', return_value=True), \
+                mock.patch.object(supervision, 'REST_STOP_S', -1), self.assertRaises(RuntimeError):
+            with supervision.service_at_rest('tts_service', before={'held': False, 'asked': True}):
+                self.fail('not at rest')
+        self.assertEqual((True, False), (held.exists(), launch.exists()))
+        # The watchdog gone in the meantime : the order is left for its return, and said.
+        said, answers = [], iter([(True, ''), (False, 'watchdog off')])
+        with mock.patch.object(supervision, '_health', side_effect=['ok', None, None]), \
+                mock.patch.object(supervision, 'service_asked', return_value=True), \
+                mock.patch.object(supervision, '_health_answer', return_value=('ok', False)), \
+                mock.patch.object(supervision, 'place_order', side_effect=lambda *_: next(answers)), \
+                mock.patch.object(supervision.time, 'sleep', side_effect=watchdog):
+            held.unlink(missing_ok=True)
+            with supervision.service_at_rest('tts_service', said.append):
+                held.touch()
+        self.assertEqual((False, True), (held.exists(), launch.exists()))
+        self.assertIn('watchdog off', said[-1])
+
     def test_a_paused_watchdog_takes_no_order(self):
         self._watchdog_alive()
         (self.logs / 'worker_watchdog.pause').touch()

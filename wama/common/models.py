@@ -1631,11 +1631,18 @@ class Library(models.Model):
 
     def targets(self) -> dict:
         """`{environnement: spécificateur}` où la librairie DOIT être installée : ses environnements
-        déclarés, sinon l'environnement de référence à `pip_spec`."""
+        déclarés, et celui de référence à `pip_spec`. Une librairie déclarée À PART vit encore dans la
+        référence quand `pip_spec` n'est la version d'aucun environnement déclaré : `install.pip` ne
+        peut alors parler que d'elle (2026-12-29 : transformers, diffusers et six autres, portés par les
+        deux venvs, n'étaient plus suivis dans le principal). Une librairie qui ne vit QU'ailleurs y a
+        la version de son `pip_spec`."""
         from wama.common.utils.service_supervision import reference_environment
-        if self.environment_specs:
-            return dict(self.environment_specs)
-        return {reference_environment(): self.pip_spec} if self.pip_spec else {}
+        declared, reference = dict(self.environment_specs or {}), reference_environment()
+        elsewhere = {spec.partition('==')[2] for spec in declared.values()}
+        if (self.pip_spec and reference not in declared
+                and self.pip_spec.partition('==')[2] not in elsewhere):
+            return {reference: self.pip_spec, **declared}
+        return declared
 
     def home_environment(self) -> str:
         """L'environnement où la librairie vit quand rien n'en nomme un autre — celui de référence

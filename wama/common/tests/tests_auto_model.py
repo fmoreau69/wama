@@ -266,6 +266,12 @@ class PreviewSaysWhatItCouldNotCompareTest(TestCase):
     les modèles SANS note qu'elle n'a pas pu départager — rempli par le tirage lui-même
     (`select_model(report=…)`), jamais recalculé à côté ; rien de plus quand il n'y a rien à dire."""
 
+    def setUp(self):
+        # The draw reads the free memory of the REAL card : full, the lot lost its models (2026-12-29).
+        free = mock.patch('wama.model_manager.services.model_selector.get_free_vram_gb', return_value=24.0)
+        free.start()
+        self.addCleanup(free.stop)
+
     def _rated(self, key, name, vram, quality):
         row = _tts(key, name, vram)
         row.quality_index = quality

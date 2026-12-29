@@ -904,6 +904,50 @@ class EnveloppeTest(_AvecRegistre):
         self.assertTrue(self.b.is_loaded)
         self.assertFalse(autre.is_loaded)
 
+    def test_a_computation_refused_asks_the_common_rule_first_and_all_of_ours_last(self):
+        """2026-12-29 : `make_room` (what nobody uses, here or in another process) before anything else ;
+        the owner is spared in both ; every other model of this process, only if it was not enough."""
+        from wama.model_manager.services.memory_manager import MemoryManager
+        # (the rule made room, refusals before the computation fits, times all of ours are unloaded)
+        for made, refusals, everything in ((True, 1, 0), (False, 1, 1), (True, 2, 1)):
+            tries = []
+
+            def compute():
+                tries.append(1)
+                if len(tries) <= refusals:
+                    raise RuntimeError('CUDA out of memory. Tried to allocate 6.00 GiB.')
+                return 'done'
+            with self.subTest(made=made, refusals=refusals), \
+                    mock.patch.object(gov, 'effective_free_gb', return_value=1.5), \
+                    mock.patch.object(gov, 'resident_models',
+                                      return_value={'anonymizer:mine': 4.0, 'imager:other': 8.0}), \
+                    mock.patch.object(gov, 'make_room', return_value=(made, 1.5)) as room, \
+                    mock.patch.object(MemoryManager, 'release_vram', return_value=1) as release:
+                self.assertEqual('done', MemoryManager.reessayer_apres_liberation(
+                    compute, proprietaire='anonymizer'))
+            room.assert_called_once_with(7.5, keep=('anonymizer:mine',))
+            self.assertEqual(everything, release.call_count)
+            if everything:
+                release.assert_called_once_with(exclude={'anonymizer'})
+
+    def test_the_place_before_a_loading_is_made_by_the_common_rule(self):
+        """`ensure_free_vram` (each component of an image pipeline) : the governor's rule, plus the models
+        outside the contract of this process, that have no line in the register."""
+        from wama.model_manager.services import memory_manager as module
+        manager, outside = module.MemoryManager, []
+        with mock.patch.object(manager, 'get_gpu_memory_info', return_value={'free_gb': 4.0}), \
+                mock.patch.object(manager, '_free_vram_gb', side_effect=[4.0, 12.0, 12.0]), \
+                mock.patch.object(gov, 'resident_models', return_value={}), \
+                mock.patch.dict(module._VRAM_UNLOADERS, {'x-outside': lambda: outside.append(1)}, clear=True), \
+                mock.patch.object(gov, 'make_room', return_value=(True, 12.0)) as room, \
+                mock.patch.object(manager, 'release_vram') as release:
+            self.assertTrue(manager.ensure_free_vram(8.0, headroom_gb=1.5))
+            room.assert_called_once_with(9.5, keep=())
+            self.assertEqual([1], outside)
+            self.assertTrue(manager.ensure_free_vram(8.0, headroom_gb=1.5), 'room enough : nobody asked')
+        self.assertEqual(1, room.call_count)
+        release.assert_not_called()
+
     # ── La MESURE rendue au catalogue (2026-09-14) ──────────────────────────────────────
 
     def test_une_mesure_FRAICHE_est_consignee_pour_le_catalogue(self):

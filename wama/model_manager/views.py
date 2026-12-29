@@ -2343,7 +2343,7 @@ def library_catalog(request):
         vendor = lib.vendor or {}
         details.append({
             'key': lib.key, 'name': lib.name, 'summary': lib.summary,
-            'declared_version': declared, 'live_version': live or '', 'drift': drift,
+            'declared_version': declared, 'live_version': live or '', 'drift': drift, 'home': home,
             'route': 'vendor' if vendor else 'pip', 'role': role, 'world': world,
             'pip_spec': lib.pip_spec, 'requires_python': lib.requires_python,
             'license': lib.license, 'author': lib.author, 'repository': lib.repository,

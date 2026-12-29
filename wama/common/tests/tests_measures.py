@@ -327,6 +327,28 @@ class BenchEntryTest(TestCase):
         self.assertIn('out of memory', evaluation.entry_of(
             AIModel.objects.get(model_key='test:up-new'), self._set())['error'])
 
+    def test_a_replay_that_gave_its_turn_goes_back_to_the_queue_and_resumes(self):
+        """2026-12-29 : stopped between two items because a person waits, it is neither finished, nor failed,
+        nor left to the night : sent again behind them, its entry kept."""
+        from wama.common.utils import task_skeleton as skeleton
+        from wama.model_manager.tasks import replay_bench_task
+        key, played = self._set().key, []
+
+        def replay(*_a, deadline=None, **_kw):
+            played.append(deadline)
+            if len(played) == 1:
+                deadline.given = 'queue'
+                return [{'model': 'test:up-new', 'error': None, 'unfinished': 3}]
+            return [{'model': 'test:up-new', 'error': None, 'inference_s': 40.0}]
+        with mock.patch('wama.model_manager.services.bench.replay', side_effect=replay), \
+                mock.patch.object(evaluation, 'forget_entry') as forgotten, \
+                mock.patch.object(skeleton, 'wait_for_the_card'):
+            replay_bench_task.apply(args=('upscale', 'upscale_test_v1', 'test:up-new'), kwargs={'entry': key})
+        self.assertEqual(2, len(played))
+        forgotten.assert_not_called()
+        self.assertEqual('', evaluation.entry_of(
+            AIModel.objects.get(model_key='test:up-new'), self._set()).get('error') or '')
+
     def test_a_measure_says_its_model_and_its_measured_duration_in_the_queue(self):
         """2026-12-28 : fourteen measures waited in the GPU queue as « Tâche système », five minutes
         each. The app DECLARES how its task shows ; the queue reads the arguments of the message."""

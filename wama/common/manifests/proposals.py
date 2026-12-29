@@ -129,6 +129,33 @@ def announce(kind: str, key: str, origin: str = '', *, item=None) -> int:
         return 0
 
 
+def stack_origin(origin: str, key: str) -> str:
+    """L'origine d'une librairie proposée À CÔTÉ d'une autre (`key`), pour la pile d'un environnement."""
+    return f'{origin} (pile de {key})'
+
+
+def drop_stale_stack(key: str, kept) -> list:
+    """Retire de la file les propositions de la pile de `key` qu'une nouvelle mesure ne porte plus
+    (`kept` : les clés qu'elle propose) — rend leurs clés. Chaque librairie de la pile est une
+    proposition ; une pile re-mesurée ailleurs (un environnement existant au lieu d'un neuf, 2026-12-29)
+    laissait les restes de l'ancienne attendre une validation qui aurait déclaré l'environnement
+    abandonné. Le même geste que « Refuser » (`reject`) : rien n'avait été appliqué."""
+    ending, kept, dropped = stack_origin('', key), set(kept), []
+    for obj in list(pending('library')):
+        if obj.key not in kept and str((obj.source or {}).get('ref') or '').endswith(ending) and reject(obj):
+            dropped.append(obj.key)
+    return sorted(dropped)
+
+
+def propose_stack(manifests, origin: str) -> tuple:
+    """Dépose une librairie et la pile mesurée qui vient avec elle (`manifests`, la librairie d'abord), et
+    retire de la file ce que sa mesure précédente y avait laissé : `(propositions, clés retirées)`."""
+    key = manifests[0]['key']
+    proposed = [propose(item, origin=stack_origin(origin, key) if rank else origin)
+                for rank, item in enumerate(manifests)]
+    return proposed, drop_stale_stack(key, [item['key'] for item in manifests])
+
+
 def pending(kind: str = None):
     """Promotions DEMANDÉES et non tranchées, plus récentes d'abord — pas tout ce qui est privé."""
     from ..models import Manifest

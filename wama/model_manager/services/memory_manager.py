@@ -567,6 +567,16 @@ class MemoryManager:
                 logger.info(f"[MemoryManager] Released VRAM: {n} backend(s) du contrat")
         except Exception as e:
             logger.warning(f"[MemoryManager] backends du contrat non déchargés : {e}")
+        freed += MemoryManager._run_unloaders(exclude)
+        # Même sans modèle déchargé : un process peut ne garder que de la mémoire vide (2026-12-28).
+        from wama.common.services.resource_governor import release_cached_vram
+        release_cached_vram()
+        return freed
+
+    @staticmethod
+    def _run_unloaders(exclude=()) -> int:
+        """Les modèles HORS contrat de ce process : sans ligne au registre, `make_room` ne les voit pas."""
+        freed = 0
         for name, fn in list(_VRAM_UNLOADERS.items()):
             if name in exclude or name.split('-', 1)[0] in exclude:
                 continue
@@ -576,9 +586,6 @@ class MemoryManager:
                     logger.info(f"[MemoryManager] Released VRAM via unloader: {name}")
             except Exception as e:
                 logger.warning(f"[MemoryManager] Unloader '{name}' failed: {e}")
-        # Même sans modèle déchargé : un process peut ne garder que de la mémoire vide (2026-12-28).
-        from wama.common.services.resource_governor import release_cached_vram
-        release_cached_vram()
         return freed
 
     @staticmethod
@@ -586,8 +593,10 @@ class MemoryManager:
                          exclude: "Optional[set]" = None) -> bool:
         """
         Garantit ~`needed_gb` + `headroom_gb` de VRAM libre AVANT de charger un
-        modèle. Si insuffisant, décharge les modèles enregistrés (`release_vram`)
-        puis re-mesure. Renvoie True si l'objectif est atteint (ou pas de GPU :
+        modèle. Si insuffisant, fait la place par la règle commune du gouverneur
+        (`resource_governor.make_room`, 2026-12-29 : ce que plus personne n'emploie, dans ce
+        process ou un autre, jamais une voix gardée chaude, rien si cela ne suffit pas), après les
+        modèles HORS contrat de ce process, qu'il ne voit pas ; puis re-mesure. `exclude` : sources du catalogue à épargner. Renvoie True si l'objectif est atteint (ou pas de GPU :
         rien à garantir), False sinon (l'appelant peut alors dégrader : CPU,
         chunking, refus…).
 
@@ -610,9 +619,9 @@ class MemoryManager:
             f"[MemoryManager] ensure_free_vram: {free_gb:.1f}GB libre "
             f"< {target:.1f}GB requis → reclaim…"
         )
-        # Le reclaim ne porte QUE sur les modèles de CE process (registre local
-        # d'unloaders) : on ne peut pas décharger le modèle d'un autre process.
-        MemoryManager.release_vram(exclude=exclude)
+        from wama.common.services.resource_governor import make_room
+        MemoryManager._run_unloaders(set(exclude or ()))
+        make_room(target, keep=MemoryManager._keys_of_sources(exclude))
         info = MemoryManager.get_gpu_memory_info()
         free_gb = MemoryManager._free_vram_gb(info) if info else 0.0
         ok = free_gb >= target
@@ -624,10 +633,16 @@ class MemoryManager:
         return ok
 
     @staticmethod
+    def _keys_of_sources(sources) -> tuple:
+        """Les clés résidentes de ces sources du catalogue (`anonymizer`…)."""
+        from wama.common.services.resource_governor import resident_models
+        return tuple(key for key in resident_models() if key.split(':', 1)[0] in set(sources or ()))
+
+    @staticmethod
     def reessayer_apres_liberation(operation, *, proprietaire: str = '',
                                    replier_sur_cpu=None):
         """
-        Exécute `operation()` ; sur erreur CUDA, LIBÈRE la VRAM et réessaie UNE fois.
+        Exécute `operation()` ; sur erreur CUDA, LIBÈRE la VRAM et réessaie, deux fois au plus.
 
         POURQUOI CETTE BRIQUE. Tout ce qui précède dans cette classe est PRÉVENTIF — on garantit
         la VRAM *avant* un `load()`. Rien ne couvrait une erreur CUDA survenant **en cours
@@ -638,8 +653,9 @@ class MemoryManager:
         tenter de libérer.
 
         ORDRE, du moins coûteux au plus coûteux :
-          1. rejouer après `release_vram()` — on récupère la VRAM des AUTRES modèles de ce
-             process, ce qui traite la contention à sa cause ;
+          1. rejouer après avoir fait la place refusée — ce que plus personne n'emploie, ici ou
+             dans un autre process (`make_room`, 2026-12-29) ; si la place n'a pas pu se faire, ou n'a
+             pas suffi, après avoir déchargé tous les AUTRES modèles de ce process (`release_vram`) ;
           2. `replier_sur_cpu()` si l'appelant en fournit un — à ne proposer que là où c'est
              BORNÉ. Sur une vidéo, une inférence CPU peut durer des heures : mieux vaut un
              échec net qu'un traitement qui paraît bloqué ;
@@ -659,9 +675,24 @@ class MemoryManager:
                 raise
             logger.warning(f"[MemoryManager] erreur CUDA pendant l'exécution ({exc}) → "
                            f"libération puis nouvel essai")
-            liberes = MemoryManager.release_vram(
-                exclude={proprietaire} if proprietaire else None)
-            logger.info(f"[MemoryManager] {liberes} modèle(s) déchargé(s) avant le nouvel essai")
+            from wama.common.services.resource_governor import effective_free_gb, make_room
+            from wama.common.utils.task_skeleton import OOM_ROOM_GB, oom_room_gb
+            own = {proprietaire} if proprietaire else None
+            # La place refusée s'ajoute à ce qui est libre : l'essai a échoué avec ce libre-là.
+            try:
+                made, _free = make_room(effective_free_gb() + (oom_room_gb(exc) or OOM_ROOM_GB),
+                                        keep=MemoryManager._keys_of_sources(own))
+            except Exception:  # noqa: BLE001 — le gouverneur muet n'ôte pas le repli
+                logger.exception('[MemoryManager] place non demandée au gouverneur')
+                made = False
+            if made:
+                try:
+                    return operation()
+                except Exception as again:
+                    if not _est_cuda(again):
+                        raise
+            liberes = MemoryManager.release_vram(exclude=own)
+            logger.info(f"[MemoryManager] {liberes} modèle(s) déchargé(s) avant le dernier essai")
             try:
                 return operation()
             except Exception as exc2:

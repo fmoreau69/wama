@@ -4002,7 +4002,8 @@ def _classes_update_step(cause: str, path) -> tuple:
     part en tâche de fond (`request_classes_measure`), et la route l'attend."""
     from wama.model_manager.services.library_updates import (CLEAN, MOVES, apart_state,
                                                              classes_update_known,
-                                                             request_classes_measure)
+                                                             request_classes_measure, settle_elsewhere)
+    from wama.common.models import Library
     from wama.model_manager.services.model_registry import snapshot_classes
     library, names = snapshot_classes(path)
     state, environment, version = apart_state(library, names)
@@ -4013,10 +4014,12 @@ def _classes_update_step(cause: str, path) -> tuple:
                 "(propositions à valider) — une décision humaine",
                 {'do': 'decide', 'what': 'library'})
     if state == 'declared':
+        from wama.common.utils.service_supervision import environment_built
+        does = 'met à jour' if environment_built(environment) else 'construit'
         return (cause + f" ; {library} {version}, qui les définit, est validée dans l'environnement "
                         f"à part « {environment} », où elle n'est pas installée",
-                f"un administrateur l'y installe (fiche de {library}, « Installer » dans "
-                f"« {environment} ») : c'est ce qui construit l'environnement",
+                f"un administrateur l'y installe (fiche de {library}, « Installer dans l'environnement à "
+                f"part », « {environment} ») : c'est ce qui {does} l'environnement",
                 {'do': 'decide', 'what': 'library_environment', 'library': library,
                  'environment': environment, 'version': version})
     offer = classes_update_known(library, names) if library else {}
@@ -4032,8 +4035,11 @@ def _classes_update_step(cause: str, path) -> tuple:
                 if release else ''}[offer.get('defines')]
         return cause + said, _CLASSES_DECISION, {'do': 'environment'}
     marks = offer.get('marks') or {}
-    environment = next((e for e, m in sorted(marks.items()) if m.get('verdict') == CLEAN), None) \
-        or next(iter(sorted(marks)), None)
+    # Celle qui entre seule ; sinon celle dont la recherche est déjà faite (la route continue sans
+    # redemander un geste) ; sinon la première.
+    environment = (next((e for e, m in sorted(marks.items()) if m.get('verdict') == CLEAN), None)
+                   or next((e for e, m in sorted(marks.items()) if m.get('settled')), None)
+                   or next(iter(sorted(marks)), None))
     defines = f" ; {library} {release}, publiée, les définit"
     if environment is None:
         return (cause + defines + ", mais aucun environnement où elle se déclare n'en a de mise à jour "
@@ -4049,17 +4055,23 @@ def _classes_update_step(cause: str, path) -> tuple:
                 f"un administrateur l'applique : supervision, « Mise à jour de librairie » {library} "
                 f"dans « {environment} », « Mettre à jour » — une décision humaine",
                 {'do': 'decide', 'what': 'library_update', **where})
-    if verdict == MOVES and not mark.get('settled'):
+    # Une recherche que « Chercher les contraintes » refuserait (celles d'une librairie valent pour tous
+    # ses environnements) n'est pas un geste à demander.
+    known = Library.objects.filter(key=library).first()
+    if verdict == MOVES and not mark.get('settled') and not (
+            known and settle_elsewhere(known, environment)):
         return (cause + defines + f", mais sa mise à jour dans « {environment} » : {note}",
                 f"« Chercher les contraintes (librarian) », fiche de {library} (un administrateur) ; "
                 f"si rien ne la fait entrer seule, {_CLASSES_DECISION}",
                 {'do': 'decide', 'what': 'library_settle', **where})
     # Les contraintes cherchées ne la font pas entrer (ou rien ne le ferait) : la route MESURE un
-    # environnement à part et le PROPOSE. Elle redemandait la même recherche, sans fin (2026-12-28).
+    # environnement à part et le PROPOSE — l'existant le plus proche de ses exigences, essayé, un neuf en
+    # dernier recours (2026-12-29). Elle redemandait la même recherche, sans fin (2026-12-28).
     note = (mark.get('settled') or {}).get('note') or note
     return (cause + defines + f", mais sa mise à jour dans « {environment} » : {note}",
             f"rôle `librarian` (dev_run_role, args={{dist: \"{library}\", version: \"{release}\", "
-            "apart: true}) : il mesure un environnement à part et le propose ; un administrateur Valide",
+            "apart: true}) : il mesure et essaie l'environnement existant le plus proche (un neuf en "
+            "dernier recours) et le propose ; un administrateur Valide",
             {'do': 'role', 'role': 'librarian',
              'args': {'dist': library, 'version': release, 'apart': True}})
 

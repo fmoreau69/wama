@@ -239,7 +239,8 @@ LIBRARY_WAITS = {
     'library_settle': "attend qu'un administrateur cherche les contraintes de « {library} » {version} "
                       "dans « {environment} » (fiche de la librairie, « Chercher les contraintes »)",
     'library_environment': "attend qu'un administrateur installe « {library} » {version} dans "
-                           "« {environment} », ce qui construit cet environnement (page des librairies)",
+                           "« {environment} », ce qui construit cet environnement ou le met à jour (page "
+                           "des librairies, « Installer dans l'environnement à part »)",
     # Une MESURE, pas une décision : la tâche de fond lit la roue publiée (`request_classes_measure`).
     'release_measure': "attend la mesure de la dernière version publiée de « {library} » (tâche de fond)",
 }
