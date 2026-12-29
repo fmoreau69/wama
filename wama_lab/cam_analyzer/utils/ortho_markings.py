@@ -401,7 +401,7 @@ def _vehicle_polygons(dets, gp, yaw_deg, mnt, max_range_m=ALIGN_MAX_RANGE_M):
     return out
 
 
-def camera_marking_control(session, positions=None):
+def camera_marking_control(session, positions=None, evidence=None):
     """Contrôle de CHAQUE caméra par les passages piétons de l'orthophoto (2026-12-20, diagnostic de
     la caméra droite ; métrique #8, `placement_metrics.reference_gap_by_range`).
 
@@ -431,7 +431,10 @@ def camera_marking_control(session, positions=None):
     'pose_along': {pose: {'observations', 'passes', 'slopes', 'rejected'}}, 'windows_with_ortho',
     'tracks', 'length_pitch'[, 'length_pitch_applied']} ; {'reason': …} quand rien n'est mesurable (`tracks` = les poses de la navette jouées :
     `gps`, et `lane` quand le recalage par la voie est calculé). `observations` = [fenêtre, caméra,
-    temps GPS (s), glissement (m), m (m), plateau (m)] — gardées pour rejouer l'analyse sans la vidéo."""
+    temps GPS (s), glissement (m), m (m), plateau (m)] — gardées pour rejouer l'analyse sans la vidéo.
+
+    `evidence` (une liste) : y range chaque point confronté, (pose, fenêtre, caméra, portée, écart), pour juger
+    par intersection (`utils.flag_campaign`)."""
     from wama_data.functions.geometry.landmark_alignment import (alignment_rejection, along_alignment,
                                                                  along_track_error, usable_alignment)
     from wama_data.functions.geometry.placement_metrics import (reference_gap,
@@ -554,6 +557,8 @@ def camera_marking_control(session, positions=None):
                         gap = reference_gap(ego_to_world(se, sn, sh, lat_v, lon_v), camera_world, polys)
                         if gap is not None:
                             obs[k].append((math.hypot(lat_v - mnt[0], lon_v - mnt[1]), gap[0], gap[1]))
+                            if evidence is not None:
+                                evidence.append((k, wi, cam.position, obs[k][-1][0], gap[0]))
         if not detections:
             cameras[cam.position] = {'reason': 'aucun passage piéton SAM3 dans les fenêtres à référence'}
             continue

@@ -244,7 +244,9 @@ class CalibrationGeometryTest(SimpleTestCase):
     def test_the_tracking_recalibrates_a_stale_calibration(self):
         import inspect
         from wama_lab.cam_analyzer import tasks
-        src = inspect.getsource(tasks._run_global_tracking)
+        from wama_lab.cam_analyzer.utils.tracking_inputs import prepare_tracking_inputs
+        self.assertIn('prepare_tracking_inputs(', inspect.getsource(tasks._run_global_tracking))
+        src = inspect.getsource(prepare_tracking_inputs)
         self.assertIn('_stale = stale_calibrations(session)', src)
         # la règle est sortie dans `ground_calib_refresh_needed` (⚑ stable_ground_calib, 2026-12-23) : une
         # géométrie changée recalibre, la bascule cochée ou non

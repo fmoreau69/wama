@@ -532,106 +532,11 @@ def duplicate_session(request, session_id):
     (suppression réf-aware côté delete_session) → tester/debug sur une copie sans
     risquer la session d'origine (indispensable en WAMA Lab). Ne relance aucune analyse.
     """
-    import uuid
-    from django.db import transaction
-    from .models import LaneEvent, ConflictEvent
+    from .utils.session_copy import copy_session
     src = get_object_or_404(AnalysisSession, id=session_id, user=request.user)
-    with transaction.atomic():
-        # 1) Session (nouveau pk UUID).
-        new = AnalysisSession.objects.get(pk=src.pk)
-        new._state.adding = True
-        new.id = uuid.uuid4()
-        new.name = f"{src.name} (copie)"
-        new.task_id = ''
-        # Le PROFIL est recopié lui aussi (Fabien, 2026-12-24 : « une vraie duplication de profile ») : une
-        # copie sert à essayer des réglages, et un profil partagé faisait écrire dans celui de l'original.
-        if src.profile_id:
-            new.profile = duplicate_profile(src.profile)
-        new.save(force_insert=True)
-
-        # 2) Caméras — fichiers vidéo PARTAGÉS (même chemin), ground_homography copiée.
-        cam_map = {}
-        for c in CameraView.objects.filter(session=src):
-            old_id = c.pk
-            c.pk = None
-            c._state.adding = True
-            c.session = new
-            c.save(force_insert=True)
-            cam_map[old_id] = c
-
-        # 3) DetectionFrame (volumineux → bulk batché, streaming).
-        BATCH = 2000
-        buf = []
-
-        def _flush(model, rows):
-            if rows:
-                model.objects.bulk_create(rows, batch_size=BATCH)
-
-        for df in DetectionFrame.objects.filter(camera__session=src).iterator(chunk_size=BATCH):
-            nc = cam_map.get(df.camera_id)
-            if not nc:
-                continue
-            df.pk = None
-            df._state.adding = True
-            df.camera = nc
-            buf.append(df)
-            if len(buf) >= BATCH:
-                _flush(DetectionFrame, buf)
-                buf = []
-        _flush(DetectionFrame, buf)
-
-        # 4) LaneEvent (lié caméra).
-        buf = []
-        for ev in LaneEvent.objects.filter(camera__session=src).iterator():
-            nc = cam_map.get(ev.camera_id)
-            if not nc:
-                continue
-            ev.pk = None
-            ev._state.adding = True
-            ev.camera = nc
-            buf.append(ev)
-        _flush(LaneEvent, buf)
-
-        # 5) Événements liés session (+ camera éventuelle).
-        for Model in (ConflictEvent, TemporalSegment):
-            buf = []
-            for ev in Model.objects.filter(session=src).iterator():
-                ev.pk = None
-                ev._state.adding = True
-                ev.session = new
-                cid = getattr(ev, 'camera_id', None)
-                if cid:
-                    ev.camera = cam_map.get(cid)
-                buf.append(ev)
-            _flush(Model, buf)
-
-        # 6) Passes = lignes d'exécution communes (`ProcessRun`) : la copie est « à l'identique »,
-        # passes comprises — leurs lignes suivent, réadressées sur la nouvelle session.
-        from wama.common.models import ProcessRun
-        from wama.common.services import process_runs
-        dst = process_runs.address(new)
-        rows = []
-        for run in process_runs.lines(src):
-            run.pk = None
-            run._state.adding = True
-            run.object_id = dst['object_id']
-            rows.append(run)
-        _flush(ProcessRun, rows)
-
+    new = copy_session(src)
     _console(request.user.id, f"Session dupliquée : {new.name}")
     return JsonResponse({'success': True, 'id': str(new.id), 'name': new.name})
-
-
-def duplicate_profile(profile):
-    """Une copie du profil, au même propriétaire, sous un nom libre (« … (copie) », puis « (copie 2) »…) —
-    par la brique commune de duplication. Mêmes réglages : rien de la session copiée ne devient périmé."""
-    from wama.common.utils.queue_duplication import duplicate_instance
-    taken = set(AnalysisProfile.objects.filter(user_id=profile.user_id).values_list('name', flat=True))
-    name, n = f"{profile.name} (copie)", 1
-    while name in taken:
-        n += 1
-        name = f"{profile.name} (copie {n})"
-    return duplicate_instance(profile, reset_fields={'name': name})
 
 
 @login_required

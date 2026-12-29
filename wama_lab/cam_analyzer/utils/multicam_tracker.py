@@ -159,7 +159,11 @@ def remap_by_alias(track_hist, cls_votes, root, frames=()):
 
 def road_side_m(e, n, footprint, edge):
     """Distance SIGNÉE (m) d'un point au bord de l'emprise de chaussée : > 0 hors chaussée, < 0 dessus."""
+    from shapely import prepare
     from shapely.geometry import Point
+    # même réponse, sans relire toute l'emprise à chaque point (2026-12-29 : 173 s sur les 870 s d'un tracking
+    # d'ENA_CASA) ; sans effet si elle est déjà préparée
+    prepare(footprint)
     pt = Point(e, n)
     return (-1.0 if footprint.contains(pt) else 1.0) * edge.distance(pt)
 
@@ -899,10 +903,14 @@ def session_ground_projectors(session, geo, measured_pitch, marking=None):
 
 
 def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
-                           frame_range=None, spread_max_m=6.0, path_ratio_max=None):
+                           frame_range=None, spread_max_m=6.0, path_ratio_max=None, persist=True, evidence=None):
     """
     Assigne un `global_track_id` à chaque détection (objets suivis) de toutes les caméras
     ANALYSÉES, associées en repère monde. Retourne le nombre de tracks globaux créés.
+
+    `persist=False` : le même calcul, sans écrire une détection (essai de bascules, `utils.flag_campaign`).
+    `evidence` (un dict) : y range les OBSERVATIONS derrière les métriques #3, #5, #7 et #9, datées en temps GPS —
+    {'continuity', 'pairs', 'moving', 'ray'} —, pour les juger par morceaux de session et non sur un total.
     """
     DF = apps.get_model('cam_analyzer', 'DetectionFrame')
     from .ego_pose import effective_gps_track   # ⚑ shuttle_filter : filtrée si ON, sinon brute
@@ -2004,6 +2012,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # droites qui s'incurvent autour de la navette. Mesure seule : aucune position n'est changée.
     camera_agreement = {}
     _rooted = [(o[0], o[1], _root(o[2])) + o[3:] for o in _pair_obs]
+    if evidence is not None:
+        evidence['pairs'] = _rooted
+        evidence['continuity'] = [(o[0] / fps * scale + off, o[:3] + (_root(o[3]),) + o[4:]) for o in _continuity_obs]
+        evidence['moving'], evidence['ray'] = [], []
     try:
         from wama_data.functions.geometry.placement_metrics import (
             agreeing_camera, camera_pair_agreement, relative_camera_scales)
@@ -2117,6 +2129,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                         x, y = world_to_vehicle(e, n, se, sn, sh)
                         _ob = (math.hypot(x - _mx, y - _my), road_side_m(e, n, _fp, _fe))
                         _by_cam.setdefault(pos, []).append(_ob)
+                        if evidence is not None:
+                            evidence['moving'].append((fn / fps * scale + off, pos) + _ob)
                         _by_src.setdefault(f"{pos}:{d.get('placement_source')}", []).append(_ob)
             off_road = {'moving_tracks': len(_veh),
                         'all': off_road_by_range([o for v in _by_cam.values() for o in v],
@@ -2141,6 +2155,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                 _r = math.hypot(e - ce, n - cn)
                 _ob = (_r, ray_road_gap(_r, ray_road_intervals((ce, cn), (e, n), _fp)))
                 _ray_cam.setdefault(pos, []).append(_ob)
+                if evidence is not None:
+                    evidence['ray'].append((_t, pos) + _ob)
                 _ray_src.setdefault(f'{pos}:{_src}', []).append(_ob)
             off_road['ray_by_camera'] = {c: ray_road_gap_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
                                          for c, v in _ray_cam.items()}
@@ -2152,7 +2168,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
 
     # Par lots, et ATOMIQUE : un `save()` par frame (~300 000) prenait ~3 min, et un worker
     # arrêté au milieu laissait la base mi-ancienne mi-nouvelle (2026-09-29, arrêt de 21:18).
-    DF.objects.bulk_update(list(dirty), ['detections'], batch_size=500)
+    if persist:
+        DF.objects.bulk_update(list(dirty), ['detections'], batch_size=500)
 
     # ── Métrique A/B objective : cohérence de placement des stationnés ────────────
     # Un objet réellement immobile doit se réduire à UN point monde ; la dispersion

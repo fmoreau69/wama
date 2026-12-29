@@ -67,6 +67,10 @@ MEASURED_NOT_DECLARED = {
                                               "repère de la caméra, où le bras de levier n'entre pas",
     ('measured_camera_yaw', 'object_dimensions'): "idem, l'orientation de montage n'entre pas dans le repère "
                                                   "de la caméra",
+    ('visual_heading', 'visual_yaw'): "la passe refait la trace filtrée que lisent les suivantes ; sa mesure, elle, "
+                                      'ne dépend pas de la bascule — et le tracking refait cette trace de toute façon',
+    ('imu_command', 'visual_yaw'): 'idem',
+    ('gps_latency', 'visual_yaw'): 'idem (la trace refaite est lue au retard près)',
 }
 #: la passe la lit, et le graphe ne peut pas le voir
 DECLARED_NOT_MEASURED = {

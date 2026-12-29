@@ -1566,8 +1566,8 @@ l'inclinaison corrigée presque inutile : gauche +3,5 → +0,25°). (c) *inclina
 (e) *doublons* : `trajectory_twin_merge`, `duplicate_chain_merge`, `stitch_*`, `chain_lock_priority`, `birth_same_camera_guard`.
 
 **5. La méthode proposée — pas toutes les combinaisons (68 interrupteurs : hors de portée)**
-1. *Mettre l'amont à neuf, dans l'ordre, une fois* : Champ des caméras → Cap visuel → Recalage voie + carte →
-   Recalage ortho → Contrôle → Correction ortho, photo avant/après à chaque étape. Tant qu'il est mêlé, on
+1. *Mettre l'amont à neuf, dans l'ordre, une fois* : Champ des caméras → Cap visuel → plan de sol → Recalage voie +
+   carte → Recalage ortho → Contrôle → Correction ortho, photo avant/après à chaque étape (ordre corrigé le 29/12, voir 6). Tant qu'il est mêlé, on
    choisirait les bascules qui compensent ses défauts. ⚠ Si « Champ des caméras » rend une autre géométrie, le
    tracking suivant recalibre le sol et réapprend les deux mesures (voulu : c'est la règle du socle).
 2. *Figer* (le socle ci-dessus) et poser une RÉFÉRENCE : l'état du jour. Bruit nul prouvé à entrées égales.
@@ -1584,7 +1584,68 @@ l'inclinaison corrigée presque inutile : gauche +3,5 → +0,25°). (c) *inclina
    rien dégrader au-delà ; à égalité, éteint.
 ⚠ Limite : sans position vraie de véhicules, on trouve la combinaison la plus COHÉRENTE avec l'IGN, pas la plus
 juste. Quelques véhicules relevés sur le terrain (question Navya) vaudraient plus que toute autre mesure.
-⏳ `decision:cam-campagne-des-bascules` Fabien : lancer l'étape 1 (elle réécrit des passes), puis la campagne 3-4.
+✅ Lancé le 2026-12-29 sur une COPIE (décision de Fabien : *« ne surtout rien casser sur la session actuelle »*) — voir 6.
+
+**6. La campagne du 2026-12-29 — amont refait sur une copie, puis 51 essais**
+
+`4da52df3` n'a pas été écrite (empreinte complète identique après la campagne). Copie de travail : `bb74ef6f`.
+Outil : `manage.py cam_flag_campaign` (`utils/flag_campaign.py`) : le tracking rejoué en mémoire, connexion en
+lecture seule, jugé sur huit mesures fixes par tranches de 2 minutes, intervalle à 95 % apparié
+(`wama_data/core/comparison.py`), « confirmé » = le même verdict sur chaque moitié de la session.
+
+*L'ordre des calculs, deux défauts corrigés.* « ▶ Calculs » jouait le recalage sur la voie AVANT la mesure de la
+focale et de la rotation vue ; et la trace filtrée de la navette n'était refaite qu'au tracking, donc le plan de
+sol, le recalage et le contrôle lisaient celle d'avant. L'ordre est maintenant : focale → rotation vue (et trace
+filtrée aussitôt) → plan de sol → recalage voie → contrôle → correction ortho → tracking. Gardé par
+`tests_pass_registry` et `tests_pass_lines`.
+
+*L'amont refait, originale → copie* (focale et contours SAM3 gardés ; plan de sol d'origine remis) :
+
+| mesure | originale | copie | intervalle de l'écart | |
+|---|---|---|---|---|
+| mobiles à plus de 3 m de la chaussée, placés par chaque caméra | 27,6 % | 24,6 % | −4,7 à −1,5 | mieux, confirmé |
+| écart entre deux caméras sur le même objet | 3,12 m | 2,65 m | −0,72 à −0,21 | mieux, confirmé |
+| relais ratés | 1,49 % | 1,07 % | −0,72 à −0,12 | mieux, non confirmé |
+| passages piétons contre l'orthophoto | 1,52 m | 1,46 m | −0,11 à −0,01 | mieux, non confirmé |
+| objets en double | 0,44 % | 0,63 % | +0,01 à +0,39 | moins bien, non confirmé |
+| mobiles à plus de 3 m de la chaussée, affichés | 10,4 % | 11,5 % | −0,10 à +2,45 | pas d'écart établi |
+| objets coupés · identités mêlées | 3,48 · 3,37 % | 3,54 · 3,63 % | contiennent 0 | pas d'écart établi |
+
+⚠ La copie a 5,8 % de positions mobiles en moins (garés 615 → 657) : les deux ne jugent pas tout à fait la même
+population.
+
+*Le plan de sol ré-estimé dégrade.* Témoin sans aucune bascule changée, seul le plan recalculé (gauche 20 → 15,5°) :
+mobiles hors chaussée par caméra 24,6 → 35,0 % (confirmé), accord entre caméras 2,65 → 3,34 m ; en face, passages
+piétons 1,46 → 1,38 m et objets coupés 3,54 → 3,08 % (confirmés). Le plan d'origine est donc gardé. ⚠ La passe
+« Calculs profondeur » le ré-estime à CHAQUE lancement, même ⚑ `stable_ground_calib` cochée : « ▶ Calculs » et « Tout
+relancer » le remplacent. ⏳ `decision:cam-plan-de-sol-et-passe-profondeur` Fabien : que cette passe garde le plan en
+service quand la bascule est cochée.
+
+*Les 44 bascules inversées une à une, puis 7 croisements : aucun essai n'a de gain confirmé sans une perte confirmée
+en face* (`parked_motion_guard` mis à part, plus bas). La combinaison cochée reste la meilleure trouvée.
+- **Confirmées utiles** (l'éteindre dégrade, sur les deux moitiés) : `lane_map_recalage` (hors chaussée 11,5 → 23,3 %),
+  `mount_lever_arm` (passages piétons 1,46 → 2,38 m), `gps_latency` (→ 1,72 m), `cut_box_inner_edge` (→ 1,52 m),
+  `birth_same_camera_guard`, `chain_lock_priority`, `fov_dist_correction`, `vehicle_center_placement`,
+  `depth_estimation`, `range_correction`, et la géométrie mesurée (`measured_camera_fov` contre le témoin : 12,1 →
+  23,0 % ; `measured_camera_yaw` : → 14,6 %). `stitch_one_to_one` et `same_camera_exclusion` échangent des coupures
+  contre environ deux fois plus d'identités mêlées et des milliers d'allers-retours : à garder.
+- **Un vrai compromis** : `far_object_height` avec `range_curve_same_pitch` (ou sans `offset_pitch_calib`, même effet) :
+  mobiles affichés hors chaussée 11,5 → 7,9 % (confirmé), mais accord entre caméras 2,65 → 3,01 m (confirmé). Ces
+  bascules se recouvrent bien : aucune ne s'ajoute à l'autre.
+- **À égalité** : `measured_lens_distortion` et `offset_pitch_calib` éteintes ENSEMBLE valent les deux allumées, alors
+  que chacune éteinte seule dégrade. Compatible avec deux corrections qui se compensent ; non prouvé.
+- **Le tableau ne les voit pas** : les bascules des garés (`parked_*` : de 115 à 1305 garés sans qu'un verdict change,
+  sauf `parked_motion_guard`, qui « gagne » en retirant 33 % des positions) ; et huit essais rendent des mesures
+  identiques au chiffre près : `auto_ground_calib`, `ghost_hermite`, `ghost_on_smoothed`, `heading_cluster`,
+  `heading_row_spacing`, `lens_distortion`, `object_dimensions`, `sam3_homography`. « Égal » n'y veut pas dire « inutile ».
+
+⚠ **Limites.** (1) Deux règles de lecture ont été ajoutées APRÈS les premiers résultats : un écart de moins de 3 %, et
+une part qui baisse sans qu'un défaut disparaisse, ne comptent pas. Sans elles, huit verdicts changent, dont six
+essais annoncés « gain » : éteindre `artifact_filter`, `ortho_correction`, `parked_long_exposure`, `parked_off_road`,
+`parked_twin_merge` ou `stitch_bidirectional` — des écarts de 0,14 point au plus sur les parts, 1 cm sur les passages
+piétons, et 0,11 m, non confirmé, sur l'accord entre caméras. (2) 51 essais × 8 mesures : des écarts non confirmés sont
+attendus par le seul hasard ; ne lire que les confirmés. (3) Une bascule lue aussi en amont n'est essayée que dans le
+tracking (« amont non rejoué »). (4) Une seule session.
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
 des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».

@@ -480,8 +480,87 @@ class PassLinesTest(TestCase):
                 mock.patch.object(tasks, '_auto_calibrate_from_crossings', return_value=None):
             return tasks.analyze_sam3_only_task.run(str(self.session.id))
 
+    def test_the_filtered_track_follows_the_rotation_as_soon_as_it_is_measured(self):
+        """2026-12-29 — les passes d'amont lisent la trace filtrée, qui intègre la rotation vue : refaite au seul
+        tracking, elle leur arrivait avec un calcul de retard."""
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils import ego_pose, visual_yaw
+        seen = []
+        measured = ({'fx_px': 256.0, 'rows': [[1.0, 0.5]]},
+                    {'pairs': 1, 'lost_share': 0.0, 'rotation_total_abs_deg': 0.5, 'fx_px': 256.0})
+        for on, expected in ((True, [[[1.0, 0.5]]]), (False, [])):
+            self.session.config = {'features': {'shuttle_filter': on}}
+            self.session.save()
+            seen.clear()
+            with mock.patch.object(visual_yaw, 'compute_visual_yaw', return_value=measured), \
+                    mock.patch.object(tasks, '_console'), \
+                    mock.patch.object(tasks, 'close_old_connections'), \
+                    mock.patch.object(ego_pose, 'compute_shuttle_filter',
+                                      lambda s: seen.append(s.results_summary['visual_yaw']['rows'])):
+                self.assertNotIn('error', tasks.compute_visual_yaw_task.run(str(self.session.id)))
+            self.assertEqual(seen, expected)
+
+    def test_a_copied_session_owns_a_row_for_every_row_of_the_original(self):
+        """La copie sert à comparer des réglages (2026-12-29) : une table oubliée fausse la comparaison sans
+        rien dire — la liste écrite à la main oubliait les cartes de profondeur. Les tables se lisent sur les
+        modèles ; une table neuve sans ligne dans ce témoin fait échouer le test tant qu'il ne l'exerce pas."""
+        import os
+        import shutil
+        from django.conf import settings
+        from wama_lab.cam_analyzer import models as m
+        from wama_lab.cam_analyzer.utils.session_copy import copied_tables, copy_session
+        self.session.config = {'features': {'shuttle_filter': True}, 'ground_calib': {'front': {'pitch_deg': 13.05}}}
+        self.session.results_summary = {'visual_yaw': {'rows': [[1.5, 0.25]]}}
+        self.session.save()
+        rear = CameraView.objects.create(session=self.session, position='rear', video_file='cam_analyzer/test/rear.mp4')
+        depth_path = os.path.join(m.depth_output_dir(self.front), '00000007.npz')
+        original_map = os.path.join(settings.MEDIA_ROOT, depth_path)
+        self.addCleanup(shutil.rmtree, os.path.dirname(original_map), ignore_errors=True)
+        with open(original_map, 'wb') as f:
+            f.write(b'original')
+        m.DepthFrame.objects.create(camera=self.front, frame_number=7, focal_px=256.0, depth_path=depth_path)
+        for camera in (self.front, rear):
+            m.DetectionFrame.objects.create(camera=camera, frame_number=7, timestamp=0.5,
+                                            detections=[{'bbox': [1, 2, 3.25, 4], 'class_name': 'car', 'é': None}])
+        m.LaneEvent.objects.create(camera=rear, track_id=3, lane_id=1, t_enter=1.0, t_exit=2.0)
+        m.ConflictEvent.objects.create(session=self.session, camera=rear, track_id=3, t_start=1.0, t_end=2.0)
+        m.TemporalSegment.objects.create(session=self.session, camera=None, start_time=1.0, end_time=2.0)
+        m.TemporalSegment.objects.create(session=self.session, camera=rear, start_time=3.0, end_time=4.0)
+
+        def rows(session, model, fields):
+            session_field, camera_field = fields
+            own = model.objects.filter(**({'session': session} if session_field else {'camera__session': session}))
+            skipped = {'id', 'session', 'depth_path'}
+            return [{f.name: (r.camera and r.camera.position) if f.name == 'camera' else getattr(r, f.name)
+                     for f in model._meta.concrete_fields if f.name not in skipped} for r in own.order_by('pk')]
+        tables = copied_tables()
+        before = {model: rows(self.session, model, fields) for model, fields in tables.items()}
+        self.assertEqual([model.__name__ for model, got in before.items() if not got], [], 'table sans témoin')
+        config, summary = json.dumps(self.session.config), json.dumps(self.session.results_summary)
+
+        new = copy_session(self.session, name='essai')
+        self.assertEqual((new.name, new.config, new.results_summary),
+                         ('essai', self.session.config, self.session.results_summary))
+        for model, fields in tables.items():
+            self.assertEqual(rows(new, model, fields), before[model], model.__name__)
+            self.assertEqual(rows(self.session, model, fields), before[model], f'original : {model.__name__}')
+        # les cartes de profondeur sont des fichiers À ELLE : leur passe les réécrit en place
+        mine = m.DepthFrame.objects.get(camera__session=new)
+        self.addCleanup(shutil.rmtree, os.path.dirname(mine.abs_path), ignore_errors=True)
+        self.assertNotEqual(mine.depth_path, depth_path)
+        with open(mine.abs_path, 'wb') as f:
+            f.write(b'copy')
+        with open(original_map, 'rb') as f:
+            self.assertEqual(f.read(), b'original')
+        # régler la copie ne touche pas l'original
+        new.config['features']['shuttle_filter'] = False
+        new.save()
+        self.session.refresh_from_db()
+        self.assertEqual((json.dumps(self.session.config), json.dumps(self.session.results_summary)), (config, summary))
+
     def test_duplicating_a_session_copies_its_lines_and_deleting_it_forgets_them(self):
         from wama_lab.cam_analyzer import views
+        from wama_lab.cam_analyzer.utils.session_copy import duplicate_profile
         pt.mark_started(self.session, 'extraction', self.profile)
         pt.mark_completed(self.session, 'extraction')
         rf = RequestFactory()
@@ -498,7 +577,7 @@ class PassLinesTest(TestCase):
         new.profile.save()
         self.profile.refresh_from_db()
         self.assertNotEqual(self.profile.sam3_fps, new.profile.sam3_fps)
-        self.assertEqual(views.duplicate_profile(self.profile).name, f'{self.profile.name} (copie 2)')
+        self.assertEqual(duplicate_profile(self.profile).name, f'{self.profile.name} (copie 2)')
         req = rf.post('/x/')
         req.user = self.user
         with mock.patch.object(views, '_console'):

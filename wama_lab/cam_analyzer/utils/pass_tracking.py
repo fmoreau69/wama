@@ -136,14 +136,12 @@ PASSES: tuple = (
     Pass('temporal_segments', label='Segments temporels', stage='calcul', depends_on=('yolo_detect', 'intersection_windows'),
          watched=('target_classes', 'confidence'), task='compute_temporal_segments_task'),
     Pass('distance', label='Distance / vitesse / TTC', stage='calcul', depends_on=('lane_events',), task='compute_distance_task'),
-    Pass('depth_calc', label='Calculs profondeur (plan de sol / distances)', stage='calcul', depends_on=('depth',), task='compute_depth_calc_task'),
-    # Recalage voie + carte (2026-09-28) : lit les lignes YOLOPv2 et la BD TOPO (réseau IGN),
-    # écrit une correction de POSE navette — déclarée AVANT le tracking pour que le ▶ Calculs
-    # la joue avant lui (ordre topologique stable). Pas de dépendance déclarée du tracking vers
-    # elle : son effet passe par ⚑ lane_map_recalage (OFF par défaut) ; en faire une amont
-    # rendrait PÉRIMÉ le tracking de toute session qui ne l'a jamais jouée.
-    Pass('lane_map_recalage', label='Recalage voie + carte (latéral + cap navette)', stage='calcul', depends_on=('yolopv2_lanes',),
-         task='compute_lane_map_recalage_task'),
+    # ORDRE DES MESURES D'AMONT (2026-12-29, demande de Fabien : « que chaque calcul utilise les bonnes données
+    # au bon moment ») — chacune lit la précédente : la focale, puis la rotation vue (qui se compte en pixels
+    # de cette focale), puis le plan de sol, puis le recalage sur la voie (qui projette par ce plan). Le
+    # recalage était déclaré le premier : « ▶ Calculs » le jouait sur la focale et le plan d'AVANT. Seul
+    # l'ordre change, aucune dépendance de plus (même raison que `lane_map_recalage`) ; gardé par
+    # `tests_pass_registry`.
     # Champ des caméras MESURÉ (2026-09-30) : relit les VIDÉOS avant/arrière (CPU, OpenCV) aux
     # virages de la trace. Appliqué sous ⚑ measured_camera_fov (défaut OFF) — pas de dépendance
     # déclarée depuis l'aval, même raison que `lane_map_recalage`.
@@ -153,6 +151,14 @@ PASSES: tuple = (
     # focale mesurée. Appliquée au filtre navette sous ⚑ visual_heading (défaut OFF).
     Pass('visual_yaw', label='Cap visuel (rotation vue par la caméra avant)', stage='calcul', depends_on=('camera_intrinsics',), task='compute_visual_yaw_task',
          eta_size='video'),
+    Pass('depth_calc', label='Calculs profondeur (plan de sol / distances)', stage='calcul', depends_on=('depth',), task='compute_depth_calc_task'),
+    # Recalage voie + carte (2026-09-28) : lit les lignes YOLOPv2 et la BD TOPO (réseau IGN),
+    # écrit une correction de POSE navette — déclarée AVANT le tracking pour que le ▶ Calculs
+    # la joue avant lui (ordre topologique stable). Pas de dépendance déclarée du tracking vers
+    # elle : son effet passe par ⚑ lane_map_recalage (OFF par défaut) ; en faire une amont
+    # rendrait PÉRIMÉ le tracking de toute session qui ne l'a jamais jouée.
+    Pass('lane_map_recalage', label='Recalage voie + carte (latéral + cap navette)', stage='calcul', depends_on=('yolopv2_lanes',),
+         task='compute_lane_map_recalage_task'),
     # Contrôle des caméras (2026-12-20, diagnostic de la caméra droite) : chaque caméra confrontée
     # par ses passages SAM3 aux passages de l'orthophoto, par portée, sous la pose GPS et la pose
     # recalée par la voie ; ses amonts sont ce qu'elle confronte. Une MESURE, que lisent la correction

@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-29
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **L'ordre des calculs d'amont, et la campagne de bascules sur une copie.** (1) Ordre de « ▶ Calculs » : focale → rotation vue → plan de sol → recalage voie (le recalage passait le premier) ; la trace filtrée de la navette est refaite dès que la rotation est mesurée, plus seulement au tracking. (2) `manage.py cam_flag_campaign` : essais rejoués en mémoire, base en lecture seule, comparés par blocs avec intervalle (`utils/flag_campaign.py`, `wama_data/core/comparison.py`) ; `--against` compare deux sessions. (3) `utils/tracking_inputs.py` : la préparation du tracking, sortie de `tasks`, commune à la passe et aux essais. (4) `utils/session_copy.py` : la duplication, sortie de `views`, donne à la copie une ligne pour CHAQUE ligne liée à l'originale et ses propres cartes de profondeur. (5) `road_side_m` prépare l'emprise (`shapely.prepare`) : rejeu d'un tracking 905 → 342 s, résultats identiques. | Fabien, 2026-12-29 : « automatiser les combinaisons à tester sur des copies de sessions », « attention à l'ordre des calculs », « on ne perd rien, on ne casse rien ». | Rejeu de l'originale = résultats en base, au chiffre près ; originale non écrite (empreinte identique). Résultats et limites : CHAINE, « La campagne du 2026-12-29 ». Contre-épreuves : 19 mutations rouges. Aucune bascule changée. Annulation : revenir au commit précédent (aucune donnée ni migration). |
+
 ## 2026-12-28
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

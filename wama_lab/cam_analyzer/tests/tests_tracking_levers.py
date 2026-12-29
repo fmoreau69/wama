@@ -737,8 +737,10 @@ class StableGroundCalibTest(SimpleTestCase):
         self.assertEqual(f.scope, 'compute')
         self.assertIn('global_tracking', f.processes)
         self.assertIn('stable_ground_calib', {fam.key: fam for fam in FEATURE_FAMILIES}['camera_geometry'].features)
+        from wama_lab.cam_analyzer.utils.tracking_inputs import prepare_tracking_inputs
+        self.assertIn('prepare_tracking_inputs(', inspect.getsource(tasks._run_global_tracking))
         self.assertIn("keep_fallbacks=_ff0.get('stable_ground_calib', False)",
-                      inspect.getsource(tasks._run_global_tracking))
+                      inspect.getsource(prepare_tracking_inputs))
 
 
 class StableLearnedMeasuresTest(SimpleTestCase):

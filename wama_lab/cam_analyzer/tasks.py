@@ -2398,12 +2398,19 @@ def compute_visual_yaw_task(self, session_id: str):
         rs['visual_yaw'] = data
         session.results_summary = rs
         session.save(update_fields=['results_summary'])
+        # La trace filtrée de la navette intègre cette rotation (⚑ visual_heading) : refaite ICI (2026-12-29),
+        # parce que les passes qui suivent (plan de sol, recalage sur la voie, contrôle, correction ortho) la
+        # lisent. Elle ne l'était qu'au tracking, après elles : toutes travaillaient sur la trace d'avant.
+        from .utils.features import enabled as _feat_on
+        if _feat_on(session, 'shuttle_filter'):
+            from .utils.ego_pose import compute_shuttle_filter
+            compute_shuttle_filter(session)
         mark_completed(session, 'visual_yaw', output_summary=report)
         _console(session.user_id,
                  f"Cap visuel : {report['pairs']} paires analysées en roulant "
                  f"({round(100 * (report['lost_share'] or 0))} % inexploitables), rotation vue cumulée "
                  f"{report['rotation_total_abs_deg']}° (focale {report['fx_px']} px) — intégrée au filtre "
-                 f"navette si ⚑ Cap visuel est ON, au prochain « Indicateurs »")
+                 f"navette si ⚑ Cap visuel est ON")
         return {'session_id': session_id, **report}
     except Exception as e:
         logger.error(f"compute_visual_yaw_task failed: {e}", exc_info=True)
@@ -2853,76 +2860,12 @@ def _run_global_tracking(session):
         # tracking tant qu'elles n'ont pas changé (`pass_tracking.tracking_is_current`).
         from .utils.features import compute_snapshot as _compute_snapshot
         _features_seen = _compute_snapshot(session)
-        # ⚑ auto_ground_calib (étape 2a) : si la bascule est ON et la calib absente,
-        # l'estimer AVANT le tracking (depuis distance_m + stationnés d'un run précédent)
-        # pour que le tracker place les objets par projection sol dès ce run.
-        try:
-            from .utils.features import effective as _feff0
-            _ff0 = _feff0(session)
-            # ⚑ shuttle_filter (2026-09-05) : filtrer la trace NAVETTE AVANT tout — c'est le
-            # levier le plus en amont : la calib sol, le tracker, les ancres et TTC/PET lisent
-            # tous la pose via `effective_gps_track`. CALCUL stocké (rejouable), la bascule ne
-            # fait que choisir à la lecture. Ligne A/B en console : le chiffre qui tranche.
-            if _ff0.get('shuttle_filter', False):
-                try:
-                    from .utils.ego_pose import compute_shuttle_filter
-                    _sfr = compute_shuttle_filter(session)
-                    if _sfr.get('filtered'):
-                        _console(session.user_id,
-                                 f"Filtre navette (⚑ shuttle_filter, Kalman+RTS) : déplacement RMS "
-                                 f"brut→filtré {_sfr['displacement_rms_m']} m, écart de cap médian "
-                                 f"{_sfr['heading_delta_median_deg']}°, cap tenu "
-                                 f"{(_sfr['heading_held_ratio'] or 0) * 100:.0f} % — appliqué au "
-                                 f"positionnement de ce run.")
-                    else:
-                        _console(session.user_id,
-                                 f"Filtre navette : non appliqué ({_sfr.get('reason', 'inconnu')}).")
-                except Exception:
-                    logger.warning('compute_shuttle_filter failed (non-blocking)', exc_info=True)
-            # ⚑ auto_ground_calib OU ⚑ depth_estimation déclenchent la calib sol : la première par
-            # recherche homographique, la seconde par profondeur monoculaire (Depth Pro). SOURCE
-            # voulue : profondeur > homographie > aucune (pinhole).
-            _desired = 'depth' if _ff0.get('depth_estimation', False) \
-                else ('homographie' if _ff0.get('auto_ground_calib', False) else None)
-            _src = 'profondeur' if _desired == 'depth' else 'homographie'
-            _gc = (session.config or {}).get('ground_calib') or {}
-            # Recalculer si AUCUNE calib OU si la source stockée diffère de la voulue : basculer
-            # ⚑ depth_estimation sur une session déjà calibrée en homographie (ou l'inverse) doit
-            # remplacer la calib, sinon la bascule reste INERTE (verrou identifié 2026-08-05).
-            # … ou si la GÉOMÉTRIE de caméra a changé depuis (distorsion, champ, orientation — 2026-10-07) :
-            # basculer ⚑ measured_lens_distortion gardait des tangages estimés pour l'ancienne distorsion.
-            # ⚑ stable_ground_calib (2026-12-23) : un repli de la profondeur sur l'homographie ne recalibre
-            # plus à chaque tracking — seul un changement de source voulue le fait.
-            from .utils.homography_estimator import (ground_calib_refresh_needed, stale_calibrations,
-                                                     store_ground_calib)
-            _stale = stale_calibrations(session) if (_desired and _gc) else []
-            _need_calib = ground_calib_refresh_needed(_gc, _desired, _stale,
-                                                      keep_fallbacks=_ff0.get('stable_ground_calib', False))
-            if _need_calib:
-                _rep = store_ground_calib(session)
-                _ok = [p for p, v in _rep.items() if not v.get('skipped')]
-                _console(session.user_id,
-                         f"Calibration sol auto ({_src}) : "
-                         f"{', '.join(_ok) or 'aucune caméra fiable'} "
-                         + (f"— refaite : géométrie changée ({', '.join(_stale)}) " if _stale else '')
-                         + "(angle estimé — voir ⚑ Calibration sol auto / ⚑ Profondeur)")
-        except Exception:
-            logger.warning('store_ground_calib failed (non-blocking)', exc_info=True)
-        # ⚑ stable_learned_measures (2026-12-28) : les deux mesures que chaque tracking apprend pour le
-        # suivant sont gardées tant que la calibration sous laquelle elles ont été apprises est en service ;
-        # sinon écartées. En mémoire seulement : si ce calcul échoue, la config en base n'a pas bougé.
-        from .utils.homography_estimator import (LEARNED_MEASURES, learned_measures_basis,
-                                                 learned_measures_states, with_learned_measures,
-                                                 without_outdated_measures)
-        _basis = learned_measures_basis(session)
-        _measure_states = learned_measures_states(
-            session.config, _basis, keep=_features_seen.get('stable_learned_measures', False))
-        _outdated = {k: session.config[k] for k in LEARNED_MEASURES if _measure_states[k] == 'outdated'}
-        if _outdated:
-            session.config = without_outdated_measures(session.config, _measure_states)
-            _console(session.user_id, "Mesures apprises écartées (inclinaison par l'écartement des garés, courbes "
-                     "de distance) : la calibration des caméras a changé depuis. Ce calcul les réapprend, le "
-                     "suivant les appliquera (⚑ Mesures apprises gardées d'un tracking à l'autre).")
+        # La navette filtrée, le plan de sol et les mesures apprises — les entrées de CE calcul, préparées
+        # comme pour un essai de bascules (`utils.flag_campaign`) : une seule écriture de cet ordre.
+        from .utils.homography_estimator import with_learned_measures
+        from .utils.tracking_inputs import prepare_tracking_inputs
+        _basis, _measure_states, _outdated = prepare_tracking_inputs(
+            session, _features_seen, lambda message: _console(session.user_id, message))
         _gt = annotate_global_tracks(session)
         if not isinstance(_gt, dict):          # 0 = prérequis manquants (GPS…)
             mark_failed(session, 'global_tracking', 'prérequis manquants (GPS/détections)')
