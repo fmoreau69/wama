@@ -23,9 +23,28 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": true,
+      "supports_timestamps": true,
       "task": "transcription"
     },
-    "composition": {},
+    "composition": {
+      "components": [
+        {
+          "format": "safetensors",
+          "pattern": "*.safetensors",
+          "role": "model"
+        }
+      ],
+      "excluded": [
+        {
+          "pattern": "fp8_scales.safetensors",
+          "reason": "FP8 quantization scales for the fast-gpu-asr engine, not loaded by transformers"
+        }
+      ],
+      "runtime": {
+        "engine": "transformers"
+      }
+    },
     "extra_info": {
       "category": "speech",
       "family": "cohere-transcribe-2.0",
