@@ -59,6 +59,11 @@ STYLE_BY_KIND = {
     # La réponse à une demande de retrait — d'un partage (« Retirer le partage », niveau `unshare`)
     # ou pour tous —, à son auteur : QUI a répondu, ou tranché (2026-12-23, demande de Fabien).
     'removal_answered': ('fa-reply', 'info'),
+    # Lever la protection qu'un autre tient (2026-12-29, `protection_requests`) : la demande, celle que
+    # tranche un administrateur, et la réponse.
+    'protection_requested': ('fa-lock-open', 'info'),
+    'protection_arbitration': ('fa-scale-balanced', 'warning'),
+    'protection_answered': ('fa-reply', 'info'),
     # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé, en tâche de fond
     # (`sharing.copy_in_background`, 2026-12-22) : faite, ou ce qui ne s'est pas copié.
     'connected_copy_done': ('fa-cloud-arrow-down', 'success'),
@@ -143,7 +148,8 @@ def _share_offer_actions(notification, user) -> list:
     # consentement à son retrait pour tous (niveau `remove`) ou au retrait d'un partage (`unshare`).
     accepted, refused = {ObjectGrant.LEVEL_OWN: ('Reprise acceptée', 'Reprise refusée'),
                          ObjectGrant.LEVEL_REMOVE: ('Retrait accepté', 'Retrait refusé'),
-                         ObjectGrant.LEVEL_UNSHARE: ('Retrait accepté', 'Retrait refusé')}.get(
+                         ObjectGrant.LEVEL_UNSHARE: ('Retrait accepté', 'Retrait refusé'),
+                         ObjectGrant.LEVEL_UNPROTECT: ('Protection levée', 'Protection gardée')}.get(
         grant.level, ('Partage accepté', 'Partage refusé'))
     return [
         {'label': 'Accepter', 'icon': 'fa-check', 'tone': 'success',
@@ -154,16 +160,18 @@ def _share_offer_actions(notification, user) -> list:
 
 
 def _removal_arbitration_actions(notification, user) -> list:
-    """« Retirer / Laisser » un retrait EN ARBITRAGE, « Effacer » un effacement RGPD à valider
-    (2026-12-24 ; son refus, motivé, se donne sur la page de la demande) — à un autre administrateur
+    """« Retirer / Laisser » un retrait EN ARBITRAGE, « Lever / Garder » une protection que plus aucun
+    compte ne tient (2026-12-29), « Effacer » un effacement RGPD à valider (2026-12-24 ; son refus,
+    motivé, se donne sur la page de la demande) — à un autre administrateur
     que son auteur, tant qu'il attend (`share_removal.answer_removal`)."""
     match = _REQUEST_URL.match(notification.url or '')
     if not match:
         return []
     from wama.common.models import ObjectGrant
     from wama.common.services.share_removal import may_arbitrate
-    grant = ObjectGrant.objects.filter(pk=int(match.group(1)), level__in=ObjectGrant.REMOVAL_LEVELS,
-                                       state=ObjectGrant.STATE_REQUESTED).first()
+    grant = ObjectGrant.objects.filter(
+        pk=int(match.group(1)), state=ObjectGrant.STATE_REQUESTED,
+        level__in=(*ObjectGrant.REMOVAL_LEVELS, ObjectGrant.LEVEL_UNPROTECT)).first()
     if grant is None or not may_arbitrate(user, grant):
         return []
     url = reverse('common:access_request_answer', args=[grant.pk])
@@ -172,6 +180,8 @@ def _removal_arbitration_actions(notification, user) -> list:
         # donne sur la page de la demande, où le motif s'écrit — « Ouvrir » y mène.
         return [{'label': 'Effacer', 'icon': 'fa-check', 'tone': 'success',
                  'post': url, 'data': {'accept': '1'}, 'done': 'Effacement validé'}]
+    if grant.level == ObjectGrant.LEVEL_UNPROTECT:
+        accept, keep = ('Lever', 'Protection levée'), ('Garder', 'Protection gardée')
     else:
         accept, keep = ('Retirer', 'Retrait accordé'), ('Laisser', 'Retrait refusé')
     return [
@@ -197,6 +207,8 @@ ACTIONS_BY_KIND = {
     'removal_arbitration_reminder': _removal_arbitration_actions,
     'erasure_requested': _removal_arbitration_actions,
     'erasure_reminder': _removal_arbitration_actions,
+    'protection_requested': _share_offer_actions,
+    'protection_arbitration': _removal_arbitration_actions,
 }
 
 

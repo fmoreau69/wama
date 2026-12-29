@@ -51,11 +51,14 @@ def drop_phantom_phrases(text: str) -> str:
 
 def remote_stt_key(user) -> str:
     """Clé du modèle de transcription DISTANT que le profil de `user` ouvre au tirage
-    automatique ; vide = le local écoute."""
+    automatique ; vide = le local écoute — aussi quand le profil protège ce qu'il envoie à cet
+    hébergement : une voix ne se pseudonymise pas (`auto_model.cloud_keys_for`)."""
     try:
+        from wama.common.privacy.gate import refusing_keys
         from wama.model_manager.models import AIModel, EXECUTION_CLOUD
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        allowed = allowed_cloud_keys(user, automatic=True)
+        allowed = set(allowed_cloud_keys(user, automatic=True) or ())
+        allowed -= set(refusing_keys(user, allowed))
         if not allowed:
             return ''
         return (AIModel.objects

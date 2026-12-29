@@ -1476,7 +1476,7 @@ def api_model_options(request):
             # saturé », elle annonçait un distant que le tirage réel n'aurait jamais retenu.
             auto_cloud = None
             if cloud_keys is not None:
-                auto_cloud = cloud_keys_for(opening, request.user, automatic=True)
+                auto_cloud = cloud_keys_for(opening, request.user, automatic=True, task=task or '')
             preview = predict_model_choice(
                 {'task': task, 'model_type': model_type,
                  'modality': modality, 'source': source, **refine,

@@ -1525,6 +1525,12 @@ def serves_many_tasks(key: str) -> bool:
     return source is not None and (source.multi_task or source.kind == 'llm')
 
 
+def is_remote_provider(key: str) -> bool:
+    """La source `key` sert-elle hors de cette machine ? Un fournisseur LLM DÉCLARÉ (`kind='llm'`) ;
+    Ollama est un service de l'hôte. Jamais un nom de source écrit chez qui le demande."""
+    return getattr(by_key().get(key or ''), 'kind', '') == 'llm'
+
+
 def llm_engine_inventory() -> dict:
     """{moteur: porteur} des fournisseurs LLM distants — un par source `llm` (2026-09-15)."""
     return {s.key: _RemoteEngine for s in SOURCES if s.kind == 'llm'}

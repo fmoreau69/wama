@@ -15,7 +15,7 @@ emprunte aussi la même page : son créateur ou un administrateur la tranche. L'
 réponse vient de la vue (`answer_url`), une par famille de demande.
 {% endcomment %}
 
-{% block title %}WAMA — {% if promotion %}Demande de promotion{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}{% endblock %}
+{% block title %}WAMA — {% if promotion %}Demande de promotion{% elif unprotect %}Protection à lever{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -30,7 +30,7 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
 
 {% block content %}
 <div class="container access-page">
-  <h1><i class="fas {% if promotion %}fa-arrow-up-from-bracket{% else %}fa-hand{% endif %} me-2" style="color:var(--wama-collab-link);"></i>{% if promotion %}Demande de promotion{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}</h1>
+  <h1><i class="fas {% if promotion %}fa-arrow-up-from-bracket{% elif unprotect %}fa-lock-open{% else %}fa-hand{% endif %} me-2" style="color:var(--wama-collab-link);"></i>{% if promotion %}Demande de promotion{% elif unprotect %}Protection à lever{% elif offer %}Proposition de partage{% else %}Demande d'accès{% endif %}</h1>
   <div class="access-card">
     {% if promotion %}
     <dl class="mb-3">
@@ -53,6 +53,11 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
       <dt>Copies faites par d'autres</dt><dd data-request-copies>{% if not grant.with_copies %}Gardées par ceux qui les ont faites{% elif erase_copies is None %}Effacées avec lui — chacun de leurs titulaires est prévenu{% elif erase_copies %}{{ erase_copies }} copie(s), effacées avec lui — chacun de leurs titulaires est prévenu{% else %}Aucune à ce jour{% endif %}</dd>
       {% if grant.with_drawn %}<dt>Ce que son propriétaire en a tiré</dt><dd data-request-drawn>{% if erase_drawn is not None %}{{ erase_drawn }} élément(s), effacés avec lui{% else %}Effacé avec lui{% endif %} — ses pistes, extraits, copies et assets</dd>{% endif %}
       {% if grant.reason %}<dt>Motif du refus</dt><dd data-request-reason-said>{{ grant.reason }}</dd>{% endif %}
+      {% elif unprotect %}{# LEVER une protection tenue par un autre (2026-12-29, `protection_requests`). #}
+      <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}</dd>
+      <dt>Ce qui est demandé</dt><dd>Lever la protection de « {{ element_label }} »{% if element_app %} ({{ element_app }}){% endif %}</dd>
+      {% if protection.level %}<dt>Protection à lever</dt><dd data-request-protection>« {{ protection.level }} »{% if protection.source %} — elle vient de : {{ protection.source }}{% endif %}</dd>{% endif %}
+      <dt>Ce que cela change</dt><dd>{% if grant.state == 'requested' %}Le compte qui l'avait posée n'existe plus : un administrateur décide. {% endif %}Accepter la lève pour cet élément seul : il pourra être partagé et traité librement ; ce dont il est tiré reste protégé. Refuser, ou ne pas répondre, la garde.</dd>
       {% elif removal %}{# Le RETRAIT POUR TOUS d'un élément partagé (2026-12-23, `share_removal`). #}
       <dt>Demandé par</dt><dd>{{ grant.granted_by.get_full_name|default:grant.granted_by.username }}, son propriétaire</dd>
       <dt>Partage concerné</dt><dd>{{ party }}</dd>
@@ -111,9 +116,11 @@ réponse vient de la vue (`answer_url`), une par famille de demande.
     </div>
     <div class="small mt-2" data-request-message></div>
     {% elif not is_owner and grant.state == 'offered' %}
-    <p class="small text-body-secondary mb-0">{% if removal %}Votre demande de retrait attend la réponse de ce partage.{% else %}Votre proposition attend la réponse de son destinataire.{% endif %}</p>
+    <p class="small text-body-secondary mb-0">{% if removal %}Votre demande de retrait attend la réponse de ce partage.{% elif unprotect %}Votre demande attend la réponse de qui tient cette protection.{% else %}Votre proposition attend la réponse de son destinataire.{% endif %}</p>
     {% elif not is_owner and removal and grant.state == 'requested' %}
     <p class="small text-body-secondary mb-0">{% if erase %}Cet effacement attend la validation d'un administrateur.{% else %}Ce retrait attend la décision d'un administrateur.{% endif %}</p>
+    {% elif not is_owner and unprotect and grant.state == 'requested' %}
+    <p class="small text-body-secondary mb-0">Votre demande attend la réponse d'un administrateur.</p>
     {% elif not is_owner and grant.state == 'requested' %}
     <p class="small text-body-secondary mb-0">Votre demande attend la réponse {% if promotion %}d'un administrateur{% elif app_grant %}{{ waiting|default:"du créateur de l'app ou d'un administrateur" }}{% else %}du propriétaire{% endif %}.</p>
     {% endif %}

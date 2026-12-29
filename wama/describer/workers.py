@@ -179,21 +179,9 @@ def _transcribe_step(item, ctx):
             'eta': transcribe_eta(item) and transcribe_eta(item)[:3]}
 
 
-def _picture_refusing_keys(user) -> list:
-    """Les modèles DISTANTS que « auto » pourrait tirer et auxquels le profil de `user` n'envoie pas
-    d'image (`privacy.gate.picture_refusal` : ses données y sont pseudonymisées, et une image ne se
-    pseudonymise pas). Le tirage les écarte : les retenir ferait échouer l'appel."""
-    from wama.common.privacy.gate import picture_refusing_keys
-    from wama.common.utils.auto_model import declared_cloud_keys
-    return picture_refusing_keys(user, {
-        key for saturated in (False, True)
-        for key in declared_cloud_keys('describer', user, name='vision_model',
-                                       when_saturated=saturated) or ()})
-
-
 def _draw_vision(item, ctx, failed=()) -> str:
-    """Le modèle de vision que « auto » vaut : le tirage commun de ce select, sans les distants à qui le
-    profil n'envoie pas d'image ; BLIP, local, en dernier essai — et à la place d'un modèle LOCAL sous
+    """Le modèle de vision que « auto » vaut : le tirage commun de ce select (qui écarte lui-même les
+    distants à qui le profil n'envoie pas d'image, `auto_model.cloud_keys_for`) ; BLIP, local, en dernier essai — et à la place d'un modèle LOCAL sous
     la garde GPU (`WAMA_GPU_SAFE_MODE`). '' quand BLIP aussi a échoué."""
     from wama.common.utils.auto_model import MAX_DRAWN_MODELS, is_auto, launch_model_choice
     from .backends.image_backend import _gpu_safe_mode
@@ -204,7 +192,7 @@ def _draw_vision(item, ctx, failed=()) -> str:
         # après un échec, un tirage neuf, sans ce qui vient d'échouer.
         kept = None if failed else ctx
         key = launch_model_choice('auto', app_id='describer', field='vision_model', item=item, ctx=kept,
-                                  exclude=[*_picture_refusing_keys(item.user), *failed])
+                                  exclude=list(failed))
     if not key or is_auto(key) or (_gpu_safe_mode() and not is_remote(key)):
         key = BLIP_KEY
     return '' if key in failed else key

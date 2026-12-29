@@ -196,7 +196,7 @@ def catalog_fields(app_id: str) -> list:
 ASSISTANT_OPENING = 'assistant'
 
 
-def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = False):
+def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = False, task: str = ''):
     """Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
     `options_cloud`. LA lecture de ce drapeau, pour la liste du select (`automatic=False`) comme
     pour le tirage « auto » (`automatic=True`) : le PROFIL borne (`allowed_cloud_keys`).
@@ -216,7 +216,12 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
     quand le local est saturé (`cloud_models.saturation_cloud_keys`) — vide à tout autre niveau.
     Sans compte (`user=None`, 2026-12-24 — décision de Fabien : « ILaaS pour une utilisation par le
     système ») : ce que le SYSTÈME ouvre, les clés d'instance partagées (`allowed_cloud_keys(None)`),
-    comme hors select — une card sans propriétaire, un service ; jusque-là, rien."""
+    comme hors select — une card sans propriétaire, un service ; jusque-là, rien.
+
+    `task` : la tâche du domaine du select (`options_query`), quand `opening` n'en nomme pas une. Un
+    modèle qui reçoit un FICHIER ENTIER (une image, un son : `gate.whole_file_of`) n'est pas TIRÉ chez un
+    fournisseur à qui le profil n'envoie rien tel quel (`gate.refusing_keys`, 2026-12-29) : il refuserait.
+    Le choix MANUEL le propose encore : le lancement refuse en disant pourquoi et quoi régler."""
     if not opening:
         return None
     try:
@@ -234,6 +239,11 @@ def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = Fal
                 engines = {source for source in {split_key(key)[0] for key in keys}
                            if declared_llm_source(source) is not None}
             keys = [key for key in keys if split_key(key)[0] in engines]
+            if automatic and keys:
+                from wama.common.privacy.gate import refusing_keys, whole_file_of
+                if whole_file_of(opening if isinstance(opening, str) else task):
+                    refused = set(refusing_keys(user, keys))
+                    keys = [key for key in keys if key not in refused]
         return keys or None
     except Exception:
         logger.debug('[auto_model] modèles distants autorisés illisibles', exc_info=True)
@@ -253,9 +263,9 @@ def declared_cloud_keys(app_id: str, user, name: str = None, when_saturated: boo
     le 30/09 (jusque-là seul l'assistant passait `cloud_keys`, à la main).
     `name` : le select à lire, quand ce n'est pas le premier de l'app (le second lecteur du Reader).
     `when_saturated` : ceux que « cloud si WAMA est saturé » ouvre quand le local l'est (2026-12-14)."""
-    field = named_catalog_field(app_id, name)
-    return cloud_keys_for((field or {}).get('options_cloud'), user, automatic=True,
-                          when_saturated=when_saturated)
+    field = named_catalog_field(app_id, name) or {}
+    return cloud_keys_for(field.get('options_cloud'), user, automatic=True, when_saturated=when_saturated,
+                          task=(field.get('options_query') or {}).get('task') or '')
 
 
 def opens_remote(app_id: str, user, name: str = None) -> bool:

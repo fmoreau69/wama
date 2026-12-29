@@ -79,6 +79,7 @@ urlpatterns = [
     # La PROTECTION d'un élément (`ROADMAP §16.4bis`) — jumelles de `read_item_protection` et `set_item_protection`.
     path('api/protection/read/', protection_views.read, name='api_protection_read'),
     path('api/protection/set/', protection_views.write, name='api_protection_set'),
+    path('api/protection/ask/', protection_views.ask, name='api_protection_ask'),
     path('api/binders/kinds/', binder_views.kinds, name='api_binders_kinds'),
     path('api/binders/filed/', binder_views.filed, name='api_binders_filed'),
     path('api/binders/act/', binder_views.act, name='api_binders_act'),

@@ -104,7 +104,6 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         with mock.patch.object(workers, '_options',
                                return_value={'vision_model': 'auto', 'llm_model': 'auto'}), \
                 mock.patch.object(workers, '_context_of', return_value=''), \
-                mock.patch.object(workers, '_picture_refusing_keys', return_value=[]), \
                 mock.patch('wama.describer.function_specs.nature_of', return_value='image'), \
                 mock.patch('wama.common.utils.auto_model.launch_model_choice', side_effect=drawn), \
                 mock.patch('wama.common.backends.manager.route_for_nature') as route, \
@@ -136,7 +135,6 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         # « auto » : le tirage commun du select (2026-12-15) ; quand il ne rend rien, BLIP.
         with mock.patch.object(workers, '_options', return_value={'vision_model': 'auto'}), \
                 mock.patch.object(workers, '_context_of', return_value=''), \
-                mock.patch.object(workers, '_picture_refusing_keys', return_value=[]), \
                 mock.patch('wama.common.utils.auto_model.launch_model_choice', return_value=''), \
                 mock.patch('wama.describer.backends.video_backend.caption_frames') as frames, \
                 self.assertRaises(ServiceNotReady):

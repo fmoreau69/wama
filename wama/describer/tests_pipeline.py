@@ -658,7 +658,7 @@ class RemoteVisionTest(_Cards):
     def _image(self, **fields):
         return self._card('image', 'a.png', _png(), **fields)
 
-    def _seen(self, card, drawn, answers, cloud=(), refusal=''):
+    def _seen(self, card, drawn, answers):
         """Runs `card` ; `drawn` : what the common draw returns, in order ; `answers` : by key, what
         each model answers. Returns the keys called, the draws' exclusions and the console."""
         from wama.describer.backends import image_backend
@@ -672,9 +672,6 @@ class RemoteVisionTest(_Cards):
         with mock.patch.object(image_backend, '_describe_with_vision_model', side_effect=see), \
                 mock.patch('wama.describer.backends.get_blip', return_value=blip), \
                 mock.patch('wama.common.utils.model_readiness.ensure_installed'), \
-                mock.patch('wama.common.utils.auto_model.declared_cloud_keys',
-                           return_value=list(cloud)), \
-                mock.patch('wama.common.privacy.gate.picture_refusal', return_value=refusal), \
                 mock.patch('wama.common.utils.auto_model.resolve_model_choice',
                            side_effect=list(drawn)) as draw, \
                 mock.patch('wama.common.utils.task_skeleton.TaskContext.console',
@@ -702,12 +699,6 @@ class RemoteVisionTest(_Cards):
         self.assertEqual([[], [self.REMOTE]], excluded)
         self.assertEqual('describer:blip', self._models(card))
         self.assertTrue(any('quota reached' in line for line in said), said)
-
-    def test_a_source_the_profile_sends_no_picture_to_is_left_out_of_the_draw(self):
-        card = self._image()
-        _called, excluded, _said = self._seen(card, ['describer:blip'], {}, cloud=[self.REMOTE],
-                                              refusal='protected')
-        self.assertEqual([[self.REMOTE]], excluded)
 
     def test_a_chosen_remote_model_that_fails_is_an_error_with_its_reason(self):
         card = self._image(vision_model=self.REMOTE)

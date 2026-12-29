@@ -4904,7 +4904,8 @@ def app_needs(manifest, user=None) -> list:
                 return catalog_key(key, source) if key and source else key or ''
 
             from wama.common.utils.auto_model import cloud_keys_for
-            cloud = cloud_keys_for(field.get('options_cloud'), user, automatic=True)
+            cloud = cloud_keys_for(field.get('options_cloud'), user, automatic=True,
+                                   task=spec.get('task') or '')
             # Curseur au plus haut : la question est « lequel est en place ? », pas « lequel tient dans
             # la mémoire libre à cet instant ? ».
             served, unfinished = '', []

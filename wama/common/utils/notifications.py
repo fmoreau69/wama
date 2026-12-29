@@ -101,21 +101,23 @@ NOTIFICATION_FAMILIES = (
                        ('share_received', 'share_offered', 'project_member')),
     NotificationFamily('requests', "Demandes à répondre",
                        "Une demande qui attend votre réponse : retirer un partage, reprendre un "
-                       "élément dont son propriétaire se dessaisit, répondre au nom d'un niveau.",
-                       ('removal_requested', 'ownership_offered')),
+                       "élément dont son propriétaire se dessaisit, répondre au nom d'un niveau, lever une "
+                       "protection que vous tenez.",
+                       ('removal_requested', 'ownership_offered', 'protection_requested')),
     NotificationFamily('reminders', "Relances",
                        "Une demande restée sans réponse, relancée une fois.",
                        ('removal_reminder', 'ownership_reminder')),
     NotificationFamily('arbitrations', "Arbitrages",
                        "Pour les administrateurs : un retrait refusé ou resté sans réponse, à "
-                       "trancher — un seul arbitrage par élément —, et un effacement RGPD à valider.",
+                       "trancher — un seul arbitrage par élément —, un effacement RGPD à valider, une "
+                       "protection que plus aucun compte ne tient.",
                        ('removal_arbitration', 'removal_arbitration_reminder', 'removal_level_admin',
-                        'erasure_requested', 'erasure_reminder')),
+                        'erasure_requested', 'erasure_reminder', 'protection_arbitration')),
     NotificationFamily('outcomes', "Issues",
                        "La réponse à une demande, un partage retiré, un élément qui revient.",
                        ('removal_answered', 'removal_done', 'removal_kept', 'ownership_returned',
                         'access_revoked', 'removal_cancelled', 'share_expired', 'erasure_done',
-                        'erasure_refused')),
+                        'erasure_refused', 'protection_answered')),
     NotificationFamily('jobs', "Fins de traitement",
                        "Un traitement terminé ou en échec — sur une card à soi ou en collaboration "
                        "(chaque personne choisit en plus, dans son profil, lesquelles elle reçoit).",

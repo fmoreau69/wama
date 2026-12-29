@@ -994,6 +994,109 @@ def check_card_protection(neutralize: str = ''):
     return _bilan(verdicts)
 
 
+def check_protection_request(neutralize: str = ''):
+    """Lever la protection qu'un AUTRE tient (2026-12-29, `protection_requests`). (ok, detail)
+
+    Le compte de test a une card tirée d'une card protégée du compte développeur : son menu le dit et propose « Demander
+    à la lever » ; demandée, l'entrée devient « en attente ». L'autre la trouve sur « Mes partages », ouvre la demande,
+    lit ce qu'elle lève, accepte ; la pastille quitte la card, et reste sur la source. `neutralize` ('ask' : la page
+    ne reçoit plus ce qui est à demander) : la contre-épreuve, qui doit échouer."""
+    import json
+    import re
+
+    from playwright.sync_api import sync_playwright
+    from wama.common.models import ElementProtection, LineageLink, Notification, ObjectGrant
+    from wama.common.services import lineage, protection
+    from wama.common.services.nightly_tests import SkipScenario, get_test_dev_user
+    from wama.converter.models import ConversionJob
+
+    token, uid = _test_session_key('converter'), _test_account_id('converter')
+    holder_token, holder = _test_session_key('describer_01'), get_test_dev_user()      # le compte DÉVELOPPEUR
+    if not (token and holder_token and uid and holder) or holder.pk == uid:
+        raise SkipScenario('deux comptes de test distincts sont nécessaires')
+    source = ConversionJob.objects.create(user=holder, input_filename='temoin_protection_source.png')
+    drawn = ConversionJob.objects.create(user_id=uid, input_filename='temoin_protection_tiree.png')
+    lineage.record(drawn, relation=LineageLink.RELATION_COPY, source=source, user=drawn.user)
+    protection.set_level(holder, source, protection.SENSITIVE)
+    card = f'.wama-card[data-id="{drawn.id}"]:not(.is-batch)'
+    before, verdicts, line = _session_keys(), [], None
+
+    def submenu(page):
+        page.click(card, button='right', position={'x': 6, 'y': 6})
+        page.hover('.wama-card-menu:not(.wama-cm-sous) .wama-cm-item:has-text("Protection")')
+        page.wait_for_selector('.wama-cm-sous .wama-cm-item:has-text("Aucune")', timeout=8000)
+        return page.inner_text('.wama-cm-sous')
+
+    def on_the_queue(p, wanted):
+        """Ouvre la file du demandeur ; la card porte, ou non, sa pastille."""
+        nav, page, errors = _ouvrir(p, token)
+        if neutralize == 'ask':
+            def swap(route, _request=None):
+                answer = route.fetch()
+                route.fulfill(response=answer, body=json.dumps({**answer.json(), 'ask': None}))
+            page.route(re.compile(r'/protection/read/'), swap)
+        resp = page.goto(BASE_URL + PAGE, wait_until='networkidle', timeout=60000)
+        missing = _exiger_la_page(page, resp, PAGE)
+        if not missing:
+            page.wait_for_selector(card, timeout=20000)
+            page.wait_for_timeout(1500)
+            verdicts.append((page.locator(f'{card} .wama-protection-chip').count() == wanted,
+                             'la card porte la protection de sa source' if wanted else 'la pastille a quitté la card'))
+        return nav, page, errors, missing
+
+    try:
+        with sync_playwright() as p:
+            nav, page, errors, missing = on_the_queue(p, 1)
+            try:
+                if missing:
+                    return missing
+                text = submenu(page)
+                offered = 'Demander à la lever' in text
+                verdicts.append((offered and 'dont il est tiré' in text, 'le menu dit d\'où elle vient et propose de la demander'))
+                if offered:
+                    with page.expect_response(lambda r: '/protection/ask/' in r.url, timeout=10000) as answer:
+                        page.click('.wama-cm-sous .wama-cm-item:has-text("Demander à la lever")')
+                    verdicts.append((answer.value.ok, 'la demande part'))
+                    page.keyboard.press('Escape')
+                    page.wait_for_timeout(500)
+                    verdicts.append(('Demande de levée en attente' in submenu(page), 'le menu la dit en attente'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+        line = ObjectGrant.objects.filter(level='unprotect', object_id=drawn.pk, granted_by_id=uid).first()
+        verdicts.append((line is not None and line.beneficiary_id == holder.pk, 'elle est adressée à qui tient la source'))
+        if line is not None:
+            with sync_playwright() as p:
+                nav, page, errors = _ouvrir(p, holder_token)
+                try:
+                    page.goto(BASE_URL + '/common/shares/', wait_until='networkidle', timeout=60000)
+                    page.click(f'[data-incoming="{line.pk}"] a:has-text("Répondre")')
+                    page.wait_for_selector('[data-request-answer="1"]', timeout=15000)
+                    said = page.inner_text('[data-request-protection]')
+                    verdicts.append(('Données sensibles' in said and source.input_filename in said,
+                                     f'la page dit ce qu\'elle lève ({said})'))
+                    page.click('[data-request-answer="1"]')
+                    page.wait_for_selector('[data-request-answer]', state='detached', timeout=20000)
+                    verdicts.append(('Accordé' in page.inner_text('[data-request-state]'), 'elle est accordée'))
+                    verdicts.append(_console(errors))
+                finally:
+                    nav.close()
+            with sync_playwright() as p:
+                nav, page, errors, missing = on_the_queue(p, 0)
+                nav.close()
+            verdicts.append((protection.level_of(source) == protection.SENSITIVE, 'la source reste protégée'))
+    finally:
+        _drop_new_sessions(before)
+        ObjectGrant.objects.filter(level='unprotect', object_id=drawn.pk, granted_by_id=uid).delete()
+        Notification.objects.filter(recipient_id__in=[uid, holder.pk], kind__startswith='protection_',
+                                    title__contains=drawn.input_filename).delete()
+        ids = [str(source.pk), str(drawn.pk)]
+        for row in (drawn, source):
+            row.delete()
+        ElementProtection.objects.filter(app='converter', object_type='ConversionJob', object_id__in=ids).delete()
+    return _bilan(verdicts)
+
+
 def _cycle_mediatheque(page, carte, attendus=None):
     """Le CYCLE du sous-menu « Ajouter à la médiathèque… » d'une card : + → rangé → ✓ → retrait.
     Partagé par le scénario C (converter, rôles) et F (transcriber, formats — 2026-09-18) : le
@@ -4464,6 +4567,10 @@ def register_menu_scenarios():
              description="« Protection » du menu « … » : une card, un lot et ses cards, une discussion — pastille, "
                          "volet droit, retrait",
              run=lambda ctx: check_card_protection(), timeout_s=240)
+    register(id='common.protection_request', app='common', stage='ui',
+             description="Lever la protection qu'un autre tient : la demande depuis le menu, la réponse sur sa page, "
+                         "la pastille retirée",
+             run=lambda ctx: check_protection_request(), timeout_s=240)
     register(id='media_library.card_menu_late_binding', app='media_library', stage='ui',
              description='Menu « … » d\'une card LATE-BINDING (transcriber) : les FORMATS du ⬇ '
                          'en médiathèque, rendu → ✓ → retrait',

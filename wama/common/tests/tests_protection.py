@@ -218,6 +218,235 @@ class LiftingAProtectionTest(_People):
         self.assertEqual(LOCKED, level_of(card))
 
 
+class AskingToLiftTest(_People):
+    """2026-12-29 (Fabien) : what someone ELSE holds is asked of them ; when that account no longer exists, an
+    administrator takes over."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.admin = User.objects.create_user('prot_admin', password='x', is_superuser=True)
+        cls.second = User.objects.create_user('prot_admin_2', password='x', is_superuser=True)
+
+    def _drawn(self, level=SENSITIVE):
+        """`(la source protégée de owner, la copie de other)`."""
+        source = _card(self.owner)
+        mine = _copy_of(source, self.other)
+        set_level(self.owner, source, level)
+        return source, mine
+
+    @staticmethod
+    def _lines(item):
+        from wama.common.models import ObjectGrant
+        return list(ObjectGrant.objects.filter(level='unprotect', object_id=item.pk).order_by('pk'))
+
+    @staticmethod
+    def _told(person):
+        from wama.common.models import Notification
+        return list(Notification.objects.filter(recipient=person, kind__startswith='protection')
+                    .order_by('pk').values_list('kind', flat=True))
+
+    def test_the_line_carries_the_level_of_the_model(self):
+        from wama.common.models import ObjectGrant
+        from wama.common.services.protection_requests import LEVEL
+        self.assertEqual(ObjectGrant.LEVEL_UNPROTECT, LEVEL)
+
+    def test_the_owner_of_the_source_lifts_it_for_this_element_only(self):
+        from wama.common.services.access_requests import AccessRequestRefused, answer_any
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        beside = _copy_of(source, self.other)
+        done = ask(self.other, mine)
+        self.assertEqual((0, 1, SENSITIVE), (done['lifted'], done['asked'], done['level']), 'asking lifts nothing')
+        self.assertTrue(done['ask']['waiting'])
+        ask(self.other, mine)
+        (line,) = self._lines(mine)
+        self.assertEqual(['protection_requested'], self._told(self.owner), 'asked once')
+        for stranger in (self.other, self.admin):
+            with self.assertRaises(AccessRequestRefused):
+                answer_any(stranger, line, True)
+        self.assertEqual(SENSITIVE, level_of(mine))
+        answer_any(self.owner, line, True)
+        self.assertEqual(['', SENSITIVE, SENSITIVE], [level_of(e) for e in (mine, beside, source)])
+        self.assertEqual(['protection_answered'], self._told(self.other))
+        with self.assertRaises(AccessRequestRefused):
+            answer_any(self.owner, line, False)
+
+    def test_a_no_and_a_silence_keep_it(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.card_transfer import answer_deadlines
+        from wama.common.services.protection_requests import ask
+        _source, mine = self._drawn()
+        ask(self.other, mine)
+        answer_deadlines()
+        self.assertEqual('offered', self._lines(mine)[0].state)
+        answer_any(self.owner, self._lines(mine)[0], False)
+        self.assertEqual(SENSITIVE, level_of(mine))
+        self.assertEqual(['protection_answered'], self._told(self.other))
+        ask(self.other, mine)
+        self.assertEqual(['refused', 'offered'], [line.state for line in self._lines(mine)], 'it may be asked again')
+
+    def test_once_the_account_is_gone_an_administrator_decides(self):
+        from wama.common.services.access_requests import AccessRequestRefused, answer_any
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        source.delete()
+        self.assertEqual(self.owner.pk, ElementProtection.objects.get().set_by_id)
+        ask(self.other, mine)
+        self.assertEqual(self.owner.pk, self._lines(mine)[0].beneficiary_id, 'the element is gone, not the account')
+        self.owner.delete()
+        self.assertEqual(SENSITIVE, level_of(mine), 'an account that goes frees nothing')
+        self.assertFalse(protection.describe(mine, self.other)['ask']['waiting'], 'the request went with the account')
+        ask(self.other, mine)
+        (line,) = self._lines(mine)
+        self.assertEqual((None, 'requested'), (line.beneficiary_id, line.state))
+        self.assertEqual(['protection_arbitration'], self._told(self.admin))
+        with self.assertRaises(AccessRequestRefused):
+            answer_any(self.other, line, True)
+        answer_any(self.admin, line, True)
+        line.refresh_from_db()
+        self.assertEqual(('', 'granted', self.admin.pk), (level_of(mine), line.state, line.beneficiary_id))
+
+    def test_an_administrator_needs_the_owner_while_there_is_one(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.protection_requests import ask
+        card = _card(self.owner)
+        set_level(self.owner, card, LOCKED)
+        with self.assertRaises(ProtectionRefused):
+            set_level(self.admin, card, '')
+        self.assertFalse(protection.describe(card, self.admin)['ask']['direct'])
+        ask(self.admin, card)
+        self.assertEqual(LOCKED, level_of(card))
+        answer_any(self.owner, self._lines(card)[0], True)
+        self.assertEqual('', level_of(card))
+        self.assertFalse(ElementProtection.objects.exists())
+
+    def test_an_administrator_alone_lifts_what_nobody_holds_any_more(self):
+        """Its own element at once ; the element of a living person with that person's agreement."""
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.protection_requests import ask
+        source = _card(self.owner)
+        own, theirs = _copy_of(source, self.admin), _copy_of(source, self.other)
+        set_level(self.owner, source, LOCKED)
+        source.delete()
+        self.owner.delete()
+        self.assertTrue(protection.describe(own, self.admin)['ask']['direct'])
+        done = ask(self.admin, own)
+        self.assertEqual((1, 0, ''), (done['lifted'], done['asked'], done['level']))
+        self.assertEqual([], self._lines(own))
+        ask(self.admin, theirs)
+        self.assertEqual(LOCKED, level_of(theirs))
+        (line,) = self._lines(theirs)
+        self.assertEqual(self.other.pk, line.beneficiary_id)
+        answer_any(self.other, line, True)
+        self.assertEqual('', level_of(theirs))
+
+    def test_each_holder_lifts_what_is_theirs(self):
+        from wama.common.services.access_requests import answer_any
+        from wama.common.services.protection_requests import ask
+        first, mine = self._drawn(LOCKED)
+        second = _card(self.second)
+        lineage.record(mine, relation=LineageLink.RELATION_COPY, source=second, user=self.other)
+        set_level(self.second, second, SENSITIVE)
+        self.assertEqual(2, ask(self.other, mine)['asked'])
+        lines = {line.beneficiary_id: line for line in self._lines(mine)}
+        answer_any(self.second, lines[self.second.pk], True)
+        self.assertEqual(LOCKED, level_of(mine))
+        answer_any(self.owner, lines[self.owner.pk], True)
+        self.assertEqual('', level_of(mine))
+
+    def test_who_has_nothing_to_ask_is_told_why(self):
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        lot = _lot(self.owner)
+        inside = _card(self.owner, lot)
+        set_level(self.owner, lot, LOCKED)
+        for who, item, said in ((self.other, source, "Seul le propriétaire"), (self.owner, source, 'vous-même'),
+                                (self.owner, _card(self.owner), "n'est pas protégé"),
+                                (self.admin, inside, 'ce qui le contient')):
+            with self.subTest(said=said), self.assertRaisesMessage(ProtectionRefused, said):
+                ask(who, item)
+        self.assertEqual([None, None], [protection.describe(source, who)['ask'] for who in (self.other, self.owner)])
+
+    def test_a_request_outlived_by_the_facts_lifts_nothing(self):
+        from wama.common.services.access_requests import AccessRequestRefused, answer_any
+        from wama.common.services.protection_requests import ask
+        _source, mine = self._drawn()
+        ask(self.other, mine)
+        type(mine).objects.filter(pk=mine.pk).update(user=self.second)
+        with self.assertRaisesMessage(AccessRequestRefused, "n'a plus d'objet"):
+            answer_any(self.owner, self._lines(mine)[0], True)
+        self.assertEqual((SENSITIVE, 'revoked'), (level_of(mine), self._lines(mine)[0].state))
+
+    def test_a_program_without_a_person_lifts_nothing_this_way_either(self):
+        from wama.common.services import protection_context
+        from wama.common.services.access_requests import AccessRequestRefused, answer_any
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        own = _copy_of(source, self.admin)
+        ask(self.other, mine)
+        with protection_context.without_a_person(), self.assertRaises(AccessRequestRefused):
+            answer_any(self.owner, self._lines(mine)[0], True)
+        source.delete()
+        self.owner.delete()
+        with protection_context.without_a_person(), self.assertRaises(ProtectionRefused):
+            ask(self.admin, own)
+        self.assertEqual([SENSITIVE] * 2, [level_of(mine), level_of(own)])
+
+    def test_every_surface_carries_it(self):
+        """The menu, the page of the request, the bell, « Mes partages », the supervision, the assistant."""
+        from wama import tool_api
+        from wama.common import supervision
+        from wama.common.models import Notification
+        from wama.common.services.notification_panel import notification_actions
+        from wama.common.services.sharing import pending_requests
+        source, mine = self._drawn()
+        self.client.force_login(self.other)
+        coord = ['converter', 'element', str(mine.pk)]
+
+        def post(action, payload):
+            return self.client.post(f'/common/api/protection/{action}/', data=payload, content_type='application/json')
+
+        self.assertEqual('Demander à la lever',
+                         post('read', {'elements': [coord], 'detail': True}).json()['ask']['label'])
+        self.assertEqual(1, post('ask', {'elements': [coord]}).json()['asked'])
+        (line,) = self._lines(mine)
+        page = f'/common/requests/{line.pk}/'
+        self.assertNotContains(self.client.get(page), 'data-request-answer="1"')
+        self.assertEqual(1, len(pending_requests(self.other)[1]))
+        self.assertIn('lever la protection', pending_requests(self.owner)[0][0]['verb'])
+        note = Notification.objects.get(recipient=self.owner, kind='protection_requested')
+        self.assertEqual(['Accepter', 'Refuser'], [a['label'] for a in notification_actions(note, self.owner)])
+        self.client.force_login(self.admin)
+        self.assertEqual(404, self.client.get(page).status_code, 'nobody else reads it')
+        self.client.force_login(self.owner)
+        shown = self.client.get(page)
+        self.assertContains(shown, 'data-request-answer="1"')
+        self.assertContains(shown, source.input_filename)
+        self.assertTrue(self.client.post(page + 'answer/', {'accept': '1'}).json()['done'])
+        self.assertEqual('', level_of(mine))
+
+        source.delete()
+        again = _copy_of(mine, self.other)
+        lost = _card(self.owner)
+        lineage.record(again, relation=LineageLink.RELATION_COPY, source=lost, user=self.other)
+        set_level(self.owner, lost, LOCKED)
+        lost.delete()
+        self.owner.delete()
+        args = {'family': 'converter', 'id': str(again.pk)}
+        self.assertIsNotNone(tool_api.held_args('request_protection_lift', args, self.other), 'it waits for a yes')
+        self.assertEqual({'asked': 1, 'lifted': 0, 'level': LOCKED, 'label': 'Verrouillée'},
+                         tool_api.request_protection_lift(self.other, **args))
+        (line,) = self._lines(again)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(f'/common/requests/{line.pk}/'), 'data-request-answer="1"')
+        note = Notification.objects.get(recipient=self.admin, kind='protection_arbitration')
+        self.assertEqual(['Lever', 'Garder'], [a['label'] for a in notification_actions(note, self.admin)])
+        self.assertIsNone(supervision.decidable_row(self.other, 'protection', str(line.pk), True)[0])
+        self.assertTrue(supervision.decide(self.admin, 'protection', str(line.pk), True)['done'])
+        self.assertEqual('', level_of(again))
+
+
 class WhatCanBeProtectedTest(_People):
     def test_every_card_and_lot_carries_both_levels(self):
         from wama.common.utils.batch_common import batch_model_for

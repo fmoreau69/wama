@@ -841,6 +841,19 @@ class BaseModelBackend(ABC):
     #: envoie ce que la porte ne sait pas protéger (une image, un son) refuse alors l'envoi.
     sends_as_is: bool = True
 
+    def unsent_reason(self, nature: str = 'image', unsent: str = '') -> str:
+        """Pourquoi ce moteur n'envoie PAS le fichier qu'on lui donne, '' quand il le peut. Un
+        fournisseur DISTANT ne reçoit une image ou un son que si le profil de l'utilisateur laisse
+        partir tel quel ce qu'il envoie à cet hébergement (`sends_as_is`) : rien n'y pseudonymise un
+        visage ou une voix, donc rien ne part. Un service de cette machine (Ollama) n'a rien à refuser.
+        LA règle de tout moteur distant (l'OCR depuis le 2026-12-05, la transcription depuis le
+        2026-12-29) : l'appeler AVANT de préparer l'envoi, et lever ou rendre sa phrase."""
+        from wama.common import external_sources
+        if self.sends_as_is or not external_sources.is_remote_provider(self.ENGINE):
+            return ''
+        from wama.common.privacy.gate import file_refused_text
+        return file_refused_text(self.ENGINE, nature, unsent)
+
     def authorize(self, api_key: str, scope: str = 'instance') -> None:
         """Clé d'API de l'appel suivant, posée par la porte commune APRÈS la garde
         `cloud_access` (modèle d'un fournisseur), et la PORTÉE de cette clé

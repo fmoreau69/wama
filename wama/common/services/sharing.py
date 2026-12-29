@@ -370,10 +370,11 @@ def pending_requests(user) -> tuple:
     # Les PROPOSITIONS de partage qui attendent la réponse de leur destinataire (2026-12-01) : à
     # lui de répondre, à leur auteur de les voir en attente — la même liste que les demandes.
     # `getattr` : l'état neuf, lu par un worker qui a pu charger les modèles avant lui.
+    from wama.common.services.protection_requests import LEVEL as UNPROTECT
     removal_levels = getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',))
     for grant in (ObjectGrant.objects.filter(
                       Q(state=getattr(ObjectGrant, 'STATE_OFFERED', 'offered'))
-                      | Q(state=ObjectGrant.STATE_REQUESTED, offered=True, level__in=removal_levels))
+                      | Q(state=ObjectGrant.STATE_REQUESTED, offered=True, level__in=(*removal_levels, UNPROTECT)))
                   .filter(Q(beneficiary=user) | Q(granted_by=user))
                   .select_related('beneficiary', 'granted_by')):
         obj = target(grant)
@@ -381,6 +382,14 @@ def pending_requests(user) -> tuple:
             continue
         row = {'id': grant.pk, 'level': grant.get_level_display(), 'label': _label(obj),
                'app': _family_label(obj), 'created_at': grant.created_at}
+        if grant.level == UNPROTECT:
+            if grant.beneficiary_id == user.pk:
+                incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
+                                 'verb': 'vous demande de lever la protection de'})
+            else:
+                outgoing.append({**row, 'mine': 'Votre demande ' + ('à qui la tient' if grant.beneficiary_id
+                                                                    else 'aux administrateurs')})
+            continue
         if grant.level in removal_levels:
             # Un RETRAIT — pour tous, ou d'un partage (2026-12-23, `share_removal`) : à son destinataire,
             # ou en arbitrage aux administrateurs ; son auteur voit chaque partage en attente, sans le

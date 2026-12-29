@@ -137,6 +137,10 @@ class SpeechInputEngineTest(TestCase):
             self.assertEqual(self.REMOTE, remote_stt_key(self.user))
         with self._opened(['albert:gpt-oss-120b']):
             self.assertEqual('', remote_stt_key(self.user), 'un modèle de chat n\'écoute pas')
+        # 2026-12-29 : a profile that masks what it sends there is heard here — a voice cannot be masked.
+        with self._opened([self.REMOTE]), \
+                mock.patch('wama.common.privacy.gate.gesture_for', return_value='pseudonymize'):
+            self.assertEqual('', remote_stt_key(self.user))
 
     def test_a_cloud_profile_is_heard_remotely_without_the_local_service(self):
         from wama.common.tts import speech_input

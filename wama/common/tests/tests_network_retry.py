@@ -239,7 +239,7 @@ class RetryRoundsTest(SimpleTestCase):
         """2026-12-26, two fresh-eyes reviews : an exhausted credit (HTTP 402) is the source's, an absent key
         or an access WAMA does not open is a call that never left — each text taken from the code that
         writes it (a hand-written « CloudAccessRefused: » had proved nothing : the name never gets here)."""
-        from wama.common.privacy.gate import picture_refused_text
+        from wama.common.privacy.gate import WHOLE_FILES, file_refused_text
         from wama.common.utils import llm_utils
         from wama.model_manager.services.cloud_models import CloudAccessRefused
         from wama.common.services.source_quota import LEFT_TO_EXCHANGES
@@ -247,7 +247,8 @@ class RetryRoundsTest(SimpleTestCase):
         with mock.patch.object(llm_utils, 'chat_with_source', side_effect=CloudAccessRefused('non ouvert')):
             closed = [llm_utils.chat_with_catalog_model('albert:m', [], user=mock.Mock())[1],
                       llm_utils.chat_for_user([], provider='albert', user=mock.Mock())[1]]
-        never_sent = [*dict.fromkeys(closed), picture_refused_text('albert', 'la page'), LEFT_TO_EXCHANGES,
+        never_sent = [*dict.fromkeys(closed), *(file_refused_text('albert', nature) for nature in WHOLE_FILES),
+                      LEFT_TO_EXCHANGES,
                       f'{PROVIDER_KEY_MISSING_TEXT} « albert »']
         state, seen, attempt = self._pass({text: [text] * 9 for text in never_sent})
         out = nr.retry_rounds(list(state), attempt, state.get, rounds=2, waits=())

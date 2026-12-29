@@ -135,13 +135,28 @@
     // ── « Protection ▸ » ────────────────────────────────────────────────────────────────────────
 
     /** Une protection se propage (un lot à ses cards, une card à ce qu'on en tire) : tout l'écran se relit. */
+    function readAll(coords) {
+        queues().forEach(readQueue);
+        read($$('[data-protection]').map(buttonCoord));
+        document.dispatchEvent(new CustomEvent('wama:protection', { detail: { elements: coords } }));
+    }
+
+    /** Ce qu'un AUTRE tient se lui demande ; un administrateur lève seul ce que plus personne ne tient. */
+    function askLift(coords) {
+        return post('ask', { elements: coords }).then(function (done) {
+            say(done.asked ? 'Demande envoyée : la réponse vous sera notifiée.'
+                : done.level ? 'Cette protection est levée ; il reste « ' + done.label + ' ».' : 'Protection levée.',
+                'success');
+            readAll(coords);
+            return done;
+        }, function (error) { say(error.message, 'danger'); return null; });
+    }
+
     function apply(coords, level, label) {
         return post('set', { elements: coords, level: level }).then(function (done) {
             say(done.label ? 'Protection : ' + done.label + '.' : level ? 'Protection : ' + label + '.'
                 : 'Protection levée.', 'success');
-            queues().forEach(readQueue);
-            read($$('[data-protection]').map(buttonCoord));
-            document.dispatchEvent(new CustomEvent('wama:protection', { detail: { elements: coords } }));
+            readAll(coords);
             return done;
         }, function (error) { say(error.message, 'danger'); return null; });
     }
@@ -171,6 +186,13 @@
             }
             if (!state.can_set) lines.push({ separateur: true },
                                            { vide: true, libelle: 'Seul son propriétaire règle sa protection' });
+            if (one && state.ask) {
+                lines.push({ separateur: true },
+                           { icone: 'fas ' + (state.ask.waiting ? 'fa-hourglass-half' : 'fa-hand'),
+                             libelle: state.ask.waiting ? 'Demande de levée en attente' : state.ask.label,
+                             desactive: state.ask.waiting, agir: function () { askLift(coords); } },
+                           { vide: true, libelle: state.ask.means });
+            }
             return lines;
         });
     }

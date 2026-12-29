@@ -8,6 +8,7 @@ detection cannot run, NOTHING is sent (`CloudAccessRefused`, 503) ; the profile 
 hosting level and stores only known levels and gestures.
 """
 import re
+import wave
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -279,6 +280,83 @@ class ProfileSettingTest(TestCase):
             self.assertIn(f'id="cloudPrivacy-{level}"', page)
         third = re.search(r'id="cloudPrivacy-third_party".*?</select>', page, re.S).group(0)
         self.assertRegex(third, r'value="pseudonymize"\s+selected')
+
+
+class WholeFileToARemoteEngineTest(SimpleTestCase):
+    """2026-12-29 (Fabien : « oui le refus ») — a page, a voice : what a remote engine receives WHOLE stays
+    here when the profile masks what it sends to that hosting. On every backend whose engine is a declared
+    provider ; a new one that forgets the common rule (`BaseModelBackend.unsent_reason`) sends, and fails here."""
+
+    @staticmethod
+    def _backends():
+        import importlib
+
+        from wama.common import external_sources
+        from wama.common.privacy.gate import whole_file_of
+        from wama.common.services.backend_inventory import TASK_CONTRACTS, contract_engines
+        for task in TASK_CONTRACTS:
+            nature = whole_file_of(task)
+            for engine, (module, name) in contract_engines(task).items() if nature else ():
+                if external_sources.is_remote_provider(engine):
+                    yield task, nature, engine, getattr(importlib.import_module(module), name)
+
+    def _run(self, backend_class, engine, sends_as_is, load=True):
+        """`(what the engine said, how many sends left)` for one file given to `backend_class`."""
+        import os
+        import tempfile
+
+        from PIL import Image
+        backend = backend_class()
+        backend.catalogue_key, backend.sends_as_is = f'{engine}:m', sends_as_is
+        backend.authorize('key', scope='user:3')
+        answer = mock.Mock(status_code=200, headers={}, json=lambda: {'text': 'heard'})
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch('requests.post', return_value=answer) as post, \
+                mock.patch('wama.common.utils.llm_utils.llm_chat', return_value=('read', None)) as chat, \
+                mock.patch('wama.common.services.source_quota.background_room', return_value=True), \
+                mock.patch('wama.common.services.source_quota.record'), \
+                mock.patch('wama.common.services.source_quota.learn_announced'), \
+                mock.patch('wama.common.external_sources.base_url', return_value='https://x'):
+            try:
+                if hasattr(backend, 'transcribe'):
+                    path = os.path.join(folder, 'a.wav')
+                    with wave.open(path, 'wb') as sound:
+                        sound.setnchannels(1), sound.setsampwidth(2), sound.setframerate(16000)
+                        sound.writeframes(b'\x00\x00' * 1600)
+                    if load:
+                        backend.load('m')
+                    else:                             # loaded for an account, then lent to another
+                        backend._current_model, backend._loaded = 'm', True
+                    result = backend.transcribe(path)
+                    said = result.text or result.error
+                else:
+                    path = os.path.join(folder, 'a.png')
+                    Image.new('RGB', (900, 900), 'white').save(path)
+                    said = backend.run(path)
+            except RuntimeError as exc:
+                said = str(exc)
+        return said, post.call_count + chat.call_count
+
+    def test_no_remote_engine_sends_a_file_the_profile_protects(self):
+        from wama.common.privacy.gate import WHOLE_FILES
+        seen = set()
+        for task, nature, engine, backend_class in self._backends():
+            for load in (True, False):
+                with self.subTest(task=task, engine=engine, load=load):
+                    said, sends = self._run(backend_class, engine, False, load)
+                    self.assertEqual(0, sends, 'nothing leaves')
+                    self.assertIn(WHOLE_FILES[nature][0], said)
+                    said, sends = self._run(backend_class, engine, True, load)
+                    self.assertGreaterEqual(sends, 1, f'sent as it is, it leaves : {said}')
+            seen.add((task, engine))
+        self.assertLessEqual({('transcription', 'albert'), ('ocr', 'albert')}, seen)
+
+    def test_the_nature_of_what_leaves_is_read_from_the_task(self):
+        from wama.common.privacy.gate import whole_file_of
+        for task, nature in (('transcription', 'audio'), ('ocr', 'image'), ('captioning', 'image'),
+                             ('text-generation,ocr', 'image'), ('text-generation', ''), ('text-to-speech', ''),
+                             ('translation', ''), ('text-to-image', ''), ('', ''), (None, '')):
+            self.assertEqual(nature, whole_file_of(task), task)
 
 
 class PictureToARemoteModelTest(SimpleTestCase):

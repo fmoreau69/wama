@@ -22,7 +22,7 @@ def _request_rows(user, offered: bool) -> list:
         if bool(found.get('verb')) != offered:
             continue
         grant = ObjectGrant(pk=found['id'])
-        said = (f"{found['who']} vous propose « {found['label']} »" if offered else
+        said = (f"{found['who']} {found['verb']} « {found['label']} »" if offered else
                 f"{found['who']} demande « {found['level']} » sur « {found['label']} »")
         rows.append({'id': found['id'], 'label': said, 'detail': found.get('app') or '',
                      'since': found.get('created_at'), 'by': found.get('who') or '',
@@ -38,7 +38,7 @@ def pending_access_requests(user) -> list:
 
 
 def pending_share_offers(user) -> list:
-    """Les partages PROPOSÉS à `user`, qu'il n'a pas encore acceptés."""
+    """Ce qu'on PROPOSE à `user` et qui attend sa réponse : un partage, un retrait, une protection à lever."""
     return _request_rows(user, offered=True)
 
 
@@ -61,6 +61,17 @@ def pending_promotions(user) -> list:
                          'label': f"{who} demande la promotion de « {_label(obj)} »",
                          'detail': obj._meta.verbose_name, 'inspect_url': request_page_url(grant)})
     return rows
+
+
+def pending_protections(user) -> list:
+    """Les protections que plus aucun compte ne tient et qu'on demande de lever — à un administrateur
+    (`protection_requests`)."""
+    from wama.common.services.access_requests import _label, request_page_url
+    from wama.common.services.protection_requests import for_administrators
+    return [{'id': grant.pk, 'since': grant.created_at, 'by': getattr(grant.granted_by, 'username', '?'),
+             'label': f"{getattr(grant.granted_by, 'username', '?')} demande de lever la protection de « {_label(item)} »",
+             'detail': item._meta.verbose_name, 'inspect_url': request_page_url(grant)}
+            for grant, item in for_administrators(user)]
 
 
 def decide_grant(user, item_id, accept: bool) -> dict:
@@ -212,9 +223,13 @@ register(PendingKind('promotion', 'Promotion au système', 'fa-arrow-up-from-bra
 register(PendingKind('access_request', "Demande d'accès", 'fa-user-lock', INSPECT,
                      'wama.common.supervision_builtin:pending_access_requests',
                      'wama.common.supervision_builtin:decide_grant'))
-register(PendingKind('share_offer', 'Partage proposé', 'fa-share-nodes', WORD,
+register(PendingKind('share_offer', 'Proposition à votre réponse', 'fa-share-nodes', WORD,
                      'wama.common.supervision_builtin:pending_share_offers',
                      'wama.common.supervision_builtin:decide_grant'))
+register(PendingKind('protection', 'Protection à lever', 'fa-lock-open', INSPECT,
+                     'wama.common.supervision_builtin:pending_protections',
+                     'wama.common.supervision_builtin:decide_grant', accept_label='Lever',
+                     refuse_label='Garder'))
 register(PendingKind('memory', 'Souvenirs à valider', 'fa-brain', PAGE,
                      'wama.common.supervision_builtin:pending_memories',
                      how='la page « Mes souvenirs » (valider, rejeter, décider de la portée)'))

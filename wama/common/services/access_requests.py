@@ -378,6 +378,9 @@ def answer_offer(user, grant: ObjectGrant, accept: bool, reason: str = '') -> di
         # non (`share_removal.answer_removal`).
         from wama.common.services.share_removal import answer_removal
         return answer_removal(user, grant, accept, reason=reason)
+    from wama.common.services import protection_requests
+    if grant.level == protection_requests.LEVEL:
+        return protection_requests.answer(user, grant, accept)
     with transaction.atomic():
         grant = ObjectGrant.objects.select_for_update().get(pk=grant.pk)
         if not grant.offered or grant.state != ObjectGrant.STATE_OFFERED:

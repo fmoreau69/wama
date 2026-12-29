@@ -3092,10 +3092,13 @@ def access_request_page(request, pk: int):
         # Un RETRAIT : pour tous (M2) ou d'un partage (`unshare`, le même soir) — même page, le
         # gabarit dit lequel (`unshare`).
         removal = grant.level in getattr(ObjectGrant, 'REMOVAL_LEVELS', ('remove',))
+        from wama.common.services import protection_requests
         from wama.common.services.share_removal import may_arbitrate
-        if removal and grant.state == ObjectGrant.STATE_REQUESTED:
-            # Un retrait en ARBITRAGE (2026-12-23, marche M2) : un autre administrateur que son
-            # auteur le tranche ; la personne concernée suit l'état.
+        unprotect = grant.level == protection_requests.LEVEL
+        if (removal or unprotect) and grant.state == ObjectGrant.STATE_REQUESTED:
+            # Un retrait en ARBITRAGE (2026-12-23, marche M2), ou une protection que plus aucun compte ne
+            # tient (2026-12-29) : un autre administrateur que son auteur le tranche ; la personne
+            # concernée suit l'état.
             decider = may_arbitrate(request.user, grant)
             if not (decider or grant.beneficiary_id == request.user.pk
                     or grant.granted_by_id == request.user.pk):
@@ -3111,6 +3114,8 @@ def access_request_page(request, pk: int):
         from wama.common.services.sharing import _family_label
         return render(request, 'common/access_request.html', {
             'grant': grant, 'is_owner': decider, 'offer': True, 'removal': removal,
+            'unprotect': unprotect,
+            'protection': protection_requests.facts(grant, obj, request.user) if unprotect else {},
             'unshare': grant.level == getattr(ObjectGrant, 'LEVEL_UNSHARE', 'unshare'),
             'erase': grant.level == getattr(ObjectGrant, 'LEVEL_ERASE', 'erase'),
             'party': party_label(grant, obj, request.user) if removal else '',

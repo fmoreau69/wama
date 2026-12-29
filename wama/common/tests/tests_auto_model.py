@@ -498,6 +498,40 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
         self.assertEqual({'assistant'}, {name.split('.')[0] for name, offered in seen.items() if offered})
         self.assertGreater(len(seen), 5)
 
+    def test_a_model_that_receives_a_whole_file_is_never_drawn_where_the_profile_masks(self):
+        """2026-12-29 (Fabien) : a voice or a picture cannot be pseudonymised, so a hosting the account asks
+        to mask receives none. On EVERY select of the catalogue : « auto » leaves it out — the launch, the
+        forecast and the relief of a saturated WAMA read these same keys —, a select that sends TEXT keeps it
+        (the gate rewrites the text), and the manual choice still offers it (the launch says why)."""
+        from unittest import mock
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.privacy.gate import whole_file_of
+        from wama.common.utils.auto_model import catalog_fields, declared_cloud_keys
+        natures = {}
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value={'albert:m'}), \
+                mock.patch('wama.model_manager.services.cloud_models.saturation_cloud_keys',
+                           return_value={'albert:m'}):
+            for app in APP_CATALOG:
+                for field in catalog_fields(app):
+                    opening = field.get('options_cloud')
+                    if not opening or not cloud_keys_for(opening, self.user, automatic=False):
+                        continue
+                    sent = whole_file_of(opening if isinstance(opening, str)
+                                         else (field.get('options_query') or {}).get('task'))
+                    natures.setdefault(sent, []).append(f"{app}.{field['name']}")
+                    for gesture in ('none', 'pseudonymize', 'occult'):
+                        with mock.patch('wama.common.privacy.gate.gesture_for', return_value=gesture):
+                            for saturated in (False, True):
+                                drawn = declared_cloud_keys(app, self.user, field['name'], saturated)
+                                self.assertEqual(None if sent and gesture != 'none' else ['albert:m'], drawn,
+                                                 (app, field['name'], sent, gesture, saturated))
+                            self.assertEqual(['albert:m'], cloud_keys_for(opening, self.user, automatic=False))
+        self.assertIn('transcriber.backend', natures['audio'])
+        self.assertLessEqual({'reader.backend', 'reader.second_model', 'describer.vision_model'},
+                             set(natures['image']))
+        self.assertIn('transcriber.llm_model', natures[''], 'a language model receives text')
+
     def test_a_caller_passing_its_own_keys_keeps_control(self):
         keys, allowed = self._draw(self.CLOUD_FIELD, cloud_keys={'anthropic:x'})
         self.assertEqual({'anthropic:x'}, keys)

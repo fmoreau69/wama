@@ -163,7 +163,7 @@ def _shares():
     # Une demande de RETRAIT acceptée (`share_removal`, 2026-12-23) reste « accordée » : la trace d'une
     # réponse, pas un partage.
     live = ObjectGrant.in_force().filter(granted_by__isnull=False).exclude(
-        level__in=(ObjectGrant.LEVEL_SYSTEM, *ObjectGrant.REMOVAL_LEVELS))
+        level__in=(ObjectGrant.LEVEL_SYSTEM, ObjectGrant.LEVEL_UNPROTECT, *ObjectGrant.REMOVAL_LEVELS))
     edges = {}
     for row in (live.filter(beneficiary__isnull=False)
                 .values('granted_by_id', 'beneficiary_id', 'level').annotate(n=Count('pk'))

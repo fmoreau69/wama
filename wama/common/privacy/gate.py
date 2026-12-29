@@ -19,9 +19,15 @@ DÉTECTION IMPOSSIBLE = RIEN NE PART. La détection tourne en local (service :80
 processus) ; si elle échoue (délai dépassé, un détecteur installé qui ne se charge pas), envoyer
 quand même trahirait le réglage de l'utilisateur. On refuse en le disant — jamais en silence.
 
+UN FICHIER ENVOYÉ ENTIER (une image, une page, un SON) ne passe pas par `Gate` : elle ne lit que du
+texte, et rien n'y remplace un visage ou une voix. Il ne part que vers un hébergement réglé sur
+« envoyer tel quel » ; sinon rien ne part, on le dit, et le tirage automatique écarte ce fournisseur
+(`refusing_keys`). L'image depuis le 2026-12-24 ; le son depuis le 2026-12-29 (décision de Fabien) —
+le masquer avant l'envoi sera le travail de l'Anonymizer, domaine audio (`ROADMAP §16.4bis`).
+
 Ce que la porte ne couvre PAS (consigné, `ROADMAP §16.4bis`) : les IMAGES jointes à un message
-(pas de détection visuelle ici), et les résultats d'outils que le CLI Claude Code obtient par
-le serveur MCP au cours de SA boucle — ils ne repassent pas par cette porte.
+de l'assistant, et les résultats d'outils que le CLI Claude Code obtient par le serveur MCP au cours
+de SA boucle — ils ne repassent pas par cette porte.
 """
 from __future__ import annotations
 
@@ -117,28 +123,57 @@ def privacy_gate(user, source: str):
     return Gate(gesture, getattr(declared, 'label', source) or source)
 
 
-def picture_refused_text(source: str, what: str = "l'image") -> str:
-    """Ce qu'on dit quand une image reste sur la machine parce que le profil protège les données de
-    cet hébergement — un seul texte pour l'OCR et la description (2026-12-24)."""
+#: Un fichier envoyé ENTIER, par nature : pourquoi il ne se protège pas, et ce qu'on dit de lui.
+WHOLE_FILES = {
+    'image': ("une image ne se pseudonymise pas", "l'image n'a pas été envoyée"),
+    'audio': ("un son ne se pseudonymise pas (la voix elle-même identifie)", "le son n'a pas été envoyé"),
+}
+
+
+def whole_file_of(task: str) -> str:
+    """La nature du fichier qu'un modèle de cette tâche reçoit ENTIER (`WHOLE_FILES`), '' quand il ne
+    reçoit que du texte — dérivée des entrées que la tâche déclare (`TASK_DEFAULT_INPUTS`). `task` :
+    une tâche, ou « a,b » (le domaine d'un select)."""
+    from wama.model_manager.models import default_inputs_for
+    for one in str(task or '').split(','):
+        declared = default_inputs_for(one.strip())
+        ports = declared.get('inputs_required') or ()
+        if 'work_audio' in ports:
+            return 'audio'
+        if ({'work_file', 'work_image'} & set(ports)
+                and {'image', 'video'} & set(declared.get('modalities') or ())):
+            return 'image'
+    return ''
+
+
+def file_refused_text(source: str, nature: str = 'image', unsent: str = '') -> str:
+    """Ce qu'on dit quand un fichier reste sur la machine parce que le profil protège les données de
+    cet hébergement — un seul texte pour l'OCR, la description et la transcription. `unsent` : la
+    phrase propre à l'appelant (« la page n'a pas été envoyée »)."""
     from wama.common import external_sources
     from wama.common.utils.llm_utils import CALL_NOT_SENT_TEXT
     label = getattr(external_sources.by_key().get(source), 'label', '') or source
-    return (f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et une "
-            f"image ne se pseudonymise pas : {what} n'a pas été envoyée ({CALL_NOT_SENT_TEXT}). Choisir un modèle local, ou "
+    why, said = WHOLE_FILES[nature]
+    return (f"Votre profil protège les données envoyées à {label} (pseudonymiser ou occulter), et {why} : "
+            f"{unsent or said} ({CALL_NOT_SENT_TEXT}). Choisir un modèle local, ou "
             "régler « Envoyer tel quel » pour cet hébergement dans la carte « Modèles cloud » du profil.")
 
 
 def picture_refusal(user, source: str) -> str:
     """Pourquoi une IMAGE de `user` ne peut pas partir chez `source` — '' quand elle le peut. La porte
     ne lit que du texte : une image ne part que vers un hébergement réglé sur « envoyer tel quel »."""
-    return '' if privacy_gate(user, source) is None else picture_refused_text(source)
+    return '' if privacy_gate(user, source) is None else file_refused_text(source)
 
 
-def picture_refusing_keys(user, keys) -> list:
-    """Parmi des clés de catalogue DISTANTES, celles à qui le profil de `user` n'envoie pas d'image : un
-    tirage les écarte, les retenir ferait échouer l'appel (Describer, 2026-12-24 ; tri des pages, 2026-12-25)."""
+def refusing_keys(user, keys) -> list:
+    """Parmi des clés de catalogue DISTANTES, celles à qui le profil de `user` n'envoie aucun fichier
+    ENTIER (image, son) : le tirage automatique les écarte, les retenir ferait échouer l'appel. Lu en un
+    seul lieu, `auto_model.cloud_keys_for` : le lancement, la prévision et la relève d'un WAMA saturé
+    voient la même liste (2026-12-29 ; jusque-là le Describer et le tri des pages l'appliquaient chacun,
+    et ni l'OCR ni la transcription)."""
     from wama.common.utils.model_keys import split_key
-    refusing = {source for source in {split_key(key)[0] for key in keys} if picture_refusal(user, source)}
+    refusing = {source for source in {split_key(key)[0] for key in keys}
+                if privacy_gate(user, source) is not None}
     return sorted(key for key in keys if split_key(key)[0] in refusing)
 
 

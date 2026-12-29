@@ -19,7 +19,9 @@ redéclare `ENGINE` ; rien d'autre ne dépend d'Albert ici.
 
 CE QUE LE BACKEND NE DÉCIDE PAS : qui a le droit d'appeler, ni avec quelle clé. La clé est posée
 par l'appelant (`authorize`), après la garde commune `cloud_models.cloud_access` (profil « 100 %
-local », modèle ouvert par la clé de CET utilisateur). Un backend ne connaît pas l'utilisateur.
+local », modèle ouvert par la clé de CET utilisateur). Un backend ne connaît pas l'utilisateur. Ni ce
+que le profil laisse partir : un son ne se pseudonymise pas, il ne part que vers un hébergement réglé
+sur « envoyer tel quel » (`BaseModelBackend.unsent_reason`, décision de Fabien du 2026-12-29).
 
 Mesuré le 2026-09-30 sur l'API réelle (clé d'instance) :
   • formats ACCEPTÉS : mp3 ou wav — d'où la conversion en wav 16 kHz mono (ce qu'un modèle de
@@ -109,6 +111,11 @@ class AlbertTranscriptionBackend(SpeechToTextBackend):
         if not model_name:
             logger.error("[Albert ASR] aucun modèle nommé — un modèle distant se désigne toujours")
             return False
+        # Ici aussi, et pas seulement à l'envoi : l'orchestration charge avant de sonder les langues et
+        # de préparer l'audio — un refus certain se dit avant ce travail.
+        refused = self.unsent_reason('audio')
+        if refused:
+            raise RuntimeError(refused)
         self._current_model = model_name
         self._loaded = True
         return True
@@ -207,6 +214,10 @@ class AlbertTranscriptionBackend(SpeechToTextBackend):
         if not self._api_key:
             return TranscriptionResult(success=False, text='',
                                        error="aucune clé Albert posée pour cet appel")
+        # À CHAQUE envoi : l'instance est partagée, le compte a pu changer depuis son chargement.
+        refused = self.unsent_reason('audio')
+        if refused:
+            return TranscriptionResult(success=False, text='', error=refused)
         tmp_dir = tempfile.mkdtemp(prefix='wama_albert_')
         time_map = None
         data = {'model': self._current_model, 'response_format': 'verbose_json'}

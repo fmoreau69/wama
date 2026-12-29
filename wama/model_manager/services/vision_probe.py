@@ -27,13 +27,11 @@ def vision_model(tier: str = 'default') -> str:
 def remote_vision_model(user) -> str:
     """La clé d'un modèle de vision DISTANT pour une question courte posée au nom de `user`, '' quand son
     profil n'en ouvre aucun au tirage automatique — d'emblée, sinon quand WAMA est saturé — ou n'envoie
-    d'image à aucun (`privacy.gate`). Le tirage commun, curseur à la vitesse : un mot est attendu.
+    d'image à aucun (`cloud_keys_for` les écarte). Le tirage commun, curseur à la vitesse : un mot est attendu.
     2026-12-25 : le tri des pages d'une lecture qu'un distant fera (`page_kind`)."""
-    from wama.common.privacy.gate import picture_refusing_keys
     from wama.common.utils.auto_model import AUTO, cloud_keys_for, resolve_model_choice
-    opened = (cloud_keys_for('captioning', user, automatic=True)
-              or cloud_keys_for('captioning', user, automatic=True, when_saturated=True) or [])
-    keys = sorted(set(opened) - set(picture_refusing_keys(user, opened)))
+    keys = sorted(cloud_keys_for('captioning', user, automatic=True)
+                  or cloud_keys_for('captioning', user, automatic=True, when_saturated=True) or [])
     if not keys:
         return ''
     return resolve_model_choice(

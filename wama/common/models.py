@@ -955,10 +955,15 @@ class ObjectGrant(models.Model):
     #: destinataires, ni héritier, ni délai de partage. UNE ligne, sans `beneficiary`, posée d'emblée
     #: `requested` (en arbitrage) ; accordée, l'élément est effacé partout (`share_removal.erase`).
     LEVEL_ERASE = 'erase'
+    #: La LEVÉE D'UNE PROTECTION posée par un autre (2026-12-29, décision de Fabien) : `granted_by` la
+    #: demande, `beneficiary` la tient et répond ; sans bénéficiaire, un administrateur
+    #: (`services/protection_requests`). Accordée, elle ne fait rien voir à personne.
+    LEVEL_UNPROTECT = 'unprotect'
     LEVEL_CHOICES = [(LEVEL_READ, 'Lecture seule'), (LEVEL_FORK, 'Modification'),
                      (LEVEL_COLLABORATE, 'Collaboration'), (LEVEL_OWN, 'Propriété'),
                      (LEVEL_SYSTEM, 'Système'), (LEVEL_REMOVE, 'Retrait'),
-                     (LEVEL_UNSHARE, 'Retrait du partage'), (LEVEL_ERASE, 'Effacement (RGPD)')]
+                     (LEVEL_UNSHARE, 'Retrait du partage'), (LEVEL_ERASE, 'Effacement (RGPD)'),
+                     (LEVEL_UNPROTECT, "Levée d'une protection")]
     #: Les demandes de retrait qui attendent un ACCORD (`share_removal`) — l'effacement compris, que
     #: tranche un administrateur.
     REMOVAL_LEVELS = (LEVEL_REMOVE, LEVEL_UNSHARE, LEVEL_ERASE)

@@ -9367,7 +9367,8 @@ def read_item_protection(user, family: str, id: str, nature: str = 'element') ->
 
     Returns:
         {"level": '' | 'locked' | 'sensitive', "label", "means", "own": the level set on it, "from": [{"name",
-        "level", "holds"}] — what it comes from ; holds: it contains the element —, "offered", "can_set"} or {"error"}
+        "level", "holds"}] — what it comes from ; holds: it contains the element —, "offered", "can_set", "ask": what
+        request_protection_lift would do when someone else holds it, or null} or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Protection"):
         return refusal
@@ -9423,6 +9424,36 @@ def set_item_protection(user, family: str, ids: list, level: str, nature: str = 
     except ProtectionRefused as exc:
         return {'error': str(exc)}
     return {'level': level or '', 'count': len(items)}
+
+
+@tool_effect(WRITE, approval="Demander la levée d'une protection")
+def request_protection_lift(user, family: str, id: str, nature: str = 'element') -> dict:
+    """
+    ASK that the protection of an element, held by SOMEONE ELSE, be lifted — when read_item_protection returns
+    `ask`. Whoever holds it answers; when that account no longer exists, an administrator does (and if the user
+    is one, it is lifted at once). For a protection the user can lift alone, use set_item_protection.
+
+    Args:
+        family: an app ('transcriber', 'enhancer.audio'...), a registry, 'media_library', 'binders' or 'projects'.
+        id:     its id in that family.
+        nature: 'element', or 'lot' for a batch of an app.
+
+    Returns:
+        {"asked": how many people it was asked to, "lifted": what was lifted at once, "level": what still
+        protects it} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Protection"):
+        return refusal
+    from wama.common.services.protection import ProtectionRefused
+    from wama.common.services.protection_requests import ask
+    item, refusal = _protected_target(user, family, id, nature)
+    if refusal:
+        return refusal
+    try:
+        done = ask(user, item)
+    except ProtectionRefused as exc:
+        return {'error': str(exc)}
+    return {key: done[key] for key in ('asked', 'lifted', 'level', 'label')}
 
 
 def _binder_redoes(user, args) -> bool:
@@ -10355,6 +10386,7 @@ TOOL_REGISTRY = {
     'file_in_binder': file_in_binder,
     'read_item_protection': read_item_protection,
     'set_item_protection': set_item_protection,
+    'request_protection_lift': request_protection_lift,
     'filter_by_binder': filter_by_binder,
     'launch_binder': launch_binder,
     'read_discussion': read_discussion,
@@ -10632,6 +10664,7 @@ TOOL_APP_OVERRIDE = {
     'file_in_binder':        None,
     'read_item_protection':  None,
     'set_item_protection':   None,
+    'request_protection_lift': None,
     'filter_by_binder':      None,
     'launch_binder':         None,
     'read_discussion':       None,
@@ -13075,6 +13108,7 @@ ROUTE_TOOLS = {
     'common:api_binders': 'list_my_binders',
     'common:api_protection_read': 'read_item_protection',      # both : `protection.describe`
     'common:api_protection_set': 'set_item_protection',        # both : `protection.set_level`
+    'common:api_protection_ask': 'request_protection_lift',    # both : `protection_requests.ask`
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',

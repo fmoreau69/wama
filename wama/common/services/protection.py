@@ -596,9 +596,10 @@ def held_back(objects, through) -> set:
 
 def describe(item, user) -> dict:
     """Ce que la page, le volet et l'assistant DISENT de la protection de `item`, pour `user` :
-    `{level, label, own, from: [{name, level, holds}], offered, can_set}` — `holds` : elle vient d'un
-    CONTENANT, et ne se lève que là."""
+    `{level, label, own, from: [{name, level, holds}], offered, can_set, ask}` — `holds` : elle vient d'un
+    CONTENANT, et ne se lève que là ; `ask` : ce qu'un autre en tient, à lui demander (`protection_requests`)."""
     from wama.common.models import owner_id_of
+    from wama.common.services.protection_requests import offer
     graph, key = _graph([item]), _key(item)
     found = graph.of(key) if graph is not None else {}
     held = graph.held(key) if graph is not None else {}
@@ -610,6 +611,7 @@ def describe(item, user) -> dict:
                   'holds': k in held} for k, lv in sorted(found.items()) if k != key],
         'offered': [{'level': lv, 'label': LABELS[lv], 'means': MEANS[lv]} for lv in offered_levels(item)],
         'can_set': _may_set(user, item, owner_id_of(item)),
+        'ask': offer(item, user, graph),
     }
 
 
@@ -659,7 +661,7 @@ def set_level(user, item, level: str) -> dict:
                 if not _may_lift(user, graph, source):
                     raise ProtectionRefused(
                         f"Cet élément est tiré de {name}, qui est protégé : seul son propriétaire peut "
-                        "lever cette protection.")
+                        "lever cette protection — « Demander à la lever », dans « Protection ».")
                 lifted[_id(source)] = given
         if level or lifted:
             row.level, row.lifted, row.set_by = level, lifted, user

@@ -50,6 +50,25 @@ def read(request):
 
 @login_required
 @require_POST
+def ask(request):
+    """Corps JSON `{elements: [coordonnée]}` : DEMANDER que la protection de cet élément, tenue par un autre,
+    soit levée (`protection_requests.ask`) — jumelle de l'outil `request_protection_lift`."""
+    from wama.common.services import protection_requests
+    try:
+        coords, _data = _asked(request)
+        found = protection.elements_of(request.user, coords)
+    except (ValueError, TypeError, AttributeError, BinderRefused):
+        return JsonResponse({'error': "Demande illisible."}, status=400)
+    if len(coords) != 1 or not found:
+        return JsonResponse({'error': "Élément introuvable, ou qui ne se protège pas."}, status=404)
+    try:
+        return JsonResponse({'success': True, **protection_requests.ask(request.user, next(iter(found.values())))})
+    except protection.ProtectionRefused as exc:
+        return JsonResponse({'error': str(exc)}, status=exc.status)
+
+
+@login_required
+@require_POST
 def write(request):
     """Corps JSON `{elements, level}` ('' : ne plus protéger) : le geste du PROPRIÉTAIRE, sur un élément ou une
     sélection. Tout ou rien : un refus nomme sa raison, et rien n'est changé."""

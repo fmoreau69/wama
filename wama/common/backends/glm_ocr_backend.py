@@ -30,13 +30,6 @@ PAGE_TOKENS = 4096
 PAGE_TIMEOUT = 600.0
 
 
-def is_remote_provider(source: str) -> bool:
-    """La source sert-elle hors de cette machine ? Un fournisseur LLM DÉCLARÉ (`kind='llm'` du registre
-    des sources) ; Ollama est un service de l'hôte. Jamais un nom de source écrit ici."""
-    from wama.common import external_sources
-    return getattr(external_sources.by_key().get(source or ''), 'kind', '') == 'llm'
-
-
 def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None,
                on_unfinished=None, provider: str = 'ollama', api_key: str = '',
                scope='instance') -> str:
@@ -52,6 +45,7 @@ def _ocr_image(model: str, image_path: str, language_hint: str = '', on_cut=None
     (470 % d'erreurs par caractère, 37 % avec `OCR:`, mesuré sur une note manuscrite). Sans
     déclaration, la consigne commune. La famille se lit sur le NOM du modèle, quel que soit qui le
     sert : `albert:lightonocr-3-4b` reçoit la consigne de LightOnOCR comme son GGUF chez Ollama."""
+    from wama.common.external_sources import is_remote_provider
     from wama.common.utils.llm_utils import llm_chat
     from wama.model_manager.services.model_registry import ollama_declaration
     reading = ollama_declaration(model).get('reading') or {}
@@ -185,17 +179,6 @@ class GlmOcrBackend(OCRBackend):
     #: Le nom dit à la progression de la card.
     reader_label = 'OCR (Ollama)'
 
-    def _refuse_unprotected_send(self) -> None:
-        """Un fournisseur DISTANT ne reçoit la page que si le profil de l'utilisateur laisse partir
-        tel quel ce qu'il envoie à cet hébergement (`sends_as_is`, posé par la porte commune).
-        Une image ne se pseudonymise pas (`privacy.gate` ne lit que du texte) : sous « pseudonymiser »
-        ou « occulter », rien ne part — la règle de la porte, « détection impossible = rien ne
-        part ». Ollama lit sur cette machine : rien à refuser."""
-        if not is_remote_provider(self.ENGINE) or getattr(self, 'sends_as_is', True):
-            return
-        from wama.common.privacy.gate import picture_refused_text
-        raise RuntimeError(picture_refused_text(self.ENGINE, 'la page'))
-
     def _model_tag(self) -> str:
         """L'identifiant du modèle chez son service (`ollama:glm-ocr:latest` → `glm-ocr:latest`,
         `albert:lightonocr-3-4b` → `lightonocr-3-4b`)."""
@@ -230,7 +213,9 @@ class GlmOcrBackend(OCRBackend):
         """
         model = self._model_tag()
         self.cut_pages = []
-        self._refuse_unprotected_send()
+        refused = self.unsent_reason('image', "la page n'a pas été envoyée")
+        if refused:
+            raise RuntimeError(refused)
 
         if progress_callback:
             progress_callback(5, f"{self.reader_label} : initialisation…")

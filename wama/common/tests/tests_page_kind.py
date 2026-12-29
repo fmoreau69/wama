@@ -152,10 +152,11 @@ class RemoteVisionModelTest(SimpleTestCase):
     def test_it_is_drawn_among_the_remote_models_that_receive_the_pictures_of_the_account(self):
         from wama.model_manager.services.vision_probe import remote_vision_model
         for opened, refusing, expected in ((['albert:a', 'ilaas:b'], ['albert'], ['ilaas:b']),
-                                           (['albert:a'], ['albert'], None), (None, [], None)):
-            with mock.patch('wama.common.utils.auto_model.cloud_keys_for', return_value=opened), \
-                    mock.patch('wama.common.privacy.gate.picture_refusal',
-                               side_effect=lambda user, source: 'no' if source in refusing else ''), \
+                                           (['albert:a'], ['albert'], None), ([], [], None)):
+            with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys', return_value=opened), \
+                    mock.patch('wama.model_manager.services.cloud_models.saturation_cloud_keys', return_value=[]), \
+                    mock.patch('wama.common.privacy.gate.privacy_gate',
+                               side_effect=lambda user, source: object() if source in refusing else None), \
                     mock.patch('wama.common.utils.auto_model.resolve_model_choice',
                                return_value='ilaas:b') as draw:
                 self.assertEqual('ilaas:b' if expected else '', remote_vision_model('me'))

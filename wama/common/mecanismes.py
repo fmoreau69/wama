@@ -1508,13 +1508,16 @@ MECHANISMS = (
               "se calcule à la lecture (`protection.level_of`), depuis ce qui contient l'élément et ce dont il est tiré. "
               "`protection_context` : un travail porte la protection de ce qu'il a lu et borne ses modèles ; "
               "`protected_reading.guarded` : la porte des outils de l'assistant ; `protected_files` : la liste que lit le "
-              "crochet des sessions de développement. Une famille l'offre par `Registry.protection`.",
+              "crochet des sessions de développement. Une famille l'offre par `Registry.protection`. "
+              "`protection_requests` : lever celle qu'un AUTRE a posée, avec son accord, ou par un administrateur si son "
+              "compte n'existe plus.",
               'wama/common/services/protection.py',
               'docs/construction/suivi/ROADMAP.md §16.4bis',
               ('wama/common/services/protection_context.py',
                'wama/common/services/protected_reading.py',
                'wama/common/services/protected_files.py',
                'wama/common/utils/read_trace.py',
+               'wama/common/services/protection_requests.py',
                'wama/common/protection_views.py',
                'wama/common/static/common/js/wama-protection.js')),
     Mechanism('item_sharing', "Partage d'un élément ou d'un lot (1ʳᵉ interface)",
