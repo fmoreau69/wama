@@ -1192,7 +1192,24 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     replié, pipeline compris), Compact (une ligne) — ✅ construites, §11.6ter.
   - Contraintes du pied (session Data Analyzer, même jour) : garder l'identité du lot ; lire si ▶ et ⚙
     visent la card ou le lot ; une fille s'affiche sans sa source ; un lot sans source a la même forme.
-  - ⏳ `decision:card-pied-de-lot` — à trancher par Fabien, sur maquettes : ce que le pied montre et où (ligne
+  - ✅ **DÉCIDÉ par Fabien le 2026-12-29**, sur la proposition complète des trois points ci-dessous : *« Ok pour
+    l'ensemble et cet ordre, ça m'a l'air très bien y compris la chaîne studio. […] on fait ça proprement et en
+    profondeur sans rien casser, ne rien perdre, ne rien oublier, ne pas introduire de régression et pouvoir
+    revenir en arrière si besoin en cas de problème (via git bien sûr). »* **Ordre** : (1) la chaîne sur la source, le pied du
+    lot, l'amont et l'aval sur chaque card ; (2) les fichiers de la card ; (3) la piste ajoutée et sa refusion ; (4) la
+    transformation des anciens lots « même fichier », chacun après son accord. 🔄 (1) en construction.
+  - 🧭 **La chaîne au format du Studio tient sur UNE ligne** (Fabien, 2026-12-29 : *« le format studio devra aussi
+    permettre de faire tenir tout le pipeline sur une seule ligne sans retour à la ligne. On avait déjà discuté de ça
+    et c'est consigné et décidé quelque part […] A voir s'il y a des choses à redéfinir avec la nouvelle forme »*).
+    **Retrouvé** : décidé le 2026-12-10 (en tête de ce document, « Une seule ligne, toujours » : pastille et
+    abréviation, défilement, étape en cours, en échec ou périmée entière, clic pour déplier), ✅ livré le 24/12 pour la
+    BANDE ; le dessin « Studio » est un second affichage de la même brique (`WAMA_VOLETS`, 2026-12-14), ⏳ non construit : la
+    même règle y vaudra. **À redéfinir avec la nouvelle forme, au moment de ce dessin** : (a) un cadre de lot se réduit
+    d'un bloc, en un seul nœud « sur le lot, 2 cards sur 3 », jamais coupé au milieu ; (b) les bouts « n en amont » et « n
+    en aval » sont déjà des nœuds repliés, les derniers à se réduire ; (c) les branches (deux étapes au même rang)
+    s'empilent dans la hauteur d'un nœud, sans ajouter de ligne ; (d) défiler ou tout réduire pour tenir : la bande
+    défile, le Studio sait adapter son zoom — à choisir sur maquette.
+  - ✅ `decision:card-pied-de-lot` — décidé le 2026-12-29 (ci-dessus) : ce que le pied montre et où (ligne
     d'évaluation, meilleure version, actions du lot) ; la forme d'un lot SANS source. *(Le repli gardé par
     card ou par page n'est plus une question : par page, le temps de la session du navigateur, §11.6ter.)*
     - **Maquettes** (2026-12-29, feuilles de style réelles de WAMA) :
@@ -1243,7 +1260,7 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       reste). **Préalable relevé** : les flèches du clavier entrent dans un lot et n'en sortent pas (24/12, ci-dessous),
       à réparer dans ce chantier.
     - **Proposé à Fabien, version complète** : le tout ci-dessus, B, S1 (fichiers différents seulement) et C1.
-  - ⏳ `decision:card-entree-imbriquee` — **proposition de Fabien du 2026-12-29** : ne plus déployer la section
+  - ✅ `decision:card-entree-imbriquee` — décidé le 2026-12-29, livrable (2) — **proposition de Fabien du même jour** : ne plus déployer la section
     Entrée de l'en-tête ; IMBRIQUER la card d'entrée actuelle, telle quelle, dans l'onglet « Éléments d'entrée » de
     la card. La 1ʳᵉ card de la file reste une simple card d'entrée ; ajoutée à la file, la card montre son second
     onglet. Remplace, si elle est retenue, la forme « entrée sur toute la largeur, autres sections en bande
@@ -1284,7 +1301,7 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       séparée, le fichier d'un process, que la prochaine séparation réécrit : on la désactive et on AJOUTE une piste ;
       piste ajoutée, son fichier est à elle, donc remplaçable.
     - La card en attente ne change pas : N fichiers, N cards réunies en un lot, replié (déjà la règle, `wama-queue.js`).
-  - ⏳ `decision:composer-piste-ajoutee` — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
+  - ✅ `decision:composer-piste-ajoutee` — décidé le 2026-12-29, livrable (3) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
     = original − pistes séparées désactivées + pistes ajoutées actives, chacune à son niveau et à son départ. L'original
     reste la base (soustraction du 02/12 inchangée ; sans piste ajoutée, même résultat qu'aujourd'hui) ; c'est le cas
     « son » de la composition des calques décidée le 01/12 (`ROUTE §10.7.6`). Manque : un lien piste ajoutée → source
