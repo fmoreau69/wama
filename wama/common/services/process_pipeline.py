@@ -1493,24 +1493,30 @@ class AppPipeline:
         return reach
 
     def fusion_stands(self, rows, states) -> bool:
-        """La card porte-t-elle ENCORE le résultat de sa fusion ? Une ligne de fusion dans un de ces
-        `states`, qu'aucune étape rendant LA MÊME CHOSE n'a remplacée depuis (même `result` ou même sortie
-        déclarés : la transcription, la détection — jamais une préparation, un nivellement rejoué seul ne
-        réécrit pas le texte). Une source revenue à une seule valeur et relancée porte de nouveau le
-        résultat d'un modèle, un réglage touché ensuite n'y change rien. La seule règle : la mesure
-        (`result_evaluation.best_versions`) et l'accord des versions (`fusion_process.fusion_analysis`)."""
-        from wama.common.services.process_runs import RENDERED_STATES
-        ended = [row for row in rows if row.instance_key == '' and row.finished_at is not None]
-        fusing = [spec for spec in self.specs if spec.fuses_variations]
-        beyond, keys = self.from_fusion(), {spec.key for spec in fusing}
-        rivals = {spec.key for spec in self.specs if spec.key not in beyond and any(
+        """La card porte-t-elle ENCORE le résultat de sa fusion ? Une ligne de fusion rendue dans un de ces
+        `states` (`still_rendered` : une relance annoncée n'a encore rien effacé), qu'aucune étape rendant LA
+        MÊME CHOSE (`fusion_rivals`) n'a remplacée depuis. Ce qui compte est qu'elle soit PARTIE après la
+        fusion, pas son état : relancée, arrêtée ou en échec ensuite, elle a écrit ou effacé le résultat ;
+        annoncée ou en attente sans être partie, elle n'a touché à rien (2026-12-29). Le doute — un import
+        illisible, parti sans rien écrire — se tranche contre la fusion : plus de guidage, jamais un faux. La
+        seule règle : la mesure (`result_evaluation.best_versions`) et l'accord des versions
+        (`fusion_process.fusion_analysis`)."""
+        from wama.common.services.process_runs import still_rendered
+        rows = [row for row in rows if row.instance_key == '']
+        fusing, rivals = {spec.key for spec in self.specs if spec.fuses_variations}, self.fusion_rivals()
+        fused_at = max((row.finished_at for row in rows if row.node_id in fusing and row.finished_at is not None
+                        and still_rendered(row, states)), default=None)
+        return fused_at is not None and not any(
+            row.node_id in rivals and row.started_at is not None and row.started_at > fused_at for row in rows)
+
+    def fusion_rivals(self) -> set:
+        """Les étapes qui rendent la MÊME CHOSE qu'une fusion (même `result` ou même sortie déclarés : la
+        transcription, l'import, la détection) — jamais une préparation : un nivellement rejoué seul ne
+        réécrit pas le texte."""
+        beyond, fusing = self.from_fusion(), [spec for spec in self.specs if spec.fuses_variations]
+        return {spec.key for spec in self.specs if spec.key not in beyond and any(
             (spec.result and spec.result == fused.result) or set(spec.outputs) & set(fused.outputs)
             for fused in fusing)}
-        fused_at = max((row.finished_at for row in ended if row.node_id in keys and row.status in states),
-                       default=None)
-        return fused_at is not None and not any(
-            row.finished_at > fused_at for row in ended
-            if row.node_id in rivals and row.status in RENDERED_STATES)
 
     def fuses_here(self, spec: ProcessSpec, item) -> bool:
         """La règle de la FUSION sur le lieu d'un process (`ROUTE §10.6` 4.5 : « ce qui la suit tourne
@@ -1755,7 +1761,9 @@ class AppPipeline:
         périmée que la même règle (`process_runs.stale_nodes`) dirait à jour aujourd'hui — le réglage est
         revenu à sa valeur du lancement, ses amonts sont à jour — redevient `SUCCESS`. Rend ses clés.
         Restent périmées celles dont un fichier d'entrée surveillé a été écrit par une page d'édition :
-        réécrit en place, il garde son chemin, la photo ne dit pas s'il a changé (`surface_views.write_edited`)."""
+        réécrit en place, il garde son chemin, la photo ne dit pas s'il a changé (`surface_views.write_edited`).
+        Et celles dont une FUSION a remplacé le résultat (2026-12-29) : revenue au modèle d'avant, la card porte
+        encore la meilleure version — la dire à jour ferait résumer ce texte-là au nom de ce modèle."""
         if (getattr(item, 'version_shown', None) or getattr(item, 'status', None) in process_runs.OPEN_STATES
                 or not process_runs.lines(item).filter(status=JOB_STALE).exists()):
             return set()
@@ -1765,6 +1773,8 @@ class AppPipeline:
         written = card_history.edited_fields(item)
         held = {spec.key for spec in known if rows[spec.key].status == JOB_STALE
                 and not written & set(self.watched_of(spec))}
+        if self.from_fusion() and self.fusion_stands(self.rows(item).values(), process_runs.RENDERED_STATES):
+            held -= self.fusion_rivals()
         current = self._current_photos(item, known, rows)
         self._settle_same_values(item, [spec for spec in known if spec.key in held], rows, current)
         still = process_runs.stale_nodes(

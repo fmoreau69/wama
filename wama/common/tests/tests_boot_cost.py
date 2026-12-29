@@ -40,6 +40,18 @@ print('GENERIC_RUNNER', 'wama.studio.services.generic_runner' in sys.modules)
 from django.urls import get_resolver
 get_resolver().url_patterns
 print('URL_HEAVY', ','.join(m for m in URL_HEAVY if m in sys.modules))
+# Then what the first GESTURE of that worker loads: launching sends a task, hence imports its module.
+import importlib
+from pathlib import Path
+from django.apps import apps
+names = [f'{config.name}.{module}' for config in apps.get_app_configs() if config.name.startswith('wama')
+         for module in ('tasks', 'workers') if (Path(config.path) / f'{module}.py').is_file()]
+print('TASKS', len(names))
+for name in sorted(names, key=lambda n: n in TASK_GAPS):      # the known ones last : they hide the others
+    before = {m for m in URL_HEAVY if m in sys.modules}
+    importlib.import_module(name)
+    if {m for m in URL_HEAVY if m in sys.modules} - before:
+        print('TASK_HEAVY', name)
 '''
 
 #: Heavy libraries the URL configuration must not import (2026-12-16): the first page of every web
@@ -48,7 +60,11 @@ print('URL_HEAVY', ','.join(m for m in URL_HEAVY if m in sys.modules))
 #: anonymizer views and tasks). After: 24 s, `cv2` and `numpy` only. A view that needs one imports
 #: it where it is used.
 URL_HEAVY = ('torch', 'ultralytics', 'transformers', 'diffusers', 'tensorflow')
-SETUP_PROBE = f'URL_HEAVY = {URL_HEAVY!r}\n' + SETUP_PROBE
+#: Task modules that still load one at import (declared gaps, can only shrink) : the first gesture of a
+#: web worker that launches their tasks waits for it. The Transcriber's left on 2026-12-29 (14.7 s, for
+#: one log line).
+TASK_GAPS = ('wama_lab.cam_analyzer.tasks',)
+SETUP_PROBE = f'URL_HEAVY, TASK_GAPS = {URL_HEAVY!r}, {TASK_GAPS!r}\n' + SETUP_PROBE
 
 
 class DjangoSetupStaysLightTest(SimpleTestCase):
@@ -61,7 +77,9 @@ class DjangoSetupStaysLightTest(SimpleTestCase):
                              cwd=str(ROOT), timeout=600)
         cls.lines = dict(line.split(' ', 1) for line in run.stdout.splitlines()
                          if line.split(' ', 1)[0] in ('HEAVY', 'URLCONF', 'VIEWS', 'GENERIC_RUNNER',
-                                                      'URL_HEAVY'))
+                                                      'URL_HEAVY', 'TASKS'))
+        cls.tasks = sorted(line.split(' ', 1)[1] for line in run.stdout.splitlines()
+                           if line.startswith('TASK_HEAVY '))
         cls.error = run.stderr[-2000:]
 
     def test_setup_imports_no_heavy_ml_library(self):
@@ -80,6 +98,12 @@ class DjangoSetupStaysLightTest(SimpleTestCase):
         self.assertIn('URL_HEAVY', self.lines, self.error)
         self.assertEqual('', self.lines['URL_HEAVY'].strip(),
                          f"imported with the URL configuration: {self.lines['URL_HEAVY'].strip()}")
+
+    def test_no_task_module_imports_a_heavy_ml_library(self):
+        """What the first ▶ or voice writing of a web worker pays: the task module is imported to SEND the
+        task, the library belongs to the worker that plays it."""
+        self.assertGreater(int(self.lines.get('TASKS', 0)), 8, self.error)
+        self.assertEqual(sorted(TASK_GAPS), self.tasks, 'import it where it is used')
 
 
 class NightlyRegistryLoadsOnFirstReadTest(SimpleTestCase):

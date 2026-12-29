@@ -441,6 +441,7 @@
   --wama-tx-reviewed-text: #22c55e;         /* le même, lu comme TEXTE */
   --wama-tx-warning-point: #ef4444;    /* point de vigilance */
   --wama-tx-attention: #f59e0b;
+  --wama-tx-level-edge: transparent;   /* filet d'une marque de niveau : sur fond sombre, sa teinte suffit */
   --wama-tx-warning-point-rgb: 239, 68, 68;
 
   /* ── Lab : Cam Analyzer, Face Analyzer ── */
@@ -983,6 +984,7 @@
   --wama-tx-reviewed-text: #005422;         /* le même, lu comme TEXTE */
   --wama-tx-warning-point: #cc1a27;         /* point de vigilance */
   --wama-tx-attention: #613b00;
+  --wama-tx-level-edge: rgba(0, 0, 0, .55);  /* sur fond clair, un vert clair ne se voit que cerné */
   --wama-tx-warning-point-rgb: 204, 26, 39;
 
   /* ── Lab : Cam Analyzer, Face Analyzer ── */

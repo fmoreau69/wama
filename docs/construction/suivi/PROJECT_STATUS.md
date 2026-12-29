@@ -402,9 +402,10 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   « Évaluation » suit la fidélité) et `transcriber.editor_parity` verts. Le rouge « Modes d'écriture » du 28 n'était pas
   « antérieur », comme écrit ici d'abord, ni dû à la charge : le premier appel d'un processus web neuf charge les moteurs (25 à 42 s) ;
   les demandes de la page s'empilaient et l'une d'elles, en retard, perdait la prise. Corrigé (`brick-playback-writing.js`, une demande
-  à la fois) ; la lenteur du premier appel reste consignée (`TRANSCRIBER_CORRECTION §8.5`).
-- ✅ **Revérifié à neuf, les corrections aussi** (trois relecteurs, le dernier commit de corrections n'a pas été relu à neuf) : écarts
-  confirmés ramenés, quatre restes consignés (`TRANSCRIBER_CORRECTION §8.5`).
+  à la fois) ; la lenteur du premier appel aussi, `workers.py` n'important plus `torch` en tête (`TRANSCRIBER_CORRECTION §8.5`).
+- ✅ **Revérifié à neuf, les corrections aussi** (quatre relecteurs ; seul le dernier commit, celui des petits restes et de la règle
+  « la card porte-t-elle encore sa meilleure version ? », n'a pas été relu à neuf) : écarts confirmés ramenés, petits restes soldés
+  (unités, thème clair, page étroite, premier appel lent), deux restes sans résultat faux au même endroit (`TRANSCRIBER_CORRECTION §8.5`).
 - 🔚 **Après la relance** : `measure_checks --natures`, puis `--apply` (425 mesures gardées sous `speech_v1`), puis régénérer le rapport
   de transcription si ses nombres bougent.
 - La migration `transcriber/0044` (additive) était jouée avant le commit.

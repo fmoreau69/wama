@@ -120,11 +120,11 @@ def fusion_analysis(item) -> dict:
     import os
     from django.conf import settings
     from wama.common.services.process_pipeline import pipeline_of
-    from wama.common.services.process_runs import RENDERED_STATES, lines
+    from wama.common.services.process_runs import RENDERED_STATES, lines, still_rendered
     if getattr(item, 'pk', None) is None:
         return {}                   # une card qui n'est pas rangée n'a pas de ligne : aucune requête
     rows = list(lines(item))
-    row = next((r for r in rows if r.node_id == FUSION_KEY and r.status in RENDERED_STATES and r.output_ref), None)
+    row = next((r for r in rows if r.node_id == FUSION_KEY and still_rendered(r) and r.output_ref), None)
     if row is None or not pipeline_of(item).fusion_stands(rows, RENDERED_STATES):
         return {}
     try:

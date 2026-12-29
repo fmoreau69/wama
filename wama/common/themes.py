@@ -161,6 +161,7 @@ LIGHT_SURFACES = (
 #: Tokens qui ne sont pas des couleurs, posés à la main pour le clair, et pourquoi.
 LIGHT_HAND = {
     '--wama-data-ink': "part d'une couleur de DONNÉE lue comme texte : assombrie de moitié sur fond clair",
+    '--wama-tx-level-edge': "filet d'une marque de niveau : inutile sur fond sombre, il cerne la teinte sur fond clair",
 }
 
 _VIVID = "couleur vive : même identité dans tous les thèmes (lue comme texte, elle passe par `-text`)"

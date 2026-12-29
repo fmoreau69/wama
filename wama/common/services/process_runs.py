@@ -186,6 +186,13 @@ def plan(item, steps, *, task_id: str = '') -> int:
 PLANNED_FROM_KEY = 'planned_from'
 
 
+def still_rendered(row, states=RENDERED_STATES) -> bool:
+    """La ligne porte-t-elle encore un résultat RENDU dans un de ces états ? Vrai aussi quand un lancement l'a
+    seulement annoncée (`plan`) ou qu'elle attend sa place : rien n'est effacé avant `start`."""
+    return row.status in states or (row.status in (JOB_PENDING, JOB_AWAITING_RESOURCES) and
+                                    (row.output_summary or {}).get(PLANNED_FROM_KEY) in states)
+
+
 def rendered_before(row, task_id: str = '') -> bool:
     """La photo de réglages de `row` est-elle celle d'un RENDU (un succès, ou un succès devenu
     périmé) ? Vrai aussi pour une ligne que CE lancement (`task_id`) a annoncée par `plan` alors

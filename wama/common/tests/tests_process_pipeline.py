@@ -4278,6 +4278,7 @@ class VariationsOfACardTest(TestCase):
                     process_runs.start(source, key)
                     process_runs.succeed(source, key)
                     ProcessRun.objects.filter(**process_runs.address(source), node_id=key).update(
+                        started_at=now + timedelta(minutes=minutes - .5),
                         finished_at=now + timedelta(minutes=minutes))
                 self.assertEqual(set(), best_versions([source]), 'no fusion yet')
                 played(upstream, 0)
@@ -4293,10 +4294,31 @@ class VariationsOfACardTest(TestCase):
                 line.update(status='STALE')
                 self.assertEqual(set(), best_versions([source]), 'a stale fusion is no best version')
                 line.update(status='SUCCESS')
+                # A launch that only ANNOUNCED its steps has erased nothing : one more model, the source waits.
+                process_runs.plan(source, [(key, key, 'app') for key in (upstream, fusing[0])])
+                self.assertEqual({source.pk}, best_versions([source]), 'announced is not replaced')
+                process_runs.await_resources(source, upstream)
+                process_runs.close_open(source)
+                self.assertEqual({source.pk}, best_versions([source]), 'stopped before it began')
+                rows = ProcessRun.objects.filter(**process_runs.address(source))
+                rows.filter(node_id=fusing[0]).update(status='SUCCESS')
+                # Back to the model of before : its step is not up to date again, its result is gone.
+                rows.filter(node_id=upstream).update(status='STALE')
+                with mock.patch.object(process_runs, 'stale_nodes', return_value=set()), \
+                        mock.patch.object(type(pipeline), '_live_rows', type(pipeline).rows):
+                    self.assertNotIn(upstream, pipeline.settle_back(source))
+                    rows.filter(node_id=fusing[0]).update(status='FAILURE')
+                    self.assertIn(upstream, pipeline.settle_back(source), 'no fusion : back as before')
+                rows.filter(node_id=fusing[0]).update(status='SUCCESS')
                 played(upstream, 3)
                 self.assertEqual(set(), best_versions([source]), 'a model played again upstream')
                 ProcessRun.objects.filter(**process_runs.address(source), node_id=upstream).update(status='STALE')
                 self.assertEqual(set(), best_versions([source]), 'a setting touched since does not bring it back')
+                process_runs.plan(source, [(upstream, upstream, 'app')])
+                self.assertEqual(set(), best_versions([source]), 'nor its next launch, announced')
+                process_runs.await_resources(source, upstream)
+                process_runs.close_open(source)
+                self.assertEqual(set(), best_versions([source]), 'nor that launch stopped')
                 self.assertEqual({source.pk}, best_versions([version]), 'a version reads its own lines')
         self.assertTrue(judged, 'no pipeline fuses variations: nothing is guarded')
 

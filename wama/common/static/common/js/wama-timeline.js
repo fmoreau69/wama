@@ -1157,7 +1157,11 @@
                 .forEach(function (r) { isChosen[r] = true; });
             // Le CONTOUR d'un segment choisi prend la couleur du texte du thème (clair sur sombre,
             // sombre sur clair) : il tranche sur toute teinte de marque.
-            var outline = (global.getComputedStyle && global.getComputedStyle(row.bar).color) || '#fff';
+            var worn = global.getComputedStyle ? global.getComputedStyle(row.bar) : {};
+            var outline = worn.color || '#fff';
+            // Le FILET d'une marque de niveau : la teinte la plus claire se perd sur un thème clair.
+            var edge = track.scale === 'severity' && worn.getPropertyValue
+                ? worn.getPropertyValue('--wama-tx-level-edge').trim() : '';
             ctx.font = '10px sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
             // La COURBE d'une piste de réglage (`curveOf`) : la valeur dans le temps, dans la teinte
             // de la tête de lecture ; ses images clés y sont des losanges, à leur valeur.
@@ -1217,6 +1221,10 @@
                 var body = Math.max(1, w - (w >= DENSE_PX ? 1 : 0));    // un filet entre deux voisins
                 ctx.fillRect(x, 1, body, H - 2);
                 if (entry.mark.masked) { ctx.fillStyle = hatchPattern(ctx); ctx.fillRect(x, 1, body, H - 2); }
+                if (edge && edge !== 'transparent' && w >= DENSE_PX) {
+                    ctx.strokeStyle = edge; ctx.lineWidth = 1;
+                    ctx.strokeRect(x + 0.5, 1.5, Math.max(1, body - 1), H - 3);
+                }
                 ctx.globalAlpha = 1;
                 // La CASE du segment (`checks`) : vide, ou pleine et cochée quand il est choisi.
                 var boxed = o.checks && w >= CHECK_MIN_PX, ink = inkOn(color);

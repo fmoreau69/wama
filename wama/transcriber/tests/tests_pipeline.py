@@ -1131,7 +1131,8 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         # REPLACED, not stale : a step upstream played again since, the text is the one of a model — the
         # agreement of the old versions guides nothing any more (2026-12-29).
         ProcessRun.objects.create(**address(item), node_id='transcribe', process_key='transcribe',
-                                  status=JOB_SUCCESS, finished_at=ended + timedelta(minutes=1))
+                                  status=JOB_SUCCESS, started_at=ended + timedelta(seconds=30),
+                                  finished_at=ended + timedelta(minutes=1))
         self.assertEqual([], read_track(item, 'agreement'))
         self.assertNotIn('agreement/', self.client.get(base).content.decode())
         # … and a setting touched since (that step gone stale in turn) does not bring it back.

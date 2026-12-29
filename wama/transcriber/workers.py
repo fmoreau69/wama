@@ -6,7 +6,6 @@ Background tasks for audio transcription using pluggable backends.
 
 import logging
 import os
-import torch
 from celery import shared_task
 from django.core.cache import cache
 from django.db import close_old_connections
@@ -21,8 +20,6 @@ try:
     BACKENDS_AVAILABLE = True
 except ImportError:
     BACKENDS_AVAILABLE = False
-
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 logger = logging.getLogger(__name__)
 
@@ -838,7 +835,8 @@ def _transcribe_step(t, ctx):
         _load_seconds = time.time() - _t_load0
         _t_proc0 = time.time()   # début du traitement réel (hors chargement)
 
-        _console(t.user_id, f"{backend.display_name} chargé sur {DEVICE}")
+        import torch      # ici, jamais en tête : le processus WEB importe ce module (`tests_boot_cost`)
+        _console(t.user_id, f"{backend.display_name} chargé sur {'cuda' if torch.cuda.is_available() else 'cpu'}")
         ctx.progress(32)
         _set_partial_text(t.id, "🎯 Transcription en cours...\n\n" + partial_text_said(backend) + "\n")
 

@@ -667,6 +667,76 @@ def _agreement(ed, checks):
     ed.release_focus()
 
 
+#: Une page ÉTROITE : ce qui dépasse des outils des segments, et si « À revoir » se clique là où il est.
+JS_REVIEW_TOOLS = """() => {
+    const next = document.querySelector('[data-segments="review-next"]'), tools = next.closest('.wama-segments-tools');
+    next.scrollIntoView({block: 'center'});
+    const frame = tools.closest('.wama-brick-section, .grid-stack-item-content').getBoundingClientRect();
+    const at = next.getBoundingClientRect(), hit = document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+    return {out: [...tools.children].filter(e => e.offsetWidth).filter(e => { const r = e.getBoundingClientRect();
+                return r.right > frame.right + 1 || r.left < frame.left - 1; }).map(e => e.dataset.segments || e.className),
+            reached: !!hit && next.contains(hit), width: Math.round(frame.width)}; }"""
+
+
+#: La vraie ligne de temps, montée le temps de la mesure, avec UNE marque de petit écart (de 10 à 50 s sur 60).
+JS_LEVEL_LANE = """() => {
+    const host = document.createElement('div');
+    host.id = 'wamaLevelProbe';
+    host.style.cssText = 'position:fixed;left:40px;top:120px;width:600px;z-index:99999;background:var(--wama-edit-grid)';
+    document.body.appendChild(host);
+    const track = Object.assign({key: 'probe', label: 'Accord', entries: [
+        {mark: {start: 10, end: 50, level: 'accord', exact: false}, rank: 0}]},
+        {color_by: 'level', scale: 'severity', steps: WamaAgreement.LEVELS, shade_by: 'exact'});
+    WamaTimeline.mount(host, {axis: WamaAxis.create({duration: 60}), options: {wave: false, window: 'all'},
+                              tracks: () => [track]}).redraw();
+    const bar = host.querySelector('.wama-timeline-lane-bar').getBoundingClientRect();
+    return {x: Math.round(bar.left + bar.width / 6) - 6, y: Math.round(bar.bottom) - 4}; }"""
+
+
+def _edge_contrast(page, x, y):
+    """Le contraste (WCAG) d'un liseré ou d'un bord de marque contre ce qui le précède à gauche, lu sur les
+    PIXELS : le fond d'une page est un dégradé."""
+    import io
+    from PIL import Image
+    shot = page.screenshot(clip={'x': x, 'y': y, 'width': 11, 'height': 1})
+    image = Image.open(io.BytesIO(shot)).convert('RGB')
+
+    def light(pixel):
+        parts = [c / 255 / 12.92 if c / 255 <= .03928 else ((c / 255 + .055) / 1.055) ** 2.4 for c in pixel]
+        return .2126 * parts[0] + .7152 * parts[1] + .0722 * parts[2]
+    ground, *others = [light(image.getpixel((x, 0))) for x in range(image.width)]
+    return round(max((max(ground, o) + .05) / (min(ground, o) + .05) for o in others), 2)
+
+
+def _narrow_and_light(ed, checks):
+    """Les mêmes repères sur une page étroite et sur un thème clair (2026-12-29) : « À revoir » reste dans sa
+    brique et se clique ; le liseré vert clair, cerné, se voit (3 pour 1, le seuil d'un élément d'interface)."""
+    page = ed.page
+    page.wait_for_selector('.seg-row[data-level]', timeout=30000)
+    was = page.viewport_size
+    for width in (1000, 700, 390):
+        page.set_viewport_size({'width': width, 'height': was['height']})
+        page.wait_for_timeout(700)
+        seen = page.evaluate(JS_REVIEW_TOOLS)
+        checks.append((not seen['out'] and seen['reached'], f"page de {width} px : « À revoir » atteint ({seen})"))
+    page.set_viewport_size(was)
+    page.wait_for_timeout(700)
+    theme = page.evaluate("() => document.documentElement.getAttribute('data-wama-theme')")
+    for key in ('light', 'dark'):
+        page.evaluate("k => document.documentElement.setAttribute('data-wama-theme', k)", key)
+        page.wait_for_timeout(600)
+        box = page.locator('.seg-row[data-level="accord"][data-exact="false"]').first.bounding_box()
+        seen = _edge_contrast(page, box['x'] - 11, box['y'] + box['height'] / 2)
+        checks.append((seen >= 3, f"thème « {key} » : liseré vert clair à {seen} pour 1"))
+        lane = page.evaluate(JS_LEVEL_LANE)
+        page.wait_for_timeout(200)
+        seen = _edge_contrast(page, lane['x'], lane['y'])
+        page.evaluate("() => document.getElementById('wamaLevelProbe').remove()")
+        checks.append((seen >= 3, f"thème « {key} » : marque de la ligne de temps à {seen} pour 1"))
+    page.evaluate("k => k == null ? document.documentElement.removeAttribute('data-wama-theme')"
+                  " : document.documentElement.setAttribute('data-wama-theme', k)", theme)
+
+
 #: La brique Propositions telle qu'on la voit : ses lignes, le cran de son filtre et ce que chacun dit.
 JS_PROPOSALS = """() => {
     const f = document.querySelector('.wama-proposals-filter');
@@ -820,11 +890,11 @@ def check_editor_parity(form=None):
                             ed = _Editor(page, selectors)
                             parts = (_transport, _shuttle, _keys_after_click, _navigation, _editing, _bornes,
                                      _toggles, lambda e, c: _writing(e, c, seed), _panel, _views, _versions,
-                                     _agreement, _proposals)
+                                     _agreement, _narrow_and_light, _proposals)
                             labels = ('Transport', 'Shuttle', 'Clavier après un clic', 'Navigation', 'Édition',
                                       'Bornes', 'Bascules',
                                       "Modes d'écriture", 'Volet', 'Vues', 'Versions', 'Accord',
-                                      'Propositions')
+                                      'Page étroite, thème clair', 'Propositions')
                             for part, label in zip(parts, labels):
                                 checks = []
                                 try:

@@ -510,8 +510,12 @@ body.wama-panel-arranged > .container {
 
 /* Segments (2026-10-21, déplacés de `edit.html`) — la liste éditable synchronisée à l'axe */
 .wama-brick-segments { padding: .45rem .55rem 1rem; }
-.wama-segments-tools { display: flex; align-items: center; gap: .35rem; cursor: default; }
+/* Sur une page étroite, les outils passent à la ligne, comme ceux de toute brique (`.wama-brick-tools`) :
+   « Découpe d'origine » et le suivi de lecture sortaient de la brique (vu à 390 px le 2026-12-29). */
+.wama-segments-tools { display: flex; align-items: center; gap: .35rem; cursor: default;
+  flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .wama-segments-tools .btn { font-size: .72rem; }
+.wama-segments-tools .btn, .wama-segments-review { white-space: nowrap; }
 .wama-segments-review { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; color: var(--wama-edit-muted); }
 .wama-segments-review .review-bar { display: inline-block; width: 48px; height: 5px; background: var(--wama-edit-field);
   border-radius: 3px; overflow: hidden; }
@@ -523,12 +527,12 @@ body.wama-panel-arranged > .container {
    hors du cadre de la ligne — la sélection et le segment joué gardent les leurs. */
 .wama-segments .seg-row { position: relative; }
 .wama-segments .seg-row[data-level]::before { content: ''; position: absolute; left: -6px; top: 2px; bottom: 2px; width: 4px;
-  border-radius: 2px; background: var(--seg-level); }
+  border-radius: 2px; background: var(--seg-level); box-shadow: inset 0 0 0 1px var(--wama-tx-level-edge); }
 /* … et les mots en désaccord : des surlignages du NAVIGATEUR, le texte édité n'est pas touché. */
 ::highlight(wama-agreement-divergence) { text-decoration: underline 2px var(--wama-tx-warning-point);
   background-color: rgba(var(--wama-tx-warning-point-rgb), .14); }
 ::highlight(wama-agreement-attention) { text-decoration: underline 2px var(--wama-tx-attention); }
-::highlight(wama-agreement-minor) { text-decoration: underline 1px var(--wama-tx-reviewed); }
+::highlight(wama-agreement-minor) { text-decoration: underline 1px var(--wama-tx-reviewed-text); }
 .wama-segments .seg-row:hover { background: rgba(var(--wama-overlay-rgb), 0.03); }
 .wama-segments .seg-row.seg-active { background: rgba(var(--wama-accent-rgb), 0.12); border-color: var(--wama-accent); }
 /* Sélection en Navigation (barre ambre à gauche) ; segment en cours d'édition, distinct des deux */

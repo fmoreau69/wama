@@ -684,14 +684,20 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
   encore ; une frappe annulée aussitôt effaçait la couleur du segment ; « Selon l'usage » était déclaré par l'app, il vient
   de la page commune (`surface_views._page_context`) ; l'assistant oubliait les petits écarts d'un verbatim ; le filtre
   disparaissait une fois tout décidé alors qu'il règle aussi « À revoir ».
-- ⏳ **Restes relevés à cette relecture** : « mm » après un nombre (« 50 mm ») se lit comme une hésitation, donc se masque pour
-  un texte à lire (`error_nature.VOCABULARIES`) ; sur fond clair, le liseré vert clair (`wama-timeline.js`, `SEVERITY_PALE`) se
-  voit mal (contraste d'environ 1,4 pour 1) ; le substrat importe encore la fusion d'un texte du monde Data à trois
-  endroits de `fusion_process.py` (`agreement_passages`, `proposals_of`, `fused_label`) au lieu de passer par le registre
-  `register_fusion` ; après chaque relance, la première réécriture à la voix paraît muette 25 à 42 s : la route
-  `write_results` importe `workers.py`, donc `torch`, dans le processus web — sortir `WRITE_MODES`, `WRITE_TTL` et
-  `write_channel` de `workers.py`. (Les demandes ne s'empilent plus depuis le même jour, `pollWriteResults` : l'une
-  d'elles, servie en retard, faisait perdre une prise déjà arrivée.)
+- ✅ **Restes de cette relecture soldés le même jour** (Fabien : « termine déjà les petits restes ») : « mm » et « ha » juste
+  après un nombre sont des unités, donc de vrais mots (`error_nature._hesitations`) ; sur un thème clair, un filet cerne le liseré
+  et les marques de niveau de la ligne de temps (`--wama-tx-level-edge`), le contraste se lit sur les pixels de la page ; à 390 px
+  de large, les outils des segments passent à la ligne au lieu de sortir de la brique ; `workers.py` n'importe plus `torch` en
+  tête, que la première réécriture à la voix et le premier ▶ d'un processus web attendaient (14,7 s mesurées, 25 à 42 s vues en
+  service) — garde commune `tests_boot_cost`, où seul le Cam Analyzer reste déclaré. Les demandes de la page ne s'empilent plus
+  (`pollWriteResults`). Constat RETIRÉ, il était faux : la fusion qui importe `wama_data/functions` n'est pas un écart,
+  c'est la bibliothèque de fonctions commune à tous les mondes (Fabien, 2026-10-05).
+- ✅ **Relu à neuf le 2026-12-29 (quatrième relecteur, aucun bloquant)** — trois cas de bord de la même règle corrigés : la card porte-t-elle
+  encore sa meilleure version ? Une étape rivale compte dès qu'elle est PARTIE après la fusion, quel que soit son état ensuite
+  (relancée, elle faisait revenir la fusion) ; une relance seulement annoncée n'éteint plus le guidage ; revenue au modèle d'avant la
+  fusion, la transcription ne se dit plus à jour (`settle_back`), donc le ▶ retranscrit. ⏳ Deux restes, sans résultat faux : dans un
+  passage qui diffère, « 24 » et « vingt-quatre » restent marqués (`_agreed` compare sans la langue) ; « accord » nom commun se
+  range parmi les acquiescements dans le tableau des natures, comme « d'accord ».
 - **À DEUX moteurs, le guidage tient, et coûte moins** (même jour, mêmes audios, Whisper et Qwen3-ASR) — le
   texte est celui du pivot, tout désaccord est rouge :
 

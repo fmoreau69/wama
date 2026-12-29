@@ -193,10 +193,14 @@ class ErrorNatureTest(SimpleTestCase):
                 ('Oui, je crois.', 'oui je crois', True), ('euh je crois', 'je crois', True),
                 ('je je crois', 'je crois', True), ('je ne crois pas', 'je crois', False),
                 ('euh le chat', 'le chien', False), ("d'accord d'accord", "d'accord", False),
-                ('je vais faire faire les travaux', 'je vais faire les travaux', False)):
+                ('je vais faire faire les travaux', 'je vais faire les travaux', False),
+                ('il est tombé 50 mm', 'il est tombé 50', False), ('cinquante mm de pluie', '50 de pluie', False),
+                ('3 ha de blé', '3 de blé', False), ('mm je crois', 'je crois', True),
+                ('il en a 50 euh je crois', 'il en a 50 je crois', True)):
             with self.subTest(before=before):
                 self.assertIs(expected, only_minor(before, after, 'fr'))
         self.assertEqual({0, 1, 2}, minor_words(['euh', 'je', 'je', 'pense', 'oui', 'oui'], 'fr'))
         self.assertEqual(set(), minor_words(['ja', 'ja'], 'nl'))
+        self.assertEqual({0}, minor_words(['mm', 'cinquante', 'mm'], 'fr'))
         self.assertLessEqual(set(MINOR_NATURES), set(NATURE_LABELS))
         self.assertNotIn('link', MINOR_NATURES)
