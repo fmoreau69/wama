@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**100** décision(s) en attente.
+**101** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -86,6 +86,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
 - **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
   - `decision:tout-accepter-les-variantes` — « Tout accepter » abîme le texte voté : le bouton (brick-text-proposals.js, all) applique aussi les mots des autres versions, contre la…
+  - `decision:transcriber-vue-comparee` — deux listes de segments côte à côte, chacune choisit sa source (idée de Fabien, 2026-12-29 : la brique EXISTANTE de la page d'édition,…
 - **[Profils, permissions, rétention](../exploitation/PROFILES_PERMISSIONS.md)**
   - `decision:registres-role-ingenierie` — Mesuré le 2026-11-15, et à trancher (Fabien) : sur l'instance en service, la POLITIQUE des Registres en base (AppAccessPolicy, registries)…
   - `decision:compte-envoi-des-mails` — Reste une décision d'exploitation : le mot de passe du compte d'envoi (wama-noreply@, DSI) à poser dans .env (WAMA_EMAIL_PASSWORD) — sans…

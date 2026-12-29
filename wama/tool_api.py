@@ -6562,7 +6562,9 @@ def update_item_settings(user, app: str, pk: int, settings: dict = None) -> dict
     Args:
         app:      app id the item belongs to.
         pk:       item id.
-        settings: {setting name: value} — the names `get_item_detail` shows for this item.
+        settings: {setting name: value} — the names `get_item_detail` shows for this item. A setting
+                  that `add_to_<app>` announces with several values takes a list ([true, false], two
+                  models): starting the item then compares its variations and builds a best version.
 
     Returns:
         {"updated": [names], "app", "id", "settings"} or {"error"}
@@ -7436,16 +7438,101 @@ def get_batch_state(user, app: str, batch_id: int) -> dict:
     the sentences shown to the user (why this order, the model round being played, the items that
     wait, the pass of a repeated batch) and the mode it can be switched to (`set_batch_order`).
 
+    A batch that compares models also says what the « Évaluation » line of its card says:
+    - `evaluation`, when its items have a reference: one line per model and settings, the best first
+      (error rate, the lowest is the best). `front` says which rate orders them — every word
+      ("verbatim", `primary_percent`) or the meaning only ("coherence", `coherence_percent`);
+      `spread`: how much it varied over repeated passes. `comparable` false: the models were not
+      measured on the same references, their ranking means nothing — say so.
+    - `agreement`, without a reference: how far each engine is from the others on the same input.
+      It tells where to look, NEVER who is right; name no winner from it.
+    One item's own measure: `get_item_preview(side="evaluation")`.
+
+    `own_settings` names the settings some items keep for themselves, with their ids: taken from
+    their file (`computed`) or set by hand (`personal`) — what `scope` decides in `update_batch_settings`.
+
     Returns:
         {"batch_id", "status", "total", "counts", "items",
-         "order"?: {"mode", "open", "says", "can_switch_to"?}} or {"error"}
+         "order"?: {"mode", "open", "says", "can_switch_to"?},
+         "evaluation"?: {"models": [...], "front", "comparable", "evaluated_items", "total_items"},
+         "agreement"?: {"groups": [{"input", "engines", "most_isolated"}], "total"},
+         "own_settings"?: {name: {"computed": [ids], "personal": [ids]}}} or {"error"}
     """
     failure, payload = _batch_view(user, app, 'batch_status', batch_id, 'État', method='get')
     if failure:
         return failure
     _unread, told = _batch_order(user, app, batch_id)
     order = _order_told(told or {})
-    return {**_local_times(payload), **({'order': order} if order else {})}
+    return {**_local_times(payload), **({'order': order} if order else {}),
+            **_batch_measures(app, payload), **_batch_own_settings(user, app, batch_id)}
+
+
+#: Entrées d'un lot dont l'accord entre moteurs est rendu ; au-delà, `total` dit combien il y en a.
+AGREEMENT_GROUPS_TOLD = 20
+
+
+def _batch_measures(app: str, payload: dict) -> dict:
+    """`{'evaluation': …}` ou `{'agreement': …}` d'un lot — la lecture de sa card mère
+    (`batch_common.lot_measures`), sur les cards que la vue d'état vient de rendre : elle a gardé le
+    lot, et un lot reçu n'y montre que ce qui est partagé. {} pour un lot qui ne compare rien."""
+    from wama.common.utils.batch_common import lot_measures
+    from wama.common.utils.preview_registry import PreviewRegistry
+    model = PreviewRegistry.get_model(app)
+    ids = [row.get('id') for row in payload.get('items') or []]
+    if model is None or not ids:
+        return {}
+    evaluation, agreement = lot_measures(list(model.objects.filter(pk__in=ids)))
+    if evaluation:
+        return {'evaluation': evaluation}
+    if agreement:
+        groups = agreement['groups']
+        return {'agreement': {'groups': groups[:AGREEMENT_GROUPS_TOLD], 'total': len(groups)}}
+    return {}
+
+
+def _batch_own_settings(user, app: str, batch_id: int) -> dict:
+    """`{'own_settings': …}` — les réglages que des cards du lot gardent pour elles (la route que lit la
+    ⚙ de la card mère, `common:api_batch_own_settings`) ; {} quand aucune n'en garde."""
+    from django.http import Http404
+    try:
+        status_code, payload = _route_view(user, 'common:api_batch_own_settings', [app, int(batch_id)],
+                                           method='get')
+    except Http404:
+        return {}
+    except Exception as e:
+        logger.warning(f"[tool_api] own settings {app}#{batch_id} : {e}")
+        return {}
+    own = (payload or {}).get('own') if status_code == 200 else None
+    return {'own_settings': own} if own else {}
+
+
+@tool_effect(WRITE)
+def rename_batch(user, app: str, batch_id: int, label: str = '') -> dict:
+    """
+    Name one of the user's batches — the title of its card in the queue. An empty label removes the
+    name: the batch takes back the title WAMA derives from its items.
+
+    Args:
+        app:      app id the batch belongs to (e.g. transcriber, enhancer.audio).
+        batch_id: the batch id (`list_my_items` shows each item's batch).
+        label:    the name; empty to remove it.
+
+    Returns:
+        {"app", "batch_id", "title"} or {"error"}
+    """
+    from django.http import Http404
+    if refusal := _batch_write_refusal(user, app):
+        return refusal
+    try:
+        status_code, payload = _route_view(user, 'common:api_batch_label', [app, int(batch_id)],
+                                           data={'label': label or ''})
+    except Http404:
+        return {'error': f"Nom : lot {app}#{batch_id} introuvable."}
+    except Exception as e:
+        logger.warning(f"[tool_api] rename_batch {app}#{batch_id} : {e}")
+        return {'error': f"Nom du lot {app}#{batch_id} impossible : {e}"}
+    return _verdict(status_code, payload, f"Nom du lot {app}#{batch_id}") or {
+        'app': app, 'batch_id': batch_id, 'title': (payload or {}).get('title') or ''}
 
 
 @tool_effect(READ)
@@ -10446,6 +10533,7 @@ TOOL_REGISTRY = {
     'launch_batch':          launch_batch,
     'start_process_on_batch': start_process_on_batch,
     'set_batch_order':       set_batch_order,
+    'rename_batch':          rename_batch,
     'update_batch_settings': update_batch_settings,
     'duplicate_batch':       duplicate_batch,
     'delete_batch':          delete_batch,
@@ -12284,6 +12372,21 @@ def _intake_sentence(fn) -> str:
     return ' ' + ' ; '.join(bits) + '.' if bits else ''
 
 
+def _several_text(entry) -> str:
+    """Ce qu'un réglage qui tient PLUSIEURS valeurs en fait (`Param.several`, le plan d'essais,
+    `WAMA_QUALITE §10.12.1`) — '' pour les autres. Ce que la page écrit sous son menu
+    (`wama-params.js::severalNote`) ; sans cette phrase, un modèle ne savait pas qu'une liste passe."""
+    from wama.common.utils.auto_model import AUTO
+    if not entry.get('several'):
+        return ''
+    text = ('— accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, '
+            'croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version »')
+    if entry.get('options_source') == 'catalog':
+        text += (f' ; ["{AUTO}"] : WAMA choisit plusieurs modèles, '
+                 + ('combinés dans la card' if entry.get('auto_combines') else 'une variation chacun'))
+    return text
+
+
 def _arg_text(entry, sig_param):
     """Ligne lisible d'un argument, dérivée du SCHÉMA puis, à défaut, de la signature."""
     import inspect
@@ -12303,6 +12406,8 @@ def _arg_text(entry, sig_param):
             bits.append('(choix : ' + ' | '.join(vals[:8]) + (' …' if len(vals) > 8 else '') + ')')
         if entry.get('min') is not None or entry.get('max') is not None:
             bits.append('[%s–%s%s]' % (entry.get('min'), entry.get('max'), entry.get('unit') or ''))
+        if entry.get('several'):
+            bits.append(_several_text(entry))
         if entry.get('type') == MODEL_RANGE:          # vide est une valeur : il faut le DIRE (2026-12-03)
             bits.append('— vide : valeur du modèle')
         if entry.get('type') == 'intent':
@@ -12437,6 +12542,10 @@ def _json_property(entry, sig_param) -> dict:
                 prop['minimum'] = entry['min']
             if entry.get('max') is not None:
                 prop['maximum'] = entry['max']
+        if entry.get('several') and json_type and json_type != 'array':
+            # Une valeur, ou la liste de plusieurs — chacune sous le même type et les mêmes choix.
+            one = {k: prop.pop(k) for k in ('type', 'enum', 'minimum', 'maximum') if k in prop}
+            prop['anyOf'] = [one, {'type': 'array', 'items': dict(one)}]
         default = entry.get('default')
     if sig_param is not None:
         annotation = sig_param.annotation
@@ -12444,7 +12553,7 @@ def _json_property(entry, sig_param) -> dict:
             annotated = _ANNOTATION_JSON_TYPES.get(annotation)
         except TypeError:                                # annotation non hachable
             annotated = None
-        if 'type' not in prop and annotated:
+        if 'type' not in prop and 'anyOf' not in prop and annotated:
             prop['type'] = annotated
         if default is None and sig_param.default is not inspect.Parameter.empty:
             default = sig_param.default
@@ -13179,6 +13288,8 @@ ASSISTANT_CHANNEL_ROUTES = {                   # the conversation with the assis
     # what the page saw go wrong, posted FOR the assistant — it reads it with `get_my_page_errors`
     # (2026-12-01, `WAMA_HARNESS §9` T4) : the channel's own input, not a gesture to give it.
     'ai_chat_page_errors',
+    # the same conversation, for a visitor without an account (2026-12-29).
+    'visitor_chat',
 }
 
 #: Routes that only the page's own script calls, behind the scenes — no gesture a user would ask
@@ -13231,6 +13342,9 @@ ROUTE_TOOLS = {
     # The order of a running batch (2026-12-24), from the order line of its mother card : the tool
     # posts the route's view (GET : read by `get_batch_state`).
     'common:api_batch_order': 'set_batch_order',
+    # The name of a batch, and what its items keep for themselves (2026-12-29) : both post the route's view.
+    'common:api_batch_label': 'rename_batch',
+    'common:api_batch_own_settings': 'get_batch_state',
     # The keyframes of a setting of a card (2026-12-06) : the tools post and read the route's view.
     'common:api_setting_tracks': 'set_setting_track',
     # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call

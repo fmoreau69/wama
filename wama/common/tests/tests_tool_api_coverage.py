@@ -142,7 +142,10 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: both through `share_removal.request_unshare`).
 #: 95 → 94 on 2026-12-25 : « Retirer » a document of the RAG (`common:rag_retirer` →
 #: `remove_from_rag`), offered when a removal takes what a RAG document was drawn from.
-ROUTES_WITHOUT_TOOL_BUDGET = 94
+#: 94 → 92 on 2026-12-29 : the name of a batch (`common:api_batch_label` → `rename_batch`) and what its
+#: items keep for themselves (`common:api_batch_own_settings`, said by `get_batch_state`). The visitor's
+#: conversation, born the same day, is the assistant's own channel (`ASSISTANT_CHANNEL_ROUTES`).
+ROUTES_WITHOUT_TOOL_BUDGET = 92
 
 
 def factory_gestures(path: str, function: str) -> set:
@@ -201,6 +204,7 @@ class EveryGestureHasItsToolTest(SimpleTestCase):
 
     def test_the_new_card_and_batch_tools_are_cross_app_and_state_their_effect(self):
         effects = {'stop_item': 'write', 'update_item_settings': 'write', 'launch_batch': 'write',
+                   'rename_batch': 'write',
                    'update_batch_settings': 'write', 'duplicate_batch': 'write',
                    'delete_batch': 'destroy', 'get_batch_state': 'read', 'get_batch_result': 'read'}
         for name, effect in effects.items():
@@ -525,6 +529,49 @@ class BatchToolsTest(TestCase):
         result = T.get_batch_result(self.me, 'transcriber', self.batch.pk)
         self.assertEqual(('', "Aucun résultat à télécharger pour l'instant."),
                          (result['download_url'], result.get('message')))
+
+    def test_the_state_says_what_the_evaluation_line_of_the_mother_card_says(self):
+        """2026-12-29 : a batch that compares models had its table on the page and nothing in the tool
+        (measured on a real batch of 17 measured cards). Same reading as the queue
+        (`batch_common.lot_measures`) : the measure against the reference, else the agreement, never
+        both ; nothing at all for a batch that compares nothing."""
+        from wama.common.utils import batch_common
+        ask = lambda: T.execute_tool('get_batch_state', {'app': 'transcriber', 'batch_id': self.batch.pk},
+                                     self.me)
+        self.assertEqual(set(), {'evaluation', 'agreement'} & set(ask()))
+        table = {'models': [{'model_label': 'A', 'primary_percent': 12.5}], 'comparable': True}
+        groups = {'groups': [{'input': f'{n}.wav'} for n in range(T.AGREEMENT_GROUPS_TOLD + 1)]}
+        seen = []
+        with mock.patch.object(batch_common, '_batch_evaluation',
+                               side_effect=lambda works: seen.append({w.pk for w in works}) or table), \
+                mock.patch.object(batch_common, '_batch_agreement', return_value=groups):
+            state = ask()
+        self.assertEqual((table, False), (state['evaluation'], 'agreement' in state))
+        self.assertEqual([{i.pk for i in self.items}], seen, 'the cards of THIS batch, all of them')
+        with mock.patch.object(batch_common, '_batch_evaluation', return_value=None), \
+                mock.patch.object(batch_common, '_batch_agreement', return_value=groups):
+            told = ask()['agreement']
+        self.assertEqual((T.AGREEMENT_GROUPS_TOLD, T.AGREEMENT_GROUPS_TOLD + 1),
+                         (len(told['groups']), told['total']))
+
+    def test_a_batch_is_named_and_takes_back_its_own_title(self):
+        from wama.common.services.batch_identity import label_of
+        named = T.execute_tool('rename_batch', {'app': 'transcriber', 'batch_id': self.batch.pk,
+                                                'label': 'Essais du mardi'}, self.me)
+        self.assertEqual(('Essais du mardi', 'Essais du mardi'), (named.get('title'), label_of(self.batch)))
+        T.rename_batch(self.me, 'transcriber', self.batch.pk)
+        self.assertEqual('', label_of(self.batch))
+        self.assertIn('error', T.rename_batch(self.me, 'transcriber', self.theirs.pk, 'mine'))
+        self.assertEqual('', label_of(self.theirs))
+
+    def test_the_state_names_the_settings_an_item_keeps_for_itself(self):
+        from wama.common.services import batch_settings
+        state = lambda: T.get_batch_state(self.me, 'transcriber', self.batch.pk)
+        with mock.patch.object(batch_settings, 'own_settings', return_value={}):
+            self.assertNotIn('own_settings', state())
+        with mock.patch.object(batch_settings, 'own_settings', side_effect=lambda item, *_a: (
+                {'language': batch_settings.PERSONAL} if item.pk == self.items[0].pk else {})):
+            self.assertEqual([self.items[0].pk], state()['own_settings']['language'][batch_settings.PERSONAL])
 
     def test_realign_without_reference_says_so_and_one_gesture_at_a_time(self):
         out = T.update_batch_settings(self.me, 'transcriber', self.batch.pk, realign=True)

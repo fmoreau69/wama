@@ -108,6 +108,29 @@ class SchemaArgumentsTest(SimpleTestCase):
                     self.assertEqual(bool(p.get('on_image')), '"time"' in prop['description'])
         self.assertGreater(seen, 0, 'no span setting measured : the guard would run empty')
 
+    def test_a_setting_that_keeps_several_values_announces_the_list_and_what_it_does(self):
+        """2026-12-29 : « compare Whisper and Canary on this file » needs a LIST in the model setting,
+        which the gate took since 2026-12-21 and no announcement said (`backend` : a string). Whatever
+        the tool : one value, or a list of the same type and choices ; and only for such a setting."""
+        from wama.tool_api import tool_param_schema
+        seen, plain = 0, 0
+        for name in TOOL_REGISTRY:
+            properties = tool_input_schema(name)['properties']
+            for p in (p for p in tool_param_schema(name) if p['name'] in properties):
+                prop = properties[p['name']]
+                with self.subTest(tool=name, argument=p['name']):
+                    said = 'PLUSIEURS valeurs' in prop['description']
+                    self.assertEqual(bool(p.get('several')), said)
+                    if not said:
+                        plain += 1
+                        continue
+                    seen += 1
+                    one, many = prop['anyOf']
+                    self.assertEqual(('array', one), (many['type'], many['items']))
+                    self.assertNotIn('type', prop)
+                    self.assertEqual(p.get('options_source') == 'catalog', '["auto"]' in prop['description'])
+        self.assertGreater(min(seen, plain), 0, 'the guard would run empty')
+
     def test_a_quick_quality_slider_says_its_named_positions(self):
         """2026-12-15 : the converter's tool took « web / balanced / max » ; the tool derived from
         the card takes the slider POSITION — whatever the tool, a slider argument names the

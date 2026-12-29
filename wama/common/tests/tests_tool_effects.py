@@ -237,7 +237,7 @@ DIRECT_WRITES = {
     # un style dans SON compte, privé ; remplacer le sien exige replace=true (2026-12-25)
     'save_my_style',
     # l'ordre d'un lot qui tourne : rien d'interrompu, défait du même geste (2026-12-24)
-    'set_batch_order',
+    'set_batch_order', 'rename_batch',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',
     'set_setting_track',
     'keep_item_version', 'keep_batch_versions', 'set_item_versions', 'make_own_version',

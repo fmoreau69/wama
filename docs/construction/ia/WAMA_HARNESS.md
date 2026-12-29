@@ -2101,8 +2101,8 @@ baisser.
 | mesure | valeur | qui la lit |
 |---|---|---|
 | outils au registre, à l'exécution (jumelles et apps nées d'un manifeste comprises) | 240 ; **244** remesuré le 2026-12-22 | registre `tools`, fait `outils` de `doc_facts` |
-| adresses d'action (`action_routes`) | 230, dont 133 servies par un outil (`ROUTE_TOOLS`) ; **231 dont 135** remesuré le 2026-12-22 | `route_coverage` : bloc « Outils de l'assistant » de `/apps/`, critère `tool_routes` |
-| adresses sans outil | **94** (`ROUTES_WITHOUT_TOOL_BUDGET`) — 162 le 2026-11-16 ; **96** le 2026-12-22 (`share_item`) ; **95** le 2026-12-23 (`api_grant_revoke` → `share_item`) ; **94** le 2026-12-25 (`rag_retirer` → `remove_from_rag`, offert quand un retrait emporte ce dont un document du RAG est tiré) | la garde |
+| adresses d'action (`action_routes`) | 230, dont 133 servies par un outil (`ROUTE_TOOLS`) ; **231 dont 135** remesuré le 2026-12-22 ; **250 dont 158** le 2026-12-29 | `route_coverage` : bloc « Outils de l'assistant » de `/apps/`, critère `tool_routes` |
+| adresses sans outil | **94** (`ROUTES_WITHOUT_TOOL_BUDGET`) — 162 le 2026-11-16 ; **96** le 2026-12-22 (`share_item`) ; **95** le 2026-12-23 (`api_grant_revoke` → `share_item`) ; **94** le 2026-12-25 (`rag_retirer` → `remove_from_rag`, offert quand un retrait emporte ce dont un document du RAG est tiré) ; **92** le 2026-12-29 (nom d'un lot, réglages propres de ses cards) | la garde |
 | adresses de coulisse, hors du compte | 15 (`PAGE_ONLY_ROUTES`, chacune avec sa raison) | la garde refuse une entrée périmée ou servie par un outil |
 | gestes des fabriques / du menu de la card sans outil | 0 / 0 | la garde |
 
@@ -2131,7 +2131,7 @@ baisser.
 | réception d'une card | 3 | `common:api_reception`, `api_reception_hidden`, `api_reception_show_all` | ⏳ |
 | RAG et souvenirs | 4 | `common:rag_preference`, `rag_retirer`, `memories_approve`, `memories_reject` | 🔄 *(relevé du 2026-12-26 : `rag_retirer` a son outil depuis le 25/12 (`a5c29b961`, `remove_from_rag`) ; valider un souvenir reste VOLONTAIREMENT à l'humain ; reste `rag_preference`.)* |
 | notifications | 2 | `common:api_notification_act`, `api_notifications_read_all` | ⏳ |
-| lot | 2 | `common:api_batch_label`, `api_batch_own_settings` | ⏳ |
+| lot | 2 → 0 | ~~`common:api_batch_label`~~ (`rename_batch`), ~~`api_batch_own_settings`~~ (dit par `get_batch_state`) | ✅ 2026-12-29 |
 | registres | 2 | `common:registre_refresh`, `registre_tache` | ⏳ |
 | écriture assistée | 2 | `common:enrich_prompt`, `write_lyrics` | ⏳ |
 | état de la machine | 2 | `common:system_stats`, `system_stats_full` | ⏳ |
@@ -2148,6 +2148,15 @@ chargent le registre au démarrage.
 `arrange_page_brick`, un outil pour onze gestes de la disposition d'une page ; `get_page_bricks` dit en
 plus les panneaux et leur disposition. Aucune adresse n'est concernée : la page garde sa disposition par
 une seule route, déjà servie. Détail et limites : `WAMA_VOLETS §3-ter`.
+
+**Livré le 2026-12-29 — les lots d'évaluation** (demande de Fabien) : `get_batch_state` dit ce que dit la
+ligne « Évaluation » de la card mère (`batch_common.lot_measures`, une lecture pour la file et l'outil) :
+le tableau contre la référence, sinon l'accord entre moteurs, vingt entrées au plus et leur total ; et les
+réglages que des cards gardent pour elles. Un réglage `Param.several` s'annonce enfin comme une valeur OU
+une liste (`_several_text`, `_json_property`) : la porte prenait la liste depuis le 21/12, aucune annonce
+ne le disait. `rename_batch` nomme un lot. La conversation du visiteur (`visitor_chat`) est un canal de
+l'assistant (`ASSISTANT_CHANNEL_ROUTES`) : elle faisait rougir le budget. Essayé en lecture sur le lot
+réel 499 : 17 configurations rendues, 4 s. ⏳ servi après relance.
 
 **Livré le 2026-12-25 — un MONDE apporte ses outils** : `common/utils/tool_declarations.py` porte la marque
 d'effet (`tool_effect`, descendue de `tool_api`, qui la réexporte) et `register_tool('module:fonction', app=…)`,

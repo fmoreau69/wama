@@ -716,6 +716,16 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
   Rejoué sur les 18 audios : à trois moteurs, 0,322 → **0,390** (pire que Whisper seul), les rouges
   seules 0,344 ; à deux, 0,345 → 0,345 (on échange un texte pour l'autre). À trancher par Fabien :
   l'exclure de la source `variation`, dont chaque proposition se décide une à une (recommandé).
+- ⏳ `decision:transcriber-vue-comparee` — **deux listes de segments côte à côte, chacune choisit sa source**
+  (idée de Fabien, 2026-12-29 : la brique EXISTANTE de la page d'édition, posée deux fois, « on peut voir
+  directement le code couleur associé et observer l'erreur relevée qui porte un passage orange, rouge »).
+  Même motif que les deux vues « Partition » du Composer (`composer/surfaces.py`, `SCORE_VERSIONS` : une
+  liste de sources, chaque vue en choisit une). Sources : la correction (seule éditable), la transcription
+  d'origine, chaque version du lot, le verbatim de référence. Acquis : l'adresse `agreement` rend l'accord
+  de TOUTE liste de segments qu'on lui envoie, et les deux listes suivent déjà le même axe de lecture. À
+  écrire dans `brick-segment-list.js` : lire une source choisie au lieu de `ctx.value()` ; lecture seule hors
+  correction ; un surlignage par liste (`CSS.highlights` porte un nom commun à la page, la seconde effacerait
+  la première) ; un seul des deux écoute le clavier. Pas une autre page : on y perdrait l'audio.
 - ⚠ Une proposition d'un mot répété dans un long passage peut viser la mauvaise occurrence : 9 sur 2 868
   (`widened` n'élargit que de quelques mots) ; relevé, non corrigé.
 - La confiance et le désaccord ne sont pas encore croisés ; la cohérence LLM n'est pas mesurée ici.

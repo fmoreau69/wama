@@ -1974,6 +1974,51 @@ session, non versionnés) :
   appelé en UN `generate` par fenêtre indépendante ; (K3) chaque fenêtre commence dans une pause (coupe
   au creux le plus calme des 5 s avant la limite, `workers.py:193-201`) ; (K4) l'audio prétraité à 16 kHz
   remonté à 24 kHz n'a rien au-dessus de 8 kHz.
+
+**2026-12-29 — Murmure cartographié (demande de Fabien), et trois modèles confrontés au catalogue.** Rien
+n'est implémenté. Source : `github.com/Kieirra/murmure`, version 2.1.0, AGPL-3.0, code lu par un
+sous-agent (fichiers cités par lui, non relus ligne à ligne ici).
+- *Ce que c'est* : une dictée au micro, sur le poste, en Rust, processeur seul ; « Parakeet ultra » (un
+  réglage fin de Parakeet v3) en ONNX int8.
+- *Pourquoi c'est rapide* : un petit modèle (0,6 milliard de paramètres) dont le décodeur saute des trames,
+  allégé en int8, gardé chargé ; et surtout les morceaux sont transcrits PENDANT l'enregistrement, donc à la
+  fin il ne reste que le dernier. Aucun chiffre de vitesse ni de qualité n'est publié : « sans perte » n'est
+  pas établi, et l'usage est une voix proche du micro, pas une réunion.
+- *À reprendre, par ordre d'intérêt* :
+  1. ⏳ 0,25 s de silence ajoutée aux deux bouts de chaque morceau (leur correctif d'un morceau « que le
+     modèle ne décodait pas ») : même symptôme que nos fenêtres muettes de Kyutai (K1, K3) et de Parakeet.
+     `workers._split_audio_chunks` n'en ajoute aucun. Un essai court, à mesurer sur le corpus ;
+  2. ⏳ transcrire en LOTS les morceaux d'un audio long : `_transcribe_passes` les joue l'un après l'autre,
+     et Whisper n'emploie pas le mode par lots de faster-whisper (aucune mention au backend). D'autant plus utile que la
+     découpe à 10 s d'un audio bilingue coûte 1,5 à 6 fois le temps ;
+  3. ⏳ un recouvrement de 1 s, dédoublonné, quand aucune pause ne permet la coupe (la nôtre tombe au point
+     le plus calme, sans recouvrement) ;
+  4. ⏳ un vocabulaire de l'utilisateur : poussé au décodage (`supports_hotwords` est faux pour les moteurs
+     NeMo), puis rapproché des mots peu sûrs — chez nous en PROPOSITIONS, jamais en correction d'office ;
+  5. ⏳ transcrire pendant la prise (« Speak », Recorder) ; un modèle ONNX int8 quand la carte est prise.
+- *À ne pas reprendre* : son filtre de parole par énergie (nous avons Silero), le retrait des hésitations et
+  la mise en chiffres d'office (fidélité du verbatim), la reprise par un LLM (déjà là).
+- *Les modèles* : **Parakeet TDT 0.6B v3** installé, le même. **Whisper** : nous avons `large-v3` entier,
+  pas `large-v3-turbo` (décodeur réduit de 32 à 4 couches, « minor quality degradation » dit sa fiche) :
+  proposé au catalogue. **Nemotron 3.5 ASR streaming 0.6B** : proposé, jamais installé ; fait pour le flux
+  (80 à 1 120 ms), français 9,0 à 11,0 % sur FLEURS contre 5,2 % annoncés pour Parakeet v3 (protocoles
+  différents) ; un candidat pour « Speak », pas pour les fichiers. `parakeet-ultra` : proposé aussi.
+- *Nos mesures* (protocole `text_v2`, meilleur passage de chaque moteur ; réglages et nombre de passages
+  différents, donc un ordre de grandeur). Les deux corpus se lisent À PART, leur moyenne ne dit rien :
+
+  | moteur | 3 réunions françaises (SUMM-RE, sans 008a) | 15 lectures qui changent de langue (fleurs-cs) |
+  |---|---|---|
+  | VibeVoice-ASR-HF | 26,6 % | 11,6 % |
+  | Whisper large-v3 | 28,3 % | 36,0 % |
+  | Fluid Speech Pro (base Parakeet v3) | 29,2 % | 49,0 % |
+  | Qwen3-ASR 1.7B | 29,3 % | 28,9 % |
+  | Canary 1B v2 | 33,0 % | 42,4 % |
+  | Parakeet TDT 0.6B v3 | 82,6 % | 31,7 % |
+
+  ⚠ La seconde colonne est prise à l'ANCIENNE découpe : depuis le soir du 2026-12-29, un audio qui mêle les
+  langues se transcrit par phrases de 10 s, et l'erreur tombe vers 10 % pour la plupart des moteurs
+  (`TRANSCRIBER_CORRECTION §5quater`). Parakeet s'effondre sur les réunions, pas son dérivé Fluid Speech : `parakeet-ultra`, autre dérivé, mérite
+  l'essai par la route avant de chercher plus loin dans l'intégration de Parakeet v3.
 - Commun — (W2) les morceaux ne se chevauchent pas : un mot coupé à la frontière peut se perdre.
 
 **Diarisation mesurée (2026-09-30, SUMM-RE 007a/012c/013c, 53 min de parole, Whisper, cards
@@ -4034,10 +4079,21 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >    ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste
 >    se régénère en l'acceptant), ou perte à corriger à sa source ? Les huit retraits voulus du
 >    changement de type, eux, sont levés un à un (`--lifted`).
+>    ↳ *Vérifié le 2026-12-29, à la demande de Fabien.* Le Transcriber n'a jamais traduit : aucune
+>    étape de traduction dans son code ni dans l'historique git. TranslateGemma n'y était qu'un CHOIX
+>    possible du « Modèle de langage » (`llm_model`, qui sert le résumé et la cohérence), parce que le
+>    catalogue le rangeait parmi les modèles de langage ; il en est sorti le 2026-12-20, sa tâche
+>    étant devenue `translation` (`ec08e42b8`). En base : 602 cards, toutes en « auto », et aucun
+>    process d'aucune app ne l'a jamais tiré pour cette place. La traduction passe par le service
+>    commun (`common/utils/translator.py`), que le Describer et l'Imager adoptent. Le Reader et le
+>    Composer portent le même reste au corpus. Retrait recommandé pour les trois. Une transcription
+>    traduite reste une INTENTION (`ROADMAP`, « Phase 4 — Vidéo sous-titrée ») : un produit de plus,
+>    par le service commun, jamais le verbatim.
 >    ✅ `reste:transcriber-colonnes-plusieurs-valeurs` APPLIQUÉ le 2026-12-28, WAMA arrêté par Fabien
 >    (`6236797c6`, migration `transcriber/0043`) : 602 lignes, 3 010 valeurs relues, aucune
 >    différence ; servi depuis la relance de 13:24.
->    Ensuite : outil de l'assistant, générateur et jumelles, `align_variation_lots`,
+>    Ensuite : ~~outil de l'assistant~~ (✅ 2026-12-29, `WAMA_HARNESS §9`, « les lots
+>    d'évaluation »), générateur et jumelles, `align_variation_lots`,
 >    `asr_eval_corpus` sur le plan, `EvaluationSpec.config_params` ramené à la déduction, le libellé
 >    d'une variation (`role_label` dit encore `level_speech=True`), l'interrupteur de la bande de
 >    la card devant une liste, et le contrat « un réglage `several` qu'aucune étape ne lit ne fait

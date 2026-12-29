@@ -396,6 +396,14 @@ def _batch_agreement(works):
         return None
 
 
+def lot_measures(works) -> tuple:
+    """`(évaluation, accord)` d'un lot — ce que dit la ligne « Évaluation » de sa card mère : la
+    comparaison contre la référence, sinon, et seulement sinon, l'accord ENTRE les moteurs. Lue par la
+    file (`build_batches_list`) et par l'assistant (`tool_api.get_batch_state`)."""
+    evaluation = _batch_evaluation(works)
+    return evaluation, None if evaluation else _batch_agreement(works)
+
+
 def without_heavy_fields(queryset):
     """`queryset` SANS les champs lourds que son modèle déclare (`QUEUE_DEFERRED_FIELDS`) — pour
     toute lecture de FILE (page, orphelines, réconciliation) qui n'affiche pas ces champs.
@@ -517,16 +525,15 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
             batch.total = len(items)
         works = [it.elem for it in items if it.elem]
         statuses = normalized_statuses(works)
+        evaluation, agreement = lot_measures(works)
         row = {'obj': batch, 'items': items, **status_counts(works),
-               'evaluation': _batch_evaluation(works),
+               'evaluation': evaluation, 'agreement': agreement,
                # ETA AGRÉGÉE de la card mère (`_batch_card.html`, `data-eta-ids`, lue par
                # `wama-eta.js`) — un CSV. Posée ICI le 2026-10-16 : huit apps la recalculaient
                # chacune dans leur `extra`, deux l'avaient oubliée (imager, avatarizer : lot sans
                # ETA), et une la passait en LISTE (synthesizer : `"[12, 13]"` ne se découpe pas en
                # identifiants, l'ETA du lot restait vide).
                'eta_ids': ','.join(str(w.pk) for w in works)}
-        # Sans mesure contre une référence : l'accord ENTRE les moteurs du lot (M1/M6).
-        row['agreement'] = None if row['evaluation'] else _batch_agreement(works)
         if row['evaluation'] and works:
             # Un lot MESURÉ se répète (« Répéter le lot… ») et garde chaque passage comme version :
             # le geste lit ici la limite de versions de son propriétaire (`ROUTE §10.6` 4.5, marche 5)
