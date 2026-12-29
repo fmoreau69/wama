@@ -406,8 +406,9 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - ✅ **Revérifié à neuf, les corrections aussi** (quatre relecteurs ; seul le dernier commit, celui des petits restes et de la règle
   « la card porte-t-elle encore sa meilleure version ? », n'a pas été relu à neuf) : écarts confirmés ramenés, petits restes soldés
   (unités, thème clair, page étroite, premier appel lent), deux restes sans résultat faux au même endroit (`TRANSCRIBER_CORRECTION §8.5`).
-- 🔚 **Après la relance** : `measure_checks --natures`, puis `--apply` (425 mesures gardées sous `speech_v1`), puis régénérer le rapport
-  de transcription si ses nombres bougent.
+- ✅ **Après la relance** (29/12 au soir, `6ca814e23` servi) : 425 mesures complétées sous `speech_v2` (716 288 erreurs avant comme
+  après, 237 mesures reclassées, aucun taux ni autre détail changé, comparé ligne à ligne) ; rapport de transcription régénéré ;
+  `transcriber.editor_parity` et `transcriber.batch_actions` verts en service ; premier appel d'un processus neuf : 0,2 s.
 - La migration `transcriber/0044` (additive) était jouée avant le commit.
 - ⏳ Le manifeste `apps/transcriber.json` reste périmé : `decision:transcriber-manifeste-translategemma`, déclarée dans `WAMA_QUALITE`.
 - **Cohere Transcribe 2** : confié par Fabien à une autre session.

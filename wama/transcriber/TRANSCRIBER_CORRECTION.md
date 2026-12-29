@@ -689,7 +689,7 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
   et les marques de niveau de la ligne de temps (`--wama-tx-level-edge`), le contraste se lit sur les pixels de la page ; à 390 px
   de large, les outils des segments passent à la ligne au lieu de sortir de la brique ; `workers.py` n'importe plus `torch` en
   tête, que la première réécriture à la voix et le premier ▶ d'un processus web attendaient (14,7 s mesurées, 25 à 42 s vues en
-  service) — garde commune `tests_boot_cost`, où seul le Cam Analyzer reste déclaré. Les demandes de la page ne s'empilent plus
+  service ; après la relance du 29/12 au soir : 0,2 s dans un processus neuf) — garde commune `tests_boot_cost`, où seul le Cam Analyzer reste déclaré. Les demandes de la page ne s'empilent plus
   (`pollWriteResults`). Constat RETIRÉ, il était faux : la fusion qui importe `wama_data/functions` n'est pas un écart,
   c'est la bibliothèque de fonctions commune à tous les mondes (Fabien, 2026-10-05).
 - ✅ **Relu à neuf le 2026-12-29 (quatrième relecteur, aucun bloquant)** — trois cas de bord de la même règle corrigés : la card porte-t-elle
