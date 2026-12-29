@@ -1446,6 +1446,8 @@ def check_nav_search():
         raise SkipScenario('aucun compte de test disponible')
     state_js = """(menu) => { const m = document.querySelector(menu), seen = e => e.offsetParent !== null;
         return { found: [...m.querySelectorAll('[data-nav-results] a')].map(a => a.textContent.trim()),
+                 groups: [...m.querySelectorAll('[data-nav-group]')].map(g => g.textContent),
+                 place: (m.querySelector('[data-nav-results] a [data-nav-place]') || {}).textContent || '',
                  others: [...m.children].filter(li => !li.matches('.wama-nav-search') && seen(li)).length,
                  inField: document.activeElement === m.querySelector('.wama-nav-search input'),
                  inResults: !!document.activeElement.closest('[data-nav-results]') }; }"""
@@ -1466,9 +1468,10 @@ def check_nav_search():
                 arrival = _exiger_la_page(page, resp, PAGE)
                 if arrival:
                     return arrival
-                for button, menu, typed, wanted in (
-                        ('#appsDropdown', '.wama-apps-menu', 'journ', 'journal'),
-                        ('#userDropdown', 'ul[aria-labelledby="userDropdown"]', 'convert', 'converter')):
+                for button, menu, typed, wanted, place, own in (
+                        ('#appsDropdown', '.wama-apps-menu', 'mon journ', 'journal', 'Profil', 'convert'),
+                        ('#userDropdown', 'ul[aria-labelledby="userDropdown"]', 'convert', 'converter', 'Applications',
+                         'mon journ')):
                     page.click(button)
                     page.wait_for_timeout(300)
                     e = page.evaluate(state_js, menu)
@@ -1480,6 +1483,8 @@ def check_nav_search():
                     e = page.evaluate(state_js, menu)
                     verdicts.append((e['others'] == 0 and wanted in e['found'][0].lower(),
                                      f'« {typed} » : {e["found"][:3]}, le reste du menu est masqué'))
+                    verdicts.append((e['groups'][:1] == ['Ailleurs dans WAMA'] and e['place'] == place,
+                                     f'une page de l’autre menu le dit : {e["groups"][:2]}, « {e["place"]} »'))
                     page.keyboard.press('ArrowDown')
                     down = page.evaluate(state_js, menu)
                     page.keyboard.press('ArrowUp')
@@ -1489,6 +1494,13 @@ def check_nav_search():
                     e = page.evaluate(state_js, menu)
                     verdicts.append((e['inField'] and e['others'] == whole and not e['found'],
                                      'Échap vide le champ et rend le menu'))
+                    page.keyboard.type(own)
+                    page.wait_for_selector(f'{menu} [data-nav-results] a', timeout=8000)
+                    first = page.evaluate("""(m) => { const a = document.querySelector(m + ' [data-nav-results]').firstElementChild;
+                        return { row: a.matches('a'), place: !!a.querySelector('[data-nav-place]'), text: a.textContent }; }""", menu)
+                    verdicts.append((first['row'] and not first['place'],
+                                     f'« {own} », une page de ce menu, vient d’abord et sans mention : {first["text"]}'))
+                    page.keyboard.press('Escape')
                     page.keyboard.press('Escape')
                     page.wait_for_timeout(200)
                     verdicts.append((page.evaluate("(m) => !document.querySelector(m).classList.contains('show')", menu),

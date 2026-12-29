@@ -1,9 +1,9 @@
 {% comment %}LA RECHERCHE d'un menu de l'en-tête (2026-12-29, demande de Fabien : « taper le nom d'une page ou d'une
 app […] et n'avoir qu'à cliquer dessus pour l'ouvrir ») — le même `<li>` en tête du menu Applications et du menu du
-compte, mené par `common/js/wama-nav-search.js`. `url … as` : une route absente (gabarit relu à chaud avant la
+compte (`nav_menu` : lequel, clé de `navigation.NAV_MENUS`), mené par `common/js/wama-nav-search.js`. `url … as` : une route absente (gabarit relu à chaud avant la
 relance) n'affiche pas le champ au lieu de faire tomber toutes les pages.{% endcomment %}
 {% url 'common:api_pages' as nav_pages_url %}
-{% if nav_pages_url %}<li class="wama-nav-search" data-wama-nav-search="{{ nav_pages_url }}">
+{% if nav_pages_url %}<li class="wama-nav-search" data-wama-nav-search="{{ nav_pages_url }}" data-nav-menu="{{ nav_menu }}">
     <div class="input-group input-group-sm px-2 pb-1">
         <span class="input-group-text bg-body border-secondary"><i class="fas fa-search text-muted"></i></span>
         <input type="search" class="form-control bg-body border-secondary text-body-emphasis" autocomplete="off"

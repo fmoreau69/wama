@@ -196,6 +196,55 @@ class MenuSearchTest(TestCase):
         self.client.force_login(self.member)
         page = self.client.get(reverse('common:journal')).content.decode()
         self.assertEqual(2, page.count(f'data-wama-nav-search="{reverse("common:api_pages")}"'))
+        self.assertEqual(['apps', 'account'], re.findall(r'data-nav-menu="(\w*)"', page))
+
+    def test_an_answer_names_the_menu_that_really_shows_its_page(self):
+        """Confronted to the menus as they are RENDERED : they apply `nav_hide` and what the user masked on their side."""
+        from wama.common.services.navigation import NAV_MENUS, searched_pages
+        from wama.common.services.subscriptions import definir
+        definir(self.member, 'app', 'converter', False)
+        for user in (self.member, self.admin):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                shown = self.client.get(reverse('common:journal')).context
+                # A domain follows its app : the sandbox sub-menu lists its apps without unfolding their domains.
+                apps = {entry['url'] for group in shown['nav_apps_grouped'] for entry in group['apps'] + group['links']}
+                account = {p['url'] for section in shown['account_menu'] for p in section['pages']}
+                listed = searched_pages(user)
+                self.assertEqual(apps, {p['url'].split('?')[0] for p in listed if p['menu'] == 'apps' and not p['note']})
+                self.assertEqual(account, {p['url'] for p in listed if p['menu'] == 'account'})
+                self.assertEqual([], [p['label'] for p in listed if p['place'] != NAV_MENUS.get(p['menu'], '')])
+                masked = [p['url'] for p in listed if p['note']]
+                self.assertEqual([reverse('converter:index')] if user == self.member else [], masked)
+
+    def test_the_open_menu_answers_first_unless_the_name_itself_is_elsewhere(self):
+        ctx = _v8()
+        ctx.eval("var document = {readyState: 'loading', addEventListener: function () {}};")
+        ctx.eval((JS / 'wama-nav-search.js').read_text(encoding='utf-8'))
+        ctx.eval("""
+          var pages = [['Journal', 'account', ''], ['Journaliser', 'apps', ''], ['Partages', 'account', 'mon studio'],
+                       ['Studio photo', 'apps', ''], ['Studio son', 'apps', ''], ['Notifications', '', 'studio']]
+            .map(function (p) { return {label: p[0], menu: p[1], description: p[2], aliases: []}; });
+          function asks(word, menu, list) {
+            var s = WamaSearch.session({translate: false}); s.set(word);
+            return WamaNavSearch.arrange(WamaNavSearch.found(list || pages, s), menu).map(function (g) {
+              return [g.title].concat(g.hits.map(function (h) { return h.page.label; })); }); }""")
+
+        def asks(word, menu, pages='pages'):
+            return json.loads(ctx.eval(f"JSON.stringify(asks({json.dumps(word)}, '{menu}', {pages}))"))
+        elsewhere = 'Ailleurs dans WAMA'
+        self.assertEqual([['', 'Journaliser'], [elsewhere, 'Journal']], asks('journa', 'apps'))
+        self.assertEqual([[elsewhere, 'Journal'], ['Dans ce menu', 'Journaliser']], asks('journal', 'apps'), 'the very name')
+        self.assertEqual([[elsewhere, 'Studio photo', 'Studio son', 'Notifications'], ['Dans ce menu', 'Partages']],
+                         asks('studio', 'account'), 'a name before a mere description')
+        self.assertEqual([[elsewhere, 'Partages']], asks('partages', 'apps'))
+        self.assertEqual([['', 'Partages']], asks('partages', 'account'), 'nothing elsewhere : no title')
+        self.assertEqual([], asks('rien', 'apps'))
+        # A list served by the code of before the relaunch names no menu : a single run, as it was.
+        self.assertEqual([['', 'Journal', 'Journaliser']], asks(
+            'journal', 'apps', "pages.map(function (p) { return {label: p.label, aliases: []}; })"))
+        shares = "JSON.stringify(WamaNavSearch.shares([{hits: Array(%d)}, {hits: Array(%d)}]))"
+        self.assertEqual([[8, 4], [3, 9], [10, 2]], [json.loads(ctx.eval(shares % n)) for n in ((20, 20), (3, 20), (20, 2))])
 
     def test_the_menu_script_parses(self):
         _v8().eval('(function(){' + (JS / 'wama-nav-search.js').read_text(encoding='utf-8') + '\n})')

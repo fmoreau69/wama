@@ -248,15 +248,24 @@ def set_landing_tab(user, tab: str) -> bool:
     return True
 
 
+#: OÙ se trouve une page dans l'interface (2026-12-29, décision de Fabien : la recherche des menus « précise à quel
+#: menu appartiennent les résultats ») : les deux menus de l'en-tête, et le menu « Présentations & annexes » de
+#: l'accueil. '' : dans aucun — une constellation (ouverte depuis son registre), la cloche, une page de réglage.
+NAV_MENUS = {'apps': 'Applications', 'account': 'Profil', 'home': 'Accueil'}
+
+
 def navigable_pages(user) -> list:
     """Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
-    'description', 'aliases', 'icon', 'color'}]` — les apps et surfaces dans l'ordre du menu Applications, puis
-    les pages du compte. Une page du compte qui renvoie à une surface déjà listée (Registres,
+    'description', 'aliases', 'icon', 'color', 'menu', 'masked'}]` — les apps et surfaces dans l'ordre du menu
+    Applications, puis les pages du compte. `menu` : où l'interface la range (`NAV_MENUS`, '' : nulle part) ;
+    `masked` : l'utilisateur l'a retirée de son menu Applications. Une page du compte qui renvoie à une surface déjà listée (Registres,
     Models) n'est pas répétée : son libellé de menu devient un ALIAS de la surface."""
     from wama.accounts.permissions import accessible_apps, all_gated_apps
     from wama.common.app_registry import get_app_groups
+    from wama.common.services.subscriptions import masques
 
     allowed = set(accessible_apps(user, all_gated_apps()))
+    masked = masques(user, 'app')
     pages = []
 
     def _add(key, spec, gate):
@@ -268,7 +277,8 @@ def navigable_pages(user) -> list:
         pages.append({'key': key, 'label': spec.get('label') or key, 'url': url,
                       'world': spec.get('world') or '',
                       'description': spec.get('description') or '', 'aliases': [],
-                      'icon': _icon(spec.get('icon')), 'color': spec.get('color') or ''})
+                      'icon': _icon(spec.get('icon')), 'color': spec.get('color') or '',
+                      'menu': '' if spec.get('nav_hide') else 'apps', 'masked': gate in masked})
 
     for group in get_app_groups():
         for name, spec in group['apps']:
@@ -281,10 +291,12 @@ def navigable_pages(user) -> list:
         known = by_url.get(page['url'])
         if known is not None:
             known['aliases'].append(page['label'])
+            known['menu'] = known['menu'] or ('account' if page['menu'] else '')
             continue
         entry = {'key': page['key'], 'label': page['label'], 'url': page['url'], 'world': '',
                  'description': page['description'], 'aliases': [],
-                 'icon': _icon(page['icon']), 'color': page['color'] or ''}
+                 'icon': _icon(page['icon']), 'color': page['color'] or '',
+                 'menu': 'account' if page['menu'] else '', 'masked': False}
         pages.append(entry)
         by_url[entry['url']] = entry
     for entry in scene_pages(user, allowed):
@@ -311,13 +323,16 @@ def _icon(name) -> str:
 def searched_pages(user) -> list:
     """Ce que cherchent les menus de l'en-tête (2026-12-29) : `navigable_pages`, et une entrée par DOMAINE d'une app
     qui en a plusieurs (« Enhancer › Audio »), juste après elle — `[{'label', 'url', 'description', 'aliases',
-    'icon', 'color'}]`."""
+    'icon', 'color', 'menu', 'place', 'note'}]` : `place` nomme le menu où la page se trouve, `note` dit qu'elle en a
+    été masquée."""
     entries = []
     for page in navigable_pages(user):
-        entries.append({k: page[k] for k in ('label', 'url', 'description', 'aliases', 'icon', 'color')})
+        where = {'menu': page['menu'], 'place': NAV_MENUS.get(page['menu'], ''),
+                 'note': 'masquée du menu' if page['masked'] and page['menu'] == 'apps' else ''}
+        entries.append({**{k: page[k] for k in ('label', 'url', 'description', 'aliases', 'icon', 'color')}, **where})
         entries += [{'label': f"{page['label']} › {domain['label']}", 'url': domain['url'],
                      'description': domain['description'], 'aliases': [],
-                     'icon': _icon(domain['icon']) or page['icon'], 'color': page['color']}
+                     'icon': _icon(domain['icon']) or page['icon'], 'color': page['color'], **where}
                     for domain in domain_links(page['key'], page['url'])]
     return entries
 
@@ -341,7 +356,7 @@ def published_entries(user, allowed_apps=None) -> list:
     kinds = {'presentation': 'Présentation', 'report': 'Rapport', 'archive': 'Archive'}
     return [{'key': p['key'], 'label': p['label'], 'url': p['url'], 'world': '',
              'description': ' — '.join(x for x in (kinds[p['kind']], p['detail']) if x),
-             'aliases': [], 'icon': _icon(p['icon']), 'color': ''}
+             'aliases': [], 'icon': _icon(p['icon']), 'color': '', 'menu': 'home', 'masked': False}
             for p in published if can_open_page(user, 'public', p['url'], allowed_apps)]
 
 
@@ -368,7 +383,7 @@ def scene_pages(user, allowed_apps=None) -> list:
             continue
         pages.append({'key': f'scene:{scene.key}', 'label': scene.page_title, 'url': url,
                       'world': '', 'description': scene.description, 'scene': True,
-                      'icon': 'fas fa-cube', 'color': '',
+                      'icon': 'fas fa-cube', 'color': '', 'menu': '', 'masked': False,
                       'aliases': [f'{scene.key} 3D', scene.kicker]})
     return pages
 

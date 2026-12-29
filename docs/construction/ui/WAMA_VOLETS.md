@@ -4979,6 +4979,15 @@ JavaScript, et la traduction pour le seul contenu des images des files.
 | banques de médias | la banque est interrogée avec le mot tapé PUIS sa traduction, sans doublon (« banc » : 0 chez Freesound, « bench » : 311) |
 | menus Applications et Profil | les pages que le compte peut ouvrir (`navigation.searched_pages`, la même règle que `open_page`) : taper, Entrée ou un clic |
 
+**Deux menus, une recherche** (décision de Fabien, 2026-12-29, après discussion : *« on garde ce que tu as fait, on précise juste à quel menu
+appartiennent les résultats »*). Applications dit où travailler, Profil ce qui est à moi et ce qu'est la plateforme : on les garde séparés pour
+PARCOURIR ; pour CHERCHER, chacun trouve tout. Les réponses du menu ouvert viennent d'abord, les autres sous « Ailleurs dans WAMA » avec le nom de leur
+menu (`navigation.NAV_MENUS`, dit par le serveur) ; « Ailleurs » ne passe devant que s'il porte le nom exact, ou un nom là où ce menu n'a
+qu'une description. Une app masquée de son menu le dit (« masquée du menu »).
+Pages d'aucun des deux menus, qu'on atteint donc aussi par là : celles de l'accueil (« Présentations & annexes » : présentations, rapports,
+archives), les constellations (ouvertes depuis leur registre), les notifications (la cloche), « Accès aux applications » (depuis la gestion des
+utilisateurs).
+
 **Ne part pas à la traduction, volontairement** : une liste de PERSONNES (comptes, limites — `data-f-translate="0"`), les noms de modèles
 cherchés chez leurs fournisseurs, les lieux du cam_analyzer.
 

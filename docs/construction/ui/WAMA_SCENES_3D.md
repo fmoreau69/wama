@@ -468,6 +468,7 @@ de HEAD) et sur le nouveau, captures comparées au pixel et DOM comparé une foi
    dans l'espace `text`, et calculer les voisins côté serveur ?
 4. ⏳ `decision:presentation-cote-a-cote` Le côte à côte dans la présentation : deux emplacements dans une frame, ou une vue « deux
    frames » ?
-5. ⏳ `decision:interface-en-3d` (2026-11-10, §3.7) L'interface progressivement 3D et spatiale : ouvrir le chantier ? avec quelles
+5. ⏳ `decision:interface-en-3d` (2026-11-10, §3.7 ; Fabien, 2026-12-29 : menus et fichiers qui défilent, aux contrôleurs ou aux gestes devant la
+   webcam, *« dans tous les cas, il faudra que ça reste une option de présentation de wama »*) L'interface progressivement 3D et spatiale : ouvrir le chantier ? avec quelles
    pistes d'abord (la recherche suggère l'aperçu en relief et le prisme de domaine) ? dans ce fichier
    ou dans un domaine propre ? — session de conception + concile.

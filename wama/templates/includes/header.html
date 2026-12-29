@@ -18,7 +18,7 @@
                     <span class="wama-header-label">Applications</span>
                 </button>
                 <ul class="dropdown-menu wama-apps-menu" aria-labelledby="appsDropdown">
-                    {% include 'includes/_nav_search.html' %}
+                    {% include 'includes/_nav_search.html' with nav_menu='apps' %}
                     {# Menu GÉNÉRÉ des déclarations (get_app_groups, cf. app_registry) — groupé par #}
                     {# monde puis catégorie, filtré par accessible_apps. Plus d'app codée à la main #}
                     {# ici : ajouter une app = l'ajouter au catalogue (décision 2026-07-05). #}
@@ -305,7 +305,7 @@
                       la déclaration ; la déconnexion, un geste et pas une page, reste écrite ici.
                     {% endcomment %}
                     <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
-                        {% include 'includes/_nav_search.html' %}
+                        {% include 'includes/_nav_search.html' with nav_menu='account' %}
                         {% for section in account_menu %}
                         {% if not forloop.first %}<li><hr class="dropdown-divider"></li>{% endif %}
                         {% if section.submenu %}

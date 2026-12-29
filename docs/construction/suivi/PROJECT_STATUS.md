@@ -521,6 +521,7 @@ les deux décisions du matin y sont refermées.
 un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WAMA_VOLETS §10`.
 - ✅ **Virtualib vérifiée en service** : ouverte à l'administrateur, masquée aux autres ; « bench » trouve, « banc » non, d'où la traduction.
 - ✅ **Moteur commun** (`search_terms.py` et `wama-search.js`), huit recherches écrites à part ramenées à lui (R332).
+- ✅ **Deux menus gardés, chaque réponse dit le sien** (décision de Fabien, même soir) : le menu ouvert d'abord, puis « Ailleurs dans WAMA ».
 - ✅ **Tirage du traducteur** : il prenait bien un modèle distant souverain par paire de langues, mais la vitesse n'y entrait pas pour le compte
   d'administration, et la recherche ne disait pas sa langue. Corrigé et appliqué ; mesures et ce qui reste : `WAMA_QUALITE` (« la VITESSE non »).
 - ✅ **Un test sauté coupait les suivants** : sans Blender installé, `ObjectIsPreparedTest` fermait la connexion (147 erreurs en cascade).
