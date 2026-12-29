@@ -53,6 +53,7 @@ PLACES = {
     'migrated': "Avant l'historique",
     'original': "L'originale",
     'taken': "Version reprise",
+    'source': "Réglages de la card source",
 }
 #: Le lieu d'un geste DESCENDU de l'originale dans la version d'une personne (`fork_follow`, 2026-12-28) : fait par
 #: quelqu'un d'autre, ailleurs — il est figé, ↶ ne défait que ce que la personne a fait chez elle.
@@ -60,6 +61,8 @@ ORIGINAL = 'original'
 #: Le lieu de ce que le propriétaire a REPRIS de la version d'un autre (`fork_review.take_back`) : ses réglages sont un geste
 #: à lui, qu'il défait ; les gestes que la version portait (pistes, texte corrigé) arrivent figés, sous leur auteur.
 TAKEN = 'taken'
+#: Le lieu d'un réglage qu'une variation reçoit de sa source (`derived_cards.settings_follow`).
+SOURCE = 'source'
 #: Les lieux qu'une PAGE peut dire d'elle-même ; les autres se posent côté serveur (l'assistant, le
 #: Studio, l'adoption) — une page ne se fait pas passer pour eux.
 PAGE_PLACES = ('preview', 'edit', 'direct')

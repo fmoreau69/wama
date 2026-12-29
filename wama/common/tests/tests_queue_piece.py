@@ -221,7 +221,8 @@ class FamilyOfACardTest(SimpleTestCase):
         """2026-12-09 (Fabien : « le lot des pistes séparées ne porte pas de pipeline ») — every view
         decorates the TOP rows `build_batches_list` gives ; the derived lots left them, so their cards
         had no band of steps, and their lot no « Étapes du lot ». The source names them
-        (`derived_elements`) and `decorate_cards` follows it, at any depth, each card once."""
+        (`derived_elements`) and `decorate_cards` follows it, at any depth, each card once — the
+        derived ones first (2026-12-29): the band of a source reads those of its variations."""
         from unittest import mock
         from wama.common.services import process_pipeline
         from wama.common.utils.batch_common import nest_derived_lots
@@ -232,7 +233,7 @@ class FamilyOfACardTest(SimpleTestCase):
             process_pipeline.decorate_cards(
                 [it.elem for row in top for it in row['items']] + [None],
                 each=lambda item, preloaded: seen.append(item.pk))
-        self.assertEqual([5, 6, 7, 8], seen)
+        self.assertEqual([8, 6, 7, 5], seen)
         plain = _row(4, (10, None))
         seen.clear()
         with mock.patch.object(process_pipeline, 'preload'):

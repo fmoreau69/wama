@@ -1423,6 +1423,7 @@
             else if (st === 'FAILURE') failure++;
         });
         syncBatchSteps(group, cards);
+        syncSourceSteps(group, cards);
         syncBatchOrder(group, cards);
         if (String(success) === header.dataset.batchSuccess
                 && String(running) === header.dataset.batchRunning
@@ -1474,6 +1475,42 @@
             if (step.title !== title) step.title = title;
         });
     }
+    // Les mêmes étapes, dans le CADRE qu'elles ont sur la card SOURCE du lot (2026-12-29, `AppPipeline.
+    // lot_steps`) : elle ne tourne pas elle-même quand on relance une étape sur son lot, sa progression ne
+    // les dirait pas. Seules les cards ACTIVES comptent ; une fille sans bande laisse le cadre tel quel.
+    function syncSourceSteps(group, cards) {
+        const under = group.parentElement;
+        if (!under || !under.matches('.wama-derived[data-derived-of]') || !window.WamaApp) return;
+        let source = under.previousElementSibling;
+        while (source && !(source.matches('.wama-card') && source.dataset.id === under.dataset.derivedOf)) {
+            source = source.previousElementSibling;
+        }
+        const steps = source ? source.querySelectorAll('[data-processes] .wcv3-proc[data-lot-step]') : [];
+        const active = cards.filter(function (c) { return !c.classList.contains('wama-card-inactive'); });
+        if (!steps.length || active.some(function (c) { return !c.querySelector('[data-processes]'); })) return;
+        const whole = active.map(function () { return true; }), told = [];
+        steps.forEach(function (step) {
+            const statuses = [];
+            active.forEach(function (c, i) {
+                const row = c.querySelector('[data-processes] .wcv3-proc[data-process="' + step.dataset.process + '"]');
+                if (!row || row.dataset.state !== 'active') return;
+                const status = ((row.querySelector('.wama-status-dot') || { dataset: {} }).dataset.s || '').toUpperCase();
+                statuses.push(status);
+                if (status !== 'SUCCESS') whole[i] = false;
+            });
+            told.push({ step: step, statuses: statuses,
+                        done: statuses.filter(function (s) { return s === 'SUCCESS'; }).length });
+        });
+        const ready = whole.filter(Boolean).length;
+        const text = 'sur le lot' + (active.length ? ', ' + ready + ' card' + (ready > 1 ? 's' : '') + ' sur ' + active.length : '');
+        told.forEach(function (one) {
+            if (!one.statuses.length) return;
+            WamaApp.updateLotStep(one.step, {
+                status: batchStepStatus(one.statuses, one.done), done: one.done, active: one.statuses.length, text: text,
+                title: 'à jour sur ' + one.done + ' card' + (one.done > 1 ? 's' : '') + ' du lot sur ' + one.statuses.length });
+        });
+    }
+
     // ── L'ORDRE DU LOT QUI TOURNE (marche 6 de l'ordonnanceur de lot, 2026-12-24) ─────────────
     //
     // Sous la card mère, ce que le lot DIT de lui : son ordre et pourquoi, le cycle de modèle en

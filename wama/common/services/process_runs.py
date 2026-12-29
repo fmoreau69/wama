@@ -54,6 +54,22 @@ OPEN_STATES = frozenset({JOB_RUNNING, JOB_AWAITING_RESOURCES})
 #: devenu périmé (`rendered_before`).
 RENDERED_STATES = frozenset({JOB_SUCCESS, JOB_STALE})
 
+
+def batch_step_status(statuses) -> str:
+    """L'état COMMUN d'une étape sur les cards d'un lot où elle a lieu : en vol (`OPEN_STATES`, attente
+    de VRAM comprise), sinon échec, sinon périmé, sinon à jour si toutes le sont, sinon à faire. Lue par la
+    bande de la card mère (`wama_actions.batch_process_rows`) et par celle de la SOURCE d'un plan d'essais
+    (`AppPipeline.lot_steps`). La même règle se rejoue au navigateur quand les filles avancent
+    (`queue-actions.js`, `batchStepStatus`, 2026-12-07 — gardée à l'identique par
+    `tests_process_views`)."""
+    statuses = list(statuses)
+    if any(s in OPEN_STATES for s in statuses):
+        return 'RUNNING'
+    for s in ('FAILURE', 'STALE'):
+        if s in statuses:
+            return s
+    return 'SUCCESS' if statuses.count('SUCCESS') == len(statuses) else 'PENDING'
+
 #: Degrés de liberté d'un process dans son pipeline (point 3.2).
 REQUIRED = 'required'
 OPTIONAL = 'optional'

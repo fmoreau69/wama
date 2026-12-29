@@ -586,6 +586,24 @@
 .wcv3-proc-more > summary::-webkit-details-marker { display: none; }
 .wcv3-proc-more[open] > summary { color: var(--wama-text-strong); }
 .wcv3-proc-more-list { display: inline-flex; flex-wrap: wrap; gap: .45rem; margin-left: .4rem; }
+/* Ce que la card source joue avant et après une card de son lot : un maillon de la chaîne, donc en trait plein. */
+.wcv3-proc-elsewhere > summary { border-style: solid; }
+.wcv3-proc-elsewhere[data-processes-elsewhere="amont"]::after,
+.wcv3-proc-elsewhere[data-processes-elsewhere="aval"]::before { content: "\f178"; font: 900 .7rem "Font Awesome 6 Free";
+    color: var(--wama-text-label); }
+.wcv3-processes:has(> .wcv3-proc-elsewhere[open]) { flex-wrap: wrap; }
+.wcv3-proc-source { font-size: .75rem; }
+/* Sur la card SOURCE, les étapes que son lot joue : un cadre à la couleur du lot, à leur place dans la chaîne. */
+.wcv3-proc-lot { display: inline-flex; align-items: center; gap: .45rem; flex: 0 1 auto; min-width: min-content;
+    border: 1px solid rgba(var(--wama-accent-rgb), .5); border-radius: .4rem; padding: 0 .4rem;
+    background: rgba(var(--wama-accent-rgb), .08); }
+.wcv3-proc-lot > .fa-layer-group { flex: none; font-size: .7rem; color: var(--wama-accent-text); }
+.wcv3-proc-lot-said { flex: none; font-size: .7rem; color: var(--wama-accent-text); white-space: nowrap; }
+/* Le cadre ne rétrécit que jusqu'à ses étapes réduites : un nom qui peut se couper partout ne lui impose pas sa
+   longueur, et la coupe à une ligne garde les points de suspension. */
+.wcv3-processes:not(.is-unfolded) .wcv3-proc-lot .wcv3-proc-name { display: -webkit-box; -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1; white-space: normal; word-break: break-all; }
+.wcv3-processes.is-unfolded .wcv3-proc-lot { flex-wrap: wrap; padding-block: .15rem; }
 /* ▶ et ⚙ par process : discrets ; le ▶ est absent tant que la card est en vol (un seul lancement
    à la fois), le ⚙ reste (la modale s'ouvre en consultation). */
 .wcv3-proc-run, .wcv3-proc-settings, .wcv3-proc-suggest { padding: 0 .3rem; font-size: .62rem; line-height: 1.3; }

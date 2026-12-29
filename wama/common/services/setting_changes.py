@@ -256,9 +256,11 @@ def by_setting(values: dict) -> dict:
 def write(item, values: dict) -> None:
     """Pose et enregistre ce que `stepped` a rendu, avec ce qu'un réglage entraîne hors de l'élément — la même fin
     que tout écrivain de réglages (`batch_views.settings_saved`), sans ranger de geste."""
-    from wama.common.utils.batch_views import settings_saved
+    from wama.common.utils.batch_views import columns_snapshot, settings_saved
+    from wama.common.utils.derived_cards import settings_follow
     fields = _fields(type(item))
     fresh = type(item)._base_manager.get(pk=item.pk)
+    before = columns_snapshot(fresh)
     for name, value in values.items():
         value = fields[name].to_python(value)
         setattr(fresh, name, value)
@@ -266,6 +268,7 @@ def write(item, values: dict) -> None:
     names = [fields[name].name for name in values]
     fresh.save(update_fields=names)
     settings_saved(fresh, names)
+    settings_follow(fresh, before)
 
 
 # ── Dire ─────────────────────────────────────────────────────────────────────────────────────────

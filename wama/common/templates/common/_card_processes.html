@@ -53,6 +53,13 @@ BRANCHES (2026-10-26) : les process sont rangés en COLONNES, une par profondeur
 disposition du studio (`node_depths`), lue par `AppPipeline.card_rows` (`column`, `after`,
 `branch_end`). Les process d'une même colonne s'empilent ; une chaîne sans branche garde une seule
 ligne, comme avant. Une sortie de côté (rien en aval) porte l'icône de branche.
+LE LOT DANS LA CHAÎNE (2026-12-29, décision de Fabien : « la card source porte le pipeline entier ») —
+`fold` et `on_lot` de chaque ligne, posés par `card_rows` ; aucun n'existe hors d'un plan d'essais :
+  • sur la SOURCE, les étapes que ses cards de lot jouent restent à leur place, dans un cadre
+    (`.wcv3-proc-lot`) qui le dit : « sur le lot, 2 cards sur 3 ». Leur ⚙ est celle de la source, leur ▶
+    celui de l'étape sur le lot (`.batch-proc-run`, la card mère l'emploie aussi) ;
+  • sur une CARD DU LOT, ce que la source joue avant et après elle se replie en « n en amont » et
+    « n en aval », en lecture seule, avec le chemin vers la source.
 Contrat JS : `[data-processes]` > `.wcv3-proc[data-process=<clé>]` > `.wama-status-dot[data-s]` +
 `.wcv3-proc-note` — mis à jour en place par `WamaApp.updateProcessRows(card, rows)` pendant le
 traitement (le re-rendu serveur complet n'arrive qu'en fin de tâche).
@@ -73,19 +80,24 @@ Pour la même raison, le bouton de DÉPLIAGE de la card est rendu ici (`_card_un
 {% if processes|length > 1 %}
 <div class="wcv3-processes" style="grid-column:1/-1;" data-processes>
   <span class="wcv3-lbl">Process</span>
+  {% regroup processes by fold as folds %}
+  {% for part in folds %}{% if part.grouper == 'upstream' %}{% include 'common/_card_processes_elsewhere.html' with steps=part.list side='amont' %}{% endif %}{% endfor %}
   <span class="wcv3-proc-flow" data-scrolls-aside>
-  {% regroup processes by column as columns %}
-  {% for col in columns %}{% if col.grouper is not None %}
+  {% for part in folds %}{% if not part.grouper %}{% regroup part.list by column as columns %}
+  {% for col in columns %}{% with first=col.list|first last=col.list|last %}
     {% if not forloop.first %}<i class="fas fa-arrow-right-long wcv3-proc-sep" aria-hidden="true"></i>{% endif %}
+    {% if first.lot_opens == 'columns' %}<span class="wcv3-proc-lot" data-on-lot><i class="fas fa-layer-group" aria-hidden="true"></i><small class="wcv3-proc-lot-said">{{ first.on_lot.text }}</small>{% endif %}
     <span class="wcv3-proc-col{% if col.list|length > 1 %} wcv3-proc-col--branches{% endif %}">
-    {% for p in col.list %}{% include 'common/_card_process_step.html' %}{% endfor %}
+    {% for p in col.list %}{% if p.lot_opens == 'rows' %}<span class="wcv3-proc-lot" data-on-lot><i class="fas fa-layer-group" aria-hidden="true"></i><small class="wcv3-proc-lot-said">{{ p.on_lot.text }}</small>{% endif %}{% include 'common/_card_process_step.html' %}{% if p.lot_closes == 'rows' %}</span>{% endif %}{% endfor %}
     </span>
+    {% if first.lot_closes == 'columns' %}</span>{% endif %}
+  {% endwith %}{% endfor %}
   {% endif %}{% endfor %}
   </span>
-  {% for col in columns %}{% if col.grouper is None %}
+  {% for part in folds %}{% if part.grouper == 'downstream' %}{% include 'common/_card_processes_elsewhere.html' with steps=part.list side='aval' %}{% elif part.grouper == 'idle' %}
   <details class="wcv3-proc-more" data-processes-folded>
-    <summary title="Étapes sans objet pour cette card (ses entrées, son modèle) : elles n'ont pas lieu">+ {{ col.list|length }} sans objet</summary>
-    <span class="wcv3-proc-more-list">{% for p in col.list %}{% include 'common/_card_process_step.html' %}{% endfor %}</span>
+    <summary title="Étapes sans objet pour cette card (ses entrées, son modèle) : elles n'ont pas lieu">+ {{ part.list|length }} sans objet</summary>
+    <span class="wcv3-proc-more-list">{% for p in part.list %}{% include 'common/_card_process_step.html' %}{% endfor %}</span>
   </details>
   {% endif %}{% endfor %}
   <button type="button" class="wcv3-proc-unfold" aria-expanded="false" title="Déplier ou replier le détail des étapes" aria-label="Déplier ou replier le détail des étapes"><i class="fas fa-chevron-down" aria-hidden="true"></i></button>

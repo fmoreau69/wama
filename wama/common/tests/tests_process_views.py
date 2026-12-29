@@ -543,7 +543,7 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
         return v8
 
     def test_the_rule_is_the_servers(self):
-        from wama.common.templatetags.wama_actions import batch_step_status
+        from wama.common.services.process_runs import batch_step_status
         v8 = self._v8()
         for statuses in self.CASES:
             with self.subTest(statuses=statuses):

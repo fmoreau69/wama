@@ -481,29 +481,16 @@ def _descend_settings(original, version, own, *, place: str = '', user=None) -> 
     """Les réglages que l'originale a changés. `place`, `user` : le lieu et l'auteur du geste — « Reprendre » (`fork_review`)
     est un geste du propriétaire, qu'il défait ; ce qui descend est figé, sous l'auteur du dernier geste de l'originale."""
     from wama.common.services import card_history
-    from wama.common.services.revisions import OPTIONS_CONTAINER
-    from wama.common.services.setting_changes import _fields
-    from wama.common.utils.batch_views import columns_snapshot, settings_saved
-    present, here, fields = _settings(original), _settings(version), _fields(type(version))
+    from wama.common.utils.batch_views import lay_settings
+    present, here = _settings(original), _settings(version)
     laid = {name: present[name] for name in _setting_names(original) - own['settings']
             if name in present and (name not in here or here[name] != present[name])}
     if not laid:
         return []
-    before, names, options = columns_snapshot(version), [], {}
-    for name, value in laid.items():
-        if name in fields:
-            setattr(version, name, fields[name].to_python(value))
-            names.append(fields[name].name)
-        else:
-            options[name] = value
-    if options:
-        setattr(version, OPTIONS_CONTAINER, {**(getattr(version, OPTIONS_CONTAINER, None) or {}), **options})
-        names.append(OPTIONS_CONTAINER)
-    version.save(update_fields=names)
     last = (_gesture_rows(original).select_related('user').order_by('-acted').first()
             if user is None and card_history.ready() else None)
-    settings_saved(version, names, before=before, place=place or card_history.ORIGINAL,
-                   user=user or (last.user if last is not None and last.user else original.user))
+    lay_settings(version, laid, place=place or card_history.ORIGINAL,
+                 user=user or (last.user if last is not None and last.user else original.user))
     return sorted(laid)
 
 

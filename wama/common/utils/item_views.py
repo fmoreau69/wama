@@ -400,6 +400,8 @@ def start_queue(declaration, user, *, settings=None, apply_settings=None, on_que
             setting_changes.record(item, laid, user=user)
             from wama.common.services import fork_follow
             fork_follow.changed(item)
+            from wama.common.utils.derived_cards import settings_follow
+            settings_follow(item, laid, user=user)
         _purge_traces(declaration, item.pk)
         try:
             _launch(declaration, item)

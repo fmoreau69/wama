@@ -1,0 +1,10 @@
+{% comment %}
+WAMA — Ce que la card SOURCE joue avant (« en amont ») ou après (« en aval ») une card de son lot
+(2026-12-29, demande de Fabien) : repliées, en LECTURE SEULE — ni case, ni ⚙, ni ▶ —, avec le chemin vers
+la source, où elles se règlent et se lancent. Incluse par `_card_processes.html`, qui dit la règle.
+Variables : `steps` (lignes de `AppPipeline.card_rows`, `fold` upstream ou downstream), `side`, `elem`.
+{% endcomment %}
+<details class="wcv3-proc-more wcv3-proc-elsewhere" data-processes-elsewhere="{{ side }}">
+  <summary title="{% if side == 'amont' %}Jouées une fois pour tout le lot par la card source, avant cette card{% else %}Jouées par la card source après le lot, sur sa meilleure version{% endif %} : {% for p in steps %}{{ p.label }}{% if not forloop.last %}, {% endif %}{% endfor %}">{{ steps|length }} en {{ side }}</summary>
+  <span class="wcv3-proc-more-list">{% for p in steps %}{% include 'common/_card_process_step.html' with card_id='' %}{% endfor %}{% if elem.derived_from_id %}<button type="button" class="btn btn-sm btn-link p-0 wcv3-proc-source" data-show-card="{{ elem.derived_from_id }}" title="Ces étapes se règlent et se lancent sur la card source">Voir la card source</button>{% endif %}</span>
+</details>

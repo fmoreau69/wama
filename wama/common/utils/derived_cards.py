@@ -30,6 +30,7 @@ Une card dérivée que l'utilisateur a déplacée reste où il l'a mise (seule s
 remplacée). Une card dérivée ne se lance pas toute seule : l'utilisateur choisit ce qu'il fait de
 chaque piste.
 """
+import copy
 import logging
 import os
 
@@ -435,6 +436,48 @@ def varied_settings(card) -> tuple:
     return tuple(several_settings(source)) if source is not None else ()
 
 
+def settings_follow(source, before: dict, *, user=None) -> list:
+    """Un réglage changé sur la SOURCE d'un plan d'essais va à ses variations déjà nées (Fabien, 2026-12-29 :
+    les étapes que le lot joue se règlent par la ⚙ de la card source). Sans cela seul ce qui VARIE leur
+    arrivait (`derive_cards`, au lancement) et le reste de la ⚙ restait sans effet sur elles.
+
+    La règle d'une version qui suit son originale (`fork_follow`), réglage par réglage : une variation qui
+    tenait la valeur d'AVANT (`before`, `batch_views.columns_snapshot`) prend la nouvelle ; celle qui a la
+    sienne la garde. Jamais ce qui les distingue : ce que la source tient, ou tenait, en plusieurs valeurs.
+    Les parts et les extraits ne suivent pas : leur entrée n'est pas la sienne. Rend les cards changées ;
+    ne lève jamais (le réglage de la source est enregistré)."""
+    if not before or not hasattr(type(source), 'derived_from') or getattr(source, 'pk', None) is None:
+        return []
+    from wama.common.services import card_history
+    from wama.common.services.fork_follow import _settings
+    from wama.common.services.revisions import OPTIONS_CONTAINER, json_safe
+    from wama.common.utils.batch_views import lay_settings
+    try:
+        cards = [card for card in type(source).objects.filter(derived_from=source).order_by('pk')
+                 if role_kind(card.derived_role) == VARIATION]
+        if not cards:
+            return []
+        former = copy.copy(source)
+        for name, value in before.items():
+            setattr(former, name, value)
+        aside = {*several_settings(source), *several_settings(former)}
+        options = before.get(OPTIONS_CONTAINER)
+        was = {**(options if isinstance(options, dict) else {}), **before}
+        moved = {name: value for name, value in _settings(source).items()
+                 if name not in aside and name in was and json_safe(was[name]) != value}
+        changed = []
+        for card in cards:
+            held = _settings(card)
+            laid = {name: value for name, value in moved.items() if held.get(name) == json_safe(was[name])}
+            if laid:
+                lay_settings(card, laid, user=user, place=card_history.SOURCE)
+                changed.append(card)
+        return changed
+    except Exception:
+        logger.exception("réglages de #%s vers ses variations", source.pk)
+        return []
+
+
 def variation_parts(source, schema=None, *, user=None) -> list:
     """`[(rôle, {réglage: valeur})]` — une VARIATION par combinaison des valeurs que `source` tient en
     plusieurs (`several_settings`), dans l'ordre du schéma (le produit des listes). Le réglage de
@@ -505,8 +548,6 @@ def effective_combination(source, values: dict, model_name=None, first=None) -> 
 
     La combinaison se juge sur une COPIE EN MÉMOIRE de la source qui porte ses valeurs, jamais
     enregistrée."""
-    import copy
-
     from wama.common.services.process_pipeline import pipeline_of
     from wama.common.utils.auto_model import is_auto
     try:

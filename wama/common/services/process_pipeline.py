@@ -2074,6 +2074,95 @@ class AppPipeline:
                                                   getattr(item, 'pk', None))
             return set()
 
+    def lot_steps(self, item) -> dict:
+        """Les étapes que le LOT des variations de `item` joue à sa place (`played_by_variations`), telles
+        que la bande de la SOURCE les montre (décisions de Fabien du 2026-12-23 et du 2026-12-29 : « la
+        card source porte le pipeline entier, y compris les sous-process traités par les lots »).
+
+        `{clé: {active, done, status, lot, url, title, text}}` : les cards ACTIVES où l'étape a lieu, celles où
+        elle est à jour, leur état commun (`process_runs.batch_step_status`), le ▶ de l'étape sur le lot
+        (`common:api_process_on_batch`, celui de sa card mère ; '' tant qu'aucune card n'est née) ;
+        `text`, le même pour toutes : « sur le lot, 2 cards sur 3 », celles où TOUT ce que le lot joue
+        est à jour. {} pour une card qui ne tient rien en plusieurs valeurs."""
+        aside = self.played_by_variations(item)
+        if not aside:
+            return {}
+        from wama.common.services.batch_plan import variations_of
+        cards = variations_of(item)
+        bands = [{row['key']: row for row in band} for band in self._bands_of(item, cards)]
+        steps = {spec.key: [band[spec.key] for band in bands
+                            if (band.get(spec.key) or {}).get('state') == 'active']
+                 for spec in self.ordered() if spec.key in aside}
+        whole = sum(1 for band in bands if all(
+            band[key]['status'] == JOB_SUCCESS for key in steps
+            if (band.get(key) or {}).get('state') == 'active'))
+        text = 'sur le lot'
+        if cards:
+            text += f", {whole} card{'s' if whole > 1 else ''} sur {len(cards)}"
+        lot, url_of = self._lot_urls(cards)
+        out = {}
+        for key, here in steps.items():
+            statuses = [row['status'] for row in here]
+            done = statuses.count(JOB_SUCCESS)
+            out[key] = {
+                'active': len(here), 'done': done,
+                'status': process_runs.batch_step_status(statuses) if here else JOB_PENDING,
+                'lot': lot, 'url': url_of(key) if here else '', 'text': text,
+                'title': (f"à jour sur {done} card{'s' if done > 1 else ''} du lot sur {len(here)}" if here
+                          else 'jouée par les cards du lot, une fois la card lancée' if not cards
+                          else "n'a lieu sur aucune card active du lot")}
+        return out
+
+    def _bands_of(self, source, cards) -> list:
+        """La bande de chacune de ces cards dérivées : celle que la page a déjà posée
+        (`decorate_cards`, par `source.derived_elements`), sinon lue ici, en une fois."""
+        shown = {card.pk: getattr(card, 'processes', None)
+                 for card in getattr(source, 'derived_elements', None) or ()}
+        missing = [card for card in cards if shown.get(card.pk) is None]
+        if missing:
+            preload(missing)
+            try:
+                for card in missing:
+                    shown[card.pk] = card_view(card, preloaded=True)[0]
+            finally:
+                for card in missing:
+                    release(card)
+        return [shown[card.pk] for card in cards]
+
+    @staticmethod
+    def _lot_urls(cards):
+        """Le lot de ces cards, et `clé d'étape -> URL` de son ▶ sur lui ; `(None, '')` sans lot."""
+        from django.urls import NoReverseMatch, reverse
+        from wama.common.utils.batch_common import batch_of
+        from wama.common.utils.detail_registry import DetailRegistry
+        lot = batch_of(cards[0]) if cards else None
+        if lot is None:
+            return None, lambda key: ''
+        surface = DetailRegistry.surface_or_label(type(cards[0]))
+
+        def url_of(key):
+            try:
+                return reverse('common:api_process_on_batch', args=[surface, lot.pk, key])
+            except NoReverseMatch:
+                return ''
+        return lot.pk, url_of
+
+    def elsewhere(self, spec: ProcessSpec, item, summary: dict, model_key=None) -> str:
+        """Où se joue une étape que cette card-ci ne joue PAS, quand elle est une VARIATION :
+        `upstream` — la source l'a jouée et lui en a prêté la sortie (`lend_outputs`, `lent_by`) ;
+        `downstream` — la source la jouera sur la meilleure version (`from_fusion`). '' sinon. La bande
+        les replie, en lecture seule (Fabien, 2026-12-29 : « sur chaque card, il faut indiquer les
+        sous-process amont et aval »)."""
+        from wama.common.utils.derived_cards import VARIATION, role_kind
+        if role_kind(getattr(item, 'derived_role', '') or '') != VARIATION:
+            return ''
+        if summary.get('lent_by'):
+            return 'upstream'
+        if (spec.key in self.from_fusion() and self.applies(spec, item, model_key)
+                and self.model_serves(spec, model_key) and self.switched_on(spec, item, model_key)):
+            return 'downstream'
+        return ''
+
     def steps_to_run(self, item, model_key=None, only: str | None = None, again: bool = False,
                      resuming: bool = False, keep_upstreams: bool = False) -> list:
         """Les process qu'un lancement joue, dans l'ordre : ceux qui ne sont pas à jour, et tout
@@ -2288,6 +2377,11 @@ class AppPipeline:
         held = self._held(self._live_rows(item))
         thresholds = item_thresholds(self.app, item)
         reasons = self.stale_reasons(item, rows)
+        on_lot = self.lot_steps(item)
+        several = set()
+        if on_lot:
+            from wama.common.utils.derived_cards import several_settings
+            several = set(several_settings(item))
         out = []
         for spec in self.ordered():
             row = rows.get(spec.key)
@@ -2316,6 +2410,7 @@ class AppPipeline:
                 # Un process DÉTACHÉ, fait dans la ligne d'origine (`_held_within`) : son état est
                 # celui de cette ligne, et la bande le dit.
                 summary = {'label': f"fait dans « {self._by_key[host.node_id].label or host.node_id} »"}
+            elsewhere = self.elsewhere(spec, item, summary, model_key)
             out.append({
                 'key': spec.key,
                 'label': spec.label or spec.key,
@@ -2353,6 +2448,11 @@ class AppPipeline:
                 'state': state,
                 'reason': reason,
                 'hidden': hidden,
+                # Repliée hors de la chaîne : `idle` (sans objet), ou jouée par la card source, en
+                # amont ou en aval de cette variation (`elsewhere`) ; '' dans la chaîne.
+                'fold': elsewhere or ('idle' if hidden else ''),
+                # Jouée par les cards du lot, à la place de cette source (`lot_steps`) ; None sinon.
+                'on_lot': on_lot.get(spec.key),
                 # Sans objet À CAUSE DE L'ÉLÉMENT, sur une card DÉRIVÉE (2026-11-17 : sa nature est
                 # fixée) : ses réglages n'en ont aucun ici — sa ⚙ ne se montre pas, ni eux dans
                 # celle de la card (`inapplicable_settings`).
@@ -2370,12 +2470,58 @@ class AppPipeline:
                 'lost': row is not None and row.status == JOB_SUCCESS
                         and process_runs.output_lost(row),
             })
+        for r in out:
+            if r['on_lot']:
+                self._told_by_the_lot(r, several)
         # Les colonnes se calculent sur les étapes MONTRÉES (une colonne sans étape montrée ne se
-        # dessine pas) ; les repliées suivent, hors colonne.
-        shown = self._columns(item, [r for r in out if not r['hidden']])
-        folded = [{**r, 'column': None, 'after': [], 'branch_end': False}
-                  for r in out if r['hidden']]
-        return shown + folded
+        # dessine pas) ; les repliées sont hors colonne : l'amont avant la chaîne, le reste après.
+        def folded(kind):
+            return [{**r, 'column': None, 'after': [], 'branch_end': False}
+                    for r in out if r['fold'] == kind]
+        shown = self._framed(self._columns(item, [r for r in out if not r['fold']]))
+        return folded('upstream') + shown + folded('downstream') + folded('idle')
+
+    @staticmethod
+    def _told_by_the_lot(row: dict, several) -> None:
+        """La ligne d'une étape que le LOT joue dit l'état du lot, pas le rendu que la source en garde
+        d'un lancement d'avant (un seul modèle) : ni sa durée, ni son modèle, ni son échec."""
+        lot = row['on_lot']
+        row.update(status=lot['status'], duration_s=None, duration_text='', model_key='', model_name='',
+                   output_label='', error='', why={}, checks=[], found=[], lost=False)
+        if lot['active']:
+            row.update(state='active', reason='', hidden=False, fold='')
+        if row['toggle'] in several:
+            # « avec ET sans » : la case n'a pas une valeur à écrire, l'essai porte les deux.
+            row.update(enabled=True, imposed=True, imposed_by='essayée avec et sans par les cards du lot')
+
+    @staticmethod
+    def _framed(shown: list) -> list:
+        """Pose le CADRE des étapes du lot dans la chaîne : `lot_opens` / `lot_closes` valent `columns`
+        sur la première et la dernière ligne d'une suite de colonnes que le lot joue en entier ; dans
+        une colonne partagée avec une branche de la source, ses étapes se rangent côte à côte et le
+        cadre les entoure elles seules (`rows`)."""
+        columns = {}
+        for row in shown:
+            row.update(lot_opens='', lot_closes='')
+            columns.setdefault(row['column'], []).append(row)
+        out, run = [], None
+        for column in sorted(columns):
+            rows = sorted(columns[column], key=lambda r: not r['on_lot'])
+            mine = [r for r in rows if r['on_lot']]
+            if mine and len(mine) == len(rows):
+                if run is None:
+                    rows[0]['lot_opens'] = 'columns'
+                run = rows[0]
+            else:
+                if run is not None:
+                    run['lot_closes'] = 'columns'
+                run = None
+                if mine:
+                    mine[0]['lot_opens'], mine[-1]['lot_closes'] = 'rows', 'rows'
+            out.extend(rows)
+        if run is not None:
+            run['lot_closes'] = 'columns'
+        return out
 
     #: Ce que la bande dit d'une étape qui n'a pas lieu — une raison par cause, dans l'ordre où
     #: on les cherche. Formulées pour l'utilisateur ; aucune app n'en écrit.
@@ -2845,16 +2991,18 @@ def decorate_cards(items, each=None) -> list:
     2026-12-09 (Fabien : « le lot des pistes séparées ne porte pas de pipeline ») : chaque vue
     décore les lignes du niveau supérieur que rend `build_batches_list`, d'où les lots dérivés
     sortaient sans bande d'étapes ni chips."""
-    pending, items, seen = list(items or ()), [], set()
+    pending, items, depths = [(item, 0) for item in items or ()], [], {}
     while pending:
-        item = pending.pop(0)
-        if item is None or id(item) in seen:
+        item, depth = pending.pop(0)
+        if item is None or id(item) in depths:
             continue
-        seen.add(id(item))
+        depths[id(item)] = depth
         items.append(item)
-        pending.extend(getattr(item, 'derived_elements', None) or ())
+        pending.extend((card, depth + 1) for card in getattr(item, 'derived_elements', None) or ())
     preload(items)
-    for item in items:
+    # Les dérivées AVANT leur source, la bande d'une source lit celles de ses variations (`lot_steps`) ;
+    # à profondeur égale, l'ordre de la page.
+    for item in sorted(items, key=lambda card: depths[id(card)], reverse=True):
         if each is not None:
             each(item, preloaded=True)
         else:

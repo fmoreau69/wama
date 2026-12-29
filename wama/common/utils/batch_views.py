@@ -363,6 +363,31 @@ def settings_saved(item, touched, *, before=None, user=None, place: str = 'setti
     settle_card(item)
     from wama.common.services import fork_follow
     fork_follow.changed(item)
+    if before is not None:
+        from wama.common.utils import derived_cards
+        follow = getattr(derived_cards, 'settings_follow', None)   # un service lancé avant elle
+        if follow is not None:
+            follow(item, before, user=user)
+
+
+def lay_settings(item, values: dict, *, user=None, place: str = 'settings') -> None:
+    """Pose sur `item` des réglages TELS QU'UNE AUTRE CARD LES TIENT (`{colonne ou option: valeur}` : l'originale
+    d'une version, la source d'une variation) et les enregistre, avec la fin de tout écrivain de réglages
+    (`settings_saved`). Aucune règle d'app à rejouer : l'autre card les a déjà passées."""
+    from wama.common.services.revisions import OPTIONS_CONTAINER
+    fields = {f.attname: f for f in item._meta.concrete_fields}
+    before, names, options = columns_snapshot(item), [], {}
+    for name, value in values.items():
+        if name in fields:
+            setattr(item, name, fields[name].to_python(value))
+            names.append(fields[name].name)
+        else:
+            options[name] = value
+    if options:
+        setattr(item, OPTIONS_CONTAINER, {**(getattr(item, OPTIONS_CONTAINER, None) or {}), **options})
+        names.append(OPTIONS_CONTAINER)
+    item.save(update_fields=names)
+    settings_saved(item, names, before=before, user=user, place=place)
 
 
 def _content_is_a_setting(item) -> bool:

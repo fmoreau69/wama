@@ -4099,6 +4099,149 @@ class VariationsOfACardTest(TestCase):
                 self.assertEqual((source.pk, f'{cards[0].derived_role}{d.COPY_MARK}2'),
                                  (copy.derived_from_id, copy.derived_role))
 
+    def test_the_source_shows_the_steps_of_its_lot_and_each_card_what_the_source_plays(self):
+        """« La card source porte le pipeline entier » (Fabien, 2026-12-23 and 12-29), in every app whose
+        card holds several models: the steps its variations play keep their place on the source, framed,
+        with the state and the count of the ACTIVE cards and the ▶ of the step on the lot ; the ▶ of
+        such a step on the source is refused at the door (the task used to start and the card failed) ;
+        a variation folds what the source plays before and after it, read only. A card without several
+        values shows none of it."""
+        from django.template.loader import render_to_string
+        from django.urls import reverse
+        from wama.common.services import card_activity, process_runs
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.services.process_pipeline import card_view, decorate_cards, pipeline_of
+        from wama.common.utils import derived_cards as d
+        from wama.common.utils.batch_common import batch_of
+        from wama.common.utils.process_views import start_one_process
+        user, framed, before_after = get_test_user(), 0, set()
+
+        def drawn(card):
+            return render_to_string('common/_card_processes.html', {
+                'processes': card.processes, 'card_id': card.pk, 'settings_url': '/s/', 'elem': card})
+
+        def rendered(pipeline, spec, card):
+            photo = pipeline.snapshot(spec, card)
+            process_runs.start(card, spec.key, process_key=pipeline.function_key(spec), settings_snapshot=photo)
+            process_runs.succeed(card, spec.key, settings_snapshot=photo)
+
+        for app, model, source, name in self._surfaces(user):
+            pipeline = pipeline_of(source)
+            if pipeline is None:
+                continue
+            with self.subTest(app=app):
+                rows = card_view(source)[0]
+                self.assertEqual({None}, {row['on_lot'] for row in rows})
+                self.assertFalse({row['fold'] for row in rows} - {'', 'idle'})
+                model.objects.filter(pk=source.pk).update(**{name: [f'{app}:contract-a', f'{app}:contract-b']})
+                source.refresh_from_db()
+                aside = pipeline.played_by_variations(source)
+                shown = {row['key']: row for row in card_view(source)[0]}
+                self.assertEqual(aside, {key for key, row in shown.items() if row['on_lot']})
+                self.assertEqual({'sur le lot'}, {shown[key]['on_lot']['text'] for key in aside})
+                self.assertEqual({''}, {shown[key]['on_lot']['url'] for key in aside}, 'no card yet: no ▶')
+                # The steps before the lot are often optional: switched on, the source plays them.
+                switches = {spec.toggle: True for spec in pipeline.specs
+                            if spec.toggle and spec.key not in aside | pipeline.from_fusion()}
+                if switches:
+                    model.objects.filter(pk=source.pk).update(**switches)
+                    source.refresh_from_db()
+
+                cards = d.derive_variations(source)
+                played = [spec for spec in pipeline.ordered() if spec.key in aside
+                          and pipeline.takes_place(spec, cards[0], pipeline.requested_model(cards[0]))]
+                if not played:
+                    continue
+                common = [spec.key for spec in pipeline.applicable(source)
+                          if spec.key not in aside | pipeline.from_fusion()]
+                for key in common:
+                    rendered(pipeline, pipeline.spec(key), source)
+                    for card in cards:
+                        self.assertEqual([key], pipeline.lend_outputs(source, card, [key]))
+                for spec in played:
+                    rendered(pipeline, spec, cards[0])
+                source.derived_elements = cards
+                decorate_cards([source])
+                framed += 1
+                shown = {row['key']: row for row in source.processes}
+                for spec in played:
+                    lot = shown[spec.key]['on_lot']
+                    self.assertEqual((1, 2, 'PENDING', 'sur le lot, 1 card sur 2'),
+                                     (lot['done'], lot['active'], shown[spec.key]['status'], lot['text']))
+                    self.assertEqual(reverse('common:api_process_on_batch', args=[
+                        app, batch_of(cards[0]).pk, spec.key]), lot['url'])
+                self.assertEqual({row['key']: row['on_lot'] for row in card_view(source)[0]},
+                                 {row['key']: row['on_lot'] for row in source.processes},
+                                 'the card redrawn alone says what the page said')
+                html = drawn(source)
+                self.assertEqual(html.count('<span'), html.count('</span'), 'a frame left open')
+                self.assertGreaterEqual(html.count('data-on-lot'), 1)
+                self.assertEqual(len(played), html.count('batch-proc-run'))
+
+                asked, _task, refusal = start_one_process(model, source.pk, played[0].key, user=user,
+                                                          task_for=lambda item: None)
+                self.assertIsNone(asked)
+                self.assertEqual(400, refusal[0])
+                self.assertIn('lot', refusal[1])
+
+                folds = {row['key']: row['fold'] for row in cards[0].processes}
+                self.assertEqual({'upstream'}, {folds[key] for key in common} or {'upstream'})
+                self.assertEqual({''}, {folds[spec.key] for spec in played})
+                after = {key for key, fold in folds.items() if fold == 'downstream'}
+                self.assertLessEqual(after, pipeline.from_fusion())
+                before_after |= ({'upstream'} if common else set()) | ({'downstream'} if after else set())
+                html = drawn(cards[0])
+                for side, there in (('amont', common), ('aval', after)):
+                    self.assertEqual(bool(there), f'data-processes-elsewhere="{side}"' in html)
+                self.assertNotIn(f'data-process="{common[0]}" data-only' if common else 'data-on-lot', html)
+                self.assertEqual(bool(common or after), f'data-show-card="{source.pk}"' in html)
+
+                card_activity.set_active(cards[1], False, user=user)
+                lot = card_view(model.objects.get(pk=source.pk))[0]
+                self.assertEqual({'sur le lot, 1 card sur 1'}, {r['on_lot']['text'] for r in lot if r['on_lot']},
+                                 'a deactivated card does not count')
+        self.assertTrue(framed, 'no app frames a step of its lot: nothing is guarded')
+        self.assertEqual({'upstream', 'downstream'}, before_after)
+
+    def test_a_setting_changed_on_the_source_reaches_its_variations(self):
+        """Fabien, 2026-12-29: the steps of the lot are set by the ⚙ of the source. A setting that does
+        not vary, changed there, never reached the variations already born (`derive_cards` only rewrites
+        what varies). The rule of a version that follows its original: the variation that held the former
+        value takes the new one, the one that has its own keeps it ; what varies, and a part, stay."""
+        from wama.common.services import card_history
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.utils import derived_cards as d
+        from wama.common.utils.batch_views import columns_snapshot, settings_saved
+        from wama.common.utils.param_schema import _pget
+        user, tried = get_test_user(), 0
+        for app, model, source, name in self._surfaces(user):
+            settings = [_pget(p, 'name') for p in d.element_schema(source) if not _pget(p, 'several')
+                        and type(getattr(source, _pget(p, 'name') or '', None)) in (str, int, float)]
+            if not settings:
+                continue
+            tried += 1
+            with self.subTest(app=app):
+                setting, keys = settings[0], [f'{app}:contract-a', f'{app}:contract-b']
+                model.objects.filter(pk=source.pk).update(**{name: keys})
+                source.refresh_from_db()
+                followed, own = d.derive_variations(source)
+                (part,) = d.derive_cards(source, [('drums', None)], field=None)
+                was = getattr(source, setting)
+                new, hers = ('n', 'h') if isinstance(was, str) else (was + 1, was + 2)
+                before = columns_snapshot(source)
+                model.objects.filter(pk=own.pk).update(**{setting: hers})
+                setattr(source, setting, new)
+                source.save(update_fields=[setting])
+                settings_saved(source, [setting], before=before, user=user)
+
+                def read(card, column):
+                    return getattr(model.objects.get(pk=card.pk), column)
+                self.assertEqual([new, hers, was], [read(card, setting) for card in (followed, own, part)])
+                self.assertEqual(keys, [read(followed, name), read(own, name)], 'what varies stays')
+                last = card_history._rows(followed).order_by('-acted').first()
+                self.assertEqual(card_history.SOURCE, last.place)
+        self.assertTrue(tried, 'no app has a setting to change: nothing is guarded')
+
     def test_a_card_cut_from_another_says_it_and_keeps_one_parent(self):
         """The LINEAGE of cut cards (`ROUTE §10.7.17` step 3, 2026-12-26), in every app whose cards derive
         from one another: a part, a variation and an extract each say what they are to their source ; a
