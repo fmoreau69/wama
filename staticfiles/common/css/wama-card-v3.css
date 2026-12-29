@@ -412,10 +412,11 @@
       /* Son lot replié se réduit à un REPÈRE sur sa ligne, « 2/3 » (C1, accord de Fabien du 2026-12-29) : le pied
          entier revient avec la card touchée, ou le lot ouvert. Sans ancres CSS, le pied garde sa ligne. */
       @supports (anchor-name: --a) {
-        &.has-lot-foot { padding-bottom: .2rem; border-radius: var(--bs-border-radius);
+        &.has-lot-foot { border-radius: var(--bs-border-radius);
+          &:is(.wama-queue-grid *) { padding-bottom: calc(var(--wama-foot-room, 0px) + .2rem); }
           .wcv3-sec--input { anchor-name: var(--wama-foot-line-of, none); padding-right: calc(var(--wama-foot-marks, 1) * 4rem); } }
         + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived {
-          &.is-attached > .batch-group:has(> .collapse:not(.show)) > .is-lot-foot.batch-group-header {
+          &.is-attached > .batch-group:not(.inspector-selected):has(> .collapse:not(.show)) > .is-lot-foot.batch-group-header {
             position: absolute; position-anchor: var(--wama-foot-line-of, auto); width: max-content; padding: 0; border: 0; background: none;
             left: auto; right: calc(anchor(right) + var(--wama-foot-rank, 0) * 4rem);
             bottom: auto; top: anchor(center); transform: translateY(-50%); container-type: normal;
@@ -460,17 +461,12 @@
       :is(.wcv3-bar, .wcv3-bar-cell) { position: absolute; inset: auto 0 0; margin: 0; }
       :is(.wcv3-bar, .wcv3-bar-cell) .wama-progress-track { height: 3px; margin: 0 !important; border-radius: 0; }
 
-      /* La card MÈRE d'un lot, sur une ligne elle aussi. Ses colonnes suivent la fenêtre, pas la file. */
+      /* La card MÈRE d'un lot : les mêmes sections, donc la même ligne ; son chevron dit qu'elle s'ouvre. */
       &.is-batch {
-        .row { flex-flow: row nowrap; }
-        .row > * { width: auto; min-width: 0; max-width: none; flex: 0 1 auto; margin-top: 0; }
-        .row > :first-of-type { flex: 1 1 0; }
-        .row > :last-child { flex: none; }
-        .row .row > :last-child { flex: 0 1 8rem; }
-        .wama-batch-meta { flex: 1 1 0; overflow: hidden; }
-        .wama-batch-meta :is(div, span, small) { flex-wrap: nowrap !important; white-space: nowrap; }
-        :is(small.d-block:not(:has([data-batch-field="total"])), .badge, .wama-batch-order, .wama-batch-evaluation) { display: none !important; }
-        .btn-group-actions { display: flex; flex-wrap: nowrap; gap: .25rem; }
+        :is(.wama-batch-tail, .wama-batch-order, .wama-batch-evaluation) { display: none !important; }
+        .wama-batch-meta { white-space: nowrap; }
+        .wama-batch-chevron { display: inline-block; }
+        .btn-group-actions { flex-wrap: nowrap; }
       }
 
       /* À l'étroit : ce que la card FAIT et ce qu'elle DONNE sortent, puis les mots de l'état et les gestes
@@ -479,10 +475,9 @@
         .wcv3 { grid-template-columns: minmax(0, 1fr) max-content max-content; }
         &.has-lot-foot .wcv3 { grid-template-columns: minmax(calc(var(--wama-foot-marks, 1) * 4rem + 1.4rem), 1fr) minmax(0, max-content) max-content; }
         :is(.wcv3-sec--settings, .wcv3-sec--output) { display: none; }
-        &.is-batch .row .row > :not(:first-child, :has([data-batch-field="total"])) { display: none; }
       }
       @container (max-width: 430px) {
-        .wcv3-state-line > :not(.wama-status-dot) { display: none; }
+        .wcv3-state-line > :not(.wama-status-dot, .wama-batch-chevron) { display: none; }
         :is(.wcv3-actions, .btn-group-actions) > :not(.wama-cycle-btn, .btn-group:has(.batch-start-btn), :only-child) { display: none; }
       }
     }

@@ -76,7 +76,8 @@
                 put(one.derived, '--wama-foot-line-of', anchor + '-line');
                 put(one.derived, '--wama-foot-below', below + 'px');
                 put(one.derived, '--wama-foot-rank', String(i));
-                below += one.foot.offsetHeight;
+                var mark = one.foot.querySelector('.wama-foot-mark');       // Compact : un repère sur la ligne, sans hauteur
+                if (!(mark && mark.offsetWidth)) below += one.foot.offsetHeight;
                 if (sizes) sizes.observe(one.foot);
             });
             source.classList.add('has-lot-foot');
@@ -184,7 +185,10 @@
         if (!queue) return;
         var root = rootOf(queue);
         if (root && !root.contains(el)) { leave(queue); root = null; }
-        if (levelOf(el, root) > LEVELS) enter(lineage(el).pop());
+        // La mère d'un lot se voit là où se voit sa source : pas besoin d'entrer dans le lot pour elle.
+        var under = el.matches('.is-batch') && el.closest(DERIVED), at = (under && sourceOf(under)) || el;
+        if (under && root === under) return;
+        if (levelOf(at, root) > LEVELS) enter(lineage(at).pop());
     }
 
     // ── Le fil d'Ariane ──────────────────────────────────────────────────────────────────────────
@@ -196,6 +200,13 @@
         if (go) { el.type = 'button'; el.addEventListener('click', go); }
         else el.setAttribute('aria-current', 'location');
         return el;
+    }
+
+    /** Le bouton du fil d'Ariane s'efface avec son geste, et le clavier avec lui : la card où l'on arrive le reprend. */
+    function land(card) {
+        if (!card) return;
+        if (!card.hasAttribute('tabindex')) card.tabIndex = -1;
+        card.focus({ preventScroll: true });
     }
 
     function paint(queue) {
@@ -211,11 +222,16 @@
         if (bar.isConnected && bar.dataset.trail === JSON.stringify(names)) return;
         bar.dataset.trail = JSON.stringify(names);
         bar.textContent = '';
-        bar.appendChild(crumb('Toute la file', function () { leave(queue); }));
+        bar.appendChild(crumb('Toute la file', function () {
+            var source = sourceOf(lots[0]);
+            leave(queue);
+            land(source);
+        }));
         lots.forEach(function (derived, i) {
             bar.appendChild(crumb(names[i], derived === root ? null : function () {
                 var source = sourceOf(derived);          // au moment du clic : le suivi remplace les cards
                 if (window.WamaQueue && source) WamaQueue.focusCard(source, { scroll: 'center' });
+                land(source);
             }));
         });
         if (!bar.isConnected) queue.prepend(bar);
@@ -241,8 +257,8 @@
         queue.querySelectorAll(FOLD + '.show').forEach(function (el) {
             if (levelOf(el, root) <= LEVELS) return;
             el.classList.remove('show');
-            var toggle = queue.querySelector('[data-bs-target="#' + el.id + '"]');
-            if (toggle) toggle.setAttribute('aria-expanded', 'false');
+            queue.querySelectorAll('[data-bs-target="#' + el.id + '"]')
+                .forEach(function (toggle) { toggle.setAttribute('aria-expanded', 'false'); });
         });
     }
 

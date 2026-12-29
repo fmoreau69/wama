@@ -247,6 +247,20 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         stop = (page or self.GRID)[i] if i >= 0 else None
         return None if stop is None else (stop.get('id') or 'batch ' + stop['batch'])
 
+    def test_at_the_edge_of_the_lot_entered_the_queue_goes_on(self):
+        """2026-12-29 — inside a lot one has ENTERED (`wama-queue-depth.js` hides the rest), ↓ on the last row and ↑ on the
+        first used to stay there for ever: the hidden stop next to what is shown is the way out."""
+        page = [{'id': '1'}, {'batch': '9'}, {'id': '91'}, {'id': '92'}, {}, {'id': '2'}]
+        t = self._tile
+        def beyond(boxes, direction):
+            return self.v8.eval('(function () { var I = window.WamaInspector; return I.beyondShown('
+                                f'I.queueStops({json.dumps(page)}), {json.dumps(boxes)}, {direction}); }})()')
+        inside = [None, t(0, 0), t(0, 1), t(1, 1), None, None]
+        self.assertEqual((5, 0), (beyond(inside, 1), beyond(inside, -1)), 'what is no stop is skipped')
+        whole = [t(0, i) for i in range(6)]
+        self.assertEqual((-1, -1), (beyond(whole, 1), beyond(whole, -1)), 'nothing hidden: the edge of the queue')
+        self.assertEqual(-1, beyond([None] * 6, 1))
+
     def test_in_a_mosaic_the_arrows_go_right_left_down_and_up(self):
         self.assertEqual('2', self._grid({'id': '1'}, 1, 1, 'x'))
         self.assertEqual('batch 9', self._grid({'id': '3'}, 1, 1, 'x'), 'the end of a row goes on to the next')
@@ -1332,7 +1346,10 @@ class OnePreviewBrickTest(SimpleTestCase):
         ignored them : `itemId !== null` only)."""
         panel = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
         body = panel[panel.index('function moveSelection('):panel.index('if (cfg.keyboardNav !== false)')]
-        self.assertIn('gridStop(queueStops(entries), entries.map(_box)', body)
+        self.assertIn('stops = queueStops(entries), boxes = entries.map(_box)', body)
+        self.assertIn('gridStop(stops, boxes, {', body)
+        self.assertIn('beyondShown(stops, boxes, dir)', body, 'and they come out of the lot they entered')
+        self.assertIn('WamaQueueDepth.reveal(el)', panel[panel.index('function _reveal('):panel.index('function _box(')])
         self.assertIn('selectBatch(e.batch)', body)
         self.assertIn("CARD_MOVES[act] && (itemId !== null || batchId !== null)", panel)
         moves = panel[panel.index('const CARD_MOVES'):panel.index('if (cfg.keyboardNav !== false)')]

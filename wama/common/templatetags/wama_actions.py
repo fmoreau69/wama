@@ -374,6 +374,16 @@ def lot_foot(batch_info):
 
 
 @register.simple_tag
+def lot_state(batch_info) -> str:
+    """L'état commun d'un lot, lu sur ses compteurs — la règle des étapes d'un lot (`process_runs.
+    batch_step_status`), celle que `queue-actions.js::updateBatchHeader` rejoue."""
+    from wama.common.services.process_runs import batch_step_status
+    done, running, failed = (int(batch_info.get(f'{key}_count') or 0) for key in ('success', 'running', 'failure'))
+    rest = max(0, int(getattr(batch_info.get('obj'), 'total', 0) or 0) - done - running - failed)
+    return batch_step_status(['SUCCESS'] * done + ['RUNNING'] * running + ['FAILURE'] * failed + ['PENDING'] * rest)
+
+
+@register.simple_tag
 def lot_order_modes():
     """Les modes du ▶ d'un lot (`batch_plan.mode_choices` : automatique, card après card, modèle
     après modèle), pour le menu accolé au ▶ de la card mère — les mots et le défaut viennent de

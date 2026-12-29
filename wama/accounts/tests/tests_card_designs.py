@@ -313,6 +313,8 @@ class CardArrangementTest(TestCase):
         self.assertLess(css.index('.wcv3-sec--actions { grid-area'), css.index('.wcv3-sec--input { grid-area'))
         for selector in ('.wcv3-sec--settings', '.wcv3-processes', '.wama-card-preview'):
             self.assertIn(f'{selector} {{ grid-area', css, 'a part the page did not name is not lost')
+        self.assertEqual(2, css.count('.wama-batch-tail { display: contents; }'), 'the steps of a mother card are placed too')
+        self.assertIn('.wama-batch-tail > .wama-foot-toggle { grid-area: ', css, 'and what opens the lot stays below them')
         page = self.client.get(reverse('common:journal')).content.decode()
         self.assertIn(css, page)
         self.assertIn('data-card-design="own"', page)

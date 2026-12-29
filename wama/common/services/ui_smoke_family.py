@@ -380,7 +380,9 @@ _DEPTH_JS = """([lot, first]) => {
     const queue = group.closest('[data-wama-queue]'), r = e => e.getBoundingClientRect();
     const card = queue.querySelector('.wama-card[data-id="' + first + '"]:not(.is-batch)');
     const line = document.querySelector('#inspectorInfo > .wama-depth-lineage');
-    return {entered: queue.hasAttribute('data-queue-entered'), open: !!group.querySelector(':scope > .collapse.show'),
+    const on = document.activeElement && document.activeElement.closest('.wama-card'), at = queue.querySelector('.wama-card.inspector-selected, .batch-group.inspector-selected');
+    return {focus: on ? on.dataset.id : null, at: at ? (at.dataset.id || 'lot ' + at.dataset.batchId) : null,
+        entered: queue.hasAttribute('data-queue-entered'), open: !!group.querySelector(':scope > .collapse.show'),
         shown: [...queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)')].filter(c => c.offsetParent).map(c => c.dataset.id),
         crumbs: [...queue.querySelectorAll('.wama-depth-crumbs > *')].map(e => e.textContent.trim()),
         indent: Math.round(r(card).left - r(queue).left), missing: Math.round(r(queue).width - r(card).width),
@@ -450,9 +452,29 @@ def _entered(page, lot, stem, inner, piece, deep, deepest) -> list:
     page.evaluate("""(id) => { const c = (document.querySelector('.tab-pane[data-domain].active') || document).querySelector(
                                     '.wama-card[data-id="' + id + '"]:not(.is-batch)');
                                 c.replaceWith(c.cloneNode(true)); }""", str(stem.pk))
+    # Les flèches SORTENT du lot où l'on est entré (2026-12-29) : ↑ depuis sa première card mène à ce qui la précède
+    # dans la file, en liste comme en mosaïque ; elles y restaient enfermées.
+    for grid in (False, True):
+        layout(grid)
+        card.click(position={'x': 6, 'y': 6}, timeout=10000)
+        page.wait_for_timeout(300)
+        page.keyboard.press('ArrowUp')
+        page.wait_for_timeout(700)
+        out = look()
+        verdicts.append((not out['entered'] and out['at'] not in (None, *wanted),
+                         f'↑ sort du lot où l\'on est entré ({"mosaïque" if grid else "liste"} : arrivé sur {out["at"]})'))
+        if out['entered']:
+            break
+        opener.click(timeout=10000)                 # il est resté ouvert : le replier, puis y entrer
+        page.wait_for_timeout(700)
+        if not look()['entered']:
+            opener.click(timeout=10000)
+            page.wait_for_timeout(800)
+    layout(False)
     page.locator('.wama-depth-crumbs > button').nth(2).click(timeout=10000)
     page.wait_for_timeout(1000)
     back = look()
+    verdicts.append((back['focus'] == str(stem.pk), f'le clavier est sur la card où le fil ramène ({back["focus"]})'))
     verdicts.append((not back['entered'] and str(stem.pk) in back['shown'] and not back['crumbs'],
                      f'un étage du fil ramène à sa card, dans la file entière ({back["shown"]})'))
     # Vider le lot où l'on est, card après card (ce que la page fait des réponses du serveur, sans rien
@@ -584,6 +606,9 @@ def _played(surface, field, app, path, jeton):
                 verdicts.append((len(copies) == 1, f'⧉ du lot rangé : un lot de plus sous la source '
                                                    f'({before} → {after})'))
                 if copies:
+                    # Replié, le pied d'un lot ne montre que ▶ : ses autres gestes viennent avec ses cards.
+                    page.locator(f'.batch-group[data-batch-id="{copies[0]}"] > .batch-group-header .wama-foot-toggle').first.click(timeout=10000)
+                    page.wait_for_timeout(700)
                     try:
                         with page.expect_navigation(wait_until='load', timeout=30000):
                             page.locator(f'.batch-delete-btn[data-batch-id="{copies[0]}"]').first.click(timeout=10000)

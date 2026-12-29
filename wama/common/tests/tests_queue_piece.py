@@ -6,6 +6,7 @@ ce que la pièce DÉRIVE (routes, ids, ZIP de lot, icône), ce qu'elle REND (la 
 conteneur, l'état vide toujours là), la bascule commune de cet état vide, et le fait qu'aucune
 page ni aucun script d'app ne recompose la file à côté d'elle.
 """
+import json
 import re
 from pathlib import Path
 from operator import itemgetter
@@ -306,6 +307,39 @@ class FamilyOfACardTest(SimpleTestCase):
                 self.assertIn(mark, foot, 'the foot has it too')
         self.assertIn('data-one="partie" data-many="parties">2 parties<', foot)
         self.assertRegex(foot, r'data-batch-field="details">part 6, part 7<')
+
+    def test_the_mother_card_of_a_lot_without_source_has_the_sections_of_every_card(self):
+        """2026-12-29 (S1, Fabien) — a lot of DIFFERENT files is a whole card whose header speaks of the lot: the five
+        sections of `wama-card-v3.css`, hence the columns of the queue and its densities ; its opening zone holds the
+        first four, never the buttons."""
+        from wama.common.utils.card_layout import CARD_PARTS
+        html = _render(app='reader', batches=[_row(3, (8, None), (9, None))])
+        head = html[html.index('batch-group-header'):html.index('class="collapse')]
+        for part in (one.lstrip('.') for one in CARD_PARTS.values() if '-sec--' in one):
+            self.assertEqual(1, head.count(part), part)
+        zone = head[head.index('wama-batch-open'):head.index('wcv3-sec--actions')]
+        self.assertNotIn('<button', zone, 'a gesture is not an opening')
+        for field in ('title', 'total_label', 'details', 'success_count', 'total', 'running_count', 'failure_count', 'progress'):
+            self.assertIn(f'data-batch-field="{field}"', zone, 'what `updateBatchHeader` keeps up to date')
+        self.assertRegex(head, r'Sur les <span data-batch-field="total">2</span> cards')
+        self.assertIn('data-lot-state="PENDING"', head)
+        self.assertEqual(2, head.count('data-bs-target="#batchItems3"'), 'the zone, and « Voir les 2 cards »')
+
+    def test_the_state_of_a_lot_is_said_the_same_by_the_server_and_the_page(self):
+        from wama.common.templatetags.wama_actions import lot_state
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        from django.conf import settings
+        source = (settings.BASE_DIR / 'wama/common/static/common/js/queue-actions.js').read_text(encoding='utf-8')
+        rule = re.search(r'const state = (counts\.running_count .*?);', source, re.S).group(1)
+        v8 = MiniRacer()
+        for total, done, running, failed in ((3, 0, 0, 0), (3, 3, 0, 0), (3, 1, 1, 1), (3, 2, 0, 1), (3, 2, 0, 0), (1, 0, 1, 0)):
+            counts = {'success_count': done, 'running_count': running, 'failure_count': failed}
+            with self.subTest(total=total, **counts):
+                self.assertEqual(lot_state({**counts, 'obj': SimpleNamespace(total=total)}),
+                                 v8.eval(f'(function (counts, total) {{ return {rule}; }})({json.dumps(counts)}, {total})'))
 
     def test_what_the_foot_says_of_its_cards(self):
         from wama.common.services.batch_identity import FOOT_NAMES, foot_of

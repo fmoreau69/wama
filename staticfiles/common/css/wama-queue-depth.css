@@ -42,6 +42,25 @@
     content: ""; position: absolute; pointer-events: none; top: 1.4rem; left: calc(-1 * var(--wama-grid-gap) - 1px);
     width: var(--wama-grid-gap); height: 2px; background: var(--wama-accent); }
 
+/* ── LA CARD MÈRE D'UN LOT SANS SOURCE (`_batch_card.html`, S1) : les cinq sections de toute card, son bord à la
+   couleur d'état du lot ; en dernière ligne ses étapes et l'ouverture. ─────────────────────────────── */
+.wama-batch-open { display: contents; cursor: pointer; user-select: none; -webkit-user-select: none;
+    .wcv3-state > small { display: block; font-size: .72rem; }
+    .wcv3-in-name i { color: var(--wama-accent-soft-text); }
+    [data-batch-field="details"]:not(:empty)::before { content: '· '; opacity: .6; }
+    + .wcv3-sec { border-left: 1px solid var(--wama-border-subtle); padding-left: .55rem; }
+}
+@container (max-width: 430px) {
+    .wama-batch-open + .wcv3-sec { border-left: none; padding-left: 0; border-top: 1px solid var(--wama-border-subtle); padding-top: .35rem; }
+}
+.wama-batch-tail { display: flex; align-items: center; gap: .8rem; margin-top: .35rem; font-size: .76rem;
+    .wama-batch-processes { flex: 1 1 0; min-width: 0; margin-top: 0; } }
+.wama-card.is-batch[data-lot-state] { border-left-width: 4px; }
+.wama-card.is-batch[data-lot-state="RUNNING"] { border-left-color: var(--wama-state-running); }
+.wama-card.is-batch[data-lot-state="SUCCESS"] { border-left-color: var(--wama-state-success-edge); }
+.wama-card.is-batch[data-lot-state="FAILURE"] { border-left-color: var(--wama-state-failure); }
+.wama-card.is-batch[data-lot-state="STALE"] { border-left-color: var(--wama-state-stale); }
+
 /* ── LE PIED DE LOT (`_batch_foot.html`, accord de Fabien du 2026-12-29) : le lot rangé sous une card FOND dans
    elle — une ligne par lot, à la suite de la card, son bord de la couleur d'état de la card. Replié : ce qu'il
    est, sa conclusion ou ce qui varie, son compte, « Voir les N cards », ▶. Ouvert : tous ses gestes, réunis dans
@@ -74,20 +93,25 @@
 .wama-foot-toggle { margin-left: auto; padding: .15rem .3rem; border: 0; background: none; white-space: nowrap; color: var(--wama-accent-text);
     &:hover { text-decoration: underline; }
     i { transition: transform .15s ease; } }
-.wama-foot-fold, .wama-foot-mark { display: none; }
+.wama-foot-fold, .wama-foot-mark, .wama-batch-chevron { display: none; }
 .wama-foot-mark { padding: 0 .45rem; border-radius: 999px; font-size: .68rem; line-height: 1.6; white-space: nowrap; color: var(--wama-accent-text);
     background: rgba(var(--wama-accent-rgb), .12); border: 1px solid rgba(var(--wama-accent-rgb), .5); }
-.wama-foot-actions .btn-group-actions { flex-wrap: nowrap; gap: .25rem; padding: .15rem; border-radius: .5rem;
+/* Les gestes d'un LOT, réunis dans une capsule de sa couleur : ils portent sur toutes ses cards. */
+.wama-card.is-batch .btn-group-actions { width: fit-content; max-width: 100%; gap: .25rem; padding: .15rem; border-radius: .5rem;
     border: 1px solid rgba(var(--wama-accent-rgb), .5); }
+.is-lot-foot.wama-card .btn-group-actions { flex-wrap: nowrap; }
 
 /* Une ligne : sur téléphone aussi, ▶ et son menu restent côte à côte (`app_modern.css` empile les groupes). */
-.wama-foot-actions .btn-group { flex-direction: row; width: auto;
+.is-batch .btn-group-actions .btn-group { flex-direction: row; width: auto;
     .btn { width: auto; margin-bottom: 0; } }
 
-.batch-group:has(> .collapse[data-wama-batch-key].show) > .is-lot-foot {
-    .wama-foot-see, .wama-foot-best { display: none; }
+.batch-group:has(> .collapse[data-wama-batch-key].show) > .is-batch {
+    .wama-foot-see { display: none; }
     .wama-foot-fold { display: inline; }
     .wama-foot-toggle i { transform: rotate(180deg); }
+}
+.batch-group:has(> .collapse[data-wama-batch-key].show) > .is-lot-foot {
+    .wama-foot-best { display: none; }
     .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { padding-top: .3rem; border-top: 1px dashed rgba(var(--wama-accent-rgb), .28); }
 }
 .batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .is-lot-foot {

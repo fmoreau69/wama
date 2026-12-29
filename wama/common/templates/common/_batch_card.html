@@ -85,8 +85,8 @@ menu « Ajouter à un lot »), `data-batch-label` le nom donné (vide si dériv�
 lot… » du menu de la card.{% endcomment %}
 {% comment %}Rangé sous sa card SOURCE, le lot en est le PIED (2026-12-29) : une ligne (`_batch_foot.html`) à la
 place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les mêmes, plus bas.{% endcomment %}
-{% lot_foot batch_info as foot %}
-<div class="{{ card_class|default:'' }} wama-card is-batch batch-group-header{% if foot %} is-lot-foot{% endif %}" data-status="batch"
+{% lot_foot batch_info as foot %}{% lot_state batch_info as lot_state %}
+<div class="{{ card_class|default:'' }} wama-card is-batch batch-group-header{% if foot %} is-lot-foot{% endif %}" data-status="batch"{% if not foot %} data-lot-state="{{ lot_state }}"{% endif %}
      data-batch-title="{{ batch_info.identity.title|default:'' }}" data-batch-label="{{ batch_info.identity.manual|default:'' }}"
      data-batch-created="{{ batch_info.obj.created_at|date:'d/m/Y H:i' }}"
      {% if domain %}data-domain="{{ domain }}"{% endif %}
@@ -95,65 +95,54 @@ place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les m�
      {% if u_batch_realign %}data-batch-realign-url="{{ u_batch_realign }}" data-batch-reference="{% if batch_info.reference %}1{% else %}0{% endif %}"{% endif %}
      data-batch-total="{{ batch_info.obj.total }}" data-batch-success="{{ batch_info.success_count }}"
      data-batch-running="{{ batch_info.running_count }}" data-batch-failure="{{ batch_info.failure_count }}">
-    <div class="{% if foot %}wama-foot-line{% else %}row align-items-center{% endif %}">
+    {% comment %}Un lot SANS card source (des fichiers différents) est une card ENTIÈRE dont l'en-tête parle du lot
+    (S1, accord de Fabien du 2026-12-29) : les cinq sections de toute card (`wama-card-v3.css`), donc les colonnes de la
+    file et les mêmes densités. La zone d'ouverture enveloppe les quatre premières sans boîte à elle. Repères
+    `data-batch-field` / `data-batch-show` : `queue-actions.js::updateBatchHeader` les tient à jour sans recharger ;
+    « en cours » et « en échec » sont TOUJOURS rendus, masqués à zéro — un compteur né après n'aurait aucun nœud.{% endcomment %}
+    {% if not foot %}<div class="wama-batch-body">
+    <div class="wcv3-head" title="Créé le">#{{ batch_info.obj.id }}<span class="sep">·</span>{{ batch_info.obj.created_at|date:"d/m H:i" }}</div>{% endif %}
+    <div class="{% if foot %}wama-foot-line{% else %} wcv3{% endif %}">
         {% if foot %}{% include 'common/_batch_foot.html' %}{% else %}
-        <div class="col-md-9" data-bs-toggle="collapse"
-             data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}" aria-expanded="false"
-             style="cursor:pointer; user-select:none;">
-            <div class="row align-items-center">
-                {# Identité (≈ colonne « fichier » des filles) #}
-                <div class="col-md-4">
-                    <small class="text-muted d-block" style="font-size:.65rem;">
-                        <i class="fas fa-calendar-alt" title="Créé le"></i> {{ batch_info.obj.created_at|date:"d/m H:i" }}
-                    </small>
-                    <span class="filename text-body-emphasis d-flex align-items-baseline gap-1" style="min-width:0;">
-                        <i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text);"></i>
-                        <span class="text-truncate" data-batch-field="title">{{ batch_info.identity.title|default:'Batch' }}</span>
-                        <small class="text-body-secondary flex-shrink-0">#{{ batch_info.obj.id }}</small>
-                    </span>
-                    <small class="text-body-secondary d-block">
-                        <i class="fas fa-list"></i> <span data-batch-field="total_label">{{ batch_info.obj.total }} élément{{ batch_info.obj.total|pluralize }}</span>
-                    </small>
-                    {% if batch_info.identity.details %}
-                    <small class="text-body-secondary d-block text-truncate" data-batch-field="details">{{ batch_info.identity.details|join:' · ' }}</small>
-                    {% endif %}
-                </div>
-                {# Méta COMMUNES aux filles (≈ colonne « options ») — slot d'app #}
-                <div class="col-md-3 wama-batch-meta">
-                    {% if meta_template %}{% include meta_template %}{% endif %}
-                </div>
-                {# État agrégé (≈ colonne « état ») #}
-                <div class="col-md-2">
-                    <span class="badge" style="background:rgba(var(--wama-accent-rgb), .15); color:var(--wama-accent-text); border:1px solid rgba(var(--wama-accent-rgb), .5);">
-                        <i class="fas fa-layer-group"></i> Batch
-                    </span>
-                    <small class="d-block mt-1" style="font-size:.7rem;">
-                        {% comment %}Repères `data-batch-field` / `data-batch-show` (2026-09-15) : la brique
-                        `queue-actions.js::updateBatchHeader` met ces compteurs à jour quand une
-                        card quitte le lot, sans rechargement de la page. « En cours » et « Échecs »
-                        sont donc TOUJOURS rendus, masqués (`hidden`) à zéro — un compteur qui passe
-                        de 0 à 1 n'aurait sinon aucun nœud où s'écrire.{% endcomment %}
-                        <span class="text-success" title="Terminés"><i class="fas fa-check"></i> <span data-batch-field="success_count">{{ batch_info.success_count }}</span></span>
-                        <span class="text-warning ms-1" title="En cours" data-batch-show="running_count"{% if not batch_info.running_count %} hidden{% endif %}><i class="fas fa-spinner"></i> <span data-batch-field="running_count">{{ batch_info.running_count }}</span></span>
-                        <span class="text-danger ms-1" title="Échecs" data-batch-show="failure_count"{% if not batch_info.failure_count %} hidden{% endif %}><i class="fas fa-times"></i> <span data-batch-field="failure_count">{{ batch_info.failure_count }}</span></span>
-                        <span class="text-body-secondary">/ <span data-batch-field="total">{{ batch_info.obj.total }}</span></span>
-                    </small>
-                </div>
-                {# Progression agrégée (≈ colonne « progression ») #}
-                <div class="col-md-3">
-                    <div class="wama-progress-track">
-                        <div class="wama-progress-fill" data-batch-field="progress" style="width:{% widthratio batch_info.success_count batch_info.obj.total 100 %}%;"></div>
-                    </div>
+        <div class="wama-batch-open" data-bs-toggle="collapse"
+             data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}" aria-expanded="false">
+            <div class="wcv3-sec wcv3-sec--input">
+                <span class="wcv3-lbl">Entrée</span>
+                <span class="filename wcv3-in-name"><i class="fas fa-layer-group" aria-hidden="true"></i>
+                    <span data-batch-field="title">{{ batch_info.identity.title|default:'Batch' }}</span></span>
+                <span class="wcv3-in-props"><span data-batch-field="total_label">{{ batch_info.obj.total }} élément{{ batch_info.obj.total|pluralize }}</span>
+                    <span data-batch-field="details">{{ batch_info.identity.details|join:' · ' }}</span></span>
+            </div>
+            <div class="wcv3-sec wcv3-sec--settings">
+                <span class="wcv3-lbl">Réglages communs</span>
+                <div class="wcv3-out wama-batch-meta">{% if meta_template %}{% include meta_template %}{% endif %}</div>
+            </div>
+            <div class="wcv3-sec wcv3-sec--output">
+                <span class="wcv3-lbl">Sortie</span>
+                <div class="wcv3-out">{% include 'common/_card_chips.html' with chips=batch_info.common_chips.output %}
+                    <span class="wama-chip" title="Cards dont le résultat est prêt" data-batch-show="success_count"{% if not batch_info.success_count %} hidden{% endif %}><i class="fas fa-check" aria-hidden="true"></i> Résultats : <span data-batch-field="success_count">{{ batch_info.success_count }}</span></span></div>
+            </div>
+            <div class="wcv3-sec wcv3-sec--state">
+                <span class="wcv3-lbl">État</span>
+                <div class="wcv3-state">
+                    <span class="wcv3-state-line"><span class="wama-status-dot" data-batch-dot data-s="{{ lot_state }}"></span>
+                        <span><span data-batch-field="success_count">{{ batch_info.success_count }}</span> sur <span data-batch-field="total">{{ batch_info.obj.total }}</span></span>
+                        <i class="fas fa-chevron-down wama-batch-chevron" aria-hidden="true"></i></span>
+                    <small class="text-warning" data-batch-show="running_count"{% if not batch_info.running_count %} hidden{% endif %}><span data-batch-field="running_count">{{ batch_info.running_count }}</span> en cours</small>
+                    <small class="text-danger" data-batch-show="failure_count"{% if not batch_info.failure_count %} hidden{% endif %}><span data-batch-field="failure_count">{{ batch_info.failure_count }}</span> en échec</small>
                     {% firstof eta_ids batch_info.eta_ids as batch_eta_ids %}
                     {% if batch_eta_ids %}<span class="wama-eta" data-eta-ids="{{ batch_eta_ids }}"></span>{% endif %}
-                    <i class="fas fa-chevron-down text-muted ms-1" style="font-size:.7rem;"></i>
                 </div>
+                <div class="wcv3-bar"><div class="wama-progress-track">
+                    <div class="wama-progress-fill" data-batch-field="progress" style="width:{% widthratio batch_info.success_count batch_info.obj.total 100 %}%;"></div>
+                </div></div>
             </div>
         </div>
         {% endif %}
         {# Actions batch : HORS du toggle (clics → handlers délégués .batch-*-btn) #}
-        <div class="{% if foot %}wama-foot-actions{% else %}col-md-3{% endif %}">
-            <div class="btn-group-actions">
+        <div class="{% if foot %}wama-foot-actions{% else %}wcv3-sec wcv3-sec--actions{% endif %}">
+            {% if not foot %}<span class="wcv3-lbl">Sur les <span data-batch-field="total">{{ batch_info.obj.total }}</span> cards</span>{% endif %}
+            <div class="btn-group-actions{% if not foot %} wcv3-actions{% endif %}">
                 {% if show_settings|default:True %}
                 <button class="btn btn-sm btn-outline-secondary batch-settings-btn py-0 px-2"
                         data-batch-id="{{ batch_info.obj.id }}"
@@ -248,10 +237,15 @@ place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les m�
             </div>
         </div>
     </div>
-    {% include 'common/_card_unfold.html' %}
     {# Les ÉTAPES du lot, chacune lancée sur toutes les filles (2026-11-18) — rien sans pipeline. #}
     {# Les étapes d'un lot de VARIATIONS sont encadrées sur sa source : le pied ne les redit pas. #}
-    {% if foot.kind != 'variation' %}{% include 'common/_batch_processes.html' %}{% endif %}
+    {% if foot %}{% if foot.kind != 'variation' %}{% include 'common/_batch_processes.html' %}{% endif %}{% else %}
+    <div class="wama-batch-tail">{% include 'common/_batch_processes.html' %}
+        <button type="button" class="wama-foot-toggle" data-bs-toggle="collapse" aria-expanded="false"
+                data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}"><i class="fas fa-chevron-down" aria-hidden="true"></i>
+            <span class="wama-foot-see">Voir</span><span class="wama-foot-fold">Replier</span> les <span data-batch-field="total">{{ batch_info.obj.total }}</span> cards</button>
+    </div></div>{% endif %}
+    {% include 'common/_card_unfold.html' %}
     {% comment %}L'ORDRE du lot qui tourne (marche 6 de l'ordonnanceur de lot) : ce que
     `common:api_batch_order` en dit — le mode et son pourquoi, le cycle en cours, les cards qui
     attendent, le passage d'une répétition — et la bascule de mode. Rendue VIDE et masquée :

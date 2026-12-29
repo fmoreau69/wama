@@ -45,6 +45,8 @@ NARROW_BELOW = 430
 
 _SCOPE = f'[data-card-design="{OWN_DESIGN}"] .wama-card'
 _HOST = f'{_SCOPE} > :has(> .wcv3)'
+#: Le bas d'une card mère : ses étapes se placent comme celles de toute card, « Voir les N cards » reste au pied.
+_LOT_TAIL = f'{_HOST} > .wama-batch-tail'
 
 
 def card_tree(layout: dict) -> dict:
@@ -140,7 +142,9 @@ def card_css(layout: dict) -> str:
     # Une seule colonne pour TOUTES les parts : l'aperçu vit à côté de `.wcv3`, pas dedans.
     rules.append(f'@container (max-width: {NARROW_BELOW}px) {{ {_HOST} {{ display: flex; flex-direction: column; '
                  f'row-gap: .35rem; }} {_HOST} > .wcv3 {{ display: contents; }} {order} '
-                 f'{_HOST} > .wcv3 > :is(.wcv3-bar, .wcv3-bar-cell) {{ order: {len(CARD_PARTS) + 1}; }} }}')
+                 f'{_HOST} > .wcv3 > :is(.wcv3-bar, .wcv3-bar-cell) {{ order: {len(CARD_PARTS) + 1}; }} '
+                 f'{_LOT_TAIL} {{ display: contents; }} '
+                 f'{_LOT_TAIL} > .wama-foot-toggle {{ order: {len(CARD_PARTS) + 1}; align-self: flex-end; }} }}')
     shown = _without(tree, removed)
     boxes = [(key, round(left, 4), round(right, 4), row, rows)
              for key, left, right, row, rows in _boxes(shown, 0.0, 1.0, 0, _depth(shown))]
@@ -152,7 +156,9 @@ def card_css(layout: dict) -> str:
             f'{_HOST} > .wcv3-head {{ grid-area: 1 / 1 / 2 / -1; }}',
             f'{_HOST} .wcv3-ingest {{ grid-area: 2 / 1 / 3 / -1 !important; }}',
             f'{_HOST} > .wcv3 > :is(.wcv3-bar, .wcv3-bar-cell) {{ grid-area: {last} / 1 / {last + 1} / -1; '
-            'margin-top: .45rem; }']
+            'margin-top: .45rem; }',
+            f'{_LOT_TAIL} {{ display: contents; }}',
+            f'{_LOT_TAIL} > .wama-foot-toggle {{ grid-area: {last} / 1 / {last + 1} / -1; justify-self: end; }}']
     for key, left, right, row, rows in boxes:
         a, b = cuts.index(left) + 1, cuts.index(right) + 1
         side = ('border-left: none; padding-left: 0;' if a == 1 else

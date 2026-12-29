@@ -35,8 +35,8 @@
             // Restaurer l'état sauvegardé (défaut : replié)
             if (stored === 'open') {
                 collapseEl.classList.add('show');
-                const toggleEl = document.querySelector('[data-bs-target="#' + collapseEl.id + '"]');
-                if (toggleEl) toggleEl.setAttribute('aria-expanded', 'true');
+                document.querySelectorAll('[data-bs-target="#' + collapseEl.id + '"]')
+                    .forEach(function (toggle) { toggle.setAttribute('aria-expanded', 'true'); });
             }
 
             // Sauvegarder à chaque changement d'état — le SIEN : l'événement d'un lot rangé dedans

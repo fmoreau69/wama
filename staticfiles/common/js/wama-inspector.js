@@ -187,6 +187,14 @@
     return found;
   }
 
+  // L'arrêt CACHÉ qui suit (`dir` = 1) ou précède (-1) tout ce qui est montré ; -1 s'il n'y en a pas.
+  function beyondShown(stops, boxes, dir) {
+    var edge = -1;
+    for (var i = 0; i < stops.length; i++) if (boxes[i] && (edge < 0 || dir > 0)) edge = i;
+    for (var j = edge + dir; edge >= 0 && j >= 0 && j < stops.length; j += dir) if (stops[j].id || stops[j].batch) return j;
+    return -1;
+  }
+
   // Les touches de la SÉLECTION, `{touche: action}` — celles que la brique déclare au registre
   // (`surfaces.py`, `inspector_panel.shortcuts`, tenues égales par `tests_surfaces`). L'ACTION
   // d'une frappe se lit au clavier commun (`WamaKeys.action`, 2026-11-14), modificateurs
@@ -1396,6 +1404,8 @@
         });
     }
     function _reveal(el) {
+      // Hors du lot où l'on est entré (`wama-queue-depth.js`), un arrêt est masqué : en sortir d'abord.
+      if (global.WamaQueueDepth) WamaQueueDepth.reveal(el);
       const fold = el.closest('.collapse');
       const scroll = function () { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
       if (fold && !fold.classList.contains('show') && global.bootstrap && bootstrap.Collapse) {
@@ -1414,9 +1424,12 @@
         ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
     }
     function moveSelection(dir, count, axis) {
-      const entries = stopEntries();
-      const i = gridStop(queueStops(entries), entries.map(_box), { id: itemId, batch: batchId },
-                         dir, count, axis);
+      const entries = stopEntries(), stops = queueStops(entries), boxes = entries.map(_box);
+      let i = gridStop(stops, boxes, { id: itemId, batch: batchId }, dir, count, axis);
+      // Au bord de la grille d'un lot où l'on est ENTRÉ, la file continue : la flèche en sort.
+      if (i < 0 && axis === 'y' && (qc.closest('[data-queue-entered]') || qc.querySelector('[data-queue-entered]'))) {
+        i = beyondShown(stops, boxes, dir);
+      }
       if (i < 0) return;
       const e = entries[i];
       if (e.id) selectItem(e.id, e.el); else selectBatch(e.batch);
@@ -2133,7 +2146,7 @@
                            detailDeriveDe: detailDeriveDe,
                            cloneBatchActions: cloneBatchActions,
                            gearValues: gearValues, sharedGearValues: sharedGearValues,
-                           queueStops: queueStops, nextStop: nextStop, gridStop: gridStop,
+                           queueStops: queueStops, nextStop: nextStop, gridStop: gridStop, beyondShown: beyondShown,
                            bindCardKeys: bindCardKeys,
                            // Renvois vers LA brique d'aperçu (`WamaMediaPreview`, 2026-10-13) :
                            // ces noms ont des appelants (pages, tests) — ils ne cassent pas.

@@ -906,6 +906,10 @@
             header.querySelectorAll('[data-batch-show="' + key + '"]')
                   .forEach(function (el) { el.hidden = !counts[key]; });
         });
+        const state = counts.running_count ? 'RUNNING' : counts.failure_count ? 'FAILURE'
+            : counts.success_count === total ? 'SUCCESS' : 'PENDING';      // `wama_actions.lot_state`
+        if (header.dataset.lotState) header.dataset.lotState = state;
+        header.querySelectorAll('[data-batch-dot]').forEach(function (dot) { dot.dataset.s = state; });
         header.querySelectorAll('[data-batch-field="progress"]').forEach(function (el) {
             el.style.width = Math.round(100 * counts.success_count / total) + '%';
         });
