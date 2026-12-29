@@ -4108,7 +4108,7 @@ class VariationsOfACardTest(TestCase):
         values shows none of it."""
         from django.template.loader import render_to_string
         from django.urls import reverse
-        from wama.common.services import card_activity, process_runs
+        from wama.common.services import batch_plan, card_activity, process_runs
         from wama.common.services.nightly_tests import get_test_user
         from wama.common.services.process_pipeline import card_view, decorate_cards, pipeline_of
         from wama.common.utils import derived_cards as d
@@ -4169,7 +4169,7 @@ class VariationsOfACardTest(TestCase):
                     self.assertEqual((1, 2, 'PENDING', 'sur le lot, 1 card sur 2'),
                                      (lot['done'], lot['active'], shown[spec.key]['status'], lot['text']))
                     self.assertEqual(reverse('common:api_process_on_batch', args=[
-                        app, batch_of(cards[0]).pk, spec.key]), lot['url'])
+                        app, batch_of(cards[0]).pk, spec.key]) + f'?of={source.pk}', lot['url'])
                 self.assertEqual({row['key']: row['on_lot'] for row in card_view(source)[0]},
                                  {row['key']: row['on_lot'] for row in source.processes},
                                  'the card redrawn alone says what the page said')
@@ -4177,6 +4177,7 @@ class VariationsOfACardTest(TestCase):
                 self.assertEqual(html.count('<span'), html.count('</span'), 'a frame left open')
                 self.assertGreaterEqual(html.count('data-on-lot'), 1)
                 self.assertEqual(len(played), html.count('batch-proc-run'))
+                self.assertIn('data-plan-varies="1"', html, 'what varies is marked where the steps are shown')
 
                 asked, _task, refusal = start_one_process(model, source.pk, played[0].key, user=user,
                                                           task_for=lambda item: None)
@@ -4185,12 +4186,16 @@ class VariationsOfACardTest(TestCase):
                 self.assertIn('lot', refusal[1])
 
                 folds = {row['key']: row['fold'] for row in cards[0].processes}
-                self.assertEqual({'upstream'}, {folds[key] for key in common} or {'upstream'})
+                self.assertEqual({'upstream'} if common else set(), {folds[key] for key in common})
                 self.assertEqual({''}, {folds[spec.key] for spec in played})
                 after = {key for key, fold in folds.items() if fold == 'downstream'}
                 self.assertLessEqual(after, pipeline.from_fusion())
                 before_after |= ({'upstream'} if common else set()) | ({'downstream'} if after else set())
                 html = drawn(cards[0])
+                self.assertEqual({'jouée par la card source, après le lot'} if after else set(),
+                                 {row['reason'] for row in cards[0].processes if row['key'] in after})
+                away = html[html.index('data-processes-elsewhere="aval"'):].split('</details>')[0] if after else ''
+                self.assertNotIn('sans objet', away.lower(), 'the source plays it: it has its place')
                 for side, there in (('amont', common), ('aval', after)):
                     self.assertEqual(bool(there), f'data-processes-elsewhere="{side}"' in html)
                 self.assertNotIn(f'data-process="{common[0]}" data-only' if common else 'data-on-lot', html)
@@ -4200,6 +4205,26 @@ class VariationsOfACardTest(TestCase):
                 lot = card_view(model.objects.get(pk=source.pk))[0]
                 self.assertEqual({'sur le lot, 1 card sur 1'}, {r['on_lot']['text'] for r in lot if r['on_lot']},
                                  'a deactivated card does not count')
+                # A copied lot (⧉) : one source, two lots — the ▶ of the frame reaches the cards it counts,
+                # and none of the other cards derived from the source.
+                self.client.force_login(user)
+                copied = self.client.post(reverse(f'{app}:batch_duplicate', args=[batch_of(cards[0]).pk]))
+                self.assertEqual(200, copied.status_code)
+                d.derive_cards(source, [('drums', None)], field=None)
+                row = next(r['on_lot'] for r in card_view(model.objects.get(pk=source.pk))[0] if r['on_lot'])
+                self.assertEqual(('sur le lot, 1 card sur 3', 4), (row['text'], len(row['cards'])))
+                with mock.patch('wama.common.utils.process_views.start_on_batch',
+                                return_value=({'started': [1], 'skipped': []}, None)) as launched:
+                    self.assertEqual(200, self.client.post(row['url']).status_code)
+                self.assertEqual({d.VARIATION}, {d.role_kind(c.derived_role) for c in launched.call_args.args[1]})
+                self.assertEqual(4, len(launched.call_args.args[1]))
+                self.assertEqual(404, self.client.post(row['url'].split('?')[0] + '?of=0').status_code)
+
+                for card in batch_plan.variations_of(source):
+                    card_activity.set_active(card, False, user=user)
+                rows = [r['on_lot'] for r in card_view(model.objects.get(pk=source.pk))[0] if r['on_lot']]
+                self.assertEqual({('sur le lot, aucune card active', 0, 'PENDING')},
+                                 {(r['text'], r['active'], r['status']) for r in rows})
         self.assertTrue(framed, 'no app frames a step of its lot: nothing is guarded')
         self.assertEqual({'upstream', 'downstream'}, before_after)
 
@@ -4208,7 +4233,7 @@ class VariationsOfACardTest(TestCase):
         not vary, changed there, never reached the variations already born (`derive_cards` only rewrites
         what varies). The rule of a version that follows its original: the variation that held the former
         value takes the new one, the one that has its own keeps it ; what varies, and a part, stay."""
-        from wama.common.services import card_history
+        from wama.common.services import card_history, fork_follow
         from wama.common.services.nightly_tests import get_test_user
         from wama.common.utils import derived_cards as d
         from wama.common.utils.batch_views import columns_snapshot, settings_saved
@@ -4240,6 +4265,14 @@ class VariationsOfACardTest(TestCase):
                 self.assertEqual(keys, [read(followed, name), read(own, name)], 'what varies stays')
                 last = card_history._rows(followed).order_by('-acted').first()
                 self.assertEqual(card_history.SOURCE, last.place)
+                # An OPTION never set before is absent from what was held: it followed nothing (2026-12-29). No app
+                # with variations keeps options today (`revisions.OPTIONS_CONTAINER`): the setting is laid by hand.
+                own_settings = fork_follow._settings
+                with mock.patch.object(fork_follow, '_settings', side_effect=lambda card: {
+                        **own_settings(card), **({'never_set': 'x'} if card.pk == source.pk else {})}), \
+                        mock.patch('wama.common.utils.batch_views.lay_settings') as laid:
+                    d.settings_follow(source, columns_snapshot(source), user=user)
+                self.assertEqual([{'never_set': 'x'}] * 2, [call.args[1] for call in laid.call_args_list])
         self.assertTrue(tried, 'no app has a setting to change: nothing is guarded')
 
     def test_a_card_cut_from_another_says_it_and_keeps_one_parent(self):
@@ -4921,6 +4954,34 @@ class ALotTurnsItsCardsOffTest(TestCase):
                     fresh = list(model.objects.filter(pk__in=[c.pk for c in cards]))
                     with CaptureQueriesContext(connection) as seen:
                         card_activity.inactive_ids(fresh)
+                    counts.append(len(seen))
+                self.assertEqual(counts[0], counts[1], counts)
+
+    def test_the_activation_of_derived_cards_reads_their_source_once(self):
+        """2026-12-29: the queue counts the ACTIVE cards of every lot filed under a source ; each derived card
+        read its source, the lot of the source and its state — three queries a card, at every page."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from wama.common.services import card_activity
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.derived_cards import variation_role
+        surfaces = [(app, model) for app, model in _lot_surfaces()
+                    if any(f.name == 'derived_from' for f in model._meta.get_fields())]
+        self.assertTrue(surfaces)
+        for app, model in surfaces:
+            with self.subTest(app=app):
+                _lot, sources = self._lot(model, 6)
+                ids = []
+                for source in sources:
+                    card = _instance(model, self.user)
+                    model.objects.filter(pk=card.pk).update(derived_from=source, derived_role=variation_role('m'))
+                    ids.append(card.pk)
+                card_activity.set_active(sources[0], False)
+                counts = []
+                for some in (ids[:3], ids):
+                    fresh = list(model.objects.filter(pk__in=some))
+                    with CaptureQueriesContext(connection) as seen:
+                        self.assertEqual({str(ids[0])}, card_activity.inactive_ids(fresh))
                     counts.append(len(seen))
                 self.assertEqual(counts[0], counts[1], counts)
 

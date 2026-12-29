@@ -2,8 +2,8 @@
 WAMA Common — CARD MÈRE de batch (brique commune, CARD_DESIGN §8 / audit A2-6 & B3-8).
 
 MÊME squelette que les cards filles (.wama-card) + modificateur .is-batch (couleur d'app via CSS).
-Ne diffère des filles que par les méta agrégées et les actions batch. Toggle collapse sur la zone
-info (col-md-9) ; actions HORS toggle → handlers délégués préservés (.batch-*-btn canoniques,
+Ne diffère des filles que par les méta agrégées et les actions batch. Toggle collapse sur les
+quatre premières sections ; actions HORS toggle → handlers délégués préservés (.batch-*-btn canoniques,
 déjà utilisés par transcriber/composer/describer).
 
 Contexte requis :
@@ -84,7 +84,7 @@ affiché à côté. `data-batch-title` porte le titre aux briques qui nomment le
 menu « Ajouter à un lot »), `data-batch-label` le nom donné (vide si dérivé) au geste « Renommer le
 lot… » du menu de la card.{% endcomment %}
 {% comment %}Rangé sous sa card SOURCE, le lot en est le PIED (2026-12-29) : une ligne (`_batch_foot.html`) à la
-place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les mêmes, plus bas.{% endcomment %}
+place des cinq sections ; ses gestes, son ordre et son évaluation sont les mêmes, plus bas.{% endcomment %}
 {% lot_foot batch_info as foot %}{% lot_state batch_info as lot_state %}
 <div class="{{ card_class|default:'' }} wama-card is-batch batch-group-header{% if foot %} is-lot-foot{% endif %}" data-status="batch"{% if not foot %} data-lot-state="{{ lot_state }}"{% endif %}
      data-batch-title="{{ batch_info.identity.title|default:'' }}" data-batch-label="{{ batch_info.identity.manual|default:'' }}"
@@ -238,8 +238,8 @@ place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les m�
         </div>
     </div>
     {# Les ÉTAPES du lot, chacune lancée sur toutes les filles (2026-11-18) — rien sans pipeline. #}
-    {# Les étapes d'un lot de VARIATIONS sont encadrées sur sa source : le pied ne les redit pas. #}
-    {% if foot %}{% if foot.kind != 'variation' %}{% include 'common/_batch_processes.html' %}{% endif %}{% else %}
+    {# D'un lot de VARIATIONS, la source porte les étapes (encadrées) et les réglages communs : le pied ne les redit pas. #}
+    {% if foot %}{% if foot.kind != 'variation' %}{% if meta_template %}<div class="wama-batch-meta wama-foot-meta">{% include meta_template %}</div>{% endif %}{% include 'common/_batch_processes.html' %}{% endif %}{% else %}
     <div class="wama-batch-tail">{% include 'common/_batch_processes.html' %}
         <button type="button" class="wama-foot-toggle" data-bs-toggle="collapse" aria-expanded="false"
                 data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}"><i class="fas fa-chevron-down" aria-hidden="true"></i>

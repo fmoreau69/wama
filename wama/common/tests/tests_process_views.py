@@ -13,6 +13,7 @@ place) ; the task is a stand-in.
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.http import Http404
@@ -497,7 +498,7 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
     JS = Path(__file__).resolve().parent.parent / 'static' / 'common' / 'js' / 'queue-actions.js'
     CASES = (['SUCCESS', 'SUCCESS'], ['SUCCESS', 'RUNNING'], ['SUCCESS', 'AWAITING_RESOURCES'],
              ['SUCCESS', 'FAILURE'], ['STALE', 'SUCCESS'], ['PENDING', 'SUCCESS'],
-             ['FAILURE', 'RUNNING'], ['PENDING', 'PENDING'])
+             ['FAILURE', 'RUNNING'], ['PENDING', 'PENDING'], [])
 
     def _v8(self):
         try:
@@ -599,13 +600,16 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
                 return {dots: dots, said: said, querySelector: function (s) {
                     if (s.indexOf('data-foot-dots') !== -1) return dots;
                     var k = s.indexOf('ratio') !== -1 ? 'ratio' : 'count';
-                    return said[k] = said[k] || {textContent: ''}; }};
+                    ['running', 'failed'].forEach(function (one) { if (s.indexOf(one) !== -1) k = one; });
+                    return said[k] = said[k] || {textContent: '', hidden: true}; }};
             }
             function sync(group, statuses, off) {
                 window.WamaQueueActions.syncFoot(group, statuses.map(function (s, i) {
                     return {dataset: {status: s}, classList: {contains: function () { return off.indexOf(i) !== -1; }}}; }));
                 return JSON.stringify([group.dots.children.map(function (d) { return d.dataset.s; }),
-                                       group.said.count.textContent, group.said.ratio.textContent]);
+                                       group.said.count.textContent, group.said.ratio.textContent,
+                                       ['running', 'failed'].map(function (k) {
+                                           return group.said[k].hidden ? 0 : parseInt(group.said[k].textContent, 10); })]);
             }
         """)
         for statuses, off in ((['SUCCESS', 'RUNNING', 'PENDING'], []), (['SUCCESS', 'FAILURE', 'SUCCESS'], [1]),
@@ -614,9 +618,33 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
                 cards = [SimpleNamespace(pk=i, status=s, derived_role=f'variation:{i}') for i, s in enumerate(statuses)]
                 said = foot_of({'derived_of': 9, 'items': cards, 'inactive': {str(i) for i in off}})
                 call = f'sync(g, {json.dumps(statuses)}, {off})'
-                self.assertEqual([said['dots'], f"{said['done']} sur {said['active']}", f"{said['done']}/{said['active']}"],
+                self.assertEqual([said['dots'], said['count'], said['ratio'], [said['running'], said['failed']]],
                                  json.loads(v8.eval(f'var g = foot(); {call}')))
                 self.assertEqual(0, v8.eval(f'writes = 0; {call}; writes'), 'nothing moved, nothing written')
+
+    def test_the_frame_of_a_source_says_what_the_server_says(self):
+        """The steps the lot plays, read again on the bands of its ACTIVE variations (`lotStepsSaid`), say word for
+        word what `AppPipeline.lot_steps` said — count, state, question of the ▶ — down to no active card at all."""
+        from types import SimpleNamespace
+        from wama.common.services import process_pipeline
+        labels = {'read': 'Lecture', 'sort': 'Tri'}
+        v8 = self._v8()
+        for bands in ([], [{'read': 'SUCCESS', 'sort': 'SUCCESS'}, {'read': 'SUCCESS', 'sort': 'RUNNING'}],
+                      [{'read': 'SUCCESS'}, {'read': 'FAILURE', 'sort': 'SUCCESS'}], [{'read': 'SUCCESS'}], [{}, {}]):
+            with self.subTest(bands=bands):
+                specs = {key: SimpleNamespace(key=key, label=label) for key, label in labels.items()}
+                pipeline = SimpleNamespace(
+                    played_by_variations=lambda item: set(labels), ordered=lambda: list(specs.values()), spec=specs.get,
+                    _lot_urls=lambda item, cards: (None, lambda key: ''),
+                    _bands_of=lambda item, cards: [[{'key': key, 'state': 'active', 'status': status}
+                                                    for key, status in band.items()] for band in bands])
+                with mock.patch('wama.common.services.batch_plan.variations_of', return_value=[SimpleNamespace(pk=1)]), \
+                        mock.patch('wama.common.services.card_activity.active_only', return_value=[object()] * len(bands)):
+                    said = process_pipeline.AppPipeline.lot_steps(pipeline, None)
+                told = json.loads(v8.eval('JSON.stringify(window.WamaQueueActions.lotStepsSaid('
+                                          f'{json.dumps(labels)}, {json.dumps(bands)}))'))
+                self.assertEqual({key: {name: one[name] for name in told[key]} for key, one in said.items()}, told)
+                self.assertEqual({'active', 'done', 'status', 'text', 'title', 'confirm'}, set(told['read']))
 
     def test_the_page_follows_the_dots_changed_in_place(self):
         src = self.JS.read_text(encoding='utf-8')

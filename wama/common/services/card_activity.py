@@ -141,25 +141,38 @@ def is_active(card, _depth: int = 0) -> bool:
     return is_active(source, _depth + 1)
 
 
-def inactive_ids(items) -> set:
+def inactive_ids(items, _depth: int = 0) -> set:
     """Les identifiants (texte) des cards de `items` qui sont désactivées — les lots et leurs
     lignes de liaison chargés en masse (`prefetch_batches`), l'état des lots lu en UNE requête :
     le compte de requêtes ne grandit pas avec le nombre de cards (le menu de card en demande
-    jusqu'à 500 à la fois). Une card dérivée lit encore sa source une fois."""
+    jusqu'à 500 à la fois). Les sources que des cards SUIVENT se lisent de même, ensemble, étage par
+    étage (2026-12-29 : trois requêtes par card dérivée depuis que la file compte les actives)."""
+    from django.db.models import prefetch_related_objects
+
     from wama.common.utils.batch_common import prefetch_batches
     items = [item for item in items or () if getattr(item, 'pk', None) is not None]
+    derived = {}
+    for item in items:
+        if getattr(item, 'derived_from_id', None) and hasattr(type(item), '_meta'):
+            derived.setdefault(type(item), []).append(item)
+    for cards in derived.values():
+        prefetch_related_objects(cards, 'derived_from')
     prefetch_batches(items)
     known = _lot_inactive([_lot_of(item) for item in items
                            if not composing_setting(item)[1]])
-    out = set()
+    out, followed = set(), []
     for item in items:
         if not _own_active(item, known):
             out.add(str(item.pk))
             continue
         source = _followed_source(item)
-        if source is not None and not is_active(source, 1):
-            out.add(str(item.pk))
-    return out
+        if source is not None and _depth < _MAX_DEPTH:
+            followed.append((item, source))
+    sources = {}
+    for _item, source in followed:
+        sources.setdefault(type(source), {})[source.pk] = source
+    off = {(model, pk) for model, rows in sources.items() for pk in inactive_ids(rows.values(), _depth + 1)}
+    return out | {str(item.pk) for item, source in followed if (type(source), str(source.pk)) in off}
 
 
 def active_only(items) -> list:

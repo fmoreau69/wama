@@ -1197,9 +1197,9 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     profondeur sans rien casser, ne rien perdre, ne rien oublier, ne pas introduire de régression et pouvoir
     revenir en arrière si besoin en cas de problème (via git bien sûr). »* **Ordre** : (1) la chaîne sur la source, le pied du
     lot, l'amont et l'aval sur chaque card ; (2) les fichiers de la card ; (3) la piste ajoutée et sa refusion ; (4) la
-    transformation des anciens lots « même fichier », chacun après son accord. 🔄 (1) écrit et gardé par des tests, ses
-    gestes de navigateur restent à jouer ; (2) à (4) ⏳.
-  - 🔄 **(1) construit le 2026-12-29** :
+    transformation des anciens lots « même fichier », chacun après son accord. ✅ (1) construit, gardé et joué dans un
+    navigateur (`<app>.lot_on_source`, `<app>.family_gestures`) ; (2) à (4) ⏳.
+  - ✅ **(1) construit le 2026-12-29** :
     - *Chaîne* : `AppPipeline.lot_steps` rend sur la source les étapes que ses variations jouent, encadrées, à leur place
       (« sur le lot, 2 cards sur 3 ») ; leur ▶ les relance sur les cards actives, la ⚙ de la source les règle. Une card
       du lot replie en pastilles « 1 en amont », « 3 en aval », avec un lien vers la source.
@@ -1212,6 +1212,18 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     - *Limites, connues* : une étape ajoutée au pipeline d'une source, sa coupe et ses pistes de réglage changées ensuite
       n'atteignent pas ses variations ; un amont commun périmé est rejoué par chaque variation ; sur une card de moins de
       430 px, les pastilles d'amont et d'aval n'apparaissent qu'une fois la bande dépliée.
+    - *Relu à neuf le même soir, douze écarts, onze corrigés* : le cadre de la source ne compte que ses VARIATIONS, celles que le
+      serveur nomme (`data-lot-cards`) — un extrait vit dans le même lot, ⧉ en fait un second — et son ▶ les relance toutes
+      (`?of=<card>`) ; « aucune card active » se dit ; ce qui varie est repéré sur les étapes ; le pied dit « en cours » et
+      « en échec » des cards actives, et sa conclusion ne juge qu'elles ; reprendre une version repose ses réglages sur les
+      variations. *Trouvé en rejouant les gestes* : « Organiser les cards » prend une card de la file, jamais une card mère (elle
+      n'a pas d'aperçu à placer) ; dépliées, les étapes de l'aval passent à la ligne dans la card (elles la débordaient) et ne se
+      disent plus « sans objet » : la source les joue.
+    - ⏳ *Non corrigé* : au-delà de TROIS lots sous une même source (il faut dupliquer le lot plusieurs fois), le bord et le
+      Compact du quatrième pied ne suivent plus (sélecteurs de voisins, `wama-queue-depth.css`) ; la conclusion d'un pied et
+      les noms de ses cards sont ceux du dernier rendu de la page ; une variation seule, sans lot, ne rafraîchit pas sa source ;
+      le mot « Extrait » est ôté d'un titre par son texte (`batch_identity.py`), pas par une déclaration ; une étape unique
+      n'a pas de bande, donc pas de cadre : le lot se lance alors par son pied.
   - 🧭 **La chaîne au format du Studio tient sur UNE ligne** (Fabien, 2026-12-29 : *« le format studio devra aussi
     permettre de faire tenir tout le pipeline sur une seule ligne sans retour à la ligne. On avait déjà discuté de ça
     et c'est consigné et décidé quelque part […] A voir s'il y a des choses à redéfinir avec la nouvelle forme »*).
@@ -1344,8 +1356,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     Entré, Ctrl+A, Maj+clic, les flèches et la visionneuse ne prennent que ce qui se voit
     (`WamaQueue.masked`, qui vaut aussi pour le filtre d'un classeur), ni les gestes de sélection ; la
     BARRE porte toujours sur toute la file. Un lot entré qui se vide ou disparaît rend la file entière.
-    ⏳ Relevé le 2026-12-24 : une file relue par le suivi peut faire SORTIR du lot entré. 🔄 Relevés le même jour,
-    corrigés le 2026-12-29 (geste à jouer) : les flèches sortent du lot où l'on est entré
+    ⏳ Relevé le 2026-12-24 : une file relue par le suivi peut faire SORTIR du lot entré. ✅ Relevés le même jour,
+    corrigés le 2026-12-29 (joués par `<app>.family_gestures`) : les flèches sortent du lot où l'on est entré
     (`wama-inspector.js::beyondShown`), un clic du fil d'Ariane rend le clavier à la card où il ramène. Gardes navigateur : `<app>.family_gestures` (trois étages, ligne et mosaïque) et
     `common.lot.output_menu` (tous les lots ouverts).
   - **Densités — DÉCIDÉ** : *« le compact sert partout, pas de spécificité, et toujours la

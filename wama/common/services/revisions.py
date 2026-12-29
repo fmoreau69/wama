@@ -1411,7 +1411,8 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
 
     from wama.common.models import ItemRevision, ProcessRun
     from wama.common.services import card_history, process_runs, setting_tracks
-    from wama.common.utils.batch_views import settings_saved
+    from wama.common.utils.batch_views import columns_snapshot, settings_saved
+    from wama.common.utils.derived_cards import settings_follow
     from wama.common.utils.process_control import end_passes
     from wama.common.utils.file_references import relocated_list
     from wama.common.utils.output_formats import NATIVE_FIELD
@@ -1516,6 +1517,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
         if rel not in moved.values():
             _discard(present, rel, name)
     settings_saved(present, [n for n in settings_names if getattr(was, n) != getattr(present, n)])
+    settings_follow(present, columns_snapshot(was), user=user)   # comme tout réglage changé sur une source
     for take_back in _linked(app_id, 'restored').values():
         try:
             take_back(present)

@@ -301,10 +301,12 @@ class FamilyOfACardTest(SimpleTestCase):
         self.assertEqual((1, 0), (foot.count('is-lot-foot'), plain.count('is-lot-foot')))
         for mark in ('data-bs-toggle="collapse"', 'batch-settings-btn', 'batch-start-btn', 'batch-duplicate-btn', 'batch-delete-btn',
                      'data-batch-zip', 'data-batch-field="title"', 'data-batch-field="total_label"',
-                     'data-batch-show="failure_count"', 'data-batch-order', 'wcv3-unfold'):
+                     'data-batch-order', 'wcv3-unfold'):
             with self.subTest(mark=mark):
                 self.assertIn(mark, plain, 'a gesture of any mother card')
                 self.assertIn(mark, foot, 'the foot has it too')
+        for mark in ('data-foot-running hidden', 'data-foot-failed hidden'):
+            self.assertIn(mark, foot, 'counted on the active cards, there to be shown without a reload')
         self.assertIn('data-one="partie" data-many="parties">2 parties<', foot)
         self.assertRegex(foot, r'data-batch-field="details">part 6, part 7<')
 
@@ -364,6 +366,20 @@ class FamilyOfACardTest(SimpleTestCase):
         said = foot_of(row(['variation:a'], evaluation=measured))
         self.assertEqual(({'label': 'A', 'percent': 3.0}, ['B', 'C'], 1),
                          (said['best'], [o['label'] for o in said['others']], said['more']))
+        # A deactivated engine concludes nothing: the page measures the active cards alone (`_mark_inactive`).
+        self.assertNotIn('best', foot_of(row(['variation:a'], evaluation=measured, conclusion=None)))
+        # … and the queue judges the ACTIVE ones alone, as soon as one is set aside.
+        from wama.common.utils import batch_common
+        cards = [SimpleNamespace(pk=pk) for pk in (1, 2)]
+        for off, judged in ((set(), None), ({'2'}, [cards[0]])):
+            with self.subTest(off=off), mock.patch.object(batch_common, '_batch_evaluation') as judge, \
+                    mock.patch('wama.common.services.card_activity.inactive_ids', return_value=off):
+                lot = {'items': cards, 'evaluation': measured}
+                batch_common._mark_inactive([lot])
+                self.assertEqual(judged is not None, 'conclusion' in lot)
+                self.assertEqual([mock.call(judged)] if judged else [], judge.call_args_list)
+        none = foot_of(row(['variation:a'], ['FAILURE'], inactive={'0'}))
+        self.assertEqual(('aucune active', '–', [], 0), itemgetter('count', 'ratio', 'dots', 'failed')(none))
         for less in ({**measured, 'comparable': False}, {**measured, 'models': models[:1]}, None):
             self.assertNotIn('best', foot_of(row(['variation:a'], evaluation=less)))
 

@@ -511,6 +511,8 @@
 
     function applyBatchState(group, batch, removedId) {
         const children = ownCards(group);
+        // Une variation de moins : le cadre de sa source se redemande au serveur, avec ses ▶.
+        if (lotFrame(group) && window.WamaCardMenu) WamaCardMenu.refreshSource(group);
         if (!children.length || (batch && batch.total === 0)) { group.remove(); return; }
         if (!batch) return;
         // Le DOM et le serveur ne comptent pas pareil (la file a changé ailleurs — autre onglet,
@@ -907,7 +909,7 @@
                   .forEach(function (el) { el.hidden = !counts[key]; });
         });
         const state = counts.running_count ? 'RUNNING' : counts.failure_count ? 'FAILURE'
-            : counts.success_count === total ? 'SUCCESS' : 'PENDING';      // `wama_actions.lot_state`
+            : total && counts.success_count === total ? 'SUCCESS' : 'PENDING';      // `wama_actions.lot_state`
         if (header.dataset.lotState) header.dataset.lotState = state;
         header.querySelectorAll('[data-batch-dot]').forEach(function (dot) { dot.dataset.s = state; });
         header.querySelectorAll('[data-batch-field="progress"]').forEach(function (el) {
@@ -1431,7 +1433,7 @@
             else if (st === 'FAILURE') failure++;
         });
         syncBatchSteps(group, cards);
-        syncSourceSteps(group, cards);
+        syncSourceSteps(group);
         syncFoot(group, cards);
         syncBatchOrder(group, cards);
         if (String(success) === header.dataset.batchSuccess
@@ -1453,7 +1455,7 @@
         if (statuses.some(isOpen)) return 'RUNNING';
         if (statuses.indexOf('FAILURE') >= 0) return 'FAILURE';
         if (statuses.indexOf('STALE') >= 0) return 'STALE';
-        return done === statuses.length ? 'SUCCESS' : 'PENDING';
+        return statuses.length && done === statuses.length ? 'SUCCESS' : 'PENDING';
     }
     function syncBatchSteps(group, cards) {
         const band = group.querySelector('.batch-group-header [data-batch-processes]');
@@ -1486,38 +1488,60 @@
     }
     // Les mêmes étapes, dans le CADRE qu'elles ont sur la card SOURCE du lot (2026-12-29, `AppPipeline.
     // lot_steps`) : elle ne tourne pas elle-même quand on relance une étape sur son lot, sa progression ne
-    // les dirait pas. Seules les cards ACTIVES comptent ; une fille sans bande laisse le cadre tel quel.
-    function syncSourceSteps(group, cards) {
+    // les dirait pas. Seules ses VARIATIONS comptent, celles que le serveur nomme (`data-lot-cards`) — un même lot
+    // tient aussi des extraits, et ⧉ en fait un second ; si la page ne les montre pas toutes, ou qu'une bande
+    // manque, le cadre reste tel que le serveur l'a dit.
+    function lotFrame(group) {
         const under = group.parentElement;
-        if (!under || !under.matches('.wama-derived[data-derived-of]') || !window.WamaApp) return;
-        let source = under.previousElementSibling;
-        while (source && !(source.matches('.wama-card') && source.dataset.id === under.dataset.derivedOf)) {
-            source = source.previousElementSibling;
-        }
-        const steps = source ? source.querySelectorAll('[data-processes] .wcv3-proc[data-lot-step]') : [];
+        if (!under || !under.matches('.wama-derived[data-derived-of]')) return null;
+        const near = Array.prototype.slice.call(under.parentElement.children), of = under.dataset.derivedOf;
+        const source = near.filter(function (el) { return el.matches('.wama-card') && el.dataset.id === of; })[0];
+        const steps = source ? Array.prototype.slice.call(source.querySelectorAll('[data-processes] .wcv3-proc[data-lot-step]')) : [];
+        return steps.length ? { steps: steps, under: near.filter(function (el) {
+            return el.matches('.wama-derived') && el.dataset.derivedOf === of; }) } : null;
+    }
+    function syncSourceSteps(group) {
+        const frame = lotFrame(group);
+        if (!frame || !window.WamaApp) return;
+        const steps = frame.steps, named = (steps[0].dataset.lotCards || '').split(',').filter(Boolean);
+        const cards = frame.under.reduce(function (all, el) { return all.concat(ownCards(el)); }, [])
+                                 .filter(function (c) { return named.indexOf(c.dataset.id) !== -1; });
+        if (!cards.length || cards.length !== named.length) return;
         const active = cards.filter(function (c) { return !c.classList.contains('wama-card-inactive'); });
-        if (!steps.length || active.some(function (c) { return !c.querySelector('[data-processes]'); })) return;
-        const whole = active.map(function () { return true; }), told = [];
+        if (active.some(function (c) { return !c.querySelector('[data-processes]'); })) return;
+        const labels = {};
         steps.forEach(function (step) {
-            const statuses = [];
-            active.forEach(function (c, i) {
-                const row = c.querySelector('[data-processes] .wcv3-proc[data-process="' + step.dataset.process + '"]');
-                if (!row || row.dataset.state !== 'active') return;
-                const status = ((row.querySelector('.wama-status-dot') || { dataset: {} }).dataset.s || '').toUpperCase();
-                statuses.push(status);
-                if (status !== 'SUCCESS') whole[i] = false;
+            const name = step.querySelector('.wcv3-proc-name');
+            labels[step.dataset.process] = name ? name.textContent : step.dataset.process;
+        });
+        const told = lotStepsSaid(labels, active.map(function (c) {
+            const band = {};
+            c.querySelectorAll('[data-processes] .wcv3-proc[data-process][data-state="active"]').forEach(function (row) {
+                band[row.dataset.process] = ((row.querySelector('.wama-status-dot') || { dataset: {} }).dataset.s || '').toUpperCase();
             });
-            told.push({ step: step, statuses: statuses,
-                        done: statuses.filter(function (s) { return s === 'SUCCESS'; }).length });
+            return band;
+        }));
+        steps.forEach(function (step) { WamaApp.updateLotStep(step, told[step.dataset.process]); });
+    }
+    /** Ce que `AppPipeline.lot_steps` dit de ces étapes (`{clé: libellé}`), relu sur la bande de chaque card
+     *  active (`{clé: état}`, là où l'étape a lieu) — la même règle, gardée à l'identique (`tests_process_views`). */
+    function lotStepsSaid(labels, bands) {
+        const keys = Object.keys(labels), ready = bands.filter(function (band) {
+            return keys.every(function (key) { return !(key in band) || band[key] === 'SUCCESS'; }); }).length;
+        const text = 'sur le lot, ' + (bands.length ? ready + ' card' + (ready > 1 ? 's' : '') + ' sur ' + bands.length
+                                                    : 'aucune card active');
+        const said = {};
+        keys.forEach(function (key) {
+            const statuses = bands.filter(function (band) { return key in band; }).map(function (band) { return band[key]; });
+            const active = statuses.length, done = statuses.filter(function (s) { return s === 'SUCCESS'; }).length;
+            said[key] = {
+                active: active, done: done, status: batchStepStatus(statuses, done), text: text,
+                confirm: 'Lancer « ' + labels[key] + ' » sur ' + (active > 1 ? 'les ' + active + ' cards' : 'la seule card')
+                    + " du lot où l'étape a lieu ?",
+                title: active ? 'à jour sur ' + done + ' card' + (done > 1 ? 's' : '') + ' du lot sur ' + active
+                              : "n'a lieu sur aucune card active du lot" };
         });
-        const ready = whole.filter(Boolean).length;
-        const text = 'sur le lot' + (active.length ? ', ' + ready + ' card' + (ready > 1 ? 's' : '') + ' sur ' + active.length : '');
-        told.forEach(function (one) {
-            if (!one.statuses.length) return;
-            WamaApp.updateLotStep(one.step, {
-                status: batchStepStatus(one.statuses, one.done), done: one.done, active: one.statuses.length, text: text,
-                title: 'à jour sur ' + one.done + ' card' + (one.done > 1 ? 's' : '') + ' du lot sur ' + one.statuses.length });
-        });
+        return said;
     }
 
     // Le PIED d'un lot (`_batch_foot.html`, 2026-12-29) : un point par card ACTIVE — un seul, l'état commun,
@@ -1529,7 +1553,7 @@
         if (!dots) return;
         let states = cards.filter(function (c) { return !c.classList.contains('wama-card-inactive'); })
                           .map(function (c) { return (c.dataset.status || '').toUpperCase(); });
-        const active = states.length, done = states.filter(function (s) { return s === 'SUCCESS'; }).length;
+        const every = states, active = states.length, done = states.filter(function (s) { return s === 'SUCCESS'; }).length;
         if (active > FOOT_DOTS) states = [batchStepStatus(states, done)];
         const shown = Array.prototype.map.call(dots.children, function (dot) { return dot.dataset.s; });
         if (shown.join() !== states.join()) {
@@ -1541,9 +1565,14 @@
                 dots.appendChild(dot);
             });
         }
-        [['[data-foot-count]', done + ' sur ' + active], ['[data-foot-ratio]', done + '/' + active]].forEach(function (one) {
+        const running = every.filter(isOpen).length, failed = every.filter(function (s) { return s === 'FAILURE'; }).length;
+        [['[data-foot-count]', active ? done + ' sur ' + active : 'aucune active', true],
+         ['[data-foot-ratio]', active ? done + '/' + active : '–', true],
+         ['[data-foot-running]', running + ' en cours', running], ['[data-foot-failed]', failed + ' en échec', failed]].forEach(function (one) {
             const el = group.querySelector('.is-lot-foot ' + one[0]);
-            if (el && el.textContent !== one[1]) el.textContent = one[1];
+            if (!el) return;
+            if (el.textContent !== one[1]) el.textContent = one[1];
+            if (el.hidden === !!one[2]) el.hidden = !one[2];
         });
     }
 
@@ -1964,7 +1993,7 @@
                                 confirmUpstreams: confirmUpstreams,
                                 // Les étapes d'un lot relues sur ses filles (gardé en V8).
                                 syncBatchSteps: syncBatchSteps, batchStepStatus: batchStepStatus,
-                                syncFoot: syncFoot,
+                                syncFoot: syncFoot, lotStepsSaid: lotStepsSaid,
                                 // Une card désactivée ou réactivée ne change pas d'état : le menu le dit ici.
                                 syncLot: syncBatchFromCards,
                                 // Une card qui QUITTE la file sans être supprimée (« Transférer

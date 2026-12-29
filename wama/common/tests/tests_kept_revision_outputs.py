@@ -25,6 +25,7 @@ Aucun modèle porteur installé (clone sans jumelle Writer) : sauté, en le disa
 import os
 import shutil
 import tempfile
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.db import models
@@ -426,7 +427,12 @@ class WholeVersionTest(TestCase):
                 self.assertEqual(first, self._seen(app, revisions.item_at(app, card, v1)))
                 self.assertEqual([False], [row['current'] for row in revisions.version_rows(app, card)])
 
-                revisions.restore_version(app, card, v1, user=self.user, keep_present=True)
+                with mock.patch('wama.common.utils.derived_cards.settings_follow') as followed:
+                    revisions.restore_version(app, card, v1, user=self.user, keep_present=True)
+                # Settings taken back reach the variations as any setting changed on a source (2026-12-29).
+                (present, former), _user = followed.call_args
+                self.assertEqual(card.pk, present.pk)
+                self.assertEqual({f.attname for f in card._meta.concrete_fields if not f.primary_key}, set(former))
                 card = type(card).objects.get(pk=card.pk)
                 self.assertEqual(first, self._seen(app, card), 'the version is the result again')
                 rows = revisions.version_rows(app, card)

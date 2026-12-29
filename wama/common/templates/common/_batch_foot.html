@@ -5,12 +5,13 @@ card mère n'est plus une card de plus, elle FOND dans la source. Une ligne par 
 prêtes, « Voir les N cards » et ▶. Ouvert, ses autres gestes et son évaluation (`_batch_card.html`, le même
 balisage que toute card mère ; la feuille `wama-queue-depth.css` montre ou cache).
 Contexte : `batch_info`, `foot` (`batch_identity.foot_of`), `collapse_prefix`, `eta_ids`.
-Tenu à jour en place par `queue-actions.js` (`syncFoot`, `updateBatchHeader`).
+Tenu à jour en place par `queue-actions.js` (`syncFoot`, `updateBatchHeader`) ; sa conclusion et les noms de ses
+cards, au rendu de la page.
 {% endcomment %}
 <div class="wama-foot-open" data-bs-toggle="collapse"
      data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}" aria-expanded="false">
-    <span class="wama-foot-mark" title="{{ batch_info.obj.total }} {{ foot.noun }} : voir les cards"><i class="fas fa-layer-group" aria-hidden="true"></i> <span data-foot-ratio>{{ foot.done }}/{{ foot.active }}</span></span>
-    <span class="filename wama-foot-name"><i class="fas fa-layer-group" aria-hidden="true"></i>
+    <span class="wama-foot-mark" title="{{ batch_info.obj.total }} {{ foot.noun }} : voir les cards"><i class="fas fa-layer-group" aria-hidden="true"></i> <span data-foot-ratio>{{ foot.ratio }}</span></span>
+    <span class="filename wama-foot-name" title="Lot #{{ batch_info.obj.id }}, créé le {{ batch_info.obj.created_at|date:'d/m/Y H:i' }}"><i class="fas fa-layer-group" aria-hidden="true"></i>
         <span data-batch-field="total_label" data-one="{{ foot.one }}" data-many="{{ foot.many }}">{{ batch_info.obj.total }} {{ foot.noun }}</span>
         <span class="text-truncate" data-batch-field="title">{{ batch_info.identity.title|default:'Batch' }}</span></span>
     {% if foot.best %}<span class="wama-foot-best"><i class="fas fa-star" aria-hidden="true"></i>
@@ -18,10 +19,12 @@ Tenu à jour en place par `queue-actions.js` (`syncFoot`, `updateBatchHeader`).
         <span class="wama-foot-said">{% for one in foot.others %}{% if not forloop.first %}, {% endif %}{{ one.label }} {{ one.percent|floatformat:1 }} %{% endfor %}{% if foot.more %} et {{ foot.more }} autre{{ foot.more|pluralize }}{% endif %}</span></span>{% endif %}
     <span class="wama-foot-said wama-foot-details" data-batch-field="details">{{ foot.details|join:' · ' }}</span>
     <span class="wama-foot-count"><span data-foot-dots>{% for state in foot.dots %}<span class="wama-status-dot" data-s="{{ state }}"></span>{% endfor %}</span>
-        <span data-foot-count>{{ foot.done }} sur {{ foot.active }}</span></span>
-    <span class="wama-foot-failed text-danger" data-batch-show="failure_count"{% if not batch_info.failure_count %} hidden{% endif %}><i class="fas fa-times" aria-hidden="true"></i> <span data-batch-field="failure_count">{{ batch_info.failure_count }}</span> en échec</span>
+        <span data-foot-count>{{ foot.count }}</span></span>
+    <span class="wama-foot-running text-warning" data-foot-running{% if not foot.running %} hidden{% endif %}>{{ foot.running }} en cours</span>
+    <span class="wama-foot-failed text-danger" data-foot-failed{% if not foot.failed %} hidden{% endif %}>{{ foot.failed }} en échec</span>
     {% firstof eta_ids batch_info.eta_ids as batch_eta_ids %}
     {% if batch_eta_ids %}<span class="wama-eta" data-eta-ids="{{ batch_eta_ids }}"></span>{% endif %}
-    <button type="button" class="wama-foot-toggle"><i class="fas fa-chevron-down" aria-hidden="true"></i>
+    <button type="button" class="wama-foot-toggle" data-bs-toggle="collapse" aria-expanded="false"
+            data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}" aria-controls="{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}"><i class="fas fa-chevron-down" aria-hidden="true"></i>
         <span class="wama-foot-see">Voir</span><span class="wama-foot-fold">Replier</span> les <span data-batch-field="total">{{ batch_info.obj.total }}</span> cards</button>
 </div>

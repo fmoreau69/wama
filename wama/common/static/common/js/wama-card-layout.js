@@ -42,10 +42,13 @@
 
     // ── La card, et ses parts à l'écran ────────────────────────────────────────────────────────
     function isCard(el) { return !!el && !!el.closest('[data-card-design]') && !!el.querySelector('.wcv3'); }
+    /** La card MÈRE d'un lot suit l'agencement mais ne le montre pas entier : elle n'a pas d'aperçu à placer. */
+    function isMother(el) { return el.classList.contains('is-batch'); }
     function firstCard() {
-        return Array.prototype.filter.call(document.querySelectorAll('[data-card-design] .wama-card'), function (c) {
+        var seen = Array.prototype.filter.call(document.querySelectorAll('[data-card-design] .wama-card'), function (c) {
             return isCard(c) && c.offsetHeight > 0;
-        })[0] || null;
+        });
+        return seen.filter(function (c) { return !isMother(c); })[0] || seen[0] || null;      // une file de lots repliés
     }
     /** La card qu'on organise : la dernière survolée ; remplacée par une mise à jour, celle du même élément. */
     function current() {
@@ -53,7 +56,7 @@
             var id = near.dataset.id;
             near = (id && Array.prototype.filter.call(document.querySelectorAll('.wama-card[data-id="' + id + '"]'), isCard)[0]) || null;
         }
-        if (!near || !near.offsetHeight) near = firstCard();
+        if (!near || !near.offsetHeight || isMother(near)) near = firstCard();
         return near;
     }
     function boxOf(card, id) {
@@ -425,7 +428,7 @@
 
     document.addEventListener('pointerover', function (e) {
         var card = e.target.closest ? e.target.closest('.wama-card') : null;
-        if (!dragging && isCard(card)) {
+        if (!dragging && isCard(card) && !isMother(card)) {
             near = card;
             if (!lay()) ready();                    // les frontières se lisent sur l'interface commune
         }

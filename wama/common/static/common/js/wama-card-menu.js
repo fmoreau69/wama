@@ -2256,6 +2256,7 @@
         entreesCompletes: entreesCompletes, entreesDeDebordement: entreesDeDebordement,
         // Les cards de REGISTRE (2026-12-08) : leurs seules actions de rangée, et le montage.
         registryEntries: registryEntries, mountRegistry: mountRegistry,
+        refreshSource: refreshSourceCard,
         // Les gestes d'ÉLÉMENT pour d'autres surfaces que la card (l'arbre de fichiers) :
         // par coordonnées, ou par chemin de `media/` résolu au serveur (2026-09-18).
         entreesPourElement: entreesPourElement, entreesPourChemin: entreesPourChemin,

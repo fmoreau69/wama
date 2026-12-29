@@ -2272,7 +2272,8 @@
   const PROCESS_NOTES = { RUNNING: 'en cours', AWAITING_RESOURCES: 'attend', STALE: 'périmé',
                           FAILURE: 'échec', PENDING: '' };
   /** L'étape d'une card SOURCE que ses cards de lot jouent (`on_lot` d'`AppPipeline.lot_steps` ;
-   *  `queue-actions.js` la recompte sur les cards de la page) : `{status, done, active, text, title}`. */
+   *  `queue-actions.js` la recompte sur les cards de la page) : `{status, done, active, text, title, confirm}`.
+   *  Son infobulle porte aussi ce que l'étape EST : seule la part du lot y change. Sans card où l'étape a lieu, pas de ▶. */
   function updateLotStep(el, lot) {
     const dot = el.querySelector('.wama-status-dot');
     if (dot && dot.dataset.s !== lot.status) dot.dataset.s = lot.status;
@@ -2280,9 +2281,16 @@
     put(el.querySelector('.wcv3-proc-note'), lot.active ? lot.done + '/' + lot.active : '');
     const frame = el.closest('[data-on-lot]');
     put(frame && frame.querySelector('.wcv3-proc-lot-said'), lot.text);
-    const name = el.querySelector('.wcv3-proc-name');
-    const title = (name ? name.textContent + ' · ' : '') + lot.title;
-    if (el.title !== title) el.title = title;
+    const before = el.dataset.lotTitle || '';
+    if (before && before !== lot.title) {
+      el.title = el.title.split(before).join(lot.title);
+      el.dataset.lotTitle = lot.title;
+    }
+    const run = el.querySelector('.batch-proc-run');
+    if (run) {
+      if (run.dataset.confirm !== lot.confirm) run.dataset.confirm = lot.confirm;
+      if (run.hidden === !!lot.active) run.hidden = !lot.active;
+    }
   }
   function updateProcessRows(card, rows) {
     if (!card || !Array.isArray(rows)) return;
@@ -2300,7 +2308,7 @@
         // Une étape SANS OBJET (`state` 'na', 2026-11-07) le reste dite, comme au gabarit.
         note.textContent = row.lost ? 'sortie perdue'
           : (row.status === 'SUCCESS' && row.duration_text) ? row.duration_text   // écrite par le serveur (2026-11-19)
-          : (PROCESS_NOTES[row.status] || (row.state === 'na' ? 'sans objet' : ''));
+          : (PROCESS_NOTES[row.status] || (row.state === 'na' && row.fold !== 'downstream' ? 'sans objet' : ''));
         note.classList.toggle('text-warning', !!row.lost);
         note.classList.toggle('text-body-secondary', !row.lost);
       }

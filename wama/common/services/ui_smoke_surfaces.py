@@ -6301,6 +6301,7 @@ def _assistant_gesture(page, url, app, verdict, arrange):
 _CARDS_JS = """() => {
     const parts = JSON.parse(document.getElementById('wama-card-layout').textContent).parts;
     return [...document.querySelectorAll('[data-card-design] .wama-card')].filter(c => c.querySelector('.wcv3') && c.offsetHeight)
+        .sort((a, b) => a.matches('.is-batch') - b.matches('.is-batch'))        // celle qu'on organise d'abord
         .map(c => { const b = c.getBoundingClientRect(), out = {design: c.closest('[data-card-design]').dataset.cardDesign, at: {}};
             parts.forEach(p => { const e = c.querySelector(p.selector), r = e && e.getBoundingClientRect();
                 if (r && r.width && r.height) out.at[p.id] = [r.left - b.left, r.top - b.top, r.width, r.height].map(Math.round); });
@@ -6365,7 +6366,7 @@ def _open_cards(page, url):
     page.wait_for_timeout(900)
     page.evaluate("""() => { document.querySelectorAll('[data-card-design] .collapse').forEach(c => {
         if (c.querySelector('.wama-card')) c.classList.add('show'); });
-        const c = [...document.querySelectorAll('[data-card-design] .wama-card')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
+        const c = [...document.querySelectorAll('[data-card-design] .wama-card:not(.is-batch)')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
         if (c) c.scrollIntoView({block: 'center'}); }""")
     page.wait_for_timeout(500)
 
@@ -6477,8 +6478,8 @@ def _card_layout_gestures(page, url, stored, verdict):
     page.wait_for_timeout(150)
     put_away = not page.locator('.wama-card-organiser').is_visible()
     # À la MÊME hauteur dans la section : le bord se vise là où aucune autre part ne passe.
-    page.evaluate("() => document.querySelector('[data-card-design] .wama-card .wcv3-sec--output').scrollIntoView({block: 'center'})")
-    edge = page.evaluate("""() => { const c = [...document.querySelectorAll('[data-card-design] .wama-card')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
+    page.evaluate("() => document.querySelector('[data-card-design] .wama-card:not(.is-batch) .wcv3-sec--output').scrollIntoView({block: 'center'})")
+    edge = page.evaluate("""() => { const c = [...document.querySelectorAll('[data-card-design] .wama-card:not(.is-batch)')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
         const r = c.querySelector('.wcv3-sec--output').getBoundingClientRect(); return [r.left, r.top + r.height / 2]; }""")
     page.mouse.move(edge[0] + 25, edge[1])
     page.wait_for_timeout(150)

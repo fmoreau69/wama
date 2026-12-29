@@ -366,6 +366,26 @@ def batch_process_rows(app, domain, batch_info):
 
 
 @register.simple_tag
+def lot_step_plan(source, key):
+    """`{varies, said}` d'une étape que le lot joue à la place de `source` : le repère « = » ou « ⑂ » du plan et son
+    infobulle, que portait la bande de ce lot (`batch_process_rows`) ; None sans plan. Lu une fois par card RENDUE,
+    jamais au suivi."""
+    from wama.common.services import batch_plan
+    if getattr(source, 'pk', None) is None:
+        return None
+    if not hasattr(source, '_lot_plan'):
+        source._lot_plan = {}
+        try:
+            cards = batch_plan.variations_of(source)
+            source._lot_plan = {step.step: {'varies': step.varies,
+                                            'said': batch_plan.describe(step, source._meta.app_label, cards[0])}
+                                for step in (batch_plan.plan_for(cards) if cards else ())}
+        except Exception:
+            logger.warning('[lot_step_plan] plan du lot illisible', exc_info=True)
+    return source._lot_plan.get(key)
+
+
+@register.simple_tag
 def lot_foot(batch_info):
     """Ce que dit le PIED d'un lot rangé sous sa card source (`batch_identity.foot_of`), `{}` pour un autre lot —
     au rendu, donc sur les cards décorées (`shown_state`)."""

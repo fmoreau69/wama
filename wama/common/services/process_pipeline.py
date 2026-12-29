@@ -2079,16 +2079,20 @@ class AppPipeline:
         que la bande de la SOURCE les montre (décisions de Fabien du 2026-12-23 et du 2026-12-29 : « la
         card source porte le pipeline entier, y compris les sous-process traités par les lots »).
 
-        `{clé: {active, done, status, lot, url, title, text}}` : les cards ACTIVES où l'étape a lieu, celles où
-        elle est à jour, leur état commun (`process_runs.batch_step_status`), le ▶ de l'étape sur le lot
-        (`common:api_process_on_batch`, celui de sa card mère ; '' tant qu'aucune card n'est née) ;
+        `{clé: {active, done, status, cards, lot, url, confirm, title, text}}` : les cards ACTIVES où l'étape a
+        lieu, celles où elle est à jour, leur état commun (`process_runs.batch_step_status`) ; `cards`, toutes les
+        variations, désactivées et copiées (⧉) comprises ; le ▶ de l'étape sur ELLES, quel que soit leur lot
+        (`common:api_process_on_batch`, `?of=` cette card ; '' tant qu'aucune n'est née) et sa question ;
         `text`, le même pour toutes : « sur le lot, 2 cards sur 3 », celles où TOUT ce que le lot joue
-        est à jour. {} pour une card qui ne tient rien en plusieurs valeurs."""
+        est à jour. {} pour une card qui ne tient rien en plusieurs valeurs. La page recompte par la même règle
+        (`queue-actions.js`, `lotStepsSaid`)."""
         aside = self.played_by_variations(item)
         if not aside:
             return {}
         from wama.common.services.batch_plan import variations_of
-        cards = variations_of(item)
+        from wama.common.services.card_activity import active_only
+        born = variations_of(item, active=False)
+        cards = active_only(born)
         bands = [{row['key']: row for row in band} for band in self._bands_of(item, cards)]
         steps = {spec.key: [band[spec.key] for band in bands
                             if (band.get(spec.key) or {}).get('state') == 'active']
@@ -2099,7 +2103,9 @@ class AppPipeline:
         text = 'sur le lot'
         if cards:
             text += f", {whole} card{'s' if whole > 1 else ''} sur {len(cards)}"
-        lot, url_of = self._lot_urls(cards)
+        elif born:
+            text += ', aucune card active'
+        lot, url_of = self._lot_urls(item, born)
         out = {}
         for key, here in steps.items():
             statuses = [row['status'] for row in here]
@@ -2107,9 +2113,12 @@ class AppPipeline:
             out[key] = {
                 'active': len(here), 'done': done,
                 'status': process_runs.batch_step_status(statuses) if here else JOB_PENDING,
-                'lot': lot, 'url': url_of(key) if here else '', 'text': text,
+                'cards': [card.pk for card in born], 'lot': lot, 'url': url_of(key), 'text': text,
+                'confirm': (f"Lancer « {self.spec(key).label or key} » sur "
+                            + (f'les {len(here)} cards' if len(here) > 1 else 'la seule card')
+                            + " du lot où l'étape a lieu ?"),
                 'title': (f"à jour sur {done} card{'s' if done > 1 else ''} du lot sur {len(here)}" if here
-                          else 'jouée par les cards du lot, une fois la card lancée' if not cards
+                          else 'jouée par les cards du lot, une fois la card lancée' if not born
                           else "n'a lieu sur aucune card active du lot")}
         return out
 
@@ -2130,8 +2139,9 @@ class AppPipeline:
         return [shown[card.pk] for card in cards]
 
     @staticmethod
-    def _lot_urls(cards):
-        """Le lot de ces cards, et `clé d'étape -> URL` de son ▶ sur lui ; `(None, '')` sans lot."""
+    def _lot_urls(source, cards):
+        """Le premier lot de ces variations, et `clé d'étape -> URL` de son ▶ sur TOUTES les variations de
+        `source` (⧉ en fait un second lot, une card se range ailleurs) ; `(None, '')` sans lot."""
         from django.urls import NoReverseMatch, reverse
         from wama.common.utils.batch_common import batch_of
         from wama.common.utils.detail_registry import DetailRegistry
@@ -2142,7 +2152,7 @@ class AppPipeline:
 
         def url_of(key):
             try:
-                return reverse('common:api_process_on_batch', args=[surface, lot.pk, key])
+                return reverse('common:api_process_on_batch', args=[surface, lot.pk, key]) + f'?of={source.pk}'
             except NoReverseMatch:
                 return ''
         return lot.pk, url_of
@@ -2446,7 +2456,7 @@ class AppPipeline:
                 'imposed_by': imposed_by,
                 # Ce que la bande en DIT (2026-11-07) : `active` / `off` / `na`, et pourquoi.
                 'state': state,
-                'reason': reason,
+                'reason': 'jouée par la card source, après le lot' if elsewhere == 'downstream' else reason,
                 'hidden': hidden,
                 # Repliée hors de la chaîne : `idle` (sans objet), ou jouée par la card source, en
                 # amont ou en aval de cette variation (`elsewhere`) ; '' dans la chaîne.

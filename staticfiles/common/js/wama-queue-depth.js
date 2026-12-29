@@ -280,6 +280,7 @@
         e.stopPropagation();
         var card = queue.querySelector('.wama-card[data-id="' + link.dataset.showCard + '"]:not(.is-batch)');
         if (card) WamaQueue.focusCard(card, { scroll: 'center', select: true });
+        else if (window.WamaApp && WamaApp.toast) WamaApp.toast('La card source n’est pas dans ce que montre la file.', 'info');
     });
 
     function init() {

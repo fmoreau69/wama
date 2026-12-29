@@ -169,6 +169,12 @@ def variation_base(role) -> str:
     return head if mark and head.startswith(VARIATION_ROLE) and tail.isdigit() else role
 
 
+def common_kind(cards) -> str:
+    """La sorte que ces cards ont en COMMUN (`role_kind`) ; '' sans card, ou quand elles se mêlent."""
+    kinds = {role_kind(getattr(card, 'derived_role', '')) for card in cards or ()}
+    return kinds.pop() if len(kinds) == 1 else ''
+
+
 def copy_role(card) -> str:
     """Le rôle d'une COPIE ⧉ de `card` (décision D-c du 2026-12-09) : une variation copiée devient une
     nouvelle variation de la même famille, son rôle marqué `#n`, unique sous la source ; les autres
@@ -463,12 +469,13 @@ def settings_follow(source, before: dict, *, user=None) -> list:
         aside = {*several_settings(source), *several_settings(former)}
         options = before.get(OPTIONS_CONTAINER)
         was = {**(options if isinstance(options, dict) else {}), **before}
+        # Une option jamais posée est absente de `was` : elle valait « rien », sur la source comme sur ses variations.
         moved = {name: value for name, value in _settings(source).items()
-                 if name not in aside and name in was and json_safe(was[name]) != value}
+                 if name not in aside and json_safe(was.get(name)) != value}
         changed = []
         for card in cards:
             held = _settings(card)
-            laid = {name: value for name, value in moved.items() if held.get(name) == json_safe(was[name])}
+            laid = {name: value for name, value in moved.items() if held.get(name) == json_safe(was.get(name))}
             if laid:
                 lay_settings(card, laid, user=user, place=card_history.SOURCE)
                 changed.append(card)

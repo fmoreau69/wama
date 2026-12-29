@@ -603,7 +603,10 @@
 .wcv3-proc-elsewhere[data-processes-elsewhere="amont"]::after,
 .wcv3-proc-elsewhere[data-processes-elsewhere="aval"]::before { content: "\f178"; font: 900 .7rem "Font Awesome 6 Free";
     color: var(--wama-text-label); }
-.wcv3-processes:has(> .wcv3-proc-elsewhere[open]) { flex-wrap: wrap; }
+/* Dépliée, une liste passe à la ligne DANS la card (2026-12-29 : elle la débordait, son dernier lien coupé). */
+.wcv3-processes:has(> .wcv3-proc-more[open]) { flex-wrap: wrap; }
+.wcv3-processes > .wcv3-proc-more[open] { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.wcv3-proc-more[open]::details-content { min-width: 0; max-width: 100%; }
 .wcv3-proc-source { font-size: .75rem; }
 /* Sur la card SOURCE, les étapes que son lot joue : un cadre à la couleur du lot, à leur place dans la chaîne. */
 .wcv3-proc-lot { display: inline-flex; align-items: center; gap: .45rem; flex: 0 1 auto; min-width: min-content;

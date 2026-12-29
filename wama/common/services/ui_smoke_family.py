@@ -637,6 +637,136 @@ def _played(surface, field, app, path, jeton):
     return (not ko), (f'ÉCHEC : {" | ".join(ko)} — ' if ko else '') + detail
 
 
+#: Ce que la card SOURCE d'un plan d'essais dit des étapes que son lot joue, et ce que dit le pied de ce lot.
+_ON_LOT_JS = """source => {
+    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
+    const steps = [...card.querySelectorAll('.wcv3-proc[data-lot-step]')], run = steps.map(s => s.querySelector('.batch-proc-run'));
+    const foot = scope.querySelector('.wama-derived[data-derived-of="' + source + '"] > .batch-group > .is-lot-foot');
+    return {said: [...new Set([...card.querySelectorAll('.wcv3-proc-lot-said')].map(e => e.textContent.trim()))],
+            steps: steps.length, runs: run.filter(b => b && !b.hidden).length,
+            asks: run.filter(b => b && !b.hidden).map(b => b.dataset.confirm),
+            varies: steps.some(s => s.querySelector('[data-plan-varies="1"]')),
+            foot: foot ? foot.querySelector('[data-foot-count]').textContent.trim() : null};
+}"""
+
+
+def _planners():
+    """`[(surface, réglage)]` — une surface à témoin par modèle dont un réglage de CATALOGUE tient plusieurs
+    valeurs (`Param.several`) : ses cards portent un plan d'essais, donc un lot de variations."""
+    from wama.common.models import DerivedCardMixin
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.param_schema import _pget, schema_for_app
+    from .ui_smoke_surfaces import witness_surfaces
+    found, seen = [], set()
+    for surface in witness_surfaces()[0]:
+        model = surface.model_class()
+        if model in seen or not issubclass(model, DerivedCardMixin):
+            continue
+        name = next((_pget(p, 'name') for p in schema_for_app(DetailRegistry.surface_of(model) or surface.app) or ()
+                     if _pget(p, 'several') and _pget(p, 'options_source') == 'catalog'), None)
+        if name:
+            seen.add(model)
+            found.append((surface, name))
+    return found
+
+
+def check_lot_on_source(surface, setting):
+    """La CHAÎNE ENTIÈRE sur la card source d'un plan d'essais (2026-12-29) : les étapes que son lot joue, encadrées
+    et comptées sur ses cards actives, qui suivent sans recharger une card qui avance, une card désactivée, une card
+    supprimée ; et, d'une card du lot, le chemin vers la source. Aucun ▶ cliqué (ok, detail)."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.utils.derived_cards import derive_cards, derive_variations, segment_role
+    from .ui_smoke import discoverable_pages
+    from .ui_smoke_surfaces import mount_witness
+    app = surface.app
+    path = next((p for label, p, _key in discoverable_pages() if label == app), f'/{app}/')
+    jeton = _test_session_key(app)
+    if not jeton:
+        raise SkipScenario('aucun compte de test disponible')
+    verdicts, errors = [], []
+    with _garde_de_montage(app, 'lot_on_source', model=surface.model_class()) as cleaned:
+        model = surface.model_class()
+        source = model.objects.get(pk=mount_witness(surface, _test_account_id(app)))
+        model.objects.filter(pk=source.pk).update(**{setting: [f'{app}:temoin-{n}' for n in 'abc']})
+        source.refresh_from_db()
+        cards = [card.pk for card in derive_variations(source)]
+        # Un extrait de la même source vit dans le même lot (une famille garde UNE place) : le cadre ne le compte pas.
+        extract = derive_cards(source, [(segment_role(0, 1), None)], field=None)[0].pk
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                page = browser.new_context(viewport={'width': 1500, 'height': 1100}).new_page()
+                page.context.add_cookies(_cookie(jeton))
+                accept_dialogs(page)
+                page.on('console', lambda m: errors.append(console_text(m)) if m.type == 'error' else None)
+                resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=45000)
+                wrong = _exiger_la_page(page, resp, path)
+                if wrong:
+                    return wrong
+                lot = f'.wama-derived[data-derived-of="{source.pk}"]'
+
+                def told(what, text, foot):
+                    try:
+                        page.wait_for_function(f"([id, text]) => ({_ON_LOT_JS})(id).said.join() === text",
+                                               arg=[source.pk, text], timeout=10000)
+                    except Exception:
+                        pass                                    # le verdict le dit
+                    seen = page.evaluate(_ON_LOT_JS, source.pk)
+                    verdicts.append((seen['said'] == [text] and seen['foot'] == foot,
+                                     f'{what} : la source dit {seen["said"]}, le pied « {seen["foot"]} »'))
+                    return seen
+                seen = told('trois variations', 'sur le lot, 0 card sur 3', '0 sur 4')
+                verdicts.append((seen['steps'] and seen['runs'] == seen['steps'] and seen['varies'],
+                                 f'{seen["steps"]} étape(s) encadrée(s), chacune son ▶ ({seen["runs"]}), ce qui varie est repéré'))
+                page.locator(f'{lot} > .batch-group > .is-lot-foot .wama-foot-toggle').first.click(timeout=10000)
+                page.wait_for_selector(f'{lot} .wama-card[data-id="{cards[0]}"]:not(.is-batch)', timeout=10000)
+                state = page.get_attribute(f'{lot} > .batch-group > .is-lot-foot .wama-foot-toggle', 'aria-expanded')
+                verdicts.append((state == 'true', f'le bouton du pied dit le lot ouvert ({state})'))
+                # Une card avance : ses points d'état changent en place, comme au suivi.
+                for advanced, whole in ((extract, 0), (cards[0], 1)):
+                    page.evaluate("""id => document.querySelectorAll('.wama-derived .wama-card[data-id="' + id + '"] '
+                        + '.wcv3-proc[data-state="active"] .wama-status-dot').forEach(d => { d.dataset.s = 'SUCCESS'; })""", advanced)
+                    page.wait_for_timeout(300)
+                    told(f'{"une card" if whole else "l'extrait"} avance', f'sur le lot, {whole} card sur 3', '0 sur 4')
+                page.reload(wait_until='networkidle', timeout=45000)
+                card = f'{lot} .wama-card[data-id="{cards[1]}"]:not(.is-batch)'
+                page.locator(card).first.click(button='right', position={'x': 6, 'y': 6}, timeout=10000)
+                page.locator('.wama-card-menu .wama-cm-item:has-text("Désactiver")').first.click(timeout=8000)
+                told('une card désactivée', 'sur le lot, 0 card sur 2', '0 sur 3')
+                page.locator(f'{card} .delete-btn').first.click(timeout=10000)
+                seen = told('cette card supprimée', 'sur le lot, 0 card sur 2', '0 sur 3')
+                verdicts.append((all('les 2 cards' in ask for ask in seen['asks']) and bool(seen['asks']),
+                                 f'le ▶ demande pour les cards du compte ({seen["asks"][:1]})'))
+                page.wait_for_function('sel => !document.querySelector(sel)', arg=card, timeout=10000)
+                gone = page.locator(card).count()
+                verdicts.append((gone == 0, f'la card supprimée a quitté le lot ({gone})'))
+                after = page.locator(f'{lot} .wama-card[data-id="{cards[0]}"] [data-processes-elsewhere] > summary')
+                if after.count():
+                    after.first.click(timeout=10000)
+                    wide = page.evaluate("""sel => { const card = document.querySelector(sel), edge = card.getBoundingClientRect().right;
+                        return Math.max(...[...card.querySelectorAll('.wcv3-proc-more[open] *')].map(e => e.getBoundingClientRect().right)) - edge; }""",
+                                         f'{lot} .wama-card[data-id="{cards[0]}"]:not(.is-batch)')
+                    verdicts.append((wide <= 0, f'les étapes de la source, dépliées, tiennent dans la card ({wide:.0f} px)'))
+                    link = page.locator(f'{lot} .wama-card[data-id="{cards[0]}"] [data-show-card]').first
+                    link.evaluate("e => e.scrollIntoView({block: 'center'})")        # l'en-tête collant d'une page
+                    link.click(timeout=10000)
+                    page.wait_for_timeout(600)
+                    chosen = page.evaluate("() => [...document.querySelectorAll('.wama-card.inspector-selected')].map(c => c.dataset.id)")
+                    verdicts.append((chosen == [str(source.pk)], f'« Voir la card source » la choisit ({chosen})'))
+                shown = [e for e in errors if not any(k in e for k in IGNORED_CONSOLE)]
+                verdicts.append((not shown, f'console sans erreur ({shown[:2]})'))
+            finally:
+                browser.close()
+    ko = [d for ok, d in verdicts if not ok]
+    detail = ' ; '.join(d for _ok, d in verdicts)
+    if cleaned:
+        detail += f' ; {_total_nettoye(cleaned)} objet(s) de montage nettoyé(s)'
+    return (not ko), (f'ÉCHEC : {" | ".join(ko)} — ' if ko else '') + detail
+
+
 def register_family_scenarios():
     """Un scénario `<app>.family_gestures` par app dont les cards peuvent dériver d'une autre."""
     from wama.common.services.nightly_tests import register
@@ -648,4 +778,13 @@ def register_family_scenarios():
                          f'n\'est lancé)'),
             run=(lambda s=surface, f=field: (lambda ctx: check_family_gestures(s, f)))(),
             timeout_s=300, vram_gb=0.0,
+        )
+    for surface, setting in _planners():
+        register(
+            id=f'{surface.app}.lot_on_source', app=surface.app, stage='ui',
+            description=(f'File {surface.app} : les étapes qu\'un lot de variations joue, encadrées et comptées sur sa card '
+                         f'source (une card avance, est désactivée, est supprimée), et le chemin vers la source — rien '
+                         f'n\'est lancé'),
+            run=(lambda s=surface, n=setting: (lambda ctx: check_lot_on_source(s, n)))(),
+            timeout_s=180, vram_gb=0.0,
         )

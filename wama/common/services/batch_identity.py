@@ -397,16 +397,16 @@ def foot_of(row) -> dict:
     Fabien du 2026-12-29), ou `{}` pour un lot qui n'est rangé sous aucune card : ce que sont ses cards
     (`one`, `many`, `noun` : variations, extraits, ou le nom que le modèle donne à ses parties), ce qui
     y varie (`details`) ou — mesuré sur les mêmes références — sa conclusion (`best`, `others`, `more`), et
-    l'état de ses cards ACTIVES (`done` sur `active`, `dots`). Aucune requête : `row` porte ce que la file a lu
+    l'état de ses cards ACTIVES (`done` sur `active` : `count`, `ratio` ;
+    `dots`, `running`, `failed`). Aucune requête : `row` porte ce que la file a lu
     (`batch_common.nest_derived_lots`, cards désactivées comprises : `inactive`)."""
     from wama.common.models import normalize_job_status
-    from wama.common.services.process_runs import batch_step_status
-    from wama.common.utils.derived_cards import SEGMENT, VARIATION, role_kind
+    from wama.common.services.process_runs import OPEN_STATES, batch_step_status
+    from wama.common.utils.derived_cards import SEGMENT, VARIATION, common_kind
     if not (row or {}).get('derived_of'):
         return {}
     cards = [e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
-    kinds = {role_kind(getattr(e, 'derived_role', '')) for e in cards}
-    kind = kinds.pop() if len(kinds) == 1 else ''
+    kind = common_kind(cards)
     one, many = {VARIATION: ('variation', 'variations'), SEGMENT: ('extrait', 'extraits'),
                  '': ('card', 'cards')}.get(kind) or getattr(cards[0], 'PART_NOUNS', ('partie', 'parties'))
     off = row.get('inactive') or ()
@@ -422,9 +422,12 @@ def foot_of(row) -> dict:
         details = [', '.join(shown) + (f' et {len(names) - len(shown)} de plus' if len(names) > len(shown) else '')
                    ] if names else []
     out = {'kind': kind, 'one': one, 'many': many, 'noun': one if len(cards) == 1 else many, 'details': details,
-           'active': len(states), 'done': states.count('SUCCESS'),
+           'active': len(states), 'done': states.count('SUCCESS'), 'failed': states.count('FAILURE'),
+           'running': sum(1 for state in states if state in OPEN_STATES),
+           'count': f"{states.count('SUCCESS')} sur {len(states)}" if states else 'aucune active',
+           'ratio': f"{states.count('SUCCESS')}/{len(states)}" if states else '–',
            'dots': states if len(states) <= FOOT_DOTS else [batch_step_status(states)]}
-    measured = row.get('evaluation') or {}
+    measured = (row['conclusion'] if 'conclusion' in row else row.get('evaluation')) or {}
     rate = 'coherence_percent' if measured.get('front') == 'coherence' else 'primary_percent'
     ranked = [{'label': m['model_label'], 'percent': m[rate]} for m in measured.get('models') or ()
               if m.get(rate) is not None]

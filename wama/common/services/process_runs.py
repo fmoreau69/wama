@@ -68,7 +68,7 @@ def batch_step_status(statuses) -> str:
     for s in ('FAILURE', 'STALE'):
         if s in statuses:
             return s
-    return 'SUCCESS' if statuses.count('SUCCESS') == len(statuses) else 'PENDING'
+    return 'SUCCESS' if statuses and statuses.count('SUCCESS') == len(statuses) else 'PENDING'
 
 #: Degrés de liberté d'un process dans son pipeline (point 3.2).
 REQUIRED = 'required'

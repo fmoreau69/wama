@@ -3332,7 +3332,9 @@ MECHANISMS = (
               "`queue-actions.js::showBornCards` prend leurs lots du rendu serveur de la page, "
               "`WamaQueue.initPiles` leur donne repli et accordéon ; le rechargement reste le "
               "repli — `ROUTE §10.6`). Réflexion d'ensemble sur le temps et "
-              "l'imbrication : `ROUTE §10.7`. Copie des réglages sans les résultats (`duplicate_instance`), lien card → "
+              "l'imbrication : `ROUTE §10.7`. La card SOURCE porte toute la chaîne : les étapes que ses variations jouent y "
+              "sont encadrées (`AppPipeline.lot_steps`), et ses réglages les suivent (`settings_follow`) (2026-12-29). "
+              "Copie des réglages sans les résultats (`duplicate_instance`), lien card → "
               "card (`DerivedCardMixin` : `derived_from`, `derived_role`, qui fait l'identité — une "
               "relance REMPLACE l'entrée des cards existantes), provenance du fichier "
               "(`input_provenance`, kind `app`). Une card dérivée ne se lance pas seule. Les "
@@ -3466,7 +3468,8 @@ MECHANISMS = (
               "commune, fichier de lot, dossier, sinon plage des entrées. Deux requêtes par page, "
               "posées par `batch_common.attach_identities` dans les TROIS constructeurs de file "
               "(`build_batches_list`, le converter, l'index généré en FK directe). Geste « Renommer "
-              "le lot… » du menu de la card mère → `common:api_batch_label` (`editable_or_404`)",
+              "le lot… » du menu de la card mère → `common:api_batch_label` (`editable_or_404`). Rangé sous sa source, "
+              "le lot en est le PIED, une ligne (`foot_of`, `_batch_foot.html`, 2026-12-29)",
               'wama/common/services/batch_identity.py', 'docs/construction/ui/CARD_DESIGN.md §3quater',
               annexes=('wama/common/tests/tests_batch_identity.py',
                        'wama/common/templates/common/_batch_card.html'),

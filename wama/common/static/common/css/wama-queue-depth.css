@@ -59,7 +59,6 @@
 .wama-card.is-batch[data-lot-state="RUNNING"] { border-left-color: var(--wama-state-running); }
 .wama-card.is-batch[data-lot-state="SUCCESS"] { border-left-color: var(--wama-state-success-edge); }
 .wama-card.is-batch[data-lot-state="FAILURE"] { border-left-color: var(--wama-state-failure); }
-.wama-card.is-batch[data-lot-state="STALE"] { border-left-color: var(--wama-state-stale); }
 
 /* ── LE PIED DE LOT (`_batch_foot.html`, accord de Fabien du 2026-12-29) : le lot rangé sous une card FOND dans
    elle — une ligne par lot, à la suite de la card, son bord de la couleur d'état de la card. Replié : ce qu'il
@@ -89,7 +88,7 @@
 .wama-foot-said { color: var(--wama-text-label); overflow-wrap: anywhere; }
 .wama-foot-count { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap;
     [data-foot-dots] { display: inline-flex; gap: .25rem; } }
-.wama-foot-failed { white-space: nowrap; }
+.wama-foot-running, .wama-foot-failed { white-space: nowrap; }
 .wama-foot-toggle { margin-left: auto; padding: .15rem .3rem; border: 0; background: none; white-space: nowrap; color: var(--wama-accent-text);
     &:hover { text-decoration: underline; }
     i { transition: transform .15s ease; } }
@@ -112,11 +111,11 @@
 }
 .batch-group:has(> .collapse[data-wama-batch-key].show) > .is-lot-foot {
     .wama-foot-best { display: none; }
-    .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { padding-top: .3rem; border-top: 1px dashed rgba(var(--wama-accent-rgb), .28); }
+    .wama-foot-meta, .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { padding-top: .3rem; border-top: 1px dashed rgba(var(--wama-accent-rgb), .28); }
 }
 .batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .is-lot-foot {
     .btn-group-actions > :not(.btn-group:has(.batch-start-btn)), .btn-group-actions:not(:has(.batch-start-btn)),
-    .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { display: none; }
+    .wama-foot-meta, .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { display: none; }
     .wama-foot-open:has(.wama-foot-best) .wama-foot-details { display: none; }
 }
 /* L'éventail d'un lot replié est celui d'une card mère : le pied n'en a pas. */
