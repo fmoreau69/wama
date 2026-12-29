@@ -2028,7 +2028,7 @@ densité de plus, des cards fines sur une seule ligne, valable partout ; les sec
   livrée le 2026-12-28, et les projets.)* **précisé par Fabien le 2026-12-17 pour le volet GAUCHE** (la généralisation était
   décidée, le
   gestionnaire de fichiers jamais nommé) : chaque SECTION du gestionnaire de fichiers devient une brique
-  à part entière (mes fichiers, médiathèque, dossiers montés, et la section « Projets » à venir —
+  à part entière (mes fichiers, médiathèque, dossiers montés, et la section « Projets », abandonnée le 2026-12-29 —
   `WAMA_COLLABORATION §4.9`), et le volet gauche une brique COMPOSÉE de ces briques (`UIBrick.contains`,
   « composer », ci-dessous) — rangeable, réductible, placée comme les autres ;
 - le défaut du repli, expliqué : la frontière cliquable était une bande de 10 px sur toute la hauteur, posée

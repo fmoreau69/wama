@@ -570,7 +570,8 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   `open_page` de l'assistant. Sept registres d'éléments de compte n'en offrent pas, chacun avec sa raison (`tests_additions.WITHOUT_ADDITION`).
 - ✅ **Projets** : « Nouveau projet » au « + » de « Mes classeurs » ; membres ajoutés, changés, retirés (`manage_project_member`).
 - ✅ **Composer** : pas de débordement, c'est le contrôle qui accusait à tort un défilement voulu (`data-scrolls-aside`).
-- **Preuves** : seize contre-épreuves rouges ; deux relectures à neuf des droits ; au navigateur `common.additions` 9/9, `surface_layout` 31/31, `layout.screens` 128/128, `page_controls` 43/43,
+- **Preuves** (`018af3524`) : dix-huit contre-épreuves rouges ; deux relectures à neuf des droits, corrigées ; ⚠ la dernière correction n'est pas relue
+  à neuf (ses tests et deux contre-épreuves la couvrent) ; au navigateur `common.additions` 9/9, `binders` 24/24, `access_windows` 10/10, `surface_layout` 31/31, `layout.screens` 128/128, `page_controls` 43/43,
   `media_library.explorer` 9/9.
 - ⏳ L'histoire des membres d'un projet n'est écrite nulle part ; un projet ne se renomme pas encore par son auteur (`WAMA_COLLABORATION §4.9`).
 - **Rouges d'autres sessions, laissés** : `test_a_section_the_page_fills_is_rendered`, `test_a_button_says_its_key_from_the_registry_not_from_its_brick`,
