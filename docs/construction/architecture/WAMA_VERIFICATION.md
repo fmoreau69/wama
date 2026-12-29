@@ -1281,7 +1281,8 @@ d'un lot (ses cards prennent sa pastille et leur menu dit d'où elle vient) et d
 `neutralize='chip'` : rouge. Le reste se garde sans navigateur, `tests_protection.py` : ce qui protège quoi, jusqu'où va un
 modèle, ce que lit chaque outil, ce qui sort. Domicile : `ROADMAP §16.4bis`.
 Scénario **`common.protection_request`** (2026-12-29, deux comptes) : la copie d'une card protégée par un autre propose « Demander
-à la lever », la demande arrive à qui la tient, son « oui » lève la pastille de cette copie seule. 🔄 Écrit, pas encore joué.
+à la lever », la demande arrive à qui la tient, son « oui » lève la pastille de cette copie seule. ✅ 11/11 sur serveur d'essai le 2026-12-29, contre-épreuve
+`neutralize='ask'` rouge ; à rejouer en service après relance.
 
 ### La COLLABORATION de bout en bout (2026-10-03)
 

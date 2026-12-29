@@ -108,9 +108,14 @@ def ask(user, item) -> dict:
     deciders = {mark: who for mark, who in _deciders(graph, item, user).items() if who != user.pk}
     if not deciders:
         held = graph.held(key)
+        if not held:
+            raise ProtectionRefused('Vous pouvez lever cette protection vous-même.', status=409)
+        mark = next(iter(held))
+        holder = graph.objects.get(mark)
         raise ProtectionRefused(
-            f"La protection vient de ce qui le contient ({_named(graph.objects.get(next(iter(held))), next(iter(held)), user)}) : "
-            "demandez-la là." if held else 'Vous pouvez lever cette protection vous-même.', status=409)
+            f"La protection vient de ce qui le contient ({_named(holder, mark, user)}) : "
+            + ('demandez-la là.' if holder is not None and _may_ask(user, holder) else
+               "son propriétaire peut l'y lever, ou en retirer cet élément."), status=409)
     direct = {mark: found[mark] for mark, who in deciders.items() if who == ADMINISTRATORS} if _is_admin(user) else {}
     if direct and not a_person_decides():
         raise ProtectionRefused(DECIDED_IN_WAMA[0].upper() + DECIDED_IN_WAMA[1:] + '.')
@@ -230,11 +235,38 @@ def answer(user, grant, accept: bool) -> dict:
             grant.save(update_fields=['beneficiary'])
         close_request(grant, asker, ObjectGrant.STATE_REVOKED if not marks else
                       ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
+        _read_notices(grant)
     if not marks:
         raise AccessRequestRefused("cette demande n'a plus d'objet : la protection a changé, ou l'élément a changé "
                                    "de main depuis")
     _tell_answer(user, grant, item, accept)
     return {'state': grant.state}
+
+
+def _read_notices(grant) -> None:
+    """Une demande close n'attend plus personne : sa notification se lit chez tous ceux qui pouvaient y répondre."""
+    from django.utils import timezone
+
+    from wama.common.models import Notification
+    from wama.common.services.access_requests import request_page_url
+    Notification.objects.filter(url=request_page_url(grant), kind__in=(REQUESTED_KIND, ARBITRATION_KIND),
+                                read_at__isnull=True).update(read_at=timezone.now())
+
+
+def close_settled() -> int:
+    """Ferme les demandes que les faits ont réglées : la protection a été levée à sa source. Appelé quand une
+    protection baisse (`protection.set_level`) ; rien n'attendrait plus qu'une réponse sans effet."""
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import close_request, target
+    closed = 0
+    for grant in ObjectGrant.objects.filter(level=LEVEL, offered=True, state__in=(
+            ObjectGrant.STATE_OFFERED, ObjectGrant.STATE_REQUESTED)).select_related('granted_by'):
+        item = target(grant)
+        if item is not None and not _marks_of(grant, item):
+            close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
+            _read_notices(grant)
+            closed += 1
+    return closed
 
 
 def _tell_answer(user, grant, item, accept) -> None:

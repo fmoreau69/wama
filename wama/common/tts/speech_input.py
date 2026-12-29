@@ -54,11 +54,9 @@ def remote_stt_key(user) -> str:
     automatique ; vide = le local écoute — aussi quand le profil protège ce qu'il envoie à cet
     hébergement : une voix ne se pseudonymise pas (`auto_model.cloud_keys_for`)."""
     try:
-        from wama.common.privacy.gate import refusing_keys
+        from wama.common.utils.auto_model import cloud_keys_for
         from wama.model_manager.models import AIModel, EXECUTION_CLOUD
-        from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        allowed = set(allowed_cloud_keys(user, automatic=True) or ())
-        allowed -= set(refusing_keys(user, allowed))
+        allowed = cloud_keys_for(True, user, automatic=True, task='transcription')
         if not allowed:
             return ''
         return (AIModel.objects

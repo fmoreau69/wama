@@ -4648,8 +4648,8 @@ quand même trahirait celui de l'utilisateur.
   l'abonnement Claude Code (`claude_code.demander`, `dev_tools.dev_claude_code`). Une valeur vue
   une fois est remplacée PARTOUT dans l'échange ; détection par paragraphe, en cache (l'invite
   système revient à chaque tour). Gardes : `tests_privacy_gate` (19).
-- ⚠ Limites consignées : les IMAGES jointes partent telles quelles (aucune détection visuelle à
-  cette porte) ; ce que le CLI Claude Code lit lui-même (dépôt, résultats d'outils par le serveur
+- ⚠ Limites consignées : ~~les IMAGES jointes partent telles quelles~~ *(corrigé le 2026-12-29 : elles ne partent que
+  si le profil envoie « tel quel » à cet hébergement, `assistant_engine._takes_pictures`, sinon l'image est décrite en local)* ; ce que le CLI Claude Code lit lui-même (dépôt, résultats d'outils par le serveur
   MCP) ne repasse pas par la porte ; une tâche Claude Code de FOND rend sa réponse au journal sans
   la repasser (les pseudonymes y restent) ; ~~un moteur d'app qui envoie de l'AUDIO à un fournisseur
   n'est pas couvert~~ ✅ *2026-12-29* : il est refusé, voir juste après.
@@ -4743,9 +4743,14 @@ manifestes, etc ? »*
     - **Qui répond**, marque par marque : le propriétaire de ce qui la porte ; si cela a été supprimé, le compte qui l'avait posée ;
       si ce compte n'existe plus, un administrateur, avec l'accord du propriétaire de l'élément quand il agit sur celui d'un autre.
     - **Accepter lève pour CET élément seul** : l'original et ses autres copies restent protégés. Sans réponse, rien ne se lève,
-      aucun délai. Ce qui vient d'un lot, d'un classeur ou d'un projet se demande sur lui. Le « oui » d'un programme ne vaut rien.
+      aucun délai. Le « oui » d'un programme ne vaut rien. Une demande que les faits ont réglée (protection levée à sa source) se ferme.
+    - **Ce qui vient d'un lot, d'un classeur ou d'un projet se règle sur lui** : son propriétaire l'y lève, ou en retire l'élément ;
+      un administrateur peut le lui demander là. Le propriétaire d'une card rangée dans le classeur d'un autre s'entend avec lui.
     - **La demande est une ligne `ObjectGrant`** (niveau `unprotect`), comme un retrait de partage : même page, même cloche, mêmes
       listes, et la file de décisions de la supervision pour les administrateurs.
+    - **Choix faits en construisant, à confirmer par l'usage** : « le propriétaire » dont l'accord compte est celui qui TIENT la
+      protection. Un administrateur qui la fait lever sur la copie d'un tiers demande donc à la source, et le tiers en est prévenu
+      ensuite. Et une protection n'empêche jamais de SUPPRIMER son propre élément : rien ne reste bloqué.
     - ⚠ Limites : la réponse ne change pas de PROPRIÉTAIRE (c'est la cession, qui existe) ; un compte DÉSACTIVÉ existe encore, donc
       lui seul répond ; une demande ne se retire pas depuis sa page ; un administrateur ne voit pas les éléments privés des autres.
   - ✅ Le son envoyé à un moteur distant : refusé quand le compte masque ses données (ex-question « son-distant-pseudonymise »),

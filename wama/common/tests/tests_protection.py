@@ -246,6 +246,12 @@ class AskingToLiftTest(_People):
         return list(Notification.objects.filter(recipient=person, kind__startswith='protection')
                     .order_by('pk').values_list('kind', flat=True))
 
+    @staticmethod
+    def _unread(*people):
+        from wama.common.models import Notification
+        return [Notification.objects.filter(recipient=person, read_at__isnull=True, kind__in=(
+            'protection_requested', 'protection_arbitration')).count() for person in people]
+
     def test_the_line_carries_the_level_of_the_model(self):
         from wama.common.models import ObjectGrant
         from wama.common.services.protection_requests import LEVEL
@@ -304,6 +310,7 @@ class AskingToLiftTest(_People):
         with self.assertRaises(AccessRequestRefused):
             answer_any(self.other, line, True)
         answer_any(self.admin, line, True)
+        self.assertEqual([0, 0], self._unread(self.admin, self.second), 'one answer is enough')
         line.refresh_from_db()
         self.assertEqual(('', 'granted', self.admin.pk), (level_of(mine), line.state, line.beneficiary_id))
 
@@ -367,6 +374,26 @@ class AskingToLiftTest(_People):
             with self.subTest(said=said), self.assertRaisesMessage(ProtectionRefused, said):
                 ask(who, item)
         self.assertEqual([None, None], [protection.describe(source, who)['ask'] for who in (self.other, self.owner)])
+
+    def test_what_the_container_of_another_holds_is_settled_with_them(self):
+        """Sending the owner of a card to a binder that would send them back is a dead end."""
+        from wama.common.services.protection_requests import ask
+        lot = _lot(self.second)
+        theirs = _card(self.owner, lot)
+        set_level(self.second, lot, LOCKED)
+        with self.assertRaisesMessage(ProtectionRefused, "son propriétaire peut l'y lever"):
+            ask(self.owner, theirs)
+        with self.assertRaisesMessage(ProtectionRefused, 'demandez-la là'):
+            ask(self.admin, theirs)
+
+    def test_lifting_at_the_source_closes_what_was_asked(self):
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        ask(self.other, mine)
+        set_level(self.owner, source, LOCKED)
+        self.assertEqual(('offered', [1]), (self._lines(mine)[0].state, self._unread(self.owner)), 'still held')
+        set_level(self.owner, source, '')
+        self.assertEqual(('revoked', [0]), (self._lines(mine)[0].state, self._unread(self.owner)))
 
     def test_a_request_outlived_by_the_facts_lifts_nothing(self):
         from wama.common.services.access_requests import AccessRequestRefused, answer_any

@@ -25,9 +25,8 @@ texte, et rien n'y remplace un visage ou une voix. Il ne part que vers un héber
 (`refusing_keys`). L'image depuis le 2026-12-24 ; le son depuis le 2026-12-29 (décision de Fabien) —
 le masquer avant l'envoi sera le travail de l'Anonymizer, domaine audio (`ROADMAP §16.4bis`).
 
-Ce que la porte ne couvre PAS (consigné, `ROADMAP §16.4bis`) : les IMAGES jointes à un message
-de l'assistant, et les résultats d'outils que le CLI Claude Code obtient par le serveur MCP au cours
-de SA boucle — ils ne repassent pas par cette porte.
+Ce que la porte ne couvre PAS (consigné, `ROADMAP §16.4bis`) : les résultats d'outils que le CLI Claude
+Code obtient par le serveur MCP au cours de SA boucle — ils ne repassent pas par cette porte.
 """
 from __future__ import annotations
 

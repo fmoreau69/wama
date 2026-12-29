@@ -645,7 +645,7 @@ def set_level(user, item, level: str) -> dict:
     with transaction.atomic():
         row, _born = ElementProtection.objects.select_for_update().get_or_create(
             app=key[0], object_type=key[1], object_id=key[2])
-        lifted = dict(row.lifted or {})
+        lifted, was = dict(row.lifted or {}), row.level
         graph = _graph([item])
         if graph is not None:
             above = {k: lv for k, lv in graph.of(key).items() if k != key and RANK[lv] > RANK[level]}
@@ -668,6 +668,9 @@ def set_level(user, item, level: str) -> dict:
             row.save()
         else:
             row.delete()
+    if RANK[level] < RANK[was]:
+        from wama.common.services.protection_requests import close_settled
+        close_settled()
     logger.info('[protection] %s -> %s par %s', _id(key), level or 'aucune', getattr(user, 'pk', None))
     transaction.on_commit(_refresh_reading_list, robust=True)
     return describe(item, user)

@@ -339,7 +339,7 @@ def backend_instance(cls, model_key: str = '', user=None):
         _INSTANCES_BY_CLASS.register(name, cls)
     instance = _INSTANCES_BY_CLASS.get_backend(name)
     instance.catalogue_key = model_key or ''
-    instance.sends_as_is = True
+    sends_as_is = True
     if model_key:
         from wama.model_manager.services.cloud_models import is_cloud_key
         if is_cloud_key(model_key):
@@ -351,7 +351,8 @@ def backend_instance(cls, model_key: str = '', user=None):
             instance.authorize(cloud_access(user, source, model_id),
                                scope=saturation_scope(user, source))
             # Le geste du profil pour cet hébergement (`BaseModelBackend.sends_as_is`).
-            instance.sends_as_is = privacy_gate(user, source) is None
+            sends_as_is = privacy_gate(user, source) is None
+    instance.sends_as_is = sends_as_is            # posé une fois calculé : l'instance est partagée
     return instance
 
 
