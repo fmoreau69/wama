@@ -338,6 +338,29 @@ def record_contributor(label: str, username: str) -> bool:
     return True
 
 
+def apps_developed_by(username: str) -> list:
+    """Les apps du bac à sable dont `username` est l'un des développeurs."""
+    return [e['label'] for e in load_registry()
+            if isinstance(e, dict) and e.get('label') and username and username in entry_contributors(e)]
+
+
+def replace_contributor(username: str, heir: str = '') -> list:
+    """Le compte `username` est supprimé : `heir` prend sa place parmi les développeurs de ses apps, sinon elles
+    restent à ses co-développeurs, à défaut aux administrateurs. Le nom ne peut pas rester : qui reprendrait un jour
+    cet identifiant deviendrait le créateur d'apps qu'il n'a jamais vues. Rend les apps concernées."""
+    entries, changed = load_registry(), []
+    for entry in entries:
+        if not isinstance(entry, dict) or not username or username not in entry_contributors(entry):
+            continue
+        names = [heir if name == username else name for name in entry_contributors(entry)]
+        names = list(dict.fromkeys(name for name in names if name))
+        entry['created_by'], entry['contributors'] = (names[0] if names else ''), names[1:]
+        changed.append(entry['label'])
+    if changed:
+        save_registry(entries)
+    return changed
+
+
 def sandbox_labels() -> list:
     """Labels des jumelles dont le PACKAGE existe réellement (garde anti-registre orphelin :
     une entrée sans package casserait le boot Django entier au chargement d'INSTALLED_APPS)."""

@@ -245,8 +245,25 @@ class Registry:
     #: `ROADMAP §16.4bis`) : les deux pour ce qui porte des données, le verrou seul pour un savoir-faire ;
     #: vide : la famille ne se protège pas.
     protection: Tuple[str, ...] = ()
+    #: Ce que devient un élément PRIVÉ de cette famille quand son compte est supprimé (`accounts/closure`,
+    #: 2026-12-29) : `FOLLOWS`, le choix de l'administrateur, comme une card ; `ASKED`, il ne passe à une
+    #: personne que sur son accord exprès, parce qu'elle pourra le lire ; `LEAVES`, il part avec le compte. EXIGÉ d'une
+    #: famille à son auteur (`register`) : l'oublier la remettrait à quelqu'un. Vide ailleurs : `FOLLOWS`.
+    when_account_closes: str = ''
+    #: Les niveaux qu'un élément d'une famille À PORTER atteint autrement que par « Partager… » — `((niveau de
+    #: `entry_scene.LEVELS`, comment), …)`, lu par la scène « Ce qui entre dans WAMA » (2026-12-29).
+    own_levels: Tuple[Tuple[str, str], ...] = ()
     doc: str = ''
     description: str = ''
+
+
+#: Les valeurs de `Registry.when_account_closes`, et ce qu'on en dit.
+FOLLOWS, ASKED, LEAVES = 'follows', 'asked', 'leaves'
+WHEN_ACCOUNT_CLOSES = {
+    FOLLOWS: "suit le choix fait pour le compte : examiné, transféré ou supprimé",
+    ASKED: "part avec le compte, sauf accord exprès de le faire lire",
+    LEAVES: "part avec le compte",
+}
 
 
 REGISTRIES: Dict[str, Registry] = {}
@@ -301,6 +318,11 @@ def register(r: Registry) -> Registry:
     if r.gestures and not r.owner_key:
         raise ValueError(f"'{r.key}' : `gestures` agit sur les lignes nommées par `owner_key` ; "
                          f"sans elle, aucune ligne ne se désignerait")
+    if r.when_account_closes not in ('', *WHEN_ACCOUNT_CLOSES) or (r.provenance == OWNED and not r.when_account_closes):
+        raise ValueError(f"'{r.key}' : `when_account_closes` ({', '.join(WHEN_ACCOUNT_CLOSES)}) se déclare pour une famille "
+                         f"à son auteur — sans lui, la suppression d'un compte la remettrait à quelqu'un sans le dire")
+    if r.own_levels and r.provenance != TO_CARRY:
+        raise ValueError(f"'{r.key}' : `own_levels` vaut pour une famille à porter — les autres se partagent par la modale")
     if r.protection and (r.provenance not in CARRIED or not set(r.protection) <= {'locked', 'sensitive'}):
         raise ValueError(f"'{r.key}' : `protection` (`locked`, `sensitive`) vaut pour une famille "
                          f"portée — c'est la ligne d'un auteur qui se protège")

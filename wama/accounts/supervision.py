@@ -48,6 +48,15 @@ def pending_accounts(user) -> list:
             for found in waiting_accounts()]
 
 
+def pending_reviews(user) -> list:
+    """Ce qu'un compte supprimé a laissé et que `user` n'a pas fini d'examiner (`closure_review.waiting`) : UNE ligne
+    par compte, qui mène à son classeur — c'est là, avec les gestes de chaque élément, que tout se tranche."""
+    from .closure_review import binder_url, waiting
+    return [{'id': found['binder'], 'can_decide': False, 'inspect_url': binder_url(found['binder']),
+             'label': f"Compte de {found['account']} : {found['count']} élément(s) à examiner"}
+            for found in waiting(user)]
+
+
 def decide_account(user, item_id, accept: bool) -> dict:
     """Ouvre le compte par le geste « Activer » de la page (`moderation.activate_accounts`, message
     de bienvenue compris). Le refus n'a aucun geste dans le domaine : il ne se déclare pas ici."""
@@ -86,7 +95,11 @@ def decide_role_request(user, item_id, accept: bool) -> dict:
 
 
 def register_kinds() -> None:
-    from wama.common.supervision import WORD, PendingKind, register
+    from wama.common.supervision import PAGE, WORD, PendingKind, register
+    register(PendingKind('account_review', "Compte supprimé à examiner", 'fa-box-archive', PAGE,
+                         'wama.accounts.supervision:pending_reviews',
+                         how="dans son classeur : partager, demander la promotion ou supprimer ; en retirer ce "
+                             "qu'on garde pour soi"))
     register(PendingKind('app_access', "Accès à une app du bac à sable", 'fa-flask', WORD,
                          'wama.accounts.supervision:pending_app_access',
                          'wama.accounts.supervision:decide_app_access'))

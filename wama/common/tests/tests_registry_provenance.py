@@ -162,10 +162,10 @@ class ModalSharedFamiliesTest(SimpleTestCase):
                                   provenance='system', **declared))
             REGISTRIES.pop('_t_share_system', None)
         # Un drapeau qui borne le partage par la modale, sans `share_modes` : rien ne le lirait.
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'share_needs_acceptance'):
             register(Registry(key='_t_share_bare', label='x', nature=DERIVED, source='x',
                               provenance='owned', owner_model='common.RagDocument',
-                              share_needs_acceptance=True))
+                              when_account_closes='follows', share_needs_acceptance=True))
         REGISTRIES.pop('_t_share_bare', None)
 
 
@@ -540,6 +540,14 @@ class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
         with self.assertRaises(ValueError):
             register(Registry(key='_t_prov_unknown', label='x', nature=DERIVED, source='s',
                               provenance='shared'))
+
+    def test_a_family_of_its_author_says_what_becomes_of_it_when_the_account_closes(self):
+        """Left out, the closing of an account would hand it to somebody without a word."""
+        for said in ('', 'someday'):
+            with self.subTest(said=said), self.assertRaisesRegex(ValueError, 'when_account_closes'):
+                register(Registry(key="_t_prov_no_fate", label="x", nature=DERIVED, source="s", provenance="owned",
+                                  owner_model='common.Binder', when_account_closes=said))
+        self.addCleanup(REGISTRIES.pop, '_t_prov_no_fate', None)
 
     def test_a_carried_provenance_without_its_row_is_refused(self):
         with self.assertRaises(ValueError):

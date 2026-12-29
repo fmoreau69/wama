@@ -200,7 +200,9 @@ def presentation_context(request=None):
         timeline, timeline_error = milestones(), ''
     except (OSError, ValueError) as exc:
         timeline, timeline_error = [], str(exc)
-    return {'timeline': timeline, 'timeline_error': timeline_error}
+    from wama.common.scenes import openable_url
+    return {'timeline': timeline, 'timeline_error': timeline_error,
+            'entry_scene_url': openable_url('entries', getattr(request, 'user', None))}
 
 
 # Présentations ARCHIVÉES : leur déclaration vit dans `common/reports.py` (déplacée le

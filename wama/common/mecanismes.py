@@ -5703,14 +5703,16 @@ MECHANISMS = (
     Mechanism('account_closure', "Suppression d'un compte, avec ses choix",
               "Vide un compte par les gestes d'un élément, jamais par la cascade de la base : ce qu'il a "
               "partagé change de propriétaire (la décision de `card_transfer`, celle de la purge), le reste "
-              "est supprimé ou transféré à une personne, ce que personne ne peut reprendre attend le choix "
+              "est EXAMINÉ par un administrateur ou un responsable de l'unité (`closure_review` : un classeur, "
+              "compté à la supervision), transféré à une personne ou supprimé, ce que personne ne peut reprendre attend le choix "
               "exprès d'un administrateur, ses fichiers partent sauf ceux qu'un autre compte emploie. En deux "
               "temps : fermé aussitôt, supprimé quand plus rien n'attend de réponse (`advance`, rejouable, "
               "repris chaque nuit). `element_models` lit les déclarations : une app neuve y entre seule. "
               "Page des utilisateurs, et l'assistant (`get_account_contents`, `delete_account`)",
               'wama/accounts/closure.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
-              annexes=('wama/accounts/static/accounts/js/account-closure.js',
+              annexes=('wama/accounts/closure_review.py',
+                       'wama/accounts/static/accounts/js/account-closure.js',
                        'wama/accounts/tests/tests_closure.py')),
     Mechanism('directory_consent', "Données d'annuaire choisies par la personne, rôle demandé",
               "Ce que l'annuaire propose d'ajouter à un profil (unité — la principale, la seule "
@@ -5782,7 +5784,9 @@ MECHANISMS = (
               "animés, volet de détail, curseurs, mode intégré. Déclarée par son domaine dans le "
               "`ready()` de son app ; une scène qui projette un registre (`registry`) donne à la "
               "page de ce registre son bouton « Constellation » (`scene_button`). Scènes : les "
-              "utilisateurs (premier consommateur, son adresse gardée), les licences, les modèles ; "
+              "utilisateurs (premier consommateur, son adresse gardée), les licences, les modèles, et au niveau "
+              "MÉTA « Ce qui entre dans WAMA » (`entry_scene` : chaque famille, jusqu'à quel niveau elle se "
+              "partage, ce qui la protège, ce qui lui manque ; offerte par la page de chaque registre) ; "
               "une scène de la page commune est jouée chaque nuit (`common.scene.<clé>.ui`). La "
               "légende filtre ; les MAINS pilotent toute scène à la webcam — interface GLOBALE de "
               "la barre du haut (pointeur et pincement universels, ce qu'une page déclare en cible), "
@@ -5793,6 +5797,7 @@ MECHANISMS = (
                        'wama/common/templates/common/constellation.html',
                        'wama/common/scene_views.py', 'wama/common/services/license_scene.py',
                        'wama/model_manager/services/model_scene.py',
+                       'wama/common/services/entry_scene.py',
                        'wama/common/services/ui_smoke_scenes.py', 'wama/common/tests/tests_scenes.py',
                        'wama/common/hand_gestures.py', 'wama/common/static/common/js/wama-hands.js',
                        'wama/common/static/common/js/wama-hands-ui.js',

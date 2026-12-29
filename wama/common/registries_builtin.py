@@ -12,7 +12,7 @@ Relevé du 2026-08-22 avant écriture :
 """
 from __future__ import annotations
 
-from .registries import (AGGREGATE, DERIVED, MEASURE, MIXED, OWNED, REDECLARATION, SCAN, SYSTEM,
+from .registries import (AGGREGATE, ASKED, DERIVED, FOLLOWS, LEAVES, MEASURE, MIXED, OWNED, REDECLARATION, SCAN, SYSTEM,
                          TO_CARRY, Registry, RefreshResult, register)
 
 
@@ -82,6 +82,8 @@ register(Registry(
     # Les jumelles ont un créateur (`created_by` de `sandbox.load_registry`, registre gitignoré), pas une portée
     # `ScopedVisibility` (ROADMAP §29, étape 5).
     provenance=TO_CARRY, access_kind='app',
+    own_levels=(('private', "au bac à sable, à ses développeurs"), ('person', "un développeur à qui l'accès est ouvert"),
+                ('system', "promue au dépôt par un administrateur : tous ceux qui en ont le droit l'ouvrent")),
     doc='docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
     # ⚠ Cette description disait « 72 critères » : la grille en compte 89 (relevé du 2026-09-11).
     # Trouvé par la 1ʳᵉ doc dérivée (`docs/dev/registres.md`), qui la publie telle quelle — un
@@ -333,6 +335,7 @@ register(Registry(
     provenance=OWNED, owner_model='common.Conversation', owner_key='title',
     gestures='wama.common.services.user_discussions', share_modes=('read',),
     protection=('locked', 'sensitive'),
+    when_account_closes=ASKED,                 # une conversation : personne d'autre ne la lit sans qu'on le demande
     doc='docs/construction/suivi/ROADMAP.md',
     description="Vos discussions avec l'assistant, celles que le menu du chat reprend d'un lieu à "
                 "l'autre : les renommer, les supprimer, les reprendre, et les partager en lecture — "
@@ -355,6 +358,7 @@ register(Registry(
     count=_count_binders,
     url_name='common:binders', permission='auth', account_page=True,
     provenance=OWNED, owner_model='common.Binder', owner_key='name',
+    when_account_closes=FOLLOWS,
     gestures='wama.common.services.binder_sharing', share_modes=('read', 'fork', 'collaborate'),
     protection=('locked', 'sensitive'),
     doc='docs/construction/exploitation/WAMA_COLLABORATION.md',
@@ -576,6 +580,7 @@ register(Registry(
     # `Library` n'a aucun propriétaire ; « privée » voudra dire « non proposée », jamais
     # « isolée » — le venv est partagé (§29).
     provenance=TO_CARRY, access_kind='library',
+    own_levels=(('system', "installée par la route, après la validation d'un administrateur"),),
     doc='docs/construction/exploitation/LICENSING.md',
     description="La page mesure l'installation réelle à CHAQUE affichage et compare au déclaré : "
                 "l'écart affiché ne peut pas être périmé. Le registre lui-même s'alimente par la "
@@ -792,7 +797,7 @@ register(Registry(
     account_page=True,
     # Les briques du code sont système ; une brique d'utilisateur (écrite dans sa jumelle) n'a
     # encore aucun lieu (§29, étape 5).
-    provenance=TO_CARRY,
+    provenance=TO_CARRY, own_levels=(('system', 'écrite dans le code de WAMA'),),
     doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
     description="Les briques dont une page se COMPOSE — une surface d'édition (déplaçables, "
                 "redimensionnables) ou la page d'une app —, communes à tous les mondes. Déclarées "
@@ -882,6 +887,7 @@ register(Registry(
     # Fabien, 2026-12-04).
     account_page=True,
     provenance=OWNED, owner_model='common.RagDocument', access_kind='rag_scope',
+    when_account_closes=FOLLOWS,
     # Un document se partage par la modale des cards (2026-12-01) : en lecture, jusqu'au projet,
     # et à l'unité PRINCIPALE seule — décision de Fabien le jour même : « on peut les laisser
     # fermés tant qu'on n'a pas l'usage » (`WAMA_VISION_COMPLET §5.5`, §12 règle 2). Le PUBLIC
@@ -923,6 +929,8 @@ register(Registry(
     # l'accueil 8 comptes actifs sur 18 — ceux-là mêmes à qui l'assistant donne son adresse.
     account_page=True,
     provenance=OWNED, owner_model='common.MemoryItem', protection=('locked', 'sensitive'),
+    # Un souvenir parle DE la personne ; chez une autre, son assistant le prendrait pour le sien.
+    when_account_closes=LEAVES,
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque "
                 "affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` "

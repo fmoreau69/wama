@@ -3149,7 +3149,7 @@ Jumelle <app>_NN coexistante pour comparaison Playwright + diff par témoins (ro
 
 - **Domicile** : `wama/common/sandbox.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Bac à sable d'apps — jumelles EXÉCUTABLES (route §10.3, marche S, actée Fabien 2026-08-18).
-- **API publique** (27) :
+- **API publique** (29) :
   - `load_registry() -> list` — Liste des jumelles [{label, generated_from, created, created_by?}] — [] si registre
   - `twin_source(label: str) -> str` — App SOURCE d'une jumelle ('' si ce label n'en est pas une).
   - `declaring_app(app: str) -> str` — L'app dont la DÉCLARATION fait foi pour `app` : elle-même, ou sa SOURCE si c'est une
@@ -3165,6 +3165,8 @@ Jumelle <app>_NN coexistante pour comparaison Playwright + diff par témoins (ro
   - `entry_contributors(entry: dict) -> list` — Les développeurs d'une entrée du registre, sans doublon, le créateur d'abord.
   - `app_contributors(label: str) -> list` — Les développeurs de l'app `label` — [] : app d'opérateur (ligne de commande) ou inconnue.
   - `record_contributor(label: str, username: str) -> bool` — `username` prend part à l'app `label` : il rejoint ses développeurs (le premier devient son
+  - `apps_developed_by(username: str) -> list` — Les apps du bac à sable dont `username` est l'un des développeurs.
+  - `replace_contributor(username: str, heir: str='') -> list` — Le compte `username` est supprimé : `heir` prend sa place parmi les développeurs de ses apps, sinon elles
   - `sandbox_labels() -> list` — Labels des jumelles dont le PACKAGE existe réellement (garde anti-registre orphelin :
   - `is_test_module(rel_parts) -> bool` — Le fichier (chemin RELATIF au paquet, en parties) est-il un module de TEST ?
   - `is_copied_twin_test(module_name: str, labels=None) -> bool` — Le module de test `module_name` (`wama.<jumelle>.tests_x`) est-il un test COPIÉ d'une
@@ -3564,7 +3566,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
   - `activate_accounts(user, usernames: list, confirm: bool=False) -> dict` — Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
   - `get_account_contents(user, username: str) -> dict` — Count what a WAMA account contains, before deleting it: elements by family, how many are shared
-  - `delete_account(user, username: str, choice: str='erase', recipient: str='', include_blocked: bool=False, confirm: bool=False) -> dict` — Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
+  - `delete_account(user, username: str, choice: str='review', recipient: str='', include_blocked: bool=False, include_discussions: bool=False, confirm: bool=False)…` — Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
   - `list_usage_limits(user) -> dict` — Read the limits that apply to the user's account: how long cards and temporary files are kept,
   - `set_usage_limit(user, key: str, value: int=None, subject_type: str='me', subject: str='', confirm: bool=False) -> dict` — Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
   - `get_account_details(user, username: str) -> dict` — Read the record of one WAMA account, as the right panel of the accounts page shows it: its
@@ -5176,7 +5178,7 @@ Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du
   - `user_tier(user)`
   - `is_admin_tier(user)` — Le compte est-il ADMINISTRATEUR ? Le NIVEAU du profil, superutilisateur compris.
   - `administrators(like=None) -> list` — Les comptes ACTIFS administrateurs, ceux qu'on prévient d'une demande à trancher.
-  - `unit_managers(unit) -> list` — Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
+  - `unit_managers(unit, but=None) -> list` — Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
   - `set_managed_units(account, values) -> list` — Pose les unités dont `account` est RESPONSABLE (marche M3) : `values`, des codes qualifiés ou
   - `project_managers(project) -> list` — Les responsables ACTIFS d'un projet : son responsable (`Project.lead`) et ses membres de rôle
   - `level_managers(obj, like=None) -> tuple[list, bool]` — Ceux qui répondent AU NOM DU NIVEAU auquel `obj` est partagé (marche M3, 2026-12-23) : ses
@@ -6294,15 +6296,16 @@ Moteur unique de miroir (modèles, base, médias, secrets) et restauration (`res
 
 ### Scènes de proximité (constellations 3D)
 
-Une scène DÉCLARE ce qu'elle montre — couches, facteurs de distance pondérés (relationnel, catégoriel, numérique), sortes de groupes, mesures, textes — et UNE brique la monte : nœuds, sphères de verre qui enveloppent leurs membres, liens animés, volet de détail, curseurs, mode intégré. Déclarée par son domaine dans le `ready()` de son app ; une scène qui projette un registre (`registry`) donne à la page de ce registre son bouton « Constellation » (`scene_button`). Scènes : les utilisateurs (premier consommateur, son adresse gardée), les licences, les modèles ; une scène de la page commune est jouée chaque nuit (`common.scene.<clé>.ui`). La légende filtre ; les MAINS pilotent toute scène à la webcam — interface GLOBALE de la barre du haut (pointeur et pincement universels, ce qu'une page déclare en cible), MediaPipe dans le navigateur, modèle des gestes installé par la route
+Une scène DÉCLARE ce qu'elle montre — couches, facteurs de distance pondérés (relationnel, catégoriel, numérique), sortes de groupes, mesures, textes — et UNE brique la monte : nœuds, sphères de verre qui enveloppent leurs membres, liens animés, volet de détail, curseurs, mode intégré. Déclarée par son domaine dans le `ready()` de son app ; une scène qui projette un registre (`registry`) donne à la page de ce registre son bouton « Constellation » (`scene_button`). Scènes : les utilisateurs (premier consommateur, son adresse gardée), les licences, les modèles, et au niveau MÉTA « Ce qui entre dans WAMA » (`entry_scene` : chaque famille, jusqu'à quel niveau elle se partage, ce qui la protège, ce qui lui manque ; offerte par la page de chaque registre) ; une scène de la page commune est jouée chaque nuit (`common.scene.<clé>.ui`). La légende filtre ; les MAINS pilotent toute scène à la webcam — interface GLOBALE de la barre du haut (pointeur et pincement universels, ce qu'une page déclare en cible), MediaPipe dans le navigateur, modèle des gestes installé par la route
 
 - **Domicile** : `wama/common/scenes.py` · **doc** : [docs/construction/ui/WAMA_SCENES_3D.md](../construction/ui/WAMA_SCENES_3D.md)
 - **Module** : Les SCÈNES DE PROXIMITÉ (constellations 3D) — déclarées par leur domaine, montées par UNE brique.
-- **API publique** (12) :
+- **API publique** (13) :
   - `class Scene`
   - `register_scene(scene: Scene) -> Scene` — Déclare une scène. Les incohérences se voient À LA DÉCLARATION, pas dans le navigateur.
   - `get_scene(key: str) -> Optional[Scene]`
   - `scene_for_registry(registry_key: str) -> Optional[Scene]` — La scène qui projette ce registre, s'il y en a une (bouton de l'en-tête de sa page).
+  - `registry_scenes(registry_key: str) -> list` — `[(scène, adresse, nom du bouton)]` de la page d'un registre : la constellation de ses éléments, puis la vue
   - `can_view(scene: Scene, user) -> bool`
   - `page_url(scene: Scene) -> str`
   - `openable_url(key: str, user) -> str` — L'adresse de la scène `key` si `user` peut l'OUVRIR, sinon '' — ce que lit une page qui
@@ -6408,22 +6411,23 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
 
 ### Suppression d'un compte, avec ses choix
 
-Vide un compte par les gestes d'un élément, jamais par la cascade de la base : ce qu'il a partagé change de propriétaire (la décision de `card_transfer`, celle de la purge), le reste est supprimé ou transféré à une personne, ce que personne ne peut reprendre attend le choix exprès d'un administrateur, ses fichiers partent sauf ceux qu'un autre compte emploie. En deux temps : fermé aussitôt, supprimé quand plus rien n'attend de réponse (`advance`, rejouable, repris chaque nuit). `element_models` lit les déclarations : une app neuve y entre seule. Page des utilisateurs, et l'assistant (`get_account_contents`, `delete_account`)
+Vide un compte par les gestes d'un élément, jamais par la cascade de la base : ce qu'il a partagé change de propriétaire (la décision de `card_transfer`, celle de la purge), le reste est EXAMINÉ par un administrateur ou un responsable de l'unité (`closure_review` : un classeur, compté à la supervision), transféré à une personne ou supprimé, ce que personne ne peut reprendre attend le choix exprès d'un administrateur, ses fichiers partent sauf ceux qu'un autre compte emploie. En deux temps : fermé aussitôt, supprimé quand plus rien n'attend de réponse (`advance`, rejouable, repris chaque nuit). `element_models` lit les déclarations : une app neuve y entre seule. Page des utilisateurs, et l'assistant (`get_account_contents`, `delete_account`)
 
 - **Domicile** : `wama/accounts/closure.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : SUPPRIMER UN COMPTE, avec des choix — ce qu'il contient ne part plus d'un seul coup (2026-12-29).
-- **API publique** (16) :
+- **API publique** (17) :
   - `class ClosureRefused(ValueError)` — La suppression d'un compte ne se fait pas : le motif, pour l'administrateur.
   - `class Entry(NamedTuple)` — Ce qui part d'un bloc : un lot, une card seule, un asset — ou une ligne de catalogue (`row`).
   - `element_models() -> list` — Chaque modèle dont une ligne est un ÉLÉMENT de travail à son `user` : les sources du journal (cards de
   - `catalogue_rows(account) -> list` — Les lignes de catalogue dont il est l'AUTEUR (familles « système et auteurs » : skills, thèmes, modèles…), et
-  - `entries(account) -> list` — Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue.
+  - `personal_rows(account, plan: dict) -> list` — Les éléments « à leur auteur » qui passent à la personne désignée (`Registry.when_account_closes`) ; [] quand le
+  - `entries(account, plan: dict) -> list` — Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue, et ce
   - `home_of(account_id) -> Path`
-  - `inventory(account) -> dict` — Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant.
+  - `inventory(account, admin=None) -> dict` — Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant. `admin` :
   - `plan_of(account) -> dict` — Ce qui a été choisi pour un compte en cours de suppression ; {} pour tout autre.
   - `closing_accounts() -> list`
   - `refusal(admin, account) -> str` — Pourquoi `admin` ne supprime pas `account`, ou ''.
-  - `close(admin, account, choice: str=ERASE, recipient: str='', force: bool=False) -> dict` — Le geste de l'administrateur : le compte est FERMÉ aussitôt, son choix est gardé, et le travail part en
+  - `close(admin, account, choice: str, recipient: str='', force: bool=False, personal: bool=False) -> dict` — Le geste de l'administrateur : le compte est FERMÉ aussitôt, son choix est gardé, et le travail part en
   - `cancel(account) -> bool` — Le compte est RÉACTIVÉ : sa suppression s'arrête là. Les reprises qu'ELLE proposait et qui sont encore sans
   - `advance(account, again: bool=True) -> dict` — Traite tout ce qui reste de `account`, et le supprime quand plus rien n'attend. Rejouable : ce qui est parti
   - `delete_account(account) -> int` — La ligne du compte part (ce qui lui reste, par cascade), puis ses fichiers. Rend le nombre de fichiers
@@ -6911,7 +6915,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
   - `activate_accounts(user, usernames: list, confirm: bool=False) -> dict` — Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
   - `get_account_contents(user, username: str) -> dict` — Count what a WAMA account contains, before deleting it: elements by family, how many are shared
-  - `delete_account(user, username: str, choice: str='erase', recipient: str='', include_blocked: bool=False, confirm: bool=False) -> dict` — Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
+  - `delete_account(user, username: str, choice: str='review', recipient: str='', include_blocked: bool=False, include_discussions: bool=False, confirm: bool=False)…` — Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
   - `list_usage_limits(user) -> dict` — Read the limits that apply to the user's account: how long cards and temporary files are kept,
   - `set_usage_limit(user, key: str, value: int=None, subject_type: str='me', subject: str='', confirm: bool=False) -> dict` — Set a limit: the user's own choice, or, for an administrator, the rule imposed on everyone, a
   - `get_account_details(user, username: str) -> dict` — Read the record of one WAMA account, as the right panel of the accounts page shows it: its

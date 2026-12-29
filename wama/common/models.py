@@ -2691,6 +2691,11 @@ class RagDocument(ScopedVisibility):
     def chunks(self):
         return RagChunk.objects.filter(user_id=self.user_id, source_id=self.source_id)
 
+    def change_hands(self, new_owner):
+        """Il change de propriétaire (`card_transfer._make_theirs`) : ses fragments le suivent, sinon le
+        document arriverait vide."""
+        self.chunks().update(user=new_owner)
+
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
         self.chunks().update(visibility=self.visibility, scope_org_unit_id=self.scope_org_unit_id,
@@ -2790,6 +2795,12 @@ class Conversation(ScopedVisibility):
         ('discord', 'Discord'),
         ('matrix', 'Tchap / Matrix'),
     ]
+
+    def change_hands(self, new_owner):
+        """Elle change de propriétaire (`card_transfer._make_theirs`) : sa clé ne désignait qu'un fil de l'ancien — son
+        premier au web, son message privé d'un canal. Elle devient une discussion du web, à une clé neuve."""
+        import uuid
+        self.surface, self.thread_key = 'web', uuid.uuid4().hex[:12]
 
     user = models.ForeignKey('auth.User', on_delete=models.CASCADE,
                              related_name='conversations')

@@ -27,10 +27,22 @@
             + ' : rien n’est retiré à ceux qui les ont reçus, et l’un d’eux est invité à en devenir propriétaire.', true);
         if (data.held) say(plural(data.held, 'élément ne se transfère pas', 'éléments ne se transfèrent pas')
             + ' : la voix ou le visage d’une personne, une protection, une session du Lab ou une exécution du Studio.');
-        if ((data.personal || []).length) say('Partent avec le compte : ' + data.personal.map(function (p) {
-            return p.label + ' (' + p.total + (p.shared ? ', dont ' + plural(p.shared, 'partagé', 'partagés') : '') + ')';
-        }).join(', ') + ', ses réglages, ses profils et ses clés.' + (data.personal.some(function (p) { return p.shared; })
-            ? ' Ce qui en est partagé n’est plus lisible par personne.' : ''));
+        function counted(rows) {
+            return rows.map(function (p) {
+                return p.label + ' (' + [p.total, p.shared ? 'dont ' + plural(p.shared, 'partagé', 'partagés') : '',
+                    p.held ? 'dont ' + plural(p.held, 'protégé', 'protégés') : ''].filter(Boolean).join(', ') + ')';
+            }).join(', ');
+        }
+        var personal = data.personal || [];
+        var follow = personal.filter(function (p) { return p.becomes === 'follows'; });
+        var leave = personal.filter(function (p) { return p.becomes !== 'follows'; });
+        if (follow.length) say(counted(follow) + ' : remis à la personne désignée, les classeurs avec ce qu’ils rangent ;'
+            + ' sans personne désignée, ils partent avec le compte.'
+            + (follow.some(function (p) { return p.held; }) ? ' Ce qui est protégé n’est remis à personne.' : ''));
+        if (leave.length) say('Partent avec le compte : ' + counted(leave) + ', ses réglages, ses profils et ses clés.'
+            + (leave.some(function (p) { return p.shared; }) ? ' Ce qui en est partagé n’est plus lisible par personne.' : ''));
+        if (data.apps) say(plural(data.apps, 'app du bac à sable passe', 'apps du bac à sable passent')
+            + ' à la personne désignée si elle est développeur, sinon à ses autres développeurs ou aux administrateurs.');
         if (data.projects) say(plural(data.projects, 'projet reste à ses membres', 'projets restent à leurs membres')
             + ' : un administrateur en propose la propriété depuis la page « Projets ».');
         if (data.files) say('Fichiers dans son espace : ' + data.files + ' (' + data.size_mb + ' Mo). Ceux qu’aucun élément'
@@ -43,20 +55,25 @@
         if (!modal || !form) return;
         var contents = form.querySelector('[data-contents]'), choices = form.querySelector('[data-choices]');
         var error = form.querySelector('[data-error]'), submit = form.querySelector('[type="submit"]');
-        var recipient = form.elements.recipient, opened = null;
+        var recipient = form.elements.recipient, someone = form.querySelector('[data-someone]');
+        var asked = form.querySelector('[data-personal]'), opened = null, reviewer = '', written = false;
 
         function fail(text) { error.textContent = text || ''; error.classList.toggle('d-none', !text); }
         function follow() {
-            var transfer = form.elements.choice.value === 'transfer';
-            recipient.classList.toggle('d-none', !transfer);
-            recipient.required = transfer;
+            var choice = form.elements.choice.value, review = choice === 'review';
+            someone.classList.toggle('d-none', choice === 'erase');
+            someone.querySelector('[data-someone-label]').textContent = review ? 'Qui examine' : 'Qui reçoit';
+            recipient.required = choice === 'transfer';
+            if (!written) recipient.value = review ? reviewer : '';   // proposé pour examiner, jamais pour recevoir
         }
         form.addEventListener('change', follow);
+        recipient.addEventListener('input', function () { written = !!recipient.value; });
         if (global.WamaShare && WamaShare.attachPeople) WamaShare.attachPeople(recipient);
 
         document.querySelectorAll('.delete-user-btn').forEach(function (button) {
             button.addEventListener('click', function () {
                 var id = opened = button.dataset.userId;
+                reviewer = ''; written = false;
                 form.reset(); follow(); fail('');
                 form.querySelector('[data-name]').textContent = button.dataset.username;
                 contents.textContent = 'Lecture de ce que contient le compte…';
@@ -73,6 +90,9 @@
                             if (line.strong) row.className = 'fw-semibold mt-1';
                             contents.appendChild(row);
                         });
+                        reviewer = data.reviewer || '';
+                        asked.classList.toggle('d-none', !(data.personal || []).some(function (p) { return p.becomes === 'asked'; }));
+                        follow();
                         choices.classList.remove('d-none'); submit.disabled = false;
                     })
                     .catch(function () { if (opened === id) fail('Ce que contient le compte n’a pas pu être lu : rien n’est supprimé.'); });

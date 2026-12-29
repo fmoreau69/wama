@@ -55,6 +55,8 @@ class Scene:
     permission: str = 'auth'
     #: La clé du registre que la scène projette (`registries.REGISTRIES`), s'il y en a un.
     registry: str = ''
+    #: Elle montre TOUS les registres (`entries`, 2026-12-29) : la page de chacun y mène, sur sa famille (`?focus=`).
+    every_registry: bool = False
     #: Adaptateur JS (chemin statique) : il met les faits au contrat et peut rendre son volet.
     module: str = ''
     #: Une scène peut garder ses propres adresses (celle des utilisateurs, ouverte depuis « Users »).
@@ -64,6 +66,8 @@ class Scene:
     back_label: str = ''
     loading: str = 'Chargement…'
     search_placeholder: str = 'Trouver…'
+    #: Le cœur : `{label, sub, at: [x, y, z]}` ; vide : « WAMA — le système », au centre.
+    core: Dict[str, object] = field(default_factory=dict)
     layers: Tuple[dict, ...] = ()
     colorings: Tuple[dict, ...] = ()
     colorings_title: str = 'Couleur des étoiles'
@@ -111,6 +115,17 @@ def get_scene(key: str) -> Optional[Scene]:
 def scene_for_registry(registry_key: str) -> Optional[Scene]:
     """La scène qui projette ce registre, s'il y en a une (bouton de l'en-tête de sa page)."""
     return next((s for s in SCENES.values() if s.registry == registry_key), None)
+
+
+def registry_scenes(registry_key: str) -> list:
+    """`[(scène, adresse, nom du bouton)]` de la page d'un registre : la constellation de ses éléments, puis la vue
+    d'ensemble ouverte sur lui. Sans registre (la page qui les liste tous) : la vue d'ensemble seule."""
+    own = scene_for_registry(registry_key) if registry_key else None
+    found = [(own, page_url(own), 'Constellation')] if own is not None else []
+    for scene in SCENES.values():
+        if scene.every_registry:
+            found.append((scene, page_url(scene) + (f'?focus={registry_key}' if registry_key else ''), 'Partage 3D'))
+    return found
 
 
 def can_view(scene: Scene, user) -> bool:

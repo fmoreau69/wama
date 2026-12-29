@@ -7801,7 +7801,8 @@ def get_account_contents(user, username: str) -> dict:
 
     Returns:
         {"username", "families": [{"label", "total", "shared", "held"}], "total",
-         "shared", "held", "personal": [{"label", "total", "shared"}], "projects", "files", "size_mb",
+         "shared", "held", "personal": [{"label", "total", "shared", "held" (protected), "becomes"}], "projects", "apps",
+         "reviewer", "files", "size_mb",
          "closing", "choice", "waiting", "left": [{"count", "reason"}], "page", "link"} or {"error"}
     """
     if refusal := _account_admin_refusal(user, "Lecture du contenu d'un compte"):
@@ -7811,23 +7812,27 @@ def get_account_contents(user, username: str) -> dict:
     account = accounts_named([username]).get((username or '').strip().lower())
     if account is None:
         return {'error': f"Compte inconnu : {username!r}."}
-    return {**inventory(account), **_accounts_page()}
+    return {**inventory(account, user), **_accounts_page()}
 
 
 @tool_effect(WRITE, approval=True)
-def delete_account(user, username: str, choice: str = 'erase', recipient: str = '',
-                   include_blocked: bool = False, confirm: bool = False) -> dict:
+def delete_account(user, username: str, choice: str = 'review', recipient: str = '',
+                   include_blocked: bool = False, include_discussions: bool = False,
+                   confirm: bool = False) -> dict:
     """
     Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
-    the rest is erased or transferred to a named person, and the account goes once nothing waits any
-    more. Read get_account_contents first and tell the user what it holds. Reserved to administrators.
+    the rest is reviewed by an administrator or a unit manager, transferred or erased, and the
+    account goes once nothing waits any more. Read get_account_contents first and tell the user what it holds. Reserved to administrators.
 
     Args:
         username:        the account to delete.
-        choice:          erase or transfer, for what is shared with nobody.
-        recipient:       username of the person who receives it (transfer).
+        choice:          for what is shared with nobody: review (it goes to a person who decides, item
+                         by item, to share it, to ask for its promotion or to delete it), transfer or erase.
+        recipient:       username of the person who receives it (transfer) or reviews it (review; by
+                         default a manager of the account's unit, else the administrator who asks).
         include_blocked: also erase, for everyone, what nobody can take over (default: it is kept
                          and the account stays closed until an administrator chooses).
+        include_discussions: also hand over the account's discussions: that person will read them. Ask first.
         confirm:         true once the user has agreed to these choices.
 
     Returns:
@@ -7843,12 +7848,14 @@ def delete_account(user, username: str, choice: str = 'erase', recipient: str = 
     if reason := closure.refusal(user, account):
         return {'error': reason}
     if not _truthy(confirm):
-        held = closure.inventory(account)
+        held = closure.inventory(account, user)
         return _unconfirmed(f"Supprimer le compte {account.get_username()}", choice=choice, recipient=recipient,
-                            include_blocked=_truthy(include_blocked),
-                            contents={key: held[key] for key in ('total', 'shared', 'held', 'projects', 'files')})
+                            include_blocked=_truthy(include_blocked), include_discussions=_truthy(include_discussions),
+                            contents={key: held[key] for key in ('total', 'shared', 'held', 'personal', 'projects', 'apps',
+                                                                 'reviewer', 'files')})
     try:
-        report = closure.close(user, account, choice, recipient, force=_truthy(include_blocked))
+        report = closure.close(user, account, choice, recipient, force=_truthy(include_blocked),
+                               personal=_truthy(include_discussions))
     except closure.ClosureRefused as refused:
         return {'error': str(refused)}
     return {**report, 'started': True, **_accounts_page()}

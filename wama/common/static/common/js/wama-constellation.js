@@ -14,6 +14,9 @@
        couches, facteurs, sortes de groupes, mesures, textes ;
      - les DONNÉES, lues à `data-src` : soit déjà au contrat (`{nodes, groups, links, beams,
        colorings}`), soit des faits qu'un ADAPTATEUR de la scène met au contrat (`adapt`).
+   Une scène en ÉTAGES (« ce qui entre dans WAMA », 2026-12-29) rend en plus `levels` (des anneaux : hauteur, rayon) et
+   `climbs` (un chemin à perles, d'une étoile vers le haut : pleine là où l'étage lui est ouvert) ; un nœud y dit sa
+   place (`at: {level, turn, lift}`) et n'en bouge plus. `?focus=<nœud>` ouvre la scène sur lui.
    Une scène peut aussi fournir son volet (`hooks.detail`, `hooks.legend`, `hooks.tip`) ; sans
    eux, le volet se rend des SECTIONS déclarées sur chaque nœud (`node.detail`).
 
@@ -85,7 +88,7 @@ const SAT_SHAPES = {
 // plus peuplée peut les ajuster (`spec.layout`).
 const LAYOUT = { repulsion: 26, gap: 1.2, push: 0.6, spring: 0.045, springCap: 8, rest: 13, gravity: 0.012,
                  coreKeep: 3.8, coreKick: 0.4, damping: 0.82, maxSpeed: 1.2, cooling: 0.993, warmup: 260, idleAlpha: 0.25,
-                 spread: 1, home: 36 };
+                 spread: 1, home: 36, centre: 0, near: 9, rise: 9 };
 
 /**
  * Monte une constellation dans `stage` (un `.wc-stage` du gabarit commun).
@@ -151,12 +154,12 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
     const colorings = model.colorings || {};
     const palettes = Object.fromEntries(Object.entries(colorings).map(([k, c]) =>
       [k, { pal: Object.fromEntries(Object.entries(c.palette || {}).map(([cat, v]) => [cat, color(v)])), fallback: color(c.fallback ?? 0x64748b) }]));
-    const SHARE_COLOR = color('--wc-share'), CORE_COLOR = color('--wc-core'), FOG_COLOR = color('--wc-fog'), STARS_COLOR = color('--wc-stars');
+    const SHARE_COLOR = color('--wc-share'), CORE_COLOR = color('--wc-core'), FOG_COLOR = color('--wc-fog'), MUTE_COLOR = color('--wc-ink-mute'), STARS_COLOR = color('--wc-stars');
     const GLOW = glowTexture();
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(FOG_COLOR, 0.012);
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 800);
-    camera.position.set(0, 9, 34);
+    camera.position.set(0, L.rise, 34);
     const controls = new OrbitControls(camera, renderer.domElement);
     Object.assign(controls, { enableDamping: true, dampingFactor: 0.07, minDistance: 4, maxDistance: 140,
                               autoRotate: !reduceMotion, autoRotateSpeed: 0.25 });
@@ -176,8 +179,29 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
     const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: CORE_COLOR, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.8 }));
     coreGlow.scale.set(3.4, 3.4, 1);
     core.add(coreMesh, coreGlow);
-    const coreSpec = spec.core || { label: 'WAMA', sub: 'le système' };
+    const coreSpec = Object.assign({ label: 'WAMA', sub: 'le système', at: [0, 0, 0] }, spec.core);
+    core.position.set(...coreSpec.at);
+    const home = new THREE.Vector3(0, L.centre, 0);
+    controls.target.copy(home); camera.position.add(home);
     const coreLabel = label(`${esc(coreSpec.label)}<small>${esc(coreSpec.sub)}</small>`, 'core');
+
+    // ── Les étages : un anneau par niveau, son nom toujours devant, à gauche de l'écran ──
+    const levels = (model.levels || []).map(d => ({ d, color: color(d.color) }));
+    const levelOf = new Map(levels.map(l => [l.d.id, l]));
+    const onLevel = (id, turn, lift = 0) => {
+      const { height, radius } = levelOf.get(id).d, a = turn * Math.PI * 2;
+      return new THREE.Vector3(Math.cos(a) * radius, height + lift, Math.sin(a) * radius);
+    };
+    for (const l of levels) if (l.d.name) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(l.d.radius, 0.035, 6, 160),
+        new THREE.MeshBasicMaterial({ color: l.color, transparent: true, opacity: 0.55, depthWrite: false }));
+      const floor = new THREE.Mesh(new THREE.CircleGeometry(l.d.radius, 96),
+        new THREE.MeshBasicMaterial({ color: l.color, transparent: true, opacity: 0.025, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = floor.rotation.x = Math.PI / 2; ring.position.y = floor.position.y = l.d.height;
+      scene.add(ring, floor);
+      l.el = label(`${esc(l.d.name)}<small>${esc(l.d.sub)}</small>`, 'sphere');
+      l.el.style.color = css(l.color);
+    }
 
     // ── Index des groupes : arbres (`parent`) pour les sortes hiérarchiques ──
     const groupById = new Map(model.groups.map(g => [String(g.id), g]));
@@ -220,6 +244,7 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
       const n = { d, id: String(d.id), seed, radius, inKind, hier,
                   pos: new THREE.Vector3((r() - .5) * 18 * L.spread, (r() - .5) * 10 * L.spread, (r() - .5) * 18 * L.spread), vel: new THREE.Vector3(),
                   group: new THREE.Group(), visible: true };
+      if (d.at) { n.fixed = true; n.pos = onLevel(d.at.level, d.at.turn, d.at.lift); }
       const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1 });
       n.core = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 16), coreMat);
       n.core.userData.node = n;
@@ -354,6 +379,25 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
       scene.add(line);
       beams.push({ n, bd, target, geo, line });
     }
+    // Chemins : d'une étoile à chaque étage au-dessus d'elle. Le trait va jusqu'au dernier étage ouvert.
+    const climbs = (model.climbs || []).map(c => {
+      const n = nodeOf.get(String(c.from)); if (!n) return null;
+      const steps = c.steps.map(s => ({ on: s.on, pos: onLevel(s.level, c.turn), color: levelOf.get(s.level).color }));
+      const last = steps.map(s => s.on).lastIndexOf(true);
+      const top = last < 0 ? n.pos : steps[last].pos;
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([n.pos, top]), new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
+      const beads = steps.map(s => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(s.on ? 0.26 : 0.2, s.on ? 16 : 6, s.on ? 10 : 4),
+          new THREE.MeshBasicMaterial({ color: s.on ? s.color : MUTE_COLOR, wireframe: !s.on, transparent: true }));
+        m.position.copy(s.pos); m.userData.node = n; m.userData.on = s.on; scene.add(m); return m;
+      });
+      const NP = last < 0 ? 0 : 3;                        // ce qui monte : quelques grains de lumière
+      const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NP * 3), 3));
+      const pts = new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.5, map: GLOW, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      scene.add(line, pts);
+      if (steps.length) n.aim = n.pos.clone().lerp(steps[steps.length - 1].pos, 0.5);        // choisi : on voit son chemin entier
+      return { n, line, beads, pts, pg, NP, top };
+    }).filter(Boolean);
     // Co-appartenance (`mesh`) : filets fins entre les membres d'un même groupe.
     const meshLinks = [];
     for (const s of spheres) if (s.kd.mesh) {
@@ -434,6 +478,7 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
         for (const n of ms) n.force.addScaledVector(tmp.subVectors(cen, n.pos), k);
       }
       for (const n of vis) {
+        if (n.fixed) continue;                                                  // posé à son étage
         n.force.addScaledVector(n.pos, -L.gravity);                             // gravité douce
         const dc = n.pos.length(), keep = L.coreKeep + n.radius;                // le cœur garde sa place
         if (dc < keep) n.force.addScaledVector(n.pos, (keep - dc) * L.coreKick / Math.max(dc, 0.1));
@@ -492,6 +537,15 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
         b.geo.attributes.position.array.set([b.n.pos.x, b.n.pos.y, b.n.pos.z, to.x, to.y, to.z]);
         b.geo.attributes.position.needsUpdate = true; b.line.computeLineDistances();
       }
+      for (const c of climbs) {
+        const on = layerOn(linksLayer) && c.n.visible;
+        c.line.visible = c.pts.visible = on; for (const b of c.beads) b.visible = on;
+        if (!on) continue;
+        c.line.material.color.setHex(c.n.color); c.pts.material.color.setHex(c.n.color);
+        const parr = c.pg.attributes.position.array;
+        for (let i = 0; i < c.NP; i++) { pt.lerpVectors(c.n.pos, c.top, ((t / 5200) + i / c.NP + c.n.seed / 97) % 1); parr.set([pt.x, pt.y, pt.z], i * 3); }
+        c.pg.attributes.position.needsUpdate = true; if (c.NP) c.pg.computeBoundingSphere();
+      }
       for (const pl of meshLinks) {
         const on = layerOn(pl.sphere.kd.layer) && pl.a.visible && pl.b.visible;
         pl.line.visible = on; if (!on) continue;
@@ -530,6 +584,11 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
         l.line.material.opacity = lit ? 0.75 : 0.06; l.pts.material.opacity = lit ? 1 : 0.1;
       }
       for (const b of beams) b.line.material.opacity = !sel || b.n === sel ? 0.5 : 0.05;
+      for (const c of climbs) {
+        const lit = !sel || c.n === sel;
+        c.line.material.opacity = lit ? 0.6 : 0.05; c.pts.material.opacity = lit ? 1 : 0.05;
+        for (const b of c.beads) b.material.opacity = !lit ? 0.06 : b.userData.on ? 1 : 0.35;
+      }
       for (const pl of meshLinks) pl.line.material.opacity = !sel || pl.a === sel || pl.b === sel ? 0.3 : 0.04;
     }
 
@@ -542,8 +601,8 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
     }
     function select(n) {
       state.selected = n;
-      if (n) { flyTo(n.pos, Math.max(9, n.radius * 22)); controls.autoRotate = false; }
-      else { flyTo(new THREE.Vector3(), homeDistance()); controls.autoRotate = !reduceMotion; }
+      if (n) { flyTo(n.aim || n.pos, Math.max(L.near, n.radius * 22)); controls.autoRotate = false; }
+      else { flyTo(home, homeDistance()); controls.autoRotate = !reduceMotion; }
       applyFocus(); renderPanel();
     }
 
@@ -566,10 +625,16 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
     const limit = spec.label_limit || 0;
     [...nodes].sort((a, b) => (b.d.size || 0) - (a.d.size || 0)).forEach((n, i) => { n.labelRank = i; });
     const labelled = n => !limit || n.labelRank < limit || n === state.selected || n === state.hover || (litSet && litSet.has(n));
+    const side = new THREE.Vector3(), spot = new THREE.Vector3();
+    // Un étage serré (`front_label`) ne nomme que ce qui est du côté de la caméra : la scène tourne, tout passe.
+    const facing = n => !n.d.front_label || n === state.selected || n === state.hover
+      || (n.pos.x * camera.position.x + n.pos.z * camera.position.z) > 0.25 * Math.hypot(n.pos.x, n.pos.z) * Math.hypot(camera.position.x, camera.position.z);
     function projectLabels() {
-      for (const n of nodes) place(n.label, n.pos, n.visible && labelled(n), -(n.radius * 2.4 + 0.35));
+      for (const n of nodes) place(n.label, n.pos, n.visible && labelled(n) && facing(n), -(n.radius * 2.4 + 0.35));
       for (const s of spheres) place(s.el, s.center, s.on, s.radius * 1.02);
       place(coreLabel, core.position, true, -1.1);
+      if (levels.length) side.set(-1, 0, 1).applyQuaternion(camera.quaternion).setY(0).normalize();
+      for (const l of levels) if (l.el) place(l.el, spot.copy(side).multiplyScalar(l.d.radius + 1.6).setY(l.d.height), true);
     }
 
     // ── Ce que la scène offre à son volet (`hooks`) ───────────────────────
@@ -582,7 +647,7 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
       const r = renderer.domElement.getBoundingClientRect();
       mouse.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(mouse, camera);
-      const hit = ray.intersectObjects(nodes.filter(n => n.visible).map(n => n.core))[0];
+      const hit = ray.intersectObjects([...nodes.filter(n => n.visible).map(n => n.core), ...climbs.flatMap(c => c.beads).filter(b => b.visible)])[0];
       return hit ? hit.object.userData.node : null;
     }
     function showTip(ev, html) {
@@ -785,9 +850,9 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
     }
     function detailHtml(n) {
       const d = n.d, det = d.detail || {}, c = css(n.color);
-      const near = nearest(n);
+      const near = factors.length ? nearest(n) : [];
       // Titre et phrase d'absence : ceux que la scène déclare (`Scene.nearest_*`, défauts compris).
-      const nearHtml = `<h3>${esc(spec.nearest_title)}</h3>${near.length ? `<ul class="wc-near">${near.map(x =>
+      const nearHtml = !factors.length ? '' : `<h3>${esc(spec.nearest_title)}</h3>${near.length ? `<ul class="wc-near">${near.map(x =>
         `<li data-goto="${esc(x.o.id)}"><span>${esc(shownName(x.o))}</span><span>${x.af.total.toFixed(1)}</span><small>${esc(x.af.why.join(' · '))}</small></li>`).join('')}</ul>`
         : `<p class="mute">${esc(spec.nearest_empty)}</p>`}`;
       return `<button type="button" class="wc-close" title="Fermer (Échap)">×</button>
@@ -859,18 +924,21 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
     // Le volet gauche qui se replie change la largeur de la scène sans redimensionner la fenêtre.
     if (window.ResizeObserver) new ResizeObserver(resize).observe(host);
     resize();
-    camera.position.setLength(homeDistance());
+    camera.position.sub(home).setLength(homeDistance()).add(home);
+    const wanted = new URLSearchParams(window.location.search).get('focus');
+    if (wanted && nodeOf.has(wanted)) select(nodeOf.get(wanted));
 
+    const aimOf = n => n.aim || n.pos;
     const loop = t => {
       if (alpha > 0.002) step();
       if (flight) {
         const k = Math.min(1, (performance.now() - flight.t0) / 900), e = 1 - Math.pow(1 - k, 3);
-        controls.target.lerpVectors(flight.from, state.selected ? state.selected.pos : flight.to, e);
+        controls.target.lerpVectors(flight.from, state.selected ? aimOf(state.selected) : flight.to, e);
         camera.position.copy(controls.target).addScaledVector(flight.dir, flight.d0 + (flight.d1 - flight.d0) * e);
         if (k >= 1) flight = null;
       } else if (state.selected) {
         // La cible suit l'étoile choisie tant que la constellation bouge encore.
-        const delta = state.selected.pos.clone().sub(controls.target);
+        const delta = aimOf(state.selected).clone().sub(controls.target);
         controls.target.add(delta); camera.position.add(delta);
       }
       updateGeometry(t);

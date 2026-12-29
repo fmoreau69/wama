@@ -57,11 +57,11 @@
       </div>{% endif %}
     </div>
 
-    <details class="wc-box wc-forces"{% if not embed %} open{% endif %}>
+    {% if scene.factors %}<details class="wc-box wc-forces"{% if not embed %} open{% endif %}>
       <summary class="wc-box-title">{{ scene.forces_title }}</summary>
       <p class="wc-hint">{{ scene.forces_hint }}</p>
       <div class="wc-weights"></div>
-    </details>
+    </details>{% endif %}
   </aside>
 
   <!-- Volet droit : l'élément choisi, sinon la légende -->

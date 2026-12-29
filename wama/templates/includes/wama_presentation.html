@@ -542,6 +542,35 @@
         <div class="src">accounts/constellation.py · accounts:user-constellation · ObjectGrant · OrgUnit · ProjectMembership · journal</div>
       </section>
 
+      {% comment %}Le pendant du schéma des droits, pour les ÉLÉMENTS : la scène commune `entries`
+      (`common/services/entry_scene.py`), intégrée telle quelle — lue des registres, jamais recopiée.{% endcomment %}
+      <section class="frame" id="entrees" data-x="8500" data-y="8950" data-s="1.2" data-title="Droits · Ce qui entre dans WAMA">
+        <div style="width:470px">
+          <div class="kicker">07 — Droits · Éléments</div>
+          <h2 style="font-size:50px">Ce qui entre, et <span class="grad">jusqu'où</span></h2>
+          <p style="font-size:21px">Au pied, ce qu'une personne apporte : <b>privé</b>. Un anneau par niveau de partage ;
+            au sommet, <b>le système</b>.</p>
+          <p style="font-size:21px;margin-top:14px">Chaque famille d'éléments monte <b>jusqu'où elle peut aller</b>.
+            Une perle creuse : ce niveau lui est fermé. Un point orange : quelque chose manque.</p>
+          <div class="kw">
+            <span>personne → projet → unité → tous</span>
+            <span>promotion au système : vérifiée</span>
+            <span>verrou · données sensibles</span>
+          </div>
+          <p style="font-size:17px;margin-top:12px;color:var(--ink-soft)">En direct · lu des registres de WAMA.</p>
+        </div>
+        {% if entry_scene_url %}
+        <div class="embed-slot" style="left:560px;top:40px;width:1000px;height:820px">
+          <iframe data-src="{{ entry_scene_url }}?embed=1" title="Ce qui entre dans WAMA"></iframe>
+        </div>
+        {% else %}
+        <div class="embed-slot embed-closed" style="left:560px;top:40px;width:1000px;height:820px">
+          <p><i class="fas fa-lock"></i> Cette scène s'ouvre aux comptes qui lisent les Registres de WAMA.</p>
+        </div>
+        {% endif %}
+        <div class="src">common/services/entry_scene.py · registries.py</div>
+      </section>
+
       <!-- ═════════════════════ 4 · LA FABRIQUE ═════════════════════ -->
       <section class="frame boxed" id="docs" data-x="4700" data-y="9500" data-s="1" data-section="1" data-title="La doc se construit">
         <div class="kicker">08 — La fabrique · documentation</div>

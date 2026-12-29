@@ -29,6 +29,7 @@ STYLE_BY_KIND = {
     # La suppression d'un compte (`accounts.closure`, 2026-12-29) : finie, ou retenue par ce que personne ne reprend.
     'account_closed': ('fa-user-slash', 'success'),
     'account_closing_blocked': ('fa-user-slash', 'warning'),
+    'account_review': ('fa-box-archive', 'warning'),
     'access_granted': ('fa-user-check', 'success'),
     'access_request_refused': ('fa-user-times', 'danger'),
     'access_revoked': ('fa-user-slash', 'warning'),

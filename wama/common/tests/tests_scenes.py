@@ -6,10 +6,19 @@ Ce que ces tests tiennent, et qu'aucun navigateur ne verrait seul : une déclara
 pages des scènes passent par la garde des Registres ; les faits viennent de leur brique — la
 qualification des licences, le catalogue VISIBLE du demandeur, propositions exclues.
 """
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from wama.accounts.closure import element_models
+from wama.accounts.models import UserProfile
+from wama.common.models import Manifest, OrgUnit, Project, ProjectMembership, owner_field_of
+from wama.common.registries import CARRIED, LEAVES, OWNED, REGISTRIES, TO_CARRY, family_rows
+from wama.common.services import entry_scene
+from wama.common.services.access_requests import promotion_family
+from wama.common.services.sharing import instance_registries, instance_registry, offered_scopes
 from wama.common.scenes import SCENES, Scene, register_scene, scene_for_registry, scene_spec
 
 User = get_user_model()
@@ -107,8 +116,100 @@ class ScenePagesTest(TestCase):
         self.assertIn(f'href="{scene_url}"', self.client.get(reverse('common:licenses_catalog')).content.decode())
         self.assertIn(f'href="{reverse("common:scene", args=["models"])}"',
                       self.client.get(reverse('model_manager:index')).content.decode())
-        # Un registre sans scène n'a pas de bouton.
-        self.assertNotIn('fa-circle-nodes', self.client.get(reverse('common:docs_catalog')).content.decode())
+        # Un registre sans scène à lui n'a que la vue d'ensemble, ouverte sur lui.
+        page = self.client.get(reverse('common:docs_catalog')).content.decode()
+        self.assertNotIn('</i>Constellation</a>', page)
+        overview = reverse('common:scene', args=['entries'])
+        self.assertIn(f'href="{overview}?focus=docs"', page)
+        self.assertIn(f'href="{overview}"', self.client.get(reverse('common:registries')).content.decode())
+        self.assertNotIn('wc-weights', self.client.get(overview).content.decode(), 'no slider without a factor')
+
+
+class EntrySceneTest(TestCase):
+    """What enters WAMA (`entry_scene`): read from the registries, so a new one is there without a line."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = _admin('entry_admin')
+        # Une portée ne s'offre qu'avec une cible : il a une unité et un projet.
+        OrgUnit.objects.create(code='ENT', name='ent')
+        UserProfile.objects.update_or_create(user=cls.admin, defaults={'org_entity_code': 'ENT'})
+        ProjectMembership.objects.create(project=Project.objects.create(name='entry', owner=cls.admin), user=cls.admin)
+        cls.admin = User.objects.get(pk=cls.admin.pk)
+        cls.scene = entry_scene.entry_scene(cls.admin)
+        cls.nodes = {n['id']: n for n in cls.scene['nodes']}
+        cls.open = {c['from']: {s['level'] for s in c['steps'] if s['on']} for c in cls.scene['climbs']}
+
+    def test_every_registry_is_a_star_and_climbs_only_if_an_account_brings_something(self):
+        for registry in REGISTRIES.values():
+            with self.subTest(registry=registry.key):
+                self.assertIn(registry.key, self.nodes)
+                self.assertEqual(registry.provenance in (*CARRIED, TO_CARRY), registry.key in self.open)
+
+    def test_a_family_climbs_exactly_where_the_sharing_window_would_let_it(self):
+        scopes = {'project', 'unit', 'public'}
+        for registry in REGISTRIES.values():
+            if registry.provenance not in CARRIED:
+                continue
+            with self.subTest(registry=registry.key):
+                opened = self.open[registry.key]
+                self.assertEqual(registry.key in instance_registries(), 'person' in opened)
+                expected = ({s['valeur'] for s in offered_scopes(self.admin, family_rows(registry).model)} & scopes
+                            if registry.share_modes else set())
+                self.assertEqual(expected, opened & scopes)
+                model = family_rows(registry).model
+                kind = {'manifest_kind': registry.manifest_kind} if model is Manifest else {}
+                row = model(**kind)
+                promoted = promotion_family(row) if owner_field_of(type(row)) == 'owner' else None
+                self.assertEqual(promoted is not None, 'system' in opened)
+
+    def test_what_a_registry_leaves_out_is_shown_as_missing(self):
+        for registry in REGISTRIES.values():
+            with self.subTest(registry=registry.key):
+                node = self.nodes[registry.key]
+                missing = {n for n in (
+                    'carry' if registry.provenance == TO_CARRY else '', '' if registry.url_name else 'page',
+                    'protection' if registry.provenance in CARRIED and not registry.protection else '',
+                    'share' if registry.provenance in CARRIED and not registry.share_modes
+                    and registry.when_account_closes != LEAVES else '') if n}
+                self.assertEqual(len(missing), len(node['ring']))
+                self.assertEqual(bool(missing), node['cats']['gap'] == 'gap')
+                self.assertEqual(len(registry.protection), len(node['sats']))
+
+    def test_the_work_of_every_app_is_there_too(self):
+        from wama.common.app_registry import app_identity
+        told = {item['text'] for n in self.nodes.values() for s in n['detail']['sections'] if s['title'] == 'Où' for item in s['items']}
+        for model in element_models():
+            if instance_registry(model) is None:
+                self.assertIn(app_identity(model._meta.app_label)['label'], told)
+        self.assertIn('projects', self.open)
+
+    def test_a_family_to_carry_names_real_levels(self):
+        levels = {key for key, *_ in entry_scene.LEVELS}
+        for registry in REGISTRIES.values():
+            self.assertLessEqual({level for level, _how in registry.own_levels}, levels, registry.key)
+
+    def test_a_sandbox_app_is_not_named_to_who_may_not_open_it(self):
+        def named(user):
+            return {i['text'] for n in entry_scene.entry_scene(user)['nodes'] for s in n['detail']['sections']
+                    if s['title'] == 'Où' for i in s['items']}
+        plain = User.objects.create_user('entry_simple')
+        with mock.patch('wama.accounts.app_access.sandbox_owners', return_value={'converter': ('someone',)}):
+            self.assertEqual({'Converter'}, named(self.admin) - named(plain))
+
+    def test_what_becomes_of_a_shared_element_is_told_only_where_it_is_true(self):
+        for key, node in self.nodes.items():
+            closing = next((s for s in node['detail']['sections'] if s['title'].startswith('Si son compte')), {})
+            registry = REGISTRIES.get(key)
+            if registry is not None and registry.provenance == OWNED or key == 'projects':
+                self.assertNotIn('note', closing, key)
+
+    def test_a_page_is_offered_only_to_who_may_open_it(self):
+        visitor = entry_scene.entry_scene(User.objects.create_user('entry_plain'))
+        with mock.patch('wama.accounts.permissions.can_open_page', return_value=False):
+            self.assertFalse([n for n in entry_scene.entry_scene(None)['nodes'] if n['detail'].get('url')])
+        self.assertEqual(len(visitor['nodes']), len(self.nodes))
+        self.assertTrue([n for n in self.nodes.values() if n['detail'].get('url')])
 
 
 class LicenseSceneTest(TestCase):

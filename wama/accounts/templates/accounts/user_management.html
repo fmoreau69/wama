@@ -503,15 +503,31 @@ Sa logique : `accounts/js/account-closure.js`.{% endcomment %}
                 <fieldset class="mt-3 d-none" data-choices>
                     <legend class="fs-6">Ce qu'il n'a partagé avec personne</legend>
                     <div class="form-check">
-                        <input class="form-check-input" type="radio" name="choice" value="erase" id="closeErase" checked>
-                        <label class="form-check-label" for="closeErase">Le supprimer, fichiers compris</label>
+                        <input class="form-check-input" type="radio" name="choice" value="review" id="closeReview" checked>
+                        <label class="form-check-label" for="closeReview">Le faire examiner, élément par élément</label>
+                        <div class="text-body-secondary">Tout arrive chez un administrateur ou un responsable de son unité,
+                                rangé dans un classeur (médias et modèles dans leurs propres listes). Il décide : partager à un
+                                niveau, demander la promotion, ou supprimer.</div>
                     </div>
                     <div class="form-check">
                         <input class="form-check-input" type="radio" name="choice" value="transfer" id="closeTransfer">
-                        <label class="form-check-label" for="closeTransfer">Le transférer à une personne</label>
+                        <label class="form-check-label" for="closeTransfer">Le transférer à une personne, qui en devient propriétaire</label>
                     </div>
-                    <input type="text" class="form-control form-control-sm mt-1 d-none" name="recipient" autocomplete="off"
-                           placeholder="Identifiant ou adresse e-mail" aria-label="La personne qui reçoit">
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="choice" value="erase" id="closeErase">
+                        <label class="form-check-label" for="closeErase">Le supprimer, fichiers compris</label>
+                    </div>
+                    <div class="mt-2" data-someone>
+                        <label class="form-label mb-1" for="closeRecipient" data-someone-label>Qui examine</label>
+                        <input type="text" class="form-control form-control-sm" name="recipient" id="closeRecipient" autocomplete="off"
+                               placeholder="Identifiant ou adresse e-mail">
+                        <div class="form-check mt-2" data-personal>
+                            <input class="form-check-input" type="checkbox" name="personal" value="1" id="closePersonal">
+                            <label class="form-check-label" for="closePersonal">Lui remettre aussi ses discussions avec l'assistant</label>
+                            <div class="text-body-secondary">Cette personne pourra les lire. Sinon elles partent avec le compte, comme
+                                    toujours celles qui sont protégées ou nées dans un salon.</div>
+                        </div>
+                    </div>
                     <div class="form-check mt-3">
                         <input class="form-check-input" type="checkbox" name="force" value="1" id="closeForce">
                         <label class="form-check-label" for="closeForce">Effacer aussi, chez tout le monde, ce que personne ne peut reprendre</label>

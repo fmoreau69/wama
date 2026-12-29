@@ -10,16 +10,20 @@ Aucun geste neuf ici : chaque élément part par CELUI de sa famille, comme si s
   • ce qui est PARTAGÉ change de propriétaire (`card_transfer.relinquish_element` / `relinquish_lot`, la décision
     que lit aussi la purge des durées de conservation) : un héritier l'ACCEPTE — d'où une suppression en deux
     temps, le compte restant fermé tant qu'une réponse est attendue ;
-  • le reste est SUPPRIMÉ (`batch_views.discard_entry`, `ownership.remove_row`) ou TRANSFÉRÉ à une personne
-    (`transfer_card` / `transfer_lot`), au choix de l'administrateur ;
+  • le reste est EXAMINÉ par un administrateur ou un responsable de son unité (il lui passe, rangé dans un classeur :
+    `closure_review`), TRANSFÉRÉ à une personne (`transfer_card` / `transfer_lot`) ou SUPPRIMÉ
+    (`batch_views.discard_entry`, `ownership.remove_row`), au choix de l'administrateur ;
   • ce que l'on ne peut ni céder ni transférer RESTE, et le compte avec lui, jusqu'à ce qu'un administrateur
     choisisse de l'effacer aussi (`force`, pour les seules raisons `FORCED`) ; un lot se juge alors card par card ;
-  • ce qui est de la PERSONNE (familles « à leur auteur », `registries.OWNED` : discussions, souvenirs, RAG,
-    classeurs ; ses réglages, profils et clés) part avec le compte ; la fenêtre compte ce qui en est partagé, et ceux
-    à qui c'était partagé en personne sont prévenus ;
+  • une famille « à son auteur » (`registries.OWNED`) dit ce qu'elle devient (`Registry.when_account_closes`) : un
+    classeur — avec ce qu'il range — et un document du RAG suivent le choix ; une discussion ne passe à quelqu'un que
+    sur un accord exprès (`personal`), parce qu'il pourra la lire ; un souvenir part avec le compte, comme ses
+    réglages, ses profils et ses clés. Ceux à qui c'était partagé en personne sont prévenus ;
+  • ses apps du bac à sable passent à cette personne, sinon à leurs autres développeurs, sinon aux administrateurs
+    (`sandbox.replace_contributor`) ;
   • un projet reste à ses membres : un administrateur en propose la propriété (`services/projects`).
 
-L'état vit dans les réglages durables du compte (`user_settings`, clé `accounts.closing`) : aucune table. `advance`
+L'état vit dans les réglages durables du compte (`user_settings`, clé `accounts.closure`) : aucune table. `advance`
 est REJOUABLE — la tâche lancée par le geste, puis chaque nuit après les délais des reprises — et ne traite que
 ce qui reste. Réactiver le compte annule tout (`cancel`)."""
 from __future__ import annotations
@@ -41,9 +45,13 @@ from wama.common.utils.media_paths import copies_undone_on_failure
 
 logger = logging.getLogger(__name__)
 
-APP, KEY = 'accounts', 'closing'
-ERASE, TRANSFER = 'erase', 'transfer'
-CHOICES = {ERASE: "Supprimer", TRANSFER: "Transférer à une personne"}
+#: La clé a changé avec le choix « examiner » (`closing` avant) : un worker resté sur l'ancien code, pour qui tout
+#: choix inconnu voulait dire « supprimer », ne lit pas ces choix-ci.
+APP, KEY = 'accounts', 'closure'
+ERASE, TRANSFER, REVIEW = 'erase', 'transfer', 'review'
+CHOICES = {REVIEW: "Faire examiner par une personne", TRANSFER: "Transférer à une personne", ERASE: "Supprimer"}
+#: Les choix qui désignent quelqu'un.
+TO_SOMEONE = (REVIEW, TRANSFER)
 CLOSED_KIND, BLOCKED_KIND = 'account_closed', 'account_closing_blocked'
 
 #: Pourquoi un élément reste, clé → ce qu'on en dit à l'administrateur. Jamais le nom de l'élément : il ne voit
@@ -63,6 +71,8 @@ LEFT_REASONS = {
 #: traitement en cours se retente ; ils n'effacent rien.
 FORCED = ('person', 'protected', 'unmovable', 'nobody', 'twin')
 GONE, GIVEN, WAITING = 'gone', 'given', 'waiting'
+#: `(OUTSIDE, famille)` : reçu pour examen, mais hors du classeur (`closure_review.receive`).
+OUTSIDE = 'outside'
 #: Rien ne se lance sur un compte fermé : « en cours » passé ce délai, le traitement est mort avec son worker.
 RUN_AT_MOST = timedelta(days=2)
 
@@ -125,8 +135,37 @@ def catalogue_rows(account) -> list:
                    if (Manifest, m.pk) not in seen]
 
 
-def entries(account) -> list:
-    """Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue."""
+def personal_rows(account, plan: dict) -> list:
+    """Les éléments « à leur auteur » qui passent à la personne désignée (`Registry.when_account_closes`) ; [] quand le
+    choix est de supprimer : ils partent avec le compte."""
+    from wama.common.registries import ASKED, FOLLOWS, OWNED
+    if plan.get('choice') not in TO_SOMEONE:
+        return []
+    found = []
+    for registry in _families(OWNED):
+        if registry.when_account_closes == FOLLOWS:
+            found += _family_owned(registry, account)
+        elif registry.when_account_closes == ASKED and plan.get('personal'):
+            found += _readable(registry, account)
+    return found
+
+
+def _readable(registry, account) -> list:
+    """Ce qu'un accord exprès donne à lire d'une famille `ASKED` : ce que son auteur VOIT dans sa page (une discussion ;
+    pas un fil d'API, ni celui d'un salon) et n'a pas protégé."""
+    from wama.common.services import binders
+    from wama.common.services.protection import protected_elements
+    family = binders.filing_family(registry.key)
+    if family is None:
+        return []
+    rows = list(family.visible(account, binders.ELEMENT, _family_owned(registry, account).values_list('pk', flat=True)).values())
+    held = {o.pk for o, _level in protected_elements(rows)}
+    return [row for row in rows if row.pk not in held]
+
+
+def entries(account, plan: dict) -> list:
+    """Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue, et ce
+    qui est à leur auteur quand quelqu'un le reçoit."""
     from wama.common.utils.batch_common import batch_elements, batch_model_for
     found = []
     for model in element_models():
@@ -135,7 +174,7 @@ def entries(account) -> list:
             inside |= {e.pk for e in batch_elements(lot, model)}
             found.append(Entry(lot, model, is_lot=True))
         found += [Entry(e, model) for e in model._default_manager.filter(user=account).exclude(pk__in=inside)]
-    return found + [Entry(row, type(row), is_row=True) for row in catalogue_rows(account)]
+    return found + [Entry(row, type(row), is_row=True) for row in catalogue_rows(account) + personal_rows(account, plan)]
 
 
 def _movable(model) -> bool:
@@ -175,11 +214,16 @@ def _home_files(account_id):
             yield Path(folder) / name
 
 
-def inventory(account) -> dict:
-    """Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant."""
+def inventory(account, admin=None) -> dict:
+    """Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant. `admin` :
+    qui la lit, proposé pour examiner quand l'unité du compte n'a pas de responsable."""
     from wama.common.models import Project
     from wama.common.registries import OWNED
+    from wama.common.sandbox import apps_developed_by
     from wama.common.services.card_transfer import _shared_among
+    from wama.common.services.protection import protected_elements
+
+    from .closure_review import suggested
     families = [_tally(_family_name(model), rows) for model in element_models()
                 if (rows := list(model._default_manager.filter(user=account)))]
     by_label = {}
@@ -196,9 +240,11 @@ def inventory(account) -> dict:
     plan = plan_of(account)
     total = {key: sum(f[key] for f in families) for key in ('total', 'shared', 'held')}
     return {'username': account.get_username(), 'families': families, **total,
-            'personal': [{'label': r.label, 'total': len(rows), 'shared': len(_shared_among(rows))}
+            'personal': [{'label': r.label, 'total': len(rows), 'shared': len(_shared_among(rows)),
+                          'held': len(protected_elements(rows)), 'becomes': r.when_account_closes}
                          for r in _families(OWNED) if (rows := list(_family_owned(r, account)))],
             'projects': Project.objects.filter(owner=account).count(),
+            'apps': len(apps_developed_by(account.get_username())), 'reviewer': suggested(account, admin),
             'files': files, 'size_mb': round(size / 1024 ** 2, 1),
             'closing': bool(plan), 'choice': plan.get('choice', ''), 'waiting': plan.get('waiting', 0),
             'left': _left_lines(plan.get('left') or {})}
@@ -256,15 +302,22 @@ def _recipient(account, text: str):
     return found
 
 
-def close(admin, account, choice: str = ERASE, recipient: str = '', force: bool = False) -> dict:
+def close(admin, account, choice: str, recipient: str = '', force: bool = False, personal: bool = False) -> dict:
     """Le geste de l'administrateur : le compte est FERMÉ aussitôt, son choix est gardé, et le travail part en
     tâche (`common.close_account`) — des centaines de cards ne tiennent pas dans une requête. Refaire le geste sur
-    un compte déjà en cours change le choix (ce que personne n'a repris). Lève `ClosureRefused`."""
+    un compte déjà en cours change le choix (ce que personne n'a repris). `recipient` : qui reçoit, ou qui examine —
+    par défaut un responsable de son unité, sinon `admin`. `personal` : cette personne pourra lire ses discussions.
+    Lève `ClosureRefused`."""
+    from .closure_review import may_review, suggested
     if reason := refusal(admin, account):
         raise ClosureRefused(reason)
     if choice not in CHOICES:
         raise ClosureRefused(f"Choix inconnu : {', '.join(CHOICES)}.")
-    heir = _recipient(account, recipient) if choice == TRANSFER else None
+    if choice == REVIEW and not (recipient or '').strip():
+        recipient = suggested(account, admin)
+    heir = _recipient(account, recipient) if choice in TO_SOMEONE else None
+    if choice == REVIEW and not may_review(heir, account):
+        raise ClosureRefused(f"{heir.get_username()} n'est ni administrateur ni responsable de l'unité de ce compte.")
     with transaction.atomic():
         # Verrouillé : un passage en cours réécrit le plan en finissant, il effacerait ce choix-ci (`advance`).
         if not get_user_model().objects.select_for_update(no_key=True).filter(pk=account.pk).exists():
@@ -274,7 +327,9 @@ def close(admin, account, choice: str = ERASE, recipient: str = '', force: bool 
         if account.is_active:
             account.is_active = False
             account.save(update_fields=['is_active'])
+        same = heir is not None and before.get('recipient') == heir.pk
         _keep(account, {'choice': choice, 'recipient': getattr(heir, 'pk', None), 'force': bool(force),
+                        'personal': bool(personal), 'binder': before.get('binder') if same else None,
                         'by': admin.pk, 'since': before.get('since') or timezone.now().isoformat()})
         transaction.on_commit(lambda: _launch(account.pk), robust=True)
     logger.info('[comptes] suppression de %s demandée par %s (%s%s)', account.get_username(),
@@ -355,7 +410,15 @@ def _hand_over(account, entry: Entry, heir, plan: dict, shared: bool = False) ->
         return Counter(), cards
     if why in FORCED and plan.get('force'):
         why = _erase(account, entry, shared)
-    return Counter({why: max(1, len(cards))}), []
+    outcome = Counter({why: max(1, len(cards))})
+    if why == GIVEN and plan['choice'] == REVIEW:
+        from .closure_review import receive
+        known = plan.get('binder')
+        if not receive(account, heir, plan, entry.target, entry.model, entry.is_lot):
+            outcome[OUTSIDE, _row_family(entry.target) if entry.is_row else _family_name(entry.model)] = max(1, len(cards))
+        if plan.get('binder') != known:                        # né à l'instant : les suivants y entrent aussi
+            _keep(account, {**_plan_held(account), 'binder': plan['binder']})
+    return outcome, []
 
 
 def _transfer(account, entry: Entry, heir) -> str:
@@ -426,6 +489,8 @@ def _settle(account, entry: Entry, plan: dict, heir) -> tuple:
         _stop_first(element)
     entry.target.refresh_from_db()
     cards = _cards(entry)
+    if _is_personal(entry):                                    # partagé ou non, il passe avec ses partages
+        return _hand_over(account, entry, heir, plan)
     if (any(normalize_job_status(getattr(o, 'status', '')) in OPEN_STATES for o in entry.objects())
             and timezone.now() - parse_datetime(plan['since']) < RUN_AT_MOST):
         return Counter({'running': size}), []                  # une analyse du Lab, que ⏹ n'arrête pas d'ici
@@ -436,7 +501,7 @@ def _settle(account, entry: Entry, plan: dict, heir) -> tuple:
         if len(cards) > 1:                                     # une seule card retient tout le lot : chacune se juge
             return Counter(), cards
         why = _why(entry, exc)
-        if why == 'nobody' and plan['choice'] == TRANSFER:
+        if why == 'nobody' and plan['choice'] in TO_SOMEONE:
             return _hand_over(account, entry, heir, plan, shared=True)
         if why in FORCED and plan.get('force'):
             why = _erase(account, entry, shared=True)
@@ -445,7 +510,7 @@ def _settle(account, entry: Entry, plan: dict, heir) -> tuple:
         return Counter({WAITING: size}), []
     rest = len(_cards(entry)) if report is not None else size  # d'un lot partagé en partie, ce qui y reste
     ceded = Counter({WAITING: size - rest}) if size > rest else Counter()
-    if plan['choice'] == TRANSFER:
+    if plan['choice'] in TO_SOMEONE:
         given, apart = _hand_over(account, entry, heir, plan)
         return ceded + given, apart
     return ceded + Counter({_erase(account, entry): rest}), []
@@ -457,7 +522,8 @@ def advance(account, again: bool = True) -> dict:
     account = get_user_model().objects.filter(pk=account.pk).first()
     if account is None or account.is_active or not plan_of(account):
         return {}
-    done, given, plan, todo = Counter(), Counter(), True, deque(entries(account))
+    said = plan_of(account)                                    # le dernier choix suivi, pour ceux qui ont reçu
+    done, given, plan, todo = Counter(), Counter(), True, deque(entries(account, said))
     while todo:
         entry, apart = todo.popleft(), []
         try:
@@ -466,6 +532,7 @@ def advance(account, again: bool = True) -> dict:
                 plan = _plan_held(account)
                 if not plan:
                     break                                      # réactivé, ou déjà supprimé, pendant le travail
+                said = plan
                 if not _still_theirs(account, entry):
                     continue
                 heir = _heir(plan)
@@ -477,7 +544,8 @@ def advance(account, again: bool = True) -> dict:
         done += outcome
         if outcome[GIVEN]:
             given[heir.pk] += outcome[GIVEN]
-    _tell_recipients(account, given)                           # même si le compte est rouvert : c'est à eux
+    outside = Counter({key[1]: n for key, n in done.items() if key[0] == OUTSIDE})
+    _tell_recipients(account, given, said, outside)            # même si le compte est rouvert : c'est à eux
     if not plan:
         return {}
     left = {why: n for why, n in done.items() if why in LEFT_REASONS}
@@ -503,13 +571,18 @@ def advance(account, again: bool = True) -> dict:
 
 def _plan_held(account) -> dict:
     """Le choix en vigueur, la ligne du compte VERROUILLÉE jusqu'à la fin de la transaction ; {} si le compte est
-    rouvert ou n'est plus."""
+    rouvert ou n'est plus. Un choix que ce code ne connaît pas (écrit par un plus récent) arrête tout : effacer est un
+    choix, jamais ce qui reste d'un autre."""
     holder = get_user_model().objects.select_for_update(no_key=True).filter(pk=account.pk, is_active=False).first()
-    return plan_of(holder) if holder is not None else {}
+    plan = plan_of(holder) if holder is not None else {}
+    if plan and plan['choice'] not in CHOICES:
+        logger.error('[comptes] %s : choix inconnu %r, rien n\'est fait', account.get_username(), plan['choice'])
+        return {}
+    return plan
 
 
 def _heir(plan: dict):
-    if plan['choice'] != TRANSFER:
+    if plan['choice'] not in TO_SOMEONE:
         return None
     return get_user_model().objects.filter(pk=plan.get('recipient'), is_active=True).first()
 
@@ -527,23 +600,52 @@ def _finish(account) -> bool:
     username = account.get_username()
     with transaction.atomic():
         plan = _plan_held(account)
-        if not plan or entries(account):
+        if not plan or entries(account, plan):
             return False
         settle = _leave(account)
     settle()
     kept, stuck = forget_home(account.pk)
+    apps = _hand_over_apps(username, _heir(plan))
     logger.info('[comptes] %s supprimé (%d fichier(s) gardé(s), %d en échec)', username, kept, stuck)
     admin = _asker(plan)
     if admin is not None:
         said = "Ce qu'il avait partagé est chez ceux qui l'ont repris ; le reste a suivi votre choix."
         if plan.get('force'):
             said += " Ce que personne ne pouvait reprendre est effacé."
+        if apps:
+            said += f" {apps}"
         if kept:
             said += f" {kept} fichier(s) restent sur le disque : des éléments d'autres comptes s'en servent."
         if stuck:
             said += f" {stuck} fichier(s) n'ont pas pu être supprimés : le relevé des fichiers inutilisés les montrera."
         notify_in_app([admin], CLOSED_KIND, f"Le compte {username} est supprimé", body=said, url=_page())
     return True
+
+
+def _is_personal(entry: Entry) -> bool:
+    from wama.common.registries import OWNED, family_of
+    registry = family_of(entry.target) if entry.is_row else None
+    return registry is not None and registry.provenance == OWNED
+
+
+def _hand_over_apps(username: str, heir) -> str:
+    """Ses apps du bac à sable changent de développeur ; rend la phrase qui le dit, '' s'il n'en avait pas. Seul un
+    développeur ouvre le bac à sable : quelqu'un d'autre ne les reçoit pas."""
+    from wama.common.sandbox import app_contributors, replace_contributor
+
+    from .permissions import is_developer
+    name = heir.get_username() if heir is not None and is_developer(heir) else ''
+    try:
+        labels = replace_contributor(username, name)
+    except OSError:
+        logger.exception('[comptes] apps du bac à sable de %s : registre non écrit', username)
+        return f"Ses apps du bac à sable portent encore son nom : le registre n'a pas pu être écrit."
+    if not labels:
+        return ''
+    alone = [label for label in labels if not app_contributors(label)]
+    said = f"Ses apps du bac à sable ({', '.join(labels)}) sont à leurs autres développeurs" + (f", dont {name}." if name else '.')
+    return said if not alone else (f"Ses apps du bac à sable sans autre développeur ({', '.join(alone)}) sont aux "
+                                   "administrateurs : à promouvoir ou à retirer.")
 
 
 def delete_account(account) -> int:
@@ -666,12 +768,17 @@ def _cited_in_rows(account_id) -> set:
     return found
 
 
-def _tell_recipients(account, given: Counter) -> None:
+def _tell_recipients(account, given: Counter, plan: dict, outside: Counter) -> None:
     """Une notification pour tout ce qu'une personne vient de recevoir, pas une par élément."""
     from wama.common.utils.notifications import notify_in_app
+
+    from .closure_review import tell
     for person in get_user_model().objects.filter(pk__in=given):
+        if plan.get('choice') == REVIEW and person.pk == plan.get('recipient'):
+            tell(account, person, plan, outside)
+            continue
         notify_in_app([person], 'card_transferred', f"{given[person.pk]} élément(s) de {account.get_username()} sont à vous",
-                      body="Son compte est supprimé, et un administrateur vous les a transférés, avec leurs fichiers.")
+                      body="Son compte est fermé, et un administrateur vous les a transférés, avec leurs fichiers.")
 
 
 def _asker(plan: dict):
@@ -703,4 +810,6 @@ def advance_all() -> dict:
             done['deleted'] += bool(advance(account).get('deleted'))
         except Exception:
             logger.exception('[comptes] suppression de %s interrompue', account.get_username())
+    from .closure_review import remind
+    done['reminded'] = remind()
     return done

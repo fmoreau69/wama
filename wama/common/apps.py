@@ -202,6 +202,9 @@ class CommonConfig(AppConfig):
         # la vue des licences vit dans le substrat, sa scène aussi.
         from .services.license_scene import register_scene
         register_scene()
+        # … et la vue d'ENSEMBLE de ce qui entre dans WAMA : tous les registres, leurs niveaux de partage (2026-12-29).
+        from .services.entry_scene import register_scene as register_entry_scene
+        register_entry_scene()
 
         # La FUSION des détections (2026-12-21, `WAMA_QUALITE §10.12.1` palier 4 bis) : l'UNION est la
         # sous-fonction du type « détections » — le substrat porte ce type (`common/utils/detections`),

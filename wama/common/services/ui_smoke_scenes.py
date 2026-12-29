@@ -127,8 +127,8 @@ def check_legend_filter(page):
     return None
 
 
-def check_scene(key):
-    """(ok, détail) du parcours d'une scène de la page commune."""
+def check_scene(key, screenshot=None):
+    """(ok, détail) du parcours d'une scène de la page commune. `screenshot` : le début du nom de ses captures."""
     from django.contrib.auth import get_user_model
     from django.urls import reverse
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -153,6 +153,8 @@ def check_scene(key):
         visible = [n for n in contract['nodes'] if not n.get('layer') or n['layer'] in layers_on]
         registry = REGISTRIES.get(scene.registry)
         registry_url = f"{base}{reverse(registry.url_name)}" if registry and registry.url_name else ''
+        if scene.every_registry:                           # la vue d'ensemble s'ouvre de la page qui les liste tous
+            registry_url = f"{base}{reverse('common:registries')}"
         with sync_playwright() as p:
             browser = p.chromium.launch(args=GL_ARGS + FAKE_CAMERA_ARGS)
             try:
@@ -206,6 +208,8 @@ def check_scene(key):
                     # mesures : la scène est un fond noir, le reste du parcours n'a plus de sens.
                     return False, f"scène non formée : « {s['stats']} » — erreurs JS : {js_errors[:3]}"
                 steps.append(f"{len(visible)} nœud(s) visibles, mesures « {s['stats']} »")
+                if screenshot:
+                    page.screenshot(path=f'{screenshot}.png')
 
                 # 3. Choisir le premier nœud visible par la recherche, puis Échap.
                 if visible:
@@ -214,7 +218,7 @@ def check_scene(key):
                     page.press('.wc-search input', 'Enter')
                     page.wait_for_timeout(1200)
                     v = page.evaluate(JS_STATE)
-                    if v['title'] != first or v['legend'] or scene.nearest_title not in v['sections']:
+                    if v['title'] != first or v['legend'] or (scene.factors and scene.nearest_title not in v['sections']):
                         faults.append(f"volet après recherche de « {first} » : {v['title']!r}, {v['sections']}")
                     page.keyboard.press('Escape')
                     page.wait_for_timeout(600)
@@ -257,6 +261,19 @@ def check_scene(key):
                         faults.append(f"aucun curseur pour le facteur « {scene.factors[0]['key']} »")
                     page.wait_for_timeout(600)
                 steps.append(f"{len(scene.layers)} couche(s), {len(scene.colorings)} coloration(s), un poids")
+
+                # 5. Une vue d'ensemble s'ouvre SUR la famille dont on vient (`?focus=`, bouton de sa page).
+                if scene.every_registry:
+                    wanted = next(n for n in contract['nodes'] if n['id'] in REGISTRIES)
+                    page.goto(f"{base}{target}?focus={wanted['id']}", wait_until='domcontentloaded', timeout=PAGE_TIMEOUT_MS)
+                    page.wait_for_function("() => (document.querySelector('.wc-panel h2') || {}).textContent", timeout=SCENE_TIMEOUT_MS)
+                    got = page.evaluate(JS_STATE)['title']
+                    if got != wanted['name']:
+                        faults.append(f"?focus={wanted['id']} ouvre « {got} »")
+                    if screenshot:
+                        page.wait_for_timeout(1500)
+                        page.screenshot(path=f'{screenshot}-focus.png')
+                    steps.append('ouverte sur la famille demandée')
             finally:
                 browser.close()
     finally:

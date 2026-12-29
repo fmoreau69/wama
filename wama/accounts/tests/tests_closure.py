@@ -3,6 +3,9 @@
 What the account shared goes to those who received it, the rest follows the administrator's choice, and
 nothing disappears without having been said. The contract is tested on the FAMILIES as they are declared
 (journal sources, registries, scoped models) : a new app, a new catalogue enters without a line here."""
+import json
+import re
+import tempfile
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -10,13 +13,17 @@ from unittest import mock
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from wama.accounts import closure
-from wama.accounts.permissions import set_account_tier
-from wama.common.models import (Manifest, MemoryItem, Notification, ObjectGrant, Project, PromptSkill,
-                                Pronunciation, ScopedVisibility, owner_field_of)
+from wama.accounts import closure, closure_review
+from wama.accounts.models import UserProfile
+from wama.accounts.permissions import set_account_tier, set_managed_units
+from wama.common import sandbox
+from wama.common.models import (Binder, BinderEntry, Conversation, Manifest, MemoryItem, Notification, ObjectGrant, OrgUnit, Project,
+                                PromptSkill, Pronunciation, RagChunk, RagDocument, ScopedVisibility, owner_field_of)
 from wama.common.registries import CARRIED, MIXED, REGISTRIES
 from wama.common.services.access_requests import answer_any
 from wama.common.services.sharing import share_with_person
@@ -39,7 +46,8 @@ class EveryFamilyIsCoveredTest(SimpleTestCase):
         self.assertEqual([], missed)
 
 
-class ClosingAnAccountTest(TestCase):
+class ClosingScene(TestCase):
+    """An account that leaves, an administrator, a reader, an heir."""
 
     def setUp(self):
         self.admin = User.objects.create_user('cl_admin', password='x')
@@ -60,7 +68,7 @@ class ClosingAnAccountTest(TestCase):
 
     def _close(self, *choice, **options):
         with mock.patch.object(closure, '_launch'):
-            closure.close(self.admin, self.leaver, *choice, **options)
+            closure.close(self.admin, self.leaver, *(choice or (closure.ERASE,)), **options)
         return self._advance()
 
     def _advance(self):
@@ -82,6 +90,13 @@ class ClosingAnAccountTest(TestCase):
         path.write_bytes(b'x')
         self.addCleanup(lambda: path.exists() and path.unlink())
         return path
+
+    def _rows(self):
+        return [PromptSkill.objects.create(owner=self.leaver, name='cl-skill'),
+                Manifest.objects.create(manifest_kind='function', key='cl_function', name='cl', owner=self.leaver)]
+
+
+class ClosingAnAccountTest(ClosingScene):
 
     # ── The choices ──────────────────────────────────────────────────────────────────────────
 
@@ -382,10 +397,6 @@ class ClosingAnAccountTest(TestCase):
 
     # ── Catalogue rows and what is personal ──────────────────────────────────────────────────
 
-    def _rows(self):
-        return [PromptSkill.objects.create(owner=self.leaver, name='cl-skill'),
-                Manifest.objects.create(manifest_kind='function', key='cl_function', name='cl', owner=self.leaver)]
-
     def test_no_private_row_ever_becomes_a_system_one(self):
         rows = self._rows()
         self.assertTrue(self._close()['deleted'])
@@ -524,7 +535,7 @@ class ClosingAnAccountTest(TestCase):
         self.assertEqual({}, closure.plan_of(self.leaver))
         with mock.patch.object(closure, '_launch'):
             self.assertTrue(tool_api.delete_account(self.admin, 'cl_leaver', confirm=True)['started'])
-        self.assertEqual('erase', closure.plan_of(self.leaver)['choice'])
+        self.assertEqual('review', closure.plan_of(self.leaver)['choice'], 'nothing is erased unless it is asked')
 
     def test_a_running_element_is_stopped_before_it_goes(self):
         _job_model().objects.filter(pk=self.private.pk).update(status='RUNNING', task_id='cl-task')
@@ -532,6 +543,240 @@ class ClosingAnAccountTest(TestCase):
             self.assertTrue(self._close()['deleted'])
         self.assertEqual(['cl-task'], [call.args[0] for call in revoked.call_args_list])
         self.assertFalse(self._exists(self.private))
+
+
+class AnotherPersonReviewsTest(ClosingScene):
+    """« Faire examiner » (`closure_review`) : what nobody received goes to a person who decides, in ONE binder."""
+
+    def _review(self, who='cl_admin', **options):
+        return self._close(closure.REVIEW, who, **options)
+
+    def _box(self, person=None):
+        return Binder.objects.get(user=person or self.admin, name__startswith='Compte de cl_leaver')
+
+    def _binder(self, name='Essais'):
+        from wama.common.services import binders
+        row = binders.create(self.leaver, name)
+        binders.file(self.leaver, row.pk, [('converter', binders.BATCH, self.lot.pk)])
+        return row
+
+    def test_everything_unshared_arrives_in_one_binder_of_the_reviewer(self):
+        skill, _manifest = self._rows()
+        self.assertTrue(self._review()['deleted'])
+        self.private.refresh_from_db()
+        skill.refresh_from_db()
+        self.assertEqual((self.admin.pk, self.admin.pk), (self.private.user_id, skill.owner_id))
+        filed = set(self._box().entries.values_list('family', 'nature', 'element_id'))
+        self.assertLessEqual({('converter', 'lot', str(self.lot.pk)), ('skills', 'element', str(skill.pk))}, filed)
+        told = Notification.objects.get(recipient=self.admin, kind='account_review')
+        self.assertIn(str(self._box().pk), told.url)
+
+    def test_what_has_no_place_in_a_binder_is_named_to_the_reviewer(self):
+        with mock.patch.object(closure_review, 'coordinate', return_value=None):
+            self.assertTrue(self._review()['deleted'])
+        told = Notification.objects.get(recipient=self.admin, kind='account_review')
+        self.assertIn('Hors du classeur', told.body)
+        self.assertIn('Converter', told.body)
+        self.assertEqual('', told.url, 'no binder to open')
+
+    def test_what_is_told_is_what_the_binder_counts(self):
+        self._rows()
+        self._review()
+        told = Notification.objects.get(recipient=self.admin, kind='account_review')
+        outside = sum(int(n) for n in re.findall(r'\((\d+)\)', told.body))
+        self.assertIn(f": {closure_review.waiting(self.admin)[0]['count'] + outside} élément", told.title)
+
+    def test_a_late_arrival_leaves_the_binder_its_reviewer_already_shared(self):
+        from wama.common.services import binders, sharing
+        own = self._binder()
+        self._close(closure.TRANSFER, 'cl_admin')
+        own.refresh_from_db()
+        self.lot.refresh_from_db()
+        sharing.partager(self.admin, own, 'public')
+        with transaction.atomic():
+            closure_review.receive(User.objects.create_user('cl_late'), self.admin, {}, self.lot, _job_model(), True)
+        kept = set(BinderEntry.objects.filter(family='converter', element_id=str(self.lot.pk)).values_list('binder__name', flat=True))
+        self.assertEqual({'Compte de cl_late, à examiner'}, kept)
+
+    def test_an_unknown_choice_never_erases(self):
+        """A worker still on older code (or a plan written by newer code) must keep, not destroy."""
+        self.leaver.is_active = False
+        self.leaver.save()
+        closure._keep(self.leaver, {'choice': 'later', 'since': timezone.now().isoformat(), 'by': self.admin.pk})
+        own = self._binder()
+        with self.assertLogs('wama.accounts.closure', 'ERROR'):
+            closure.advance(self.leaver)
+        self.assertTrue(self._exists(self.private) and self._exists(own))
+        for card in [e.target for e in closure.entries(self.leaver, {'choice': 'later'})]:
+            type(card)._default_manager.filter(pk=card.pk).delete()                              # only a binder left: no entry
+        with self.assertLogs('wama.accounts.closure', 'ERROR'):
+            closure.advance(self.leaver)
+        self.assertTrue(self._exists(own))
+
+    def test_the_page_never_erases_without_being_told_to(self):
+        self.client.force_login(self.admin)
+        answer = self.client.post(reverse('accounts:user-delete', args=[self.leaver.pk])).json()
+        self.leaver.refresh_from_db()
+        self.assertEqual((False, True), (answer['success'], self.leaver.is_active))
+
+    def test_what_arrives_after_the_binder_was_shared_is_not_shown_with_it(self):
+        from wama.common.services import binder_sharing, sharing
+        self._review()
+        first = self._box()
+        sharing.partager(self.admin, first, 'public')
+        late = User.objects.create_user('cl_late')
+        plan = {'binder': first.pk}
+        with transaction.atomic():
+            fresh = closure_review.binder_for(late, self.admin, plan)
+        self.assertNotEqual(first.pk, fresh.pk)
+        self.assertEqual((fresh.pk, []), (plan['binder'], binder_sharing.sharing_binders(fresh)))
+
+    def test_an_unfinished_review_is_recalled_once(self):
+        self._review()
+        self.assertEqual(0, closure_review.remind())
+        later = timezone.now() + timedelta(days=400)
+        self.assertEqual(1, closure_review.remind(later))
+        Notification.objects.all().delete()
+        self.assertEqual(0, closure_review.remind(later), 'a deleted notification does not call it back')
+
+    def test_the_parent_unit_answers_when_the_only_responsible_leaves(self):
+        top = OrgUnit.objects.create(code='CLT', name='clt')
+        OrgUnit.objects.create(code='CLU', name='clu', parent=top)
+        UserProfile.objects.update_or_create(user=self.leaver, defaults={'org_entity_code': 'CLU'})
+        self.leaver.refresh_from_db()
+        set_managed_units(self.leaver, ['CLU'])
+        set_managed_units(self.heir, ['CLT'])
+        self.assertEqual([self.heir], closure_review.unit_responsibles(self.leaver))
+
+    def test_a_binder_of_the_account_arrives_with_what_it_files_and_never_took_it_along(self):
+        own = self._binder()
+        self._review()
+        own.refresh_from_db()
+        self.assertEqual(self.admin.pk, own.user_id)
+        from wama.common.services import binders
+        self.assertEqual([str(self.lot.pk)], [i['element_id'] for g in binders.contents(self.admin, own.pk) for i in g['items']])
+        self.assertTrue(self._box().entries.filter(family=binders.BINDERS, element_id=str(own.pk)).exists())
+
+    def test_erasing_removes_a_binder_as_before_and_a_transfer_hands_it_over(self):
+        own = self._binder()
+        self.assertTrue(self._close(closure.TRANSFER, 'cl_heir')['deleted'])
+        own.refresh_from_db()
+        self.assertEqual(self.heir.pk, own.user_id)
+        self.assertFalse(Binder.objects.filter(name__startswith='Compte de').exists(), 'a transfer files nothing')
+
+    def test_what_is_left_to_decide_is_read_from_the_binder_and_ends_with_the_decisions(self):
+        from wama.accounts.supervision import pending_reviews
+        from wama.common.services import binders
+        from wama.common.supervision import waiting
+        skill, _manifest = self._rows()
+        self._review()
+        count = lambda: sum(row['count'] for row in closure_review.waiting(self.admin))         # noqa: E731
+        first = count()
+        self.assertGreaterEqual(first, 2)
+        row = next(r for r in waiting(self.admin, 'account_review'))
+        self.assertFalse(row['decidable'], 'decided in the binder, with the gestures of each element')
+        self.assertEqual(closure_review.binder_url(self._box().pk), row['inspect_url'])
+        PromptSkill.objects.filter(pk=skill.pk).update(visibility='public')                      # shared to a level
+        self.assertEqual(first - 1, count())
+        for family, nature, pk in list(self._box().entries.values_list('family', 'nature', 'element_id')):
+            binders.unfile(self.admin, self._box().pk, [(family, nature, pk)])                   # kept for oneself
+        self.assertEqual([], pending_reviews(self.admin))
+
+    def test_only_an_administrator_or_a_responsible_of_its_unit_reviews(self):
+        with self.assertRaises(closure.ClosureRefused):
+            self._review('cl_heir')
+        self.leaver.refresh_from_db()
+        self.assertTrue(self.leaver.is_active, 'a refusal closes nothing')
+        unit = OrgUnit.objects.create(code='CLU', name='clu')
+        other = OrgUnit.objects.create(code='CLO', name='clo')
+        UserProfile.objects.update_or_create(user=self.leaver, defaults={'org_entity_code': 'CLU'})
+        self.leaver.refresh_from_db()
+        set_managed_units(self.heir, ['CLO'])
+        self.assertFalse(closure_review.may_review(self.heir, self.leaver), other.code)
+        set_managed_units(self.heir, [unit.code])
+        self.assertEqual('cl_heir', closure.inventory(self.leaver, self.admin)['reviewer'])
+        self.assertTrue(self._review('')['deleted'], 'nobody named: the responsible of its unit')
+        self.assertEqual(self.heir.pk, self._box(self.heir).user_id)
+
+    def test_its_discussions_are_read_by_nobody_unless_it_is_asked_and_never_when_protected(self):
+        """And a family says itself what becomes of it: a memory is never handed over."""
+        def rows():
+            return (Conversation.objects.create(user=self.leaver, surface='web', thread_key='a', title='a'),
+                    Conversation.objects.create(user=self.leaver, surface='web', thread_key='b', title='b'),
+                    MemoryItem.objects.create(user=self.leaver, content='x',
+                                              kind=MemoryItem._meta.get_field('kind').choices[0][0]))
+        plain, held, memory = rows()
+        from wama.common.services import protection
+        with mock.patch.object(protection, 'protected_elements',
+                               side_effect=lambda found: [(o, 'locked') for o in found if o.pk == held.pk
+                                                          and isinstance(o, Conversation)]):
+            plan = {'choice': closure.REVIEW, 'personal': False}
+            read = lambda: {(type(o).__name__, o.pk) for o in closure.personal_rows(self.leaver, plan)}  # noqa: E731
+            self.assertEqual(set(), read())
+            plan['personal'] = True
+            self.assertEqual({('Conversation', plain.pk)}, read())
+            plan['choice'] = closure.ERASE
+            self.assertEqual(set(), read())
+        self.assertTrue(self._review()['deleted'])
+        for gone in (plain, held, memory):
+            self.assertFalse(self._exists(gone))
+
+    def test_discussions_asked_for_arrive_even_when_both_have_their_first_thread(self):
+        """The empty key is EVERYONE's first thread; an API thread or a channel read by others is nobody's discussion."""
+        mine = Conversation.objects.create(user=self.admin, surface='web', thread_key='', title='mine')
+        first = Conversation.objects.create(user=self.leaver, surface='web', thread_key='', title='first')
+        direct = Conversation.objects.create(user=self.leaver, surface='discord', thread_key='42', title='direct')
+        unlisted = [Conversation.objects.create(user=self.leaver, surface='api', thread_key='k', title='api'),
+                    Conversation.objects.create(user=self.leaver, surface='discord', thread_key='7', title='room', shared=True),
+                    Conversation.objects.create(user=self.leaver, surface='web', thread_key='blank')]
+        self.assertTrue(self._review(personal=True)['deleted'])
+        for row in (first, direct):
+            row.refresh_from_db()
+            self.assertEqual((self.admin.pk, 'web'), (row.user_id, row.surface))
+            self.assertTrue(self._box().entries.filter(family='discussions', element_id=str(row.pk)).exists())
+        self.assertEqual(4, len({mine.thread_key, first.thread_key, direct.thread_key, '42'}))
+        for gone in unlisted:
+            self.assertFalse(self._exists(gone))
+
+    def test_a_document_of_the_rag_arrives_with_its_text(self):
+        document = RagDocument.objects.create(user=self.leaver, source_id='adhoc:cl', source_ref='note')
+        RagChunk.objects.create(user=self.leaver, source_kind='doc', source_id='adhoc:cl', content='texte', content_hash='h')
+        self.assertTrue(self._review()['deleted'])
+        document.refresh_from_db()
+        self.assertEqual((self.admin.pk, 1), (document.user_id, document.chunks().count()))
+
+    def test_what_was_shared_still_goes_to_those_who_received_it(self):
+        job = self._shared()
+        self.assertEqual(1, self._review()['waiting'])
+        self.assertEqual(self.reader.pk, self._offer().beneficiary_id)
+        job.refresh_from_db()
+        self.assertNotEqual(self.admin.pk, job.user_id)
+
+    def _twins(self, *entries):
+        path = Path(tempfile.mkdtemp()) / 'sandbox_apps.json'
+        path.write_text(json.dumps(list(entries)), encoding='utf-8')
+        self.addCleanup(lambda: (path.unlink(), path.parent.rmdir()))
+        patch = mock.patch.object(sandbox, 'REGISTRY_PATH', path)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_its_sandbox_apps_never_keep_a_name_that_someone_could_take_again(self):
+        alone = {'label': 'cl_alone_01', 'created_by': 'cl_leaver'}
+        shared = {'label': 'cl_shared_01', 'created_by': 'cl_leaver', 'contributors': ['cl_reader']}
+        for choice, who, developer, expected in (
+                (closure.ERASE, '', False, ([], ['cl_reader'])),
+                (closure.TRANSFER, 'cl_heir', False, ([], ['cl_reader'])),
+                (closure.TRANSFER, 'cl_heir', True, (['cl_heir'], ['cl_heir', 'cl_reader']))):
+            with self.subTest(choice=choice, developer=developer):
+                self._twins(dict(alone), dict(shared))
+                leaver = User.objects.filter(username='cl_leaver').first() or User.objects.create_user('cl_leaver')
+                self.leaver = leaver
+                set_account_tier(self.heir, 'developpeur' if developer else 'utilisateur')
+                self.assertEqual(2, closure.inventory(leaver)['apps'])
+                self.assertTrue(self._close(choice, who)['deleted'])
+                self.assertEqual(expected, tuple(sandbox.app_contributors(label) for label in ('cl_alone_01', 'cl_shared_01')))
+                said = Notification.objects.filter(recipient=self.admin, kind=closure.CLOSED_KIND).latest('pk').body
+                self.assertIn('cl_alone_01', said)
 
 
 class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
@@ -542,9 +787,11 @@ class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
         engine = MiniRacer()
         engine.eval('var window = this;' + source)
         said = engine.eval("""WamaAccountClosure.describe({total: 3, shared: 1, held: 0, projects: 2, files: 4, size_mb: 1.5,
-            families: [{label: 'Converter', total: 3, shared: 1}], personal: [{label: 'Discussions', total: 5}]})
+            families: [{label: 'Converter', total: 3, shared: 1}], apps: 2,
+            personal: [{label: 'Discussions', total: 5, becomes: 'asked'}, {label: 'Classeurs', total: 4, held: 1, becomes: 'follows'}]})
             .map(function (line) { return line.text; }).join('\\n')""")
-        for part in ('Converter : 3 (dont 1 partagé)', '1 élément est partagé', 'Discussions (5)',
+        for part in ('Converter : 3 (dont 1 partagé)', '1 élément est partagé', 'Partent avec le compte : Discussions (5)',
+                     'Classeurs (4, dont 1 protégé) : remis à la personne désignée', 'n’est remis à personne', '2 apps du bac à sable passent',
                      '2 projets restent', '4 (1.5 Mo)'):
             self.assertIn(part, said)
         self.assertNotIn('en cours', said)

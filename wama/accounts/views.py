@@ -1373,20 +1373,21 @@ def user_add(request):
 def user_contents(request, user_id):
     """Ce que contient un compte, en comptes par famille — la fenêtre « Supprimer » (`closure.inventory`)."""
     from .closure import inventory
-    return JsonResponse({'success': True, **inventory(get_object_or_404(User, id=user_id))})
+    return JsonResponse({'success': True, **inventory(get_object_or_404(User, id=user_id), request.user)})
 
 
 @admin_required
 @require_POST
 def user_delete(request, user_id):
     """SUPPRIMER un compte avec les choix de l'administrateur (`closure.close`) : ce qui est partagé change de
-    propriétaire, le reste est supprimé ou transféré ; le compte est fermé aussitôt et part quand plus rien
+    propriétaire, le reste est examiné, transféré ou supprimé ; le compte est fermé aussitôt et part quand plus rien
     n'attend. Jusqu'au 2026-12-29, un simple `user.delete()` : tout partait d'un coup, le partagé compris."""
-    from .closure import ERASE, ClosureRefused, close
+    from .closure import ClosureRefused, close
     account = get_object_or_404(User, id=user_id)
     try:
-        report = close(request.user, account, request.POST.get('choice') or ERASE,
-                       request.POST.get('recipient') or '', force=request.POST.get('force') == '1')
+        report = close(request.user, account, request.POST.get('choice') or '',
+                       request.POST.get('recipient') or '', force=request.POST.get('force') == '1',
+                       personal=request.POST.get('personal') == '1')
     except ClosureRefused as refusal:
         return JsonResponse({'success': False, 'error': str(refusal)})
     return JsonResponse({'success': True, **report,

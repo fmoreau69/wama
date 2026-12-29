@@ -588,3 +588,18 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   `EveryAppPipelineTest` (corpus d'imager et de converter), `NoDecisionReadsADjangoFlagTest` (`draw_snapshot.py:265`), `tests_limits` ×4,
   `AccessKindTests` et `PreregisterTests` (un compte et une règle laissés dans la base de test), `OneFileOneOwnerTest`, `tests_tool_api_coverage` ×4,
   `CurseurDeQualiteTest` (la jumelle locale `reader_01` a soldé son écart : à retirer de `SLIDER_GAPS`).
+
+## §PALIER — 2026-12-29 (nuit), « CE QUE LAISSE UN COMPTE SUPPRIMÉ, ET CE QUI ENTRE DANS WAMA » — 🔄 livré, pas encore joué en service — 🔚 après la relance : jouer `accounts.closure.ui` et `common.scene.entries.ui`
+
+- **Supprimer un compte propose d'abord de faire EXAMINER** ce qui n'était pas partagé : un administrateur ou un responsable de son
+  unité le reçoit dans un classeur et décide. Discussions seulement si on le demande, souvenirs jamais, apps du bac à sable à un autre
+  développeur ou aux administrateurs. Domicile : `WAMA_COLLABORATION §4.8`, « Le compte SUPPRIMÉ ».
+- **« Ce qui entre dans WAMA »**, le schéma 3D des familles d'éléments (niveaux de partage, protection, manques), jumeau de celui des
+  droits : bouton « Partage 3D » de chaque page de registre, et la présentation. Domicile : `WAMA_SCENES_3D §1`, avec la doctrine
+  « constellation = l'intérieur d'un registre, graphe 3D = le niveau méta » et la liste des manques qu'il montre.
+- Le plan d'une suppression a changé de clé de réglage : aucune n'était en cours sur la base réelle (mesuré le 29/12 au soir).
+- Preuves : 60 tests de suppression, 21 de scènes, voisins verts ; 34 contre-épreuves rouges ; deux relectures à neuf (la seconde sur les
+  corrections de la première ; les corrections de la seconde ne sont pas relues à neuf).
+- Rouges vus en route, identiques sans ces lignes : `tests_volet` ×3 (volet des langues, touche écrite dans `brick-segment-list.js`,
+  page sans section), `tests_account_pages` (« Formats de données » absent du menu), `tests_doc_plans` (`docs/dev/registres.md` sans la
+  page `/data/formats/`), `tests_tool_api_coverage` ×4.

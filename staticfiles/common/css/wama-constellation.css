@@ -42,6 +42,22 @@
   --wc-unit-autre: var(--wama-pres-todo);
   --wc-project: var(--bs-orange);
   --wc-share: var(--wama-pres-media);
+  /* Ce qui entre dans WAMA (`entry_scene.py`) : à qui c'est, un étage par niveau, la protection, le manque. */
+  --wc-origin-work: var(--wama-pres-media);
+  --wc-origin-owned: var(--bs-teal);
+  --wc-origin-mixed: var(--wama-pres-data);
+  --wc-origin-to_carry: var(--bs-orange);
+  --wc-origin-system: var(--wama-pres-trans);
+  --wc-origin-aggregate: var(--bs-indigo);
+  --wc-level-private: var(--wama-pres-todo);
+  --wc-level-person: var(--wama-pres-media);
+  --wc-level-project: var(--bs-blue);
+  --wc-level-unit: var(--wama-pres-ok);
+  --wc-level-public: var(--wama-pres-data);
+  --wc-level-system: var(--wama-pres-trans);
+  --wc-security-locked: var(--bs-yellow);
+  --wc-security-sensitive: var(--bs-red);
+  --wc-gap: var(--bs-orange);
   --wc-core: var(--wama-pres-trans);
   --wc-fog: var(--wama-pres-bg-0);
   --wc-stars: rgb(var(--wama-pres-line-rgb));

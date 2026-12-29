@@ -522,15 +522,15 @@ def administrators(like=None) -> list:
             if is_admin_tier(u) and (kind is None or account_kind(u) == kind)]
 
 
-def unit_managers(unit) -> list:
+def unit_managers(unit, but=None) -> list:
     """Les responsables ACTIFS de `unit` (`OrgUnit`) — les comptes qui la déclarent
     (`UserProfile.managed_unit_codes`), sinon ceux de l'unité parente la plus proche : un laboratoire
-    répond pour une équipe qui n'a pas de responsable."""
+    répond pour une équipe qui n'a pas de responsable. `but` : un compte qui ne répond plus (il part)."""
     from django.contrib.auth import get_user_model
     for node in reversed(unit.ancestors(include_self=True)):
         found = list(get_user_model().objects.filter(
             is_active=True, profile__managed_unit_codes__contains=[node.qualified_code])
-            .order_by('username'))
+            .exclude(pk=getattr(but, 'pk', None)).order_by('username'))
         if found:
             return found
     return []

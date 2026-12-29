@@ -114,7 +114,7 @@ NOTIFICATION_FAMILIES = (
                        "quelque chose retient.",
                        ('removal_arbitration', 'removal_arbitration_reminder', 'removal_level_admin',
                         'erasure_requested', 'erasure_reminder', 'protection_arbitration',
-                        'account_closing_blocked')),
+                        'account_closing_blocked', 'account_review')),
     NotificationFamily('outcomes', "Issues",
                        "La réponse à une demande, un partage retiré, un élément qui revient.",
                        ('removal_answered', 'removal_done', 'removal_kept', 'ownership_returned',

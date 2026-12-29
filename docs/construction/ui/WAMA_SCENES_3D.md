@@ -36,6 +36,7 @@ Trois principes en découlent, qui valent pour toute scène de ce document :
 | Constellation des utilisateurs | page admin `accounts:user-constellation`, et la frame `constellation` de la présentation (iframe, `?embed=1`) | `wama/accounts/constellation.py` | la brique commune (§4) ; son adaptateur `wama/accounts/static/accounts/js/user-constellation.js` met les faits au contrat et rend le volet d'une personne |
 | Licences (C1) ✅ 2026-10-21 | `common:scene` `licenses`, bouton « Constellation » du catalogue des licences | `wama/common/services/license_scene.py` (`license_audit`) | la brique commune, sans adaptateur |
 | Modèles (C2) ✅ 2026-10-21 | `common:scene` `models`, bouton de la gestion des modèles | `wama/model_manager/services/model_scene.py` (catalogue visible du demandeur) | la brique commune, sans adaptateur |
+| **Ce qui entre dans WAMA** 🔄 2026-12-29 (jouée sur un serveur jetable, pas encore en service) | `common:scene` `entries` ; bouton « Partage 3D » de CHAQUE page de registre (`?focus=<registre>`) ; page des registres ; présentation, frame `entrees` | `wama/common/services/entry_scene.py` (registres, règles de partage et de protection) | la brique commune, sans adaptateur |
 
 Et, hors de ce domaine, la visionneuse d'objets 3D (`wama/common/static/common/js/wama-3d-viewer.js`)
 et l'avatar (TalkingHead). Tous lisent three.js 0.180 vendorisé par l'importmap commune
@@ -51,6 +52,32 @@ deux modules ci-dessus.
   et montre plusieurs frames ensemble — mais leurs scènes 3D s'y détachent.
 Deux scènes vivantes côte à côte demandent donc soit un rendu par emplacement, soit un rendu
 partagé découpé en fenêtres (`setScissor`) — c'est l'affaire de la brique commune (§4).
+
+### Deux sortes de vues 3D (doctrine de Fabien, 2026-12-29)
+
+> *« Je pense que les constellations sont plutôt utiles pour le détail des éléments présents à l'intérieur d'un registre et les
+> graphes 3d plus à un niveau méta. […] à terme tout ce qui est complexe à visualiser et appréhender en 2d, le soit via les
+> constellations et graphes 3d. Et ça nous permettra visuellement de nous rendre compte de ce qui peut manquer. »*
+
+- **La constellation : l'intérieur d'UN registre** — ses éléments, ce qui les rapproche (licences, modèles, utilisateurs).
+- **Le graphe 3D : le niveau MÉTA** — les familles elles-mêmes et leurs règles. Deux se répondent : **les droits** (qui ouvre
+  quoi, frame `acces`) et **ce qui entre dans WAMA** (quoi entre, jusqu'où, protégé comment).
+
+**« Ce qui entre dans WAMA » se lit comme une montagne.** Au pied, ce qu'un compte apporte, privé ; un anneau par niveau de partage
+(une personne, un projet, une unité, tous) ; au sommet, le système. Le chemin d'une famille monte jusqu'où elle peut aller : perle
+pleine, ce niveau lui est ouvert ; perle creuse, il ne l'est pas. Ce que WAMA seul déclare naît sur le plateau. Un losange dit une
+protection possible, un point orange un manque. Le volet d'une famille : ses niveaux, sa sécurisation, comment on l'ajoute, d'où elle
+se lit, ce qu'elle devient si le compte est supprimé. Trois colorations : à qui c'est, ce qui manque, la sécurisation.
+- **Rien n'y est écrit à la main** : les niveaux viennent des portées offertes par la fenêtre de partage, le sommet de la règle de
+  promotion, les marques de la Protection, le reste des champs du registre. Un registre neuf y entre seul.
+  Une famille à porter dit elle-même ses niveaux (`Registry.own_levels` : une app, du bac à sable au dépôt). Une app du bac à sable
+  n'est nommée qu'à qui l'ouvre.
+- **Manques qu'elle montre le 2026-12-29** (à trancher, pas à combler d'office) : les modèles IA ne se partagent pas à un niveau et ne
+  se protègent pas ; thèmes et agencements ne se protègent pas ; applications, briques d'interface et librairies n'ont pas d'auteur en
+  base ; les exécutions du Studio et les sessions du Lab ne se partagent ni ne se protègent ; quatre registres du système n'ont pas de
+  page (mesures internes, nœuds de pipeline, outils de l'assistant, pistes de marques).
+- **Ce que le moteur y a gagné**, pour toute scène : des étages (`levels`), des chemins à perles (`climbs`), un nœud posé à sa place
+  (`at`), un cœur placé (`core.at`), l'ouverture sur un nœud (`?focus=`), un nom montré de face seulement (`front_label`).
 
 ## 2. La grammaire d'une scène de proximité
 

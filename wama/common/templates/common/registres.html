@@ -42,7 +42,7 @@
 
   {% comment %}Pas de `registre=` : cette page porte un bouton PAR card, un bouton global
   d'en-tête serait ambigu (actualiser quoi ?).{% endcomment %}
-  {% include 'common/_catalog_header.html' %}
+  {% include 'common/_catalog_header.html' with overview_scene=True %}
 
   <div class="wama-cat-hero">
     <h3>Ce qui se tient à jour, et comment</h3>

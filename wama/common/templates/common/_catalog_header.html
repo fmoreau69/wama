@@ -17,11 +17,14 @@ Variables :
   registre — clé du registre pour le bouton hérité (`refresh_button` décide seul du rendu
              selon la nature et la permission). ABSENTE = pas de bouton global — cas de la
              page des registres, qui porte un bouton PAR card. Un registre qui déclare sa scène
-             3D (`common/scenes.py`) reçoit aussi le bouton « Constellation » (`scene_button`).
+             3D (`common/scenes.py`) reçoit aussi le bouton « Constellation », et tous celui de la vue
+             d'ensemble, ouverte sur lui (`scene_button`).
+  overview_scene — (option) la page des registres : le bouton de la vue d'ensemble, sans registre.
 {% endcomment %}
 {% load wama_catalog %}
 {% page_heading titre icone as heading %}
 <div class="wama-cat-header d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
   <h2 class="mb-0 text-body-emphasis">{% if heading.icon %}<i class="fas {{ heading.icon }} me-2"></i>{% endif %}{{ heading.label }}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h2>
-  {% if registre %}<div class="d-flex align-items-center gap-2">{% scene_button registre %}{% refresh_button registre %}</div>{% endif %}
+  {% if registre %}<div class="d-flex align-items-center gap-2">{% scene_button registre %}{% refresh_button registre %}</div>
+  {% elif overview_scene %}<div class="d-flex align-items-center gap-2">{% scene_button '' %}</div>{% endif %}
 </div>

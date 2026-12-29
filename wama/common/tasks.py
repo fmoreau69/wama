@@ -432,7 +432,7 @@ def share_answer_deadlines_task():
     # Un compte en cours de suppression attendait peut-être l'une de ces réponses (2026-12-29).
     from wama.accounts.closure import advance_all
     closing = advance_all()
-    if closing['closing']:
+    if any(closing.values()):
         logger.info("[comptes] suppressions en cours : %s", closing)
     return summary
 

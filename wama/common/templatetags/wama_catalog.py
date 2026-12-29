@@ -33,18 +33,16 @@ def page_heading(context, title='', icon=''):
 
 @register.simple_tag(takes_context=True)
 def scene_button(context, registry_key, css_class='btn btn-outline-primary btn-sm'):
-    """Le bouton « Constellation » d'un registre qui DÉCLARE sa scène 3D (`scenes.py`, champ
-    `registry`) — rien pour un registre sans scène, ni pour qui ne peut pas l'ouvrir. Une page de
-    registre n'écrit donc jamais son bouton : elle le reçoit de la déclaration de la scène."""
-    from django.utils.html import format_html
+    """Les scènes 3D d'une page de registre (`scenes.registry_scenes`) : la « Constellation » de ses éléments
+    quand il en DÉCLARE une, et la vue d'ensemble de ce qui entre dans WAMA, ouverte sur lui — rien pour qui ne
+    peut pas les ouvrir. Une page de registre n'écrit donc jamais ses boutons : elle les reçoit des déclarations."""
+    from django.utils.html import format_html_join
 
-    from ..scenes import can_view, page_url, scene_for_registry
-    scene = scene_for_registry(registry_key)
+    from ..scenes import openable_url, registry_scenes
     user = getattr(context.get('request'), 'user', None)
-    if scene is None or user is None or not can_view(scene, user):
-        return ''
-    return format_html('<a class="{}" href="{}" title="{}"><i class="fas fa-circle-nodes me-1"></i>'
-                       'Constellation</a>', css_class, page_url(scene), scene.description)
+    return format_html_join('', '<a class="{}" href="{}" title="{}"><i class="fas fa-circle-nodes me-1"></i>{}</a>', (
+        (css_class, url, scene.description, label) for scene, url, label in registry_scenes(registry_key)
+        if user is not None and openable_url(scene.key, user)))
 
 
 @register.inclusion_tag('common/_catalog_refresh.html', takes_context=True)

@@ -350,16 +350,19 @@ LEAVING_ACCOUNT, LEAVING_READER = 'wama_pw_leaving', 'wama_ui_smoke_v3'
 JS_CLOSURE = """() => { const f = document.getElementById('closeAccountForm');
     return { said: f.querySelector('[data-contents]').textContent, choices: !f.querySelector('[data-choices]').classList.contains('d-none'),
              ready: !f.querySelector('[type="submit"]').disabled, fault: f.querySelector('[data-error]').textContent,
-             asks: !f.elements.recipient.classList.contains('d-none'), valid: f.checkValidity() }; }"""
+             asks: !f.querySelector('[data-someone]').classList.contains('d-none'), who: f.elements.recipient.value,
+             choice: f.elements.choice.value, valid: f.checkValidity() }; }"""
 
 
 def check_account_closure(screenshot=None, page_hook=None):
     """(ok, détail) de la SUPPRESSION d'un compte, avec ses choix (2026-12-29), sur un compte créé pour l'occasion :
     deux skills, l'un partagé avec un autre compte de test.
 
-    1. « Supprimer » ouvre la fenêtre : elle COMPTE ce que contient le compte, dit ce qui est partagé, ne nomme rien ;
+    1. « Supprimer » ouvre la fenêtre : elle COMPTE ce que contient le compte, dit ce qui est partagé, ne nomme rien, et
+       propose de faire EXAMINER, par quelqu'un qu'elle nomme ;
     2. « Transférer » demande la personne, et n'envoie rien sans elle ; « Annuler » non plus ;
-    3. supprimé : la ligne dit « Suppression en cours », ce qui n'était pas partagé est parti, le reste attend ;
+    3. à examiner : la ligne dit « Suppression en cours », ce qui n'était pas partagé est dans le classeur de qui examine,
+       la supervision le lui rappelle, le reste attend ;
     4. la fenêtre rouverte le dit ; la personne accepte, le geste refait finit : le compte n'est plus, le skill
        partagé est à elle ;
     et zéro erreur JS. Les étapes 3 et 4 passent par le worker (`common.close_account`)."""
@@ -369,7 +372,8 @@ def check_account_closure(screenshot=None, page_hook=None):
     from django.urls import reverse
     from playwright.sync_api import sync_playwright
 
-    from wama.common.models import ObjectGrant, PromptSkill
+    from wama.accounts.closure_review import waiting
+    from wama.common.models import Binder, ObjectGrant, PromptSkill
     from wama.common.services.access_requests import answer_any
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.services.sharing import share_with_person
@@ -384,6 +388,7 @@ def check_account_closure(screenshot=None, page_hook=None):
 
     def clean():
         PromptSkill.objects.filter(name__in=names.values()).delete()
+        Binder.objects.filter(user__username=ACCOUNT, name__startswith=f'Compte de {LEAVING_ACCOUNT}').delete()
         User.objects.filter(username=LEAVING_ACCOUNT).delete()
 
     def until(condition, seconds=60):
@@ -436,6 +441,8 @@ def check_account_closure(screenshot=None, page_hook=None):
                     faults.append(f"la fenêtre ne compte pas ce que contient le compte : « {seen['said'][:200]} »")
                 if any(name in seen['said'] for name in names.values()):
                     faults.append("la fenêtre nomme un élément privé")
+                if (seen['choice'], seen['who'], seen['valid']) != ('review', user.username, True):
+                    faults.append(f"elle ne propose pas de faire examiner : {seen['choice']}, « {seen['who']} »")
                 if screenshot:
                     page.screenshot(path=screenshot)
                 steps.append('la fenêtre compte sans nommer')
@@ -445,7 +452,7 @@ def check_account_closure(screenshot=None, page_hook=None):
                 page.click('#closeAccountForm [type="submit"]')
                 page.wait_for_timeout(500)
                 seen = page.evaluate(JS_CLOSURE)
-                if not seen['asks'] or seen['valid'] or posts:
+                if not seen['asks'] or seen['who'] or seen['valid'] or posts:
                     faults.append(f"transfert sans destinataire : champ {seen['asks']}, {len(posts)} envoi(s)")
                 page.click('#closeAccountModal .btn-secondary[data-bs-dismiss="modal"]')
                 page.wait_for_selector('#closeAccountModal', state='hidden', timeout=10000)
@@ -453,7 +460,7 @@ def check_account_closure(screenshot=None, page_hook=None):
                     faults.append("« Annuler » a envoyé une requête")
                 steps.append('transfert sans destinataire retenu, Annuler')
 
-                # 3. Supprimer : fermé, le privé parti, le partagé attend.
+                # 3. Faire examiner : fermé, le privé dans le classeur de qui examine, le partagé attend.
                 window()
                 with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
                     page.click('#closeAccountForm [type="submit"]')
@@ -462,10 +469,14 @@ def check_account_closure(screenshot=None, page_hook=None):
                     faults.append(f"la ligne du compte ne le dit pas : « {row.inner_text()[:120]} »")
                 offers = lambda: ObjectGrant.objects.filter(                                   # noqa: E731
                     granted_by=leaving, level=ObjectGrant.LEVEL_OWN, offered=True, state=ObjectGrant.STATE_OFFERED)
-                if not until(lambda: offers().exists() and not PromptSkill.objects.filter(pk=skills['private'].pk).exists()):
+                private = lambda: PromptSkill.objects.filter(pk=skills['private'].pk, owner=user)      # noqa: E731
+                if not until(lambda: offers().exists() and private().exists()):
                     return False, ' · '.join(faults + ["60 s après, la suppression n'a pas avancé : le worker sert-il "
                                                        "`common.close_account` ?"])
-                steps.append('« Suppression en cours », le privé supprimé, le partagé proposé')
+                left = _in_plain_thread(lambda: [w['count'] for w in waiting(user) if w['account'] == LEAVING_ACCOUNT])
+                if left != [1]:
+                    faults.append(f"ce qui reste à examiner n'est pas compté : {left}")
+                steps.append('« Suppression en cours », le privé à examiner dans un classeur, le partagé proposé')
 
                 # 4. Rouverte, la fenêtre dit ce qui attend ; la reprise acceptée, le geste refait finit.
                 page.wait_for_timeout(1500)

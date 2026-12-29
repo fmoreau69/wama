@@ -11650,7 +11650,8 @@ proprement et en profondeur. »*
 - ✅ **Point 1, le compte supprimé, construit le 2026-12-29** (demande de Fabien le même jour : *« à la suppression du compte, il
   faudrait des choix de suppression de ce que contient le compte »*) : un relevé de ce qu'il contient, ce qui est partagé cédé, le reste
   supprimé ou transféré, les fichiers libérés — par les gestes d'un élément et ceux de la purge. Domicile :
-  `WAMA_COLLABORATION §4.8`, « Le compte SUPPRIMÉ ». ⏳ Restent les points 2 (liens orphelins des autres familles) et 3 (gardes).
+  `WAMA_COLLABORATION §4.8`, « Le compte SUPPRIMÉ ». Le soir même, la VÉRIFICATION demandée ci-dessus : un administrateur ou un
+  responsable d'unité examine ce qui n'était pas partagé (choix par défaut). ⏳ Restent les points 2 (liens orphelins des autres familles) et 3 (gardes).
 - **Mesuré le 2026-12-09, avant ce geste** : supprimer un compte effaçait ses éléments par cascade, SANS
   le geste de retrait, et **le modèle privé d'un compte supprimé serait devenu système** — l'inverse
   de la règle. La mesure (les clés, leur nombre, les deux qui changent la nature d'une ligne) vit en
