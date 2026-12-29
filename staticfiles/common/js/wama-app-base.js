@@ -2271,11 +2271,26 @@
    *  Une ligne absente du DOM n'est pas créée (la bande est GÉNÉRÉE côté serveur, pas ici). */
   const PROCESS_NOTES = { RUNNING: 'en cours', AWAITING_RESOURCES: 'attend', STALE: 'périmé',
                           FAILURE: 'échec', PENDING: '' };
+  /** L'étape d'une card SOURCE que ses cards de lot jouent (`on_lot` d'`AppPipeline.lot_steps` ;
+   *  `queue-actions.js` la recompte sur les cards de la page) : `{status, done, active, text, title}`. */
+  function updateLotStep(el, lot) {
+    const dot = el.querySelector('.wama-status-dot');
+    if (dot && dot.dataset.s !== lot.status) dot.dataset.s = lot.status;
+    const put = function (at, text) { if (at && at.textContent !== text) at.textContent = text; };
+    put(el.querySelector('.wcv3-proc-note'), lot.active ? lot.done + '/' + lot.active : '');
+    const frame = el.closest('[data-on-lot]');
+    put(frame && frame.querySelector('.wcv3-proc-lot-said'), lot.text);
+    const name = el.querySelector('.wcv3-proc-name');
+    const title = (name ? name.textContent + ' · ' : '') + lot.title;
+    if (el.title !== title) el.title = title;
+  }
   function updateProcessRows(card, rows) {
     if (!card || !Array.isArray(rows)) return;
     rows.forEach(function (row) {
       const el = card.querySelector('.wcv3-proc[data-process="' + row.key + '"]');
       if (!el) return;
+      // Une étape que le LOT joue à la place de cette source : son compte, et ce que dit son cadre.
+      if (row.on_lot) { updateLotStep(el, row.on_lot); return; }
       const dot = el.querySelector('.wama-status-dot');
       if (dot) dot.dataset.s = row.status;
       const note = el.querySelector('.wcv3-proc-note');
@@ -2463,6 +2478,7 @@
     mediaDuration: mediaDuration,
     inputProposals: inputProposals,
     updateProcessRows: updateProcessRows,
+    updateLotStep: updateLotStep,
     escapeHtml: escapeHtml,
     getUrl: getUrl,
     csrfHeaders: csrfHeaders,

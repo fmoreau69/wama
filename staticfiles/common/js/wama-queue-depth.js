@@ -196,6 +196,15 @@
 
     // ── Init ─────────────────────────────────────────────────────────────────────────────────────
 
+    /** « Voir la card source » (`_card_processes_elsewhere.html`) : la card désignée, amenée et choisie. */
+    document.addEventListener('click', function (e) {
+        var link = e.target.closest && e.target.closest('[data-show-card]'), queue = link && queueOf(link);
+        if (!queue || !window.WamaQueue) return;
+        e.stopPropagation();
+        var card = queue.querySelector('.wama-card[data-id="' + link.dataset.showCard + '"]:not(.is-batch)');
+        if (card) WamaQueue.focusCard(card, { scroll: 'center', select: true });
+    });
+
     function init() {
         // En CAPTURE : avant la mémoire du repli et « une pile ouverte à la fois » (`wama-queue.js`), que
         // cette ouverture-là ne concerne pas. Toute ouverture passe ici : clic, clavier, mise au point.
