@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**103** décision(s) en attente.
+**102** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -61,7 +61,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
   - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
   - `decision:mesures-taches-sans-ensemble` — 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7), text-to-speech (7), classify, obb, pose et…
-  - `decision:notes-sans-decoupage` — 49 notes RÉUSSIES depuis le 20/12 ont été prises d'un seul bloc au-delà de la borne du moteur (Qwen3-ASR 0.6B 19, Parakeet 15, Kyutai 8,…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
   - `decision:assistant-liste-outils-une-fois` — ne plus envoyer la liste d'outils DEUX fois (texte et déclaration native) à un modèle qui reçoit la déclaration
   - `decision:assistant-suite-d-une-tache` — faut-il qu'une fin de tâche RAPPELLE le modèle quand l'utilisateur a demandé une suite (« confronte », « puis résume ») ? Un tour de plus…
@@ -508,7 +507,7 @@ le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règl
 - 🔄 **Cohere Transcribe 2.0** (`INFRA_WSL_VS_WINDOWS`) : son moteur demande transformers 5.27.1, que le principal ne peut pas porter. L'assistant a mené la
   route et déposé ONZE librairies pour l'environnement neuf « transformers_2 », chacune avec son rôle, sans erreur. Valider est humain ; ensuite :
   installation, manifeste, backend, essai, Transcriber.
-- ⏳ `decision:notes-sans-decoupage`, `decision:mesures-taches-sans-ensemble` (Fabien : « je verrai plus tard »).
+- ✅ `decision:notes-sans-decoupage` (refaites le 29/12) · ⏳ `decision:mesures-taches-sans-ensemble` (Fabien : « je verrai plus tard »).
 - ⏳ Après la relance : « Mesurer » sur Fluid Speech pro (4), LinTO (1) et VibeVoice-ASR-HF (1), les six en échec dont la cause est corrigée.
 - ⏳ Écarts relevés, non corrigés, à leur domicile : `WAMA_QUALITE §10.14` points 5, 8, 9, 10 ; `INFRA_WSL_VS_WINDOWS` (une librairie déclarée à part n'est
   plus suivie dans le principal, `Library.targets`).
@@ -522,3 +521,18 @@ le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règl
   (`4aa907361`, 26/12) ; `test_the_page_measure_is_the_budget_s_measure` et `test_the_budget_of_routes_without_tool_is_exact` (94 routes mesurées, budget 95 à
   baisser) ; `test_a_timed_import_schedules_nothing` et `test_an_anchored_import_queues_nothing_the_alignment_waits_for_the_launch` (suivi des
   versions, `9d88aa4e6`) ; `test_real_runs_are_replayed_once_and_test_accounts_never` (compte resté dans la base de test, au compte qui l'a créé).
+
+## §PALIER — 2026-12-29 (nuit), « UNE LIBRAIRIE S'ESSAIE D'ABORD DANS L'ENVIRONNEMENT EXISTANT, LES NOTES REFAITES » — ✅ commité (`69d9a1b19`), non poussé à 02:57 — 🔴 relancer WAMA ET le service de l'environnement « transformers » — 🔚 faire reproposer Cohere par la route, puis vraie transcription de VibeVoice
+
+- 🔴 **Ne PAS valider les onze librairies « transformers_2 »** (décision de Fabien, 2026-12-28 : ne pas multiplier les venvs, rien valider avant d'être
+  sûr de l'emplacement). Mesuré avec le code neuf sur les vrais environnements : l'environnement EXISTANT « transformers » accueille Cohere Transcribe
+  2.0 ; sept librairies au lieu de onze (transformers 5.22.2 → 5.27.1, huggingface_hub 1.33.0 → 2.8.0, idna 3.10 → 3.22, quatre ajouts), l'essai jetable passe.
+- ✅ **La route** (`INFRA_WSL_VS_WINDOWS`, ligne d'`AGENTS.md`, `/route-modele`) : environnement existant le plus proche d'abord, essayé pour de vrai, un neuf
+  en dernier recours et motivé ; un environnement à part se met à jour d'un bloc, et revient à ses versions d'avant en cas d'échec ou d'arrêt brutal.
+- ✅ **Notes** (`WAMA_QUALITE §10.14` point 7) : les 49 et les 6 en échec refaites, 55 réussies sur 55 ; `decision:notes-sans-decoupage` refermée.
+- ✅ **Première nuit enchaînée** lue (`WAMA_VERIFICATION §12.14`) : sauvegardes puis purge, 01:30 → 01:42, sans relance ; tests à 02:25.
+- ⏳ **Pas prouvé** : une vraie transcription de VibeVoice-ASR-HF (seul modèle de « transformers ») avec les versions neuves. La carte est restée prise
+  (20 Go) toute la nuit ; suspect, non prouvé : ce service, démarré avant `0df6ba68b`, qui rend sa mémoire. Le relancer le dira.
+- **Limites écrites** (`INFRA_WSL_VS_WINDOWS`) : environnement déclaré mais pas construit non essayé ; installation ordinaire sans marque de reprise.
+- **Preuves** : 1 877 tests du périmètre, un rouge, antérieur (`test_a_library_validated_with_measured_constraints_reaches_the_corpus_with_them`, d'une autre
+  session) ; contre-épreuves toutes rouges ; quatre relectures à neuf. ⚠ La correction de la quatrième n'est pas relue à neuf.
