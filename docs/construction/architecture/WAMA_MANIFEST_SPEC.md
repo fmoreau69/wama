@@ -1138,7 +1138,9 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    acceptez : », `wama-proposals.js`) et l'assistant le lit (`tool_api.list_model_proposals` →
    `model_manager.supervision.waiting_proposals`, qui étale le plan ; corrigé le jour même par le
    relecteur neuf : `tool_api._awaiting_decision`, cité d'abord, ne lit que les propositions de
-   MODÈLE, kind sans crochet `accepts` — la ligne qui l'y ajoutait est retirée). Geste
+   MODÈLE, kind alors sans crochet `accepts` — la ligne qui l'y ajoutait est retirée ; un modèle en a un
+   depuis le 2026-12-29, `builtin/model.model_acceptances` : une entrée facultative qu'aucun autre modèle de
+   sa tâche ne déclare, donc un port neuf sur les cards — Cohere y mettait le texte de l'alignement). Geste
    navigateur : `model_manager.proposals_accepts.ui` (`common/services/ui_smoke_proposals.py`).
    ✅ **Une librairie VALIDÉE et pas encore installée se lit au magasin (2026-12-24, Fabien : « J'ai
    déjà validé : beartype, diffq et samplerate »)** : l'extraction interroge le paquet installé, et

@@ -652,6 +652,33 @@ def confront_model(manifest: dict) -> list:
     return [problem] if problem else []
 
 
+def model_acceptances(manifest: dict) -> list:
+    """Ce qu'un administrateur ACCEPTE en validant ce modèle : chaque entrée facultative que sa tâche
+    n'implique pas et qu'aucun autre modèle de cette tâche ne déclare. Les apps offrent l'union des
+    entrées de leurs modèles (`app_registry.app_input_ports`) : une entrée NEUVE ouvre un port sur
+    leurs cards, qu'un backend la lise ou non.
+
+    Vécu le 2026-12-29 (Cohere Transcribe 2.0) : il sait aussi caler un texte déjà écrit (la tâche
+    `alignment`) ; déclaré `work_text` sous `transcription`, il donnait à chaque card du Transcriber un
+    « Texte de travail » que rien ne lit. DIT, jamais retiré : la première partition d'un modèle de
+    musique (`work_score`, YuE2) était neuve elle aussi, et juste."""
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.model_manager.models import AIModel, default_inputs_for
+    caps = (manifest.get('body') or {}).get('capabilities') or {}
+    task, optional = caps.get('task'), caps.get('inputs_optional') or []
+    if not task or not optional:
+        return []
+    implied = default_inputs_for(task)
+    known = {*implied.get('inputs_required', ()), *implied.get('inputs_optional', ())}
+    others = AIModel.objects.filter(capabilities__task=task).exclude(model_key=manifest.get('key') or '')
+    for declared in others.values_list('capabilities', flat=True):
+        known.update(declared.get('inputs_required') or (), declared.get('inputs_optional') or ())
+    return [f"entrée neuve pour la tâche « {task} » : « {INPUT_TYPES.get(token, {}).get('label', token)} » "
+            f"({token}) — aucun autre modèle de cette tâche ne la déclare, et les apps qui tirent ce modèle "
+            "l'offriront sur leurs cards : à refuser si elle sert un autre métier du modèle"
+            for token in optional if token not in known]
+
+
 register_kind(ManifestKind(
     kind='model',
     validate=validate_model_body,
@@ -659,6 +686,7 @@ register_kind(ManifestKind(
     write_back=write_back_model,
     un_write_back=un_write_back_model,
     confront=confront_model,
+    accepts=model_acceptances,
     description="Modèle IA (extrait d'AIModel) : identité/besoins/formats/capacités déclaratifs. "
                 "Exclut l'état runtime (loaded/available/downloaded/local_path/timestamps).",
 ))

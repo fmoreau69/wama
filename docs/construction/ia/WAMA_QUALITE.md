@@ -5894,6 +5894,10 @@ débruitage, génération de texte (une seule note de code).
    d'origine. Même fichier, quatre tirages : 7,1 %, 8,5 %, 9,2 % et **30,1 %** d'erreurs (190 mots perdus). Une seule mesure ne le note donc
    pas, et une card peut perdre un passage sans le dire. ⏳ À mesurer après la mise à jour : 5.27 sait transcrire SANS ce bruit
    (`get_audio_features(sample=False)`) ; comparer sur les huit enregistrements avant d'en faire le réglage du moteur.
+   ✅ Environnement mis à jour le 2026-12-29 au soir (`INFRA_WSL_VS_WINDOWS`) ; la route a proposé seule le manifeste de Cohere. Relu
+   contre la fiche : juste, sauf « texte de travail » en entrée facultative — il sert à caler un texte déjà écrit, un autre métier
+   (`alignment`), et aurait ouvert sur chaque card du Transcriber une entrée que rien ne lit. Rôle précisé et relancé, la proposition n° 164
+   ne le porte plus. ⏳ Restent : sa validation, le backend, l'essai sur de vrais enregistrements.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de

@@ -84,10 +84,29 @@ class ManifestProposalTest(TestCase):
         p = proposals.plan(obj)
         self.assertIn({'path': 'body.identity.license', 'current': 'apache-2.0',
                        'proposed': 'mit'}, p['divergences'])
-        self.assertEqual([], p['accepts'], 'a kind that declares no acceptance shows none')
+        self.assertEqual([], p['accepts'], 'nothing new opened, nothing to accept')
         proposals.apply(obj)
         self.row.refresh_from_db()
         self.assertEqual('apache-2.0', self.row.license)
+
+    def test_an_input_no_model_of_the_task_takes_is_said_before_validating(self):
+        """2026-12-29 (Cohere): a transcription model that also times a written text proposed `work_text`;
+        validated, every card of the app offered an input nothing reads. Said, never removed: the first
+        model that really takes a new input is right. Counter-checks: an input the task implies, or that
+        another model of the SAME task takes, is no news; a model of another task proves nothing."""
+        manifest = _llm_manifest()
+        manifest['body']['capabilities'].update(inputs_required=['prompt'], inputs_optional=['prompt', 'work_text'])
+
+        def said():
+            return proposals.plan(proposals.propose(manifest))['accepts']
+        self.assertEqual(1, len(said()), said())
+        self.assertIn('work_text', said()[0])
+        self.assertIn('text-to-image', said()[0])
+        for task, expected in (('text-to-music', 1), ('text-to-image', 0)):
+            AIModel.objects.create(model_key=f'huggingface:Org/{task}', name=task, source='huggingface',
+                                   model_type='diffusion',
+                                   capabilities={'task': task, 'inputs_optional': ['work_text']})
+            self.assertEqual(expected, len(said()), task)
 
     def test_a_version_measured_for_an_environment_apart_replaces_the_current_one(self):
         """2026-12-29 (Cohere): the existing environment moves from one version to another; validating only

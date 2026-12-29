@@ -17,6 +17,10 @@ RÈGLES STRICTES :
 7. `capabilities` : vocabulaire CANONIQUE seulement (`task`, `inputs_required`,
    `inputs_optional`, `languages`, `supports_*`…). Jamais de drapeau ad hoc inventé
    (`t2v`, `i2v`, `video`…) : un modèle DÉCLARE ce qu'il consomme, personne ne le devine.
+   `inputs_optional` : seulement ce que le modèle lit pour faire SA `task` (une consigne, une
+   référence qui change ce résultat-là). Ce qu'il lit pour un AUTRE métier (un texte déjà écrit à
+   caler sur un audio, quand sa tâche est de transcrire) ne se déclare pas : chaque app qui le
+   propose offrirait cette entrée à ses utilisateurs, et rien ne la lirait.
 8. `composition.runtime.engine` : le moteur d'exécution. Si l'un des moteurs DÉJÀ SERVIS
    convient, tu le reprends TEL QUEL. Sinon tu proposes un nom court en kebab-case tiré des
    sources (paquet officiel, bibliothèque d'inférence) — le modèle restera alors GRISÉ avec
