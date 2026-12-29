@@ -1376,7 +1376,10 @@ def check_tree_item_menu():
 # ═══════════════════════════════════════════════════════════════════════════════════════════
 
 def check_nav_sandbox_keyboard():
-    """Le sous-menu « Bac à sable » se parcourt au clavier SANS que Bootstrap le détourne. (ok, detail)"""
+    """Le sous-menu « Bac à sable » se parcourt au clavier SANS que Bootstrap le détourne. (ok, detail)
+
+    Le sous-menu ouvert se lit par sa classe, pas par sa place : ouvert, il est déplacé en fin de page, et le
+    premier du document est celui d'une autre app (domaines en sous-menus, 2026-11-12)."""
     from playwright.sync_api import sync_playwright
     from wama.common.app_registry import APP_CATALOG
     from wama.common.services.nightly_tests import SkipScenario
@@ -1386,9 +1389,9 @@ def check_nav_sandbox_keyboard():
     jeton = _test_session_key('converter_01')          # routé vers le compte DÉVELOPPEUR
     if not jeton:
         raise SkipScenario('aucun compte de test développeur disponible')
-    etat_js = """() => { const a = document.activeElement, s = document.querySelector('.wama-nav-sous-menu');
+    etat_js = """() => { const a = document.activeElement, s = document.querySelector('.wama-nav-sous-menu.show');
         return {texte: (a.textContent || '').trim().slice(0, 40), dans_sous: !!a.closest('.wama-nav-sous-menu'),
-                sous_visible: !!s && s.classList.contains('show'),
+                sous_visible: !!s,
                 apps_ouvert: document.querySelector('.wama-apps-menu').classList.contains('show')}; }"""
     before, verdicts = _session_keys(), []
     try:

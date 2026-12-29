@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from wama.common.catalog.measures import TASK_FAMILIES, translation_group
+from wama.common.services.source_quota import time_waited
 from wama.model_manager.models import AIModel, ModelTask
 
 logger = logging.getLogger(__name__)
@@ -1367,14 +1368,14 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
     to_read = [path for path in by_path if path not in resumed]
 
     def attempt(path):
-        start = time.perf_counter()
+        start, held_back = time.perf_counter(), time_waited()
         try:
             raws[path] = run_contract(backend, work_file=os.path.join(ref['root'], path),
                                       mode=mode, language=language)
             failures.pop(path, None)
         except Exception as exc:              # une page illisible est un résultat : elle échoue ses tests
             raws[path], failures[path] = '', f"{type(exc).__name__}: {exc}"[:300]
-        seconds[path] = time.perf_counter() - start
+        seconds[path] = time.perf_counter() - start - (time_waited() - held_back)
         if pending and path not in failures:
             pending.keep(path, prints[path], {'raw': raws[path] or ''}, seconds[path])
 
@@ -1653,12 +1654,12 @@ def _bench_translation(entry: AIModel, sample: str, *, record: bool = False, lim
     seconds = {}
 
     def attempt(item):
-        start = time.perf_counter()
+        start, held_back = time.perf_counter(), time_waited()
         try:
             res = service.translate(item['source'], item['source_lang'], item['target_lang'])
         except Exception as exc:
             res = {'ok': False, 'error': f"{type(exc).__name__}: {exc}"}
-        seconds[item['path']] = time.perf_counter() - start
+        seconds[item['path']] = time.perf_counter() - start - (time_waited() - held_back)
         if pending and (res.get('ok') or replied(str(res.get('error') or ''))):
             pending.keep(item['path'], prints[item['path']],
                          {k: v for k, v in res.items() if k in ('ok', 'text', 'model', 'error')},
@@ -2243,7 +2244,7 @@ def _clock(entry, task: str, protocol, sample: str, options: dict) -> bool:
     """Apprend la vitesse d'un modèle que ce banc refuse de noter parce qu'il l'est chez un autre fournisseur.
     La note se partage entre jumeaux, la vitesse non : elle est celle du lieu de calcul (`compute_place`). Sans
     elle, tout le lot se classe à la qualité seule (`eta_estimator.comparable_speeds`) — mesuré le 2026-12-29 : un
-    jumeau jamais chronométré faisait tirer un traducteur dix fois plus lent que son égal. Rien n'est noté."""
+    jumeau jamais chronométré faisait tirer un traducteur près de quatre fois plus lent que son égal. Rien n'est noté."""
     from .eta_estimator import learned_speed, record_run
     if task not in CLOCKED or learned_speed(entry.model_key) is not None:
         return False

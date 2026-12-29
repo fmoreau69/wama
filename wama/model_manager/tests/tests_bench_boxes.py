@@ -1076,7 +1076,7 @@ class TranslationBenchTest(TestCase):
         from wama.common.utils.network_retry import RATE_LIMIT_WAITS_S
         from wama.model_manager.services import bench
         outage = 'ILaaS (ESR) (m) a refusé la requête (HTTP 503) sans dire pourquoi.'
-        calls, clock = {}, [0.0]
+        calls, clock, held = {}, [0.0], [0.0]
 
         class Service:
             def __init__(self, **_):
@@ -1090,7 +1090,8 @@ class TranslationBenchTest(TestCase):
                 if text == 'The cat is sleeping.' or (text == 'Il pleut à Paris.' and calls[text] == 1):
                     clock[0] += 10.0
                     return {'ok': False, 'error': outage}
-                clock[0] += 1.0
+                clock[0] += 1.0 + 7.0          # 7 s waiting for the ceiling WAMA keeps to exchanges
+                held[0] += 7.0
                 return {'ok': True, 'text': {'Il pleut à Paris.': 'It is raining in Paris.'}.get(text, 'x')}
 
         entry = mock.Mock(model_key='ilaas:m', pk=12, execution='cloud')
@@ -1099,8 +1100,10 @@ class TranslationBenchTest(TestCase):
         with mock.patch('wama.common.utils.translator.TranslatorService', Service), \
                 mock.patch.object(bench.time, 'sleep') as pause, \
                 mock.patch.object(bench.time, 'perf_counter', side_effect=lambda: clock[0]), \
+                mock.patch.object(bench, 'time_waited', side_effect=lambda: held[0]), \
                 override_settings(WAMA_FAILED_RETRIES=2):
             measure = bench._bench_translation(entry, self.reference, user=mock.Mock())
+        # WAMA's own wait is not the model's time (2026-12-29).
         # Only the RANGED sentences count their time (2026-12-26) : the refusal 10, the recovered one 1.
         self.assertEqual(10.0 + 1.0, measure['inference_s'], 'each sentence counts its retained answer only')
         self.assertEqual(['fr-en/1', 'en-fr/1'], list(measure['failures']),

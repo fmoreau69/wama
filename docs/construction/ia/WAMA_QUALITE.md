@@ -5600,6 +5600,12 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
      jamais été chronométré, et un seul modèle sans vitesse retire la vitesse du tirage pour tout le lot (constat 3 du 2026-12-19) — les
      traductions du compte d'administration partaient donc chez un modèle de même niveau mais trois à quatre fois plus lent. Le banc de traduction
      chronomètre désormais un tel modèle sur 40 phrases, sans lui écrire de note (`bench._clock`, garde dans `tests_bench_boxes`).
+     ✅ Appliqué le jour même : pour ce compte, fr↔en, de→en et sans langue dite passent de `albert:deepseek-v4-flash-0731` à
+     `ilaas:gemma-4-31b`, es→en de `mistral-medium-latest` à `qwen-3.8-27b` ; le compte système ne change pas.
+     ⚠ **Le banc comptait aussi l'attente que WAMA s'impose** sous le plafond d'une clé (`source_quota.background_room`) : 0,023 s par caractère
+     au lieu de 0,011 pour ce modèle. Elle est retirée de la durée (`source_quota.time_waited`, bancs de traduction et de lecture). ⏳ Les vitesses
+     apprises par les bancs entre le 2026-12-25 et ce jour sur une source à plafond (dont `deepseek-v4-flash-0731`) peuvent en porter la trace :
+     à remesurer avant de conclure qu'un modèle d'Albert est lent.
      ⏳ L'inscription de nuit (`model_evaluation.enroll`) l'écarte encore sans le chronométrer : un nouveau modèle servi par deux
      hébergeurs demande `manage.py bench --task translation --models <clé> --record`.
      Gardes : `SharedNoteTest`, `MeasuredElsewhereTest`, `LotEntryTest.test_one_model_served_twice…`.

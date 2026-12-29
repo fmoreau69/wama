@@ -369,17 +369,27 @@ def exhausted(source: str, scope: str, model: str = '', now: float = None) -> st
 # ── Un travail de FOND laisse de la place aux échanges (2026-12-25) ─────────────────────────
 
 _in_background: ContextVar = ContextVar('wama_quota_background', default=False)
+#: Les secondes passées à attendre un plafond depuis l'entrée dans le travail de fond (`time_waited`).
+_waited: ContextVar = ContextVar('wama_quota_waited', default=None)
 
 
 @contextmanager
 def in_background():
     """Le temps d'un travail que personne n'attend (un banc) : ses appels passent par
     `background_room`. Il emploie la clé du compte qui le lance — celle de son assistant."""
-    token = _in_background.set(True)
+    token, waited = _in_background.set(True), _waited.set([0.0])
     try:
         yield
     finally:
+        _waited.reset(waited)
         _in_background.reset(token)
+
+
+def time_waited() -> float:
+    """Ce que ce travail de fond a passé à ATTENDRE un plafond, en secondes : qui chronomètre un modèle le
+    retire, l'attente est celle que WAMA s'impose, pas la vitesse du modèle (2026-12-29 : un modèle qui répond
+    en 0,6 s était compté 3 s)."""
+    return (_waited.get() or [0.0])[0]
 
 
 #: Le refus d'un travail de fond, dit à la suite de la limite de débit que l'appelant reconnaît
@@ -403,8 +413,11 @@ def background_room(source: str, scope, model: str = '', *, sleep=time.sleep,
         while _spent(source, scope, model, quota, clock()) >= room:
             if quota.window_s > MINUTE or waited > 2 * MINUTE:
                 return False
+            start = clock()
             sleep(2.0)
             waited += 2.0
+            if _waited.get() is not None:
+                _waited.get()[0] += max(0.0, clock() - start)
     return True
 
 

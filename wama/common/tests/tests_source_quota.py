@@ -183,7 +183,9 @@ class BackgroundLeavesRoomTest(QuotaTestCase):
         for _ in range(served):
             q.record('albert', 'user:1', 'm', now=clock.now)
         with q.in_background():
-            return q.background_room('albert', 'user:1', 'm', sleep=clock.sleep, clock=clock)
+            room = q.background_room('albert', 'user:1', 'm', sleep=clock.sleep, clock=clock)
+            self.waited = q.time_waited()
+        return room
 
     def test_the_last_share_of_the_day_is_left_to_the_exchanges(self):
         self.assertTrue(self._room(7, q.DAY, _Clock(T0)))
@@ -197,6 +199,9 @@ class BackgroundLeavesRoomTest(QuotaTestCase):
         clock = _Clock(T0)
         self.assertTrue(self._room(8, q.MINUTE, clock))
         self.assertTrue(clock.slept)
+        # The wait is told to whoever clocks the model (2026-12-29), and forgotten with the work itself.
+        self.assertAlmostEqual(sum(clock.slept), self.waited)
+        self.assertEqual(0.0, q.time_waited())
 
 
 class UnavailableKeysTest(QuotaTestCase):
