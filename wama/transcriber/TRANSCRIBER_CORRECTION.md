@@ -328,9 +328,11 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   Un audio d'UNE langue garde son bloc : rien n'y change. Deux gardent aussi le leur : VibeVoice, qui reconnaît les
   locuteurs (il les numéroterait à neuf à chaque phrase) et suit seul les langues (8,5 % sur seed336), et un modèle
   distant, dont chaque passage serait un appel compté. Le prix : un moteur rapide met 1,5 à 6 fois plus longtemps
-  (Fluid Speech 7 → 46 s pour 5 min). ⚠ Les tableaux ci-dessus et les notes FLEURS-CS rangées avant cette date sont pris avec
-  l'ancien bloc : 249 cards d'évaluation (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et Cohere), 4 h 25 de calcul
-  à l'ancienne découpe. ⏳ `decision:renoter-les-audios-bilingues`.
+  (Fluid Speech 7 → 46 s pour 5 min).
+- ⏳ `decision:renoter-les-audios-bilingues` — rejouer les notes FLEURS-CS prises avec l'ancien bloc ? 249 cards d'évaluation
+  (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et Cohere), 4 h 25 de calcul à l'ancienne découpe, davantage à la
+  neuve. Sans cela, les tableaux du 29/09 ci-dessus et les notes de ces lots sous-estiment tous ces moteurs face à Cohere, noté
+  avec la neuve, et à VibeVoice.
 - ⏳ **Ce qui ne lit encore qu'UNE langue** : résumé, cohérence, aligneur acoustique (choisi par
   langue) et mesure `text_v2` (nombres en chiffres dans la langue de la card). Les faire lire la
   langue PAR SEGMENT est l'étape suivante ; et Canary serait plus sûr découpé AUX CHANGEMENTS de
