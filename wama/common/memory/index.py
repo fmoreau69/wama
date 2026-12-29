@@ -1119,7 +1119,7 @@ def list_received_rag(user):
              'fragments': counts.get((d.user_id, d.source_id), 0)} for d in documents]
 
 
-def list_rag(user, level: str = '', query: str = ''):
+def list_rag(user, level: str = '', query: str = '', also=()):
     """
     Les documents de `user` au RAG — ce que montre la page « Mon RAG », et ce que lit
     l'assistant (`tool_api.list_my_rag`, 2026-10-14).
@@ -1133,7 +1133,7 @@ def list_rag(user, level: str = '', query: str = ''):
     avec qui il est partagé (« LESCOT, 2 personnes », '' s'il est privé), ce que dit son retrait.
     `vectorises < fragments` signale qu'un `reindex` est à faire — la page l'affiche.
     `level` (`user`, `unit`, `project`, `public` ; vide ou `all` = tous) et `query` (dans la
-    référence de la source, casse ignorée) sont les deux filtres de la page.
+    référence de la source, règle `search_terms.matches` ; `also` : ses traductions) sont les deux filtres de la page.
     """
     from django.db.models import Count, Min
 
@@ -1165,7 +1165,8 @@ def list_rag(user, level: str = '', query: str = ''):
     if level and level != 'all':
         docs = [d for d in docs if d['niveau'] == level]
     if query:
-        docs = [d for d in docs if query.lower() in (d['source_ref'] or '').lower()]
+        from ..utils.search_terms import matches
+        docs = [d for d in docs if matches(d['source_ref'], query, also)]
     gone = sources_gone(user, docs)
     for d in docs:
         d['source_gone'] = d['source_id'] in gone

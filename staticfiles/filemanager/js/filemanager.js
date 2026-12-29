@@ -21,17 +21,19 @@
          *  que le serveur trouve ailleurs — un dossier replié n'est pas lu tant qu'on ne l'ouvre pas, la
          *  recherche ne le voyait donc pas. Les dossiers qui portent une réponse se chargent, et eux seuls. */
         search: function (query) {
+            asked.set(query);
             const turn = ++searchTurn;
             const any = searchLoaded(query);
-            saySearch('');
+            saySearch(asked.said());
             if (query.length < 2 || !config.apiSearchUrl) return;
-            $.getJSON(config.apiSearchUrl, { q: query }).done(said => {
+            $.getJSON(config.apiSearchUrl, $.param({ q: query, also: asked.also }, true)).done(said => {
                 if (turn !== searchTurn) return;
                 // Un fichier de la médiathèque est rangé par nature : sa branche se dit (`holder`), son chemin non.
                 loadHolders(said.results.flatMap(file => file.holder ? [file.holder + '/', file.path] : [file.path]), new Set(), () => {
                     if (turn !== searchTurn) return;
                     const all = searchLoaded(query), out = (said.incomplete || []).map(root => root.location);
                     saySearch([
+                        asked.said() ? asked.said() + '.' : '',
                         all ? '' : 'Aucun nom ne répond.',
                         said.count > said.results.length
                             ? 'Les ' + said.results.length + ' premiers fichiers sur ' + said.count + '.' : '',
@@ -78,6 +80,8 @@
     /** Un DOSSIER qu'on ouvre d'un clic droit : « Temporaires » en est un, tout titre de section qu'il soit. */
     const isFolder = node => node.type === 'folder' || (isSection(node) && !!(node.data && node.data.path));
     let searchTurn = 0;
+    /** Ce qui est cherché, et ses traductions (moteur commun `WamaSearch`) : à leur arrivée, la recherche se rejoue. */
+    const asked = WamaSearch.session({ onTerms: () => tree.search(asked.q) });
     /** La recherche dans ce que la page porte : chaque arbre, et les classeurs. Une section où rien ne répond
      *  se retire quand une autre répond ; seule, elle reste entière (jsTree). Rend si un nom répond. */
     function searchLoaded(query) {
@@ -89,7 +93,7 @@
             t.element.off('search.jstree', note);
             return count;
         });
-        const binders = window.WamaBinders && WamaBinders.search ? WamaBinders.search(query) : 0;
+        const binders = window.WamaBinders && WamaBinders.search ? WamaBinders.search(query, asked.also) : 0;
         const any = binders > 0 || found.some(Boolean);
         // C'est la PIÈCE de la brique qui s'efface, son titre et ses gestes avec elle.
         const piece = (el, gone) => el.closest('[data-wama-brick]').classList.toggle('is-unmatched', gone);
@@ -394,7 +398,7 @@
                 'error':   { 'icon': 'fa fa-exclamation-triangle text-warning' },
             },
             'search': {
-                'search_callback': (query, node) => WamaApp.nameAnswers(searchedName(node), query),
+                'search_callback': (query, node) => asked.answers(searchedName(node)),
                 'show_only_matches': true,
                 'show_only_matches_children': true
             },

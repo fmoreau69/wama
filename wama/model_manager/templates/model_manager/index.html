@@ -675,6 +675,7 @@
                     </button>
                 </div>
             </div>
+            <div class="col-auto small text-body-secondary" id="search-also"></div>
             <div class="col-auto">
                 <div class="form-check">
                     <input class="form-check-input model-checkbox" type="checkbox" id="select-all-visible">
@@ -2203,6 +2204,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }).join('') + options([...named].filter(([, s]) => !known.has(s.group)));
     }
 
+    // Le moteur commun (`WamaSearch`) : sa règle, et la traduction du mot tapé, qui rejoue le filtre à son arrivée.
+    const askedModels = WamaSearch.session({ onTerms: () => applyFilters() });
+
     function applyFilters() {
         const typeFilter = document.getElementById('filter-type').value;
         const sourceFilter = document.getElementById('filter-source').value;
@@ -2211,7 +2215,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const originFilter = document.getElementById('filter-origin').value;
         const costFilter = document.getElementById('filter-cost').value;
         const mineFilter = document.getElementById('filter-mine').value;
-        const searchQuery = document.getElementById('search-input').value.toLowerCase().trim();
+        askedModels.set(document.getElementById('search-input').value);
+        const searchQuery = askedModels.q;
+        document.getElementById('search-also').textContent = askedModels.said();
 
         // Show/hide clear button based on search query
         const clearBtn = document.getElementById('search-clear');
@@ -2234,17 +2240,8 @@ document.addEventListener('DOMContentLoaded', function() {
             // Recherche : nom, description, clé — et l'ORIGINE (« souverain », « Albert »,
             // « gratuit » trouvent les modèles qu'elle nomme).
             if (searchQuery) {
-                const name = (item.dataset.name || '').toLowerCase();
-                const description = (item.dataset.description || '').toLowerCase();
-                const modelKey = (item.dataset.modelKey || '').toLowerCase();
-                const origin = (item.dataset.origin || '').toLowerCase();
-
-                if (!name.includes(searchQuery) &&
-                    !description.includes(searchQuery) &&
-                    !modelKey.includes(searchQuery) &&
-                    !origin.includes(searchQuery)) {
-                    visible = false;
-                }
+                const { name, description, modelKey, origin } = item.dataset;
+                if (!askedModels.answers([name, description, modelKey, origin].join(' '))) visible = false;
             }
 
             // Type filter

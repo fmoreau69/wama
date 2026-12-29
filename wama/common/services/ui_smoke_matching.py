@@ -1201,6 +1201,8 @@ def check_library_filter_bar():
 
     Joué sur les voix SYSTÈME (présentes sur toute installation) : rien n'est créé.
     """
+    import json as _json
+
     from playwright.sync_api import sync_playwright
     from wama.common.services.nightly_tests import SkipScenario
     from wama.media_library.models import SystemAsset
@@ -1223,6 +1225,9 @@ def check_library_filter_bar():
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.on('request', lambda r: asked.append(r.url)
                     if '/media-library/api/' in r.url and r.method == 'GET' else None)
+            meant = {'also': []}               # la traduction du mot tapé, posée par le test : aucun modèle appelé
+            page.route('**/common/api/search-terms/', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=_json.dumps(meant)))
             page.goto(BASE_URL + '/media-library/?tab=voice', wait_until='networkidle')
             verdicts.append((page.locator(f'{host} [data-wama-filter-bar][data-mode="remote"]').count() == 1,
                              'barre commune montée (mode remote)'))
@@ -1253,6 +1258,36 @@ def check_library_filter_bar():
             found = page.eval_on_selector_all('#assetGrid .asset-card .asset-name', names_js)
             verdicts.append((bool(found) and wanted in found,
                              f'recherche « {wanted} » : {len(found)} résultat(s)'))
+
+            # Le moteur commun : un mot que rien ne porte trouve par sa traduction, qui se DIT.
+            meant['also'] = [wanted]
+            page.fill(f'{host} [data-f-role="recherche"]', 'zzqqunbekannt')
+            page.wait_for_timeout(2500)
+            found = page.eval_on_selector_all('#assetGrid .asset-card .asset-name', names_js)
+            said = page.locator(f'{host} .wama-content-note').all_inner_texts()
+            verdicts.append((wanted in found and any(f'aussi : {wanted}' in s for s in said),
+                             f'par la traduction : {len(found)} résultat(s), dit « {said[:1]} »'))
+            page.fill(f'{host} [data-f-role="recherche"]', '')
+            page.wait_for_timeout(1500)
+
+            # L'aperçu RAPIDE : le son se joue DANS sa card, sans la visionneuse, un seul à la fois.
+            quick = '#assetGrid .asset-card .wama-quick-open'
+            offered = page.locator(quick).count()
+            page.locator(quick).nth(0).click()
+            page.wait_for_selector('#assetGrid .is-quick .wama-quick-stage canvas, '
+                                   '#assetGrid .is-quick .wama-play-btn', timeout=10000)
+            page.wait_for_timeout(800)
+            opened = page.locator('#assetGrid .is-quick').count()
+            modal = page.locator('#wamaMediaPreviewModal.show').count()
+            page.locator(quick).nth(0).click()
+            page.wait_for_timeout(600)
+            second = page.locator('#assetGrid .is-quick').count()
+            page.click('#assetGrid .wama-quick-close')
+            verdicts.append((offered >= 2 and opened == 1 and not modal and second == 1
+                             and page.locator('#assetGrid .is-quick').count() == 0
+                             and page.locator(quick).count() == offered,
+                             f'{offered} cards se jouent sur place : {opened} ouverte, visionneuse {modal}, '
+                             f'la suivante ferme la précédente ({second}), ✕ rend la vignette'))
 
             page.click('#assetTypeTabs .nav-link[data-type="avatar"]')
             page.wait_for_timeout(1500)
@@ -1624,7 +1659,8 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
     """L'objet 3D d'une médiathèque connectée se MONTRE avant d'être importé (2026-12-29). (ok, detail).
 
     La recherche de la page reçoit deux objets d'une source, l'un avec son image, l'autre sans : le premier la porte
-    sur sa card et l'ouvre dans la visionneuse, le second garde l'icône. Les réponses sont posées par le test : aucune
+    sur sa card et l'ouvre dans la visionneuse, le second garde l'icône. Le mot tapé est cherché, puis sa
+    traduction, dont les résultats s'ajoutent sans doublon. Les réponses sont posées par le test : aucune
     source n'est interrogée. 0 erreur console.
     """
     import base64
@@ -1645,7 +1681,10 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
         'slug': 'witness', 'name': 'Témoin', 'description': '', 'supported_types': ['object3d'],
         'requires_api_key': False, 'has_key': True}]},
         '**/media-library/api/search/?**': {'results': [found('banc', picture), found('lampe', '')],
-                                            'total': 2, 'has_more': False}}
+                                            'total': 2, 'has_more': False},
+        '**/media-library/api/search/?**q=bench*': {'results': [found('lampe', ''), found('bench', picture)],
+                                                    'total': 2, 'has_more': False},
+        '**/common/api/search-terms/': {'also': ['bench']}}
     verdicts = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -1666,8 +1705,12 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
             page.wait_for_selector('.provider-btn[data-slug="witness"]', timeout=10000)
             page.fill('#providerSearchInput', 'banc')
             page.click('#providerSearchBtn')
-            page.wait_for_selector('#searchResultGrid .sr-card >> nth=1', timeout=10000)
+            page.wait_for_selector('#searchResultGrid .sr-card >> nth=2', timeout=10000)
             cards = page.query_selector_all('#searchResultGrid .sr-card')
+            titles = [c.query_selector('.sr-title').inner_text().strip() for c in cards]
+            counted = page.inner_text('#providerResultCount')
+            verdicts.append((titles == ['banc', 'lampe', 'bench'] and 'banc : 2' in counted and 'bench : 2' in counted,
+                             f'le mot tapé puis sa traduction, sans doublon : {titles}, « {counted} »'))
             verdicts.append((cards[0].query_selector('img.sr-thumb') is not None, 'l’objet montre son image'))
             verdicts.append((cards[1].query_selector('img') is None
                              and cards[1].query_selector('.sr-thumb-icon i.fas') is not None,

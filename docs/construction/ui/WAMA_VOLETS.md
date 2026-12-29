@@ -4344,7 +4344,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       (`wama-binders.js`) ;
     - **la recherche du volet cherche partout** : classeurs, dossiers repliés et dossiers connectés compris.
       Avant, elle ne filtrait que ce que l'arbre avait déjà chargé, jamais les classeurs. La page filtre ce
-      qu'elle montre (`WamaApp.nameAnswers`) et demande le reste au serveur (`filemanager:api_search`, la
+      qu'elle montre (`WamaSearch`, ex-`WamaApp.nameAnswers`, §10) et demande le reste au serveur (`filemanager:api_search`, la
       recherche de l'assistant `find_user_files`), qui dit ce qu'il n'a pas pu lire à temps. Garde :
       `_explorer_search_verdicts` ;
     - **« Ajouter à la file » et « Lancer » attendent une entrée** (consigne ou fichier, selon ce que l'app
@@ -4955,6 +4955,38 @@ dépôt (14 pages), toute modification y est transverse par construction.
    et corrigés : `ROADMAP §27`.
    ✅ *2026-10-28* : le CENTRE d'une page d'app en briques est rejoué chaque nuit —
    **`common.centre_layout`** (`ui_smoke_surfaces.py`, §3-ter étape ④).
+
+## 10. Une seule recherche partout — ✅ 2026-12-29 (demande de Fabien)
+
+> *« J'aimerais un seul moteur de recherche commun partout dans wama qui s'adapte au contenu de la brique UI qui porte la
+> recherche »*, branché sur la traduction, et *« la recherche dans les menus app et profile […] n'avoir qu'à cliquer dessus »*.
+
+**Avant** : une barre commune (une trentaine de pages et les files), mais huit recherches écrites à part, quatre règles de comparaison en
+JavaScript, et la traduction pour le seul contenu des images des files.
+
+**La règle, une fois** — `common/utils/search_terms.py` et son jumeau `wama-search.js` (`WamaSearch`), tenus égaux par un test :
+1. ce qui est **tapé** répond par morceaux, sans casse ni accents, mots dans n'importe quel ordre ;
+2. sa **traduction** (français et anglais, par `TranslatorService`, langue du compte comme langue d'origine) s'y AJOUTE, par mots entiers —
+   sans quoi « cat » répondrait à « catalogue » — et se dit : « aussi : tree ». Elle ne retire jamais une réponse, et une traduction qui
+   échoue ou tarde laisse la recherche d'avant ;
+3. une page à liste filtrée par le serveur reçoit la traduction dans l'adresse (`?also=`) ; un visiteur sans compte n'en a pas.
+
+| la brique | ce qu'elle cherche |
+|---|---|
+| barre de filtrage (registres, files, journal, « Mon RAG », médiathèque) | ses lignes ou ses cards ; les files gardent en plus le contenu des images (`WAMA_MEMORY §7sexies`) |
+| modèles, fonctions | leur catalogue, sans perdre leurs facettes |
+| explorateur, classeurs, sélecteur de médias, listes de choix, constellations | noms de fichiers, d'éléments, d'options |
+| banques de médias | la banque est interrogée avec le mot tapé PUIS sa traduction, sans doublon (« banc » : 0 chez Freesound, « bench » : 311) |
+| menus Applications et Profil | les pages que le compte peut ouvrir (`navigation.searched_pages`, la même règle que `open_page`) : taper, Entrée ou un clic |
+
+**Ne part pas à la traduction, volontairement** : une liste de PERSONNES (comptes, limites — `data-f-translate="0"`), les noms de modèles
+cherchés chez leurs fournisseurs, les lieux du cam_analyzer.
+
+**L'aperçu rapide d'une card de la médiathèque** : le bouton de lecture joue le son, la vidéo ou l'objet 3D DANS la card
+(`WamaMediaPreview.quickPreview`, le même rendu que la modale) ; un seul à la fois, et la modale reste au clic sur l'image.
+
+Gardes : `tests_search_engine` (dont « aucune recherche à côté du moteur ») ; gestes `common.nav_search`, barre et banques de la médiathèque,
+explorateur.
 
 ## Voir aussi
 - `WAMA_DATA_WORLD.md §11.8` — l'UI du monde Data hérite de la file Médias ; les évolutions ⑦ du

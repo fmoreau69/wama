@@ -347,6 +347,14 @@ def api_page_domain(request):
     return JsonResponse({'done': done}, status=200 if done else 400)
 
 
+@login_required
+def api_pages(request):
+    """Ce que cherchent les deux menus de l'en-tête (`common/js/wama-nav-search.js`) : les pages que ce compte
+    peut ouvrir, la liste que lit l'assistant, et leurs domaines (`navigation.searched_pages`)."""
+    from .services.navigation import searched_pages
+    return JsonResponse({'pages': searched_pages(request.user)})
+
+
 def api_app_modes(request, app):
     """
     Schéma déclaratif domaines→modes d'une app (clé de voûte UX, consommé par WamaModes JS).
@@ -1703,9 +1711,10 @@ def journal_view(request):
     # La recherche n'est PAS persistée : une recherche oubliée en session ferait revenir sur une
     # page filtrée sans qu'on comprenne pourquoi elle semble vide.
     q = (request.GET.get('q') or '').strip()
+    from .utils.search_terms import also_asked
 
     page, total = entrees(request.user, apps=[app] if app else None,
-                          limite=limite, offset=offset, tri=tri, statut=statut, q=q)
+                          limite=limite, offset=offset, tri=tri, statut=statut, q=q, also=also_asked(request.GET))
 
     # Facettes de la barre commune (`common/_filter_bar.html`). En mode `server` les options
     # DOIVENT être déclarées : le DOM ne porte qu'une page, la brique ne peut donc pas les
@@ -1724,6 +1733,7 @@ def journal_view(request):
         'tri': tri,
         'statut': statut,
         'q': q,
+        'also': also_asked(request.GET),
         'facettes': facettes,
         'url_reset': f"{reverse('common:journal')}{'?app=' + app if app else ''}",
         'repartition': compter_par_app(request.user),
@@ -2290,7 +2300,8 @@ def rag_view(request):
 
     niveau_actif = (request.GET.get('niveau') or '').strip()
     q = (request.GET.get('q') or '').strip()
-    docs = list_rag(request.user, level=niveau_actif, query=q)
+    from .utils.search_terms import also_asked
+    docs = list_rag(request.user, level=niveau_actif, query=q, also=also_asked(request.GET))
 
     for d in docs:
         # `source_id` = `<app>:<pk>` pour un élément d'app ; `file:…` pour un fichier (son chemin
@@ -2380,11 +2391,10 @@ def memories_view(request):
 
     q = (request.GET.get('q') or '').strip()
     if q:
-        motif = q.lower()
-        actifs = [s for s in actifs if motif in (s['content'] or '').lower()
-                  or motif in (s['subject'] or '').lower()]
-        attente = [s for s in attente if motif in (s['content'] or '').lower()
-                   or motif in (s['subject'] or '').lower()]
+        from .utils.search_terms import also_asked, matches
+        also = also_asked(request.GET)
+        actifs, attente = ([s for s in kept if matches(f"{s['subject'] or ''} {s['content'] or ''}", q, also)]
+                           for kept in (actifs, attente))
 
     kind_actif = (request.GET.get('kind') or '').strip()
     if kind_actif and kind_actif != 'all':

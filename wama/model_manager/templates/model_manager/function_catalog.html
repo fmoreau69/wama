@@ -150,8 +150,13 @@ remplit (`WAMA_VOLETS §2`).{% endcomment %}
       + '</div>';
   }
 
+  // Le moteur commun (`WamaSearch`) : sa règle, et la traduction du mot tapé.
+  // Ce script s'exécute avant les briques de `base.html` : la recherche se monte à la première frappe.
+  let asked = null;
   function render() {
-    const q = (document.getElementById('fcSearch').value || '').toLowerCase();
+    const typed = document.getElementById('fcSearch').value;
+    if (typed && !asked) asked = WamaSearch.session({ onTerms: () => render() });
+    if (asked) asked.set(typed);
     const fb = document.getElementById('fcBinding').value;
     const fc = document.getElementById('fcCategory').value;
     const fp = document.getElementById('fcProject').value;
@@ -162,18 +167,13 @@ remplit (`WAMA_VOLETS §2`).{% endcomment %}
       if (fc && f.category !== fc) return false;
       if (fa && f.app !== fa) return false;
       if (fp && !(f.projects || []).includes(fp)) return false;
-      if (q) {
-        const hay = (f.name + ' ' + f.description + ' ' + (f.tags || []).join(' ')
-                     + ' ' + f.key).toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      return !asked || asked.answers([f.name, f.description, ...(f.tags || []), f.key].join(' '));
     });
     list.sort((a, b) => String(a[sort]).localeCompare(String(b[sort]))
                         || a.name.localeCompare(b.name));
     grid.innerHTML = list.map(card).join('');
     empty.style.display = list.length ? 'none' : 'block';
-    document.getElementById('fcCount').textContent = list.length + ' / ' + DATA.length;
+    document.getElementById('fcCount').textContent = [list.length + ' / ' + DATA.length, asked && asked.said()].filter(Boolean).join(' · ');
   }
 
   ['fcSearch', 'fcBinding', 'fcCategory', 'fcProject', 'fcApp', 'fcSort'].forEach(id =>

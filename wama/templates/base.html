@@ -54,6 +54,10 @@
          `fixed` — c'est ce qui le soustrait au rognage du menu qui défile. */
       .dropdown-menu.wama-nav-sous-menu { position: fixed; margin: 0; z-index: 1085;
                                           max-height: calc(100vh - 16px); overflow-y: auto; }
+      /* La recherche d'un menu (`_nav_search.html`) : ce qui répond remplace les entrées, à la même place. */
+      .wama-nav-search { position: sticky; top: 0; z-index: 1; min-width: 15rem; background: var(--bs-dropdown-bg); }
+      .dropdown-menu.is-searched > li:not(.wama-nav-search) { display: none; }
+      .dropdown-menu .wama-nav-search + li > .dropdown-divider:first-child { display: none; }
       .wama-nav-sous > .dropdown-item.wama-nav-sous-ouvert { background-color: var(--bs-dropdown-link-hover-bg);
                                                             color: var(--bs-dropdown-link-hover-color); }
     </style>
@@ -451,6 +455,7 @@
     <style>:root { --wama-app-color: {{ current_app_color }}; }</style>
     {% endif %}
     <!-- WAMA FileManager notify (API commune media:uploaded/processed/deleted) -->
+    <script src="{% static_v 'common/js/wama-search.js' %}"></script>  {# WamaSearch global : LE moteur de recherche des listes (règle de réponse, traduction du mot tapé) — AVANT toute brique qui cherche #}
     <script src="{% static_v 'common/js/wama-fm-notify.js' %}"></script>
     <script src="{% static_v 'common/js/wama-folder-import.js' %}"></script>  {# WamaFolderImport global : import de dossier récursif (F2) — AVANT filemanager.js, son 1er consommateur #}
     <!-- FileManager JS -->
@@ -536,6 +541,7 @@
     [data-wama-filter-bar]. Inerte sur une page sans barre. Remplace 3 implémentations
     maison (REMOVAL_LEDGER R21).{% endcomment %}
     <script src="{% static_v 'common/js/wama-filter-bar.js' %}"></script>
+    <script src="{% static_v 'common/js/wama-nav-search.js' %}"></script>  {# la recherche des deux menus de l'en-tête, montée sur [data-wama-nav-search] #}
     <!-- System stats monitor -->
     {% if user.is_authenticated %}<script src="{% static_v 'common/js/system-stats.js' %}"></script>{% endif %}
     {% comment %}Actions de card (domicile UNIQUE) : ⧉ dupliquer, 🗑 supprimer, ⚙ paramètres.

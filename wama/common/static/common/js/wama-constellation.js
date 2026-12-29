@@ -678,11 +678,11 @@ export function mountConstellation(stage, { adapt = null, hooks = {} } = {}) {
       list.innerHTML = nodes.filter(n => n.visible).map(n => (!masked() ? `<option value="${esc(n.d.name)}">${esc(n.d.handle || '')}</option>` : '')).join('');
     }
     function findNode(q) {
-      q = q.trim().toLowerCase(); if (!q) return null;
-      const vis = nodes.filter(n => n.visible);
-      const name = n => String(n.d.name).toLowerCase(), handle = n => String(n.d.handle || '').toLowerCase();
-      return vis.find(n => name(n) === q || (handle(n) && handle(n) === q))
-        || vis.find(n => name(n).includes(q) || (handle(n) && handle(n).includes(q))) || null;
+      // Le rang du moteur commun : le nom même d'abord, puis son début, un mot, un morceau. Sans traduction :
+      // une étoile est une personne, un modèle ou une licence.
+      const rank = n => Math.min(...[n.d.name, n.d.handle].map(name => (name ? WamaSearch.rank(name, q) : null) ?? 9));
+      const best = nodes.filter(n => n.visible).map(n => [rank(n), n]).sort((a, b) => a[0] - b[0])[0];
+      return best && best[0] < 9 ? best[1] : null;
     }
     search.addEventListener('change', () => { const n = findNode(search.value); if (n) select(n); });
     search.addEventListener('keydown', ev => { if (ev.key === 'Enter') { const n = findNode(search.value); if (n) select(n); } });

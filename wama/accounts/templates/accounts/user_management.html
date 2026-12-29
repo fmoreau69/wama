@@ -58,7 +58,7 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
             Fabien. Les lignes portent `data-f-tier` / `data-f-statut` / `data-f-unit` (facettes) et
             `data-s-*` (tri) ; chaque section est un groupe (`data-f-groupe`) qui disparaît quand le
             filtre la vide.{% endcomment %}
-            {% include 'common/_filter_bar.html' with facettes=facets cible='.user-row' mode='client' sort_options=sorts sort_value='username:asc' placeholder='Rechercher un compte (identifiant, email, nom)…' %}
+            {% include 'common/_filter_bar.html' with facettes=facets cible='.user-row' mode='client' translate='0' sort_options=sorts sort_value='username:asc' placeholder='Rechercher un compte (identifiant, email, nom)…' %}
             {% comment %}Sélection (2026-11-25) : les comptes INACTIFS se cochent, et s'activent
             ensemble. La barre n'apparaît qu'avec une sélection.{% endcomment %}
             {% url 'accounts:users-activate' as activate_url %}

@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**311 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**312 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -530,7 +530,7 @@ Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnair
   - `locations(user) -> list` — Les dossiers de l'arbre de cet utilisateur, tels qu'on les DÉSIGNE :
   - `folder_root(user, folder: str)` — Le dossier `folder` de l'arbre de `user`, sous la forme d'une racine de parcours
   - `list_folder(user, folder: str, *, limit: int=200) -> dict` — Les fichiers d'UN dossier de l'arbre (sous-dossiers compris), les plus récents d'abord :
-  - `find_user_files(user, query: str, *, limit: int=20) -> dict` — Les fichiers de `user` dont le NOM contient tous les mots de `query` (casse et accents
+  - `find_user_files(user, query: str, *, limit: int=20, also=()) -> dict` — Les fichiers de `user` dont le NOM répond à `query` (la règle du moteur commun,
 
 ### Squelette de tâche
 
@@ -1819,7 +1819,7 @@ Tout ce qu'il a lancé, toutes apps — DÉRIVÉ de detail_registry, aucune lign
   - `element_model(app)` — Le modèle dont une ligne est UNE card de `app`, pour un monde sans inspecteur (une session du Lab).
   - `sources()` — Toutes les sources du journal. Dérivées de `detail_registry` + les inscriptions explicites.
   - `class Entree` — Un item au journal. Volontairement MINCE — le détail vient des endpoints transversaux.
-  - `entrees(user, *, mondes=None, apps=None, depuis=None, jusqu_a=None, limite=50, offset=0, avec_gestes=True, tri='recent', statut='all', q='')` — Rend `(liste d'Entree triée, total)`.
+  - `entrees(user, *, mondes=None, apps=None, depuis=None, jusqu_a=None, limite=50, offset=0, avec_gestes=True, tri='recent', statut='all', q='', also=())` — Rend `(liste d'Entree triée, total)`.
   - `compter_par_app(user, **kwargs)` — Répartition par app — alimente les filtres de la page sans requête supplémentaire côté vue.
   - `count_by_app_per_user()` — `compter_par_app` pour TOUS les comptes d'un coup : `{user_id: [rows]}`, une requête
 
@@ -2367,13 +2367,12 @@ UNE brique pour tout service externe qui limite son débit : la NOTE de saturati
 
 - **Domicile** : `wama/common/vectors/media_index.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7sexies](../construction/ia/WAMA_MEMORY.md)
 - **Module** : L'index des médias de la file par CONTENU — `WAMA_MEMORY.md §7sexies`.
-- **API publique** (7) :
+- **API publique** (6) :
   - `surfaces() -> dict` — `{surface: modèle d'élément}` — les surfaces de détail déclarées (`DetailRegistry`).
   - `element_images(instance, limit: int=MAX_IMAGES_PER_ELEMENT) -> list` — `[(champ, chemin relatif)]` des images que l'élément porte et qui existent sur le disque —
   - `pending(addresses=None, limit: int=None) -> list` — Les images à (re)vectoriser : absentes de l'index, vectorisées par un autre modèle, ou
   - `index(addresses=None, *, limit: int=512) -> dict` — Vectorise ce qui attend (`pending`), par lots. Rend un résumé.
   - `purge() -> int` — Retire les vecteurs dont l'élément n'existe plus, ou dont le fichier a disparu. Rend le
-  - `english_query(query: str, user=None) -> str` — `query` dans la langue de la recherche (`SEARCH_LANGUAGE`), par le service de traduction
   - `search(user, query: str, addresses) -> dict` — Les éléments, parmi `addresses` (les cards que la page montre), dont une image répond à
 
 ### Reprise après une panne passagère d'une source
@@ -2948,13 +2947,30 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
   - `conversation_turn(user, message: str, *, surface: str='web', thread_key: str='', provider: str=None, model: str=None, domain: str=None, on_event=None, page: st…` — UN tour, avec historique PERSISTÉ côté serveur — la voie normale pour une surface.
   - `run_assistant_turn(user, message: str, provider: str=None, model: str=None, history: list=None, domain: str=None, surface: str='web', on_event=None, escalated_…` — UN tour de conversation avec l'assistant WAMA — cœur SANS ÉTAT, commun à toutes les
 
+### Moteur de recherche des listes
+
+UNE règle pour toute recherche de WAMA (2026-12-29, demande de Fabien), des deux côtés : ce qui est TAPÉ répond par morceaux, sans casse ni accents, mots dans n'importe quel ordre ; sa TRADUCTION par le service commun (français et anglais, langue du compte, `common:api_search_terms`) s'y ajoute, par mots entiers, et se DIT (« aussi : tree »). La brique qui porte la recherche tient une `WamaSearch.session` : barre de filtrage (client, `remote`, `server` par `?also=`), modèles, fonctions, explorateur et classeurs, listes de choix, sélecteur de médias, banques de la médiathèque (les résultats traduits s'ajoutent sans doublon), constellations, et les deux MENUS de l'en-tête (`wama-nav-search.js` : taper le nom d'une page l'ouvre). Ne part pas à la traduction : une liste de PERSONNES (`data-f-translate="0"`)
+
+- **Domicile** : `wama/common/utils/search_terms.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §10](../construction/ui/WAMA_VOLETS.md)
+- **Module** : LE moteur de recherche de WAMA, côté serveur — ce qu'une requête cherche, et ce qui y répond.
+- **API publique** (9) :
+  - `words(text) -> list` — Les mots d'un texte, comparables : « Chat_noir01.jpg » → chat, noir, 01, jpg.
+  - `answers(text, query) -> bool` — `text` répond-il à ce qui est TAPÉ ? Chaque mot y est, n'importe où. Faux pour une requête vide.
+  - `says(text, translated) -> bool` — `text` dit-il ce qui a été TRADUIT ? Chaque mot y est un mot entier, au pluriel près.
+  - `matches(text, query, also=()) -> bool` — LA règle : la requête tapée, ou l'une de ses traductions.
+  - `also_asked(params) -> list` — Les traductions qu'une page joint à sa requête (`?q=arbre&also=tree`), bornées.
+  - `worth_translating(query) -> bool` — Des MOTS, pas un identifiant ni une phrase.
+  - `account_language(user) -> str`
+  - `english_query(query: str, user=None) -> str` — `query` dans la langue de la recherche, la requête telle quelle si rien ne la traduit : la recherche
+  - `also_searched(query: str, user=None) -> list` — Ce qu'une recherche cherche EN PLUS de `query` : sa traduction en anglais — ou, si elle est déjà
+
 ### Pages qu'un utilisateur peut ouvrir (« emmène-moi sur… »)
 
 Les pages du menu Applications — apps du catalogue et surfaces déclarées, lues par `get_app_groups` — filtrées par le DROIT du menu (`accessible_apps`) mais pas par la préférence d'affichage, qui ne retire aucun droit. Sert l'outil `open_page` ; le chat web suit la page une fois la réponse dite (`applyActions`, 2026-10-11). Et depuis le 2026-10-14 les pages du COMPTE (profil, journal, calendrier, catalogues…), DÉCLARÉES par l'app qui les porte (`register_account_page`) : le menu du compte en est GÉNÉRÉ, et leur droit est celui de la requête réelle (`can_open_page` : fermeture au visiteur, politique du chemin, décorateur de la vue) — une garde de PARITÉ confronte chaque déclaration à la réponse de sa vue. L'INVERSE depuis le 2026-11-28 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le chat poste avec un tour (mêmes pages, même droit, domaine courant compris) — l'assistant s'en sert pour préciser sa réponse, jamais pour la restreindre (`assistant_engine._page_line`, `WAMA_HARNESS §9` S). Depuis le 2026-12-15, les pages PUBLIÉES de l'accueil (présentations, rapports, archives — `common/reports.published_pages`, qui GÉNÈRE aussi le menu de l'accueil) y entrent au droit de leur chemin (`published_entries`), et `page_at` dit l'ÉLÉMENT que l'adresse désigne (`_element_at` : route déclarée + identifiant entier). Les pages À PARAMÈTRE depuis le 2026-12-16 : l'ONGLET montré d'une page d'app (« À propos », « Aide »… — `APP_PAGE_TABS`, la déclaration que la page rend), le DOCUMENT lu, la page d'ÉDITION d'une card (`/common/surface/…`, la page de l'app qu'elle nomme) ; `open_page` ouvre chacune (`tab`, un document par son nom, `item` par la règle du ✎ de la card — `element_pages`)
 
 - **Domicile** : `wama/common/services/navigation.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Les PAGES qu'un utilisateur peut ouvrir — ce que l'assistant propose quand on lui demande « emmène-moi sur… » (outil `open_page`, 2026-10-11), et le menu du compte (2026-10-14).
-- **API publique** (17) :
+- **API publique** (18) :
   - `account_pages_for(user, allowed_apps=None) -> list` — Les pages du COMPTE que `user` peut ouvrir, dans l'ordre du menu : `[{'key', 'label',
   - `account_menu(user, allowed_apps=None) -> list` — Le menu du COMPTE de `user` : `[{'key', 'label', 'icon', 'submenu', 'pages': […]}]`, une
   - `remember_page_domain(user, app: str, domain: str) -> bool` — Retient `domain` comme celui de `user` pour `app` — s'il est DÉCLARÉ par l'app. Rend False
@@ -2966,6 +2982,7 @@ Les pages du menu Applications — apps du catalogue et surfaces déclarées, lu
   - `tab_url(url: str, tab: dict) -> str` — L'adresse d'une page d'app ouverte sur l'onglet `tab` : son ancre de volet.
   - `set_landing_tab(user, tab: str) -> bool` — Règle l'onglet d'arrivée de `user` ; False (rien d'écrit) pour un onglet inconnu ou un
   - `navigable_pages(user) -> list` — Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
+  - `searched_pages(user) -> list` — Ce que cherchent les menus de l'en-tête (2026-12-29) : `navigable_pages`, et une entrée par DOMAINE d'une app
   - `published_entries(user, allowed_apps=None) -> list` — Les pages PUBLIÉES de l'accueil que `user` peut ouvrir — présentations, rapports, archives
   - `scene_pages(user, allowed_apps=None) -> list` — Les SCÈNES 3D que `user` peut ouvrir (`common/scenes.py`, 2026-10-30 — demande de Fabien :
   - `find_page(user, page: str)` — La page que `page` désigne (clé, libellé ou alias, casse et accents ignorés) parmi celles
@@ -4430,7 +4447,7 @@ UN registre d'outils (l'UNION de toutes les barres) et des PROFILS par nature de
 
 ### Barre de filtrage
 
-Recherche + facettes EN DIRECT ; options dérivées du DOM (client) ou déclarées (server). Depuis le 2026-09-08 la recherche est un OUTIL du registre de barre (`toolbar_registry`), donc la même dans les registres et dans les 12 files. Masquage PAR CLASSE (`.wama-f-hors-filtre`) et non par `style.display` : une cible à `display` inline (l'entrée unitaire de file est en `display:contents`) ne survivait pas à la restauration. `data-cible-dans` BORNE la recherche — sans quoi deux files sur une même page se filtreraient l'une l'autre. `data-cible-vivante` (2026-09-28, calendrier) : une liste RE-RENDUE par un composant est relue à chaque application, et le composant appelle `WamaFilterBar.refresh(barre)` après rendu. Mode `remote` (2026-10-01, médiathèque) : la page charge sa liste elle-même, la barre émet `wama:filter-change` ({q, facets, sort}) ; outil de tri `sort_by` déclaré par la page. Facette à BOUTONS CUMULABLES (`toggles` sur la facette, 2026-12-16, résultats du cam_analyzer) : on active une valeur puis une autre, la liste les agrège, chaque bouton compte les éléments de sa valeur ; sur une cible vivante, une facette sans options déclarées se RE-DÉRIVE à chaque `refresh`
+Recherche + facettes EN DIRECT ; options dérivées du DOM (client) ou déclarées (server). Depuis le 2026-09-08 la recherche est un OUTIL du registre de barre (`toolbar_registry`), donc la même dans les registres et dans les 12 files. Masquage PAR CLASSE (`.wama-f-hors-filtre`) et non par `style.display` : une cible à `display` inline (l'entrée unitaire de file est en `display:contents`) ne survivait pas à la restauration. `data-cible-dans` BORNE la recherche — sans quoi deux files sur une même page se filtreraient l'une l'autre. `data-cible-vivante` (2026-09-28, calendrier) : une liste RE-RENDUE par un composant est relue à chaque application, et le composant appelle `WamaFilterBar.refresh(barre)` après rendu. Mode `remote` (2026-10-01, médiathèque) : la page charge sa liste elle-même, la barre émet `wama:filter-change` ({q, facets, sort}) ; outil de tri `sort_by` déclaré par la page. Facette à BOUTONS CUMULABLES (`toggles` sur la facette, 2026-12-16, résultats du cam_analyzer) : on active une valeur puis une autre, la liste les agrège, chaque bouton compte les éléments de sa valeur ; sur une cible vivante, une facette sans options déclarées se RE-DÉRIVE à chaque `refresh`. La règle de réponse et la traduction du mot tapé sont celles du mécanisme `search_engine` (2026-12-29)
 
 - **Domicile** : `wama/common/static/common/js/wama-filter-bar.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 

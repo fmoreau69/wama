@@ -168,6 +168,10 @@
     .wama-viewer-video.is-inline .wama-transport-volume,
     .wama-viewer-sound.is-inline .wama-transport-volume { display: none; }
 }
+/* Plus étroit encore (une card de grille) : l'onde sert de curseur, la durée reste lisible en entier. */
+@container (max-width: 240px) {
+    .wama-viewer-sound.is-inline .wama-transport-position { display: none; }
+}
 /* …moins la zone temporelle posée dessous, telle qu'elle s'ouvre (`--wv-zone`, `_reserveZone`) :
    à l'ouverture, la visionneuse tient sans défiler (2026-12-08). */
 #wamaMediaPreviewModal .preview-container .wama-viewer-video video.wama-viewer-media {
@@ -898,3 +902,18 @@
 .wama-object3d.is-live > img, .wama-object3d.is-drawn > .wama-object3d-mark { visibility: hidden; }
 .wama-object3d-mark { font-size: 2rem; opacity: .35; }
 .wama-object3d.is-link { height: auto; }
+
+/* L'aperçu RAPIDE d'une tuile (`WamaMediaPreview.quickPreview`, 2026-12-29) : le bouton au centre de la
+   vignette, l'aperçu en ligne à sa place. Le nom est déjà sur la card : la légende ne le répète pas. */
+.wama-quick-host { position: relative; }
+.wama-quick-open, .wama-quick-close {
+    position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--bs-border-color); border-radius: 50%;
+    background: var(--bs-body-bg); color: var(--bs-body-color); opacity: .85;
+}
+.wama-quick-open { width: 2.5rem; height: 2.5rem; inset: 0; margin: auto; }
+.wama-quick-close { width: 1.75rem; height: 1.75rem; top: .3rem; left: .3rem; }
+.wama-quick-open:hover, .wama-quick-open:focus-visible,
+.wama-quick-close:hover, .wama-quick-close:focus-visible { opacity: 1; border-color: var(--wama-accent); }
+.wama-quick-stage { width: 100%; min-width: 0; padding: 2.3rem .4rem .4rem; }
+.wama-quick-stage > small { display: none !important; }

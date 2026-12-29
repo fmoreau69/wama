@@ -2343,6 +2343,22 @@ MECHANISMS = (
               "(`assistant_commands`) comparent ce qui est tapé par la même règle",
               'wama/common/utils/text_fold.py', 'docs/construction/ia/WAMA_LLM.md',
               symbol='fold'),
+    Mechanism('search_engine', 'Moteur de recherche des listes',
+              "UNE règle pour toute recherche de WAMA (2026-12-29, demande de Fabien), des deux côtés : ce qui "
+              "est TAPÉ répond par morceaux, sans casse ni accents, mots dans n'importe quel ordre ; sa "
+              "TRADUCTION par le service commun (français et anglais, langue du compte, `common:api_search_terms`) "
+              "s'y ajoute, par mots entiers, et se DIT (« aussi : tree »). La brique qui porte la recherche tient "
+              "une `WamaSearch.session` : barre de filtrage (client, `remote`, `server` par `?also=`), modèles, "
+              "fonctions, explorateur et classeurs, listes de choix, sélecteur de médias, banques de la "
+              "médiathèque (les résultats traduits s'ajoutent sans doublon), constellations, et les deux MENUS "
+              "de l'en-tête (`wama-nav-search.js` : taper le nom d'une page l'ouvre). Ne part pas à la "
+              "traduction : une liste de PERSONNES (`data-f-translate=\"0\"`)",
+              'wama/common/utils/search_terms.py', 'docs/construction/ui/WAMA_VOLETS.md §10',
+              annexes=('wama/common/static/common/js/wama-search.js',
+                       'wama/common/static/common/js/wama-nav-search.js',
+                       'wama/templates/includes/_nav_search.html',
+                       'wama/common/tests/tests_search_engine.py'),
+              depends_on=('text_fold', 'filter_bar')),
     Mechanism('assistant_engine', "Moteur de l'assistant IA",
               "Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — "
               "la vue web et /api/v1/assistant/chat/ en sont des clients. Porte aussi les "
@@ -4475,7 +4491,8 @@ MECHANISMS = (
               "par la page. Facette à BOUTONS CUMULABLES (`toggles` sur la facette, 2026-12-16, "
               "résultats du cam_analyzer) : on active une valeur puis une autre, la liste les "
               "agrège, chaque bouton compte les éléments de sa valeur ; sur une cible vivante, une "
-              "facette sans options déclarées se RE-DÉRIVE à chaque `refresh`",
+              "facette sans options déclarées se RE-DÉRIVE à chaque `refresh`. La règle de réponse et la "
+              "traduction du mot tapé sont celles du mécanisme `search_engine` (2026-12-29)",
               'wama/common/static/common/js/wama-filter-bar.js', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/templates/common/_filter_bar.html',),
               symbol='WamaFilterBar'),      # global de base.html : compté par son symbole

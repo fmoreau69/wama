@@ -228,10 +228,11 @@ class SearchTest(_MediaCase):
 
     def test_the_query_is_searched_in_english_whatever_its_language(self):
         """Fabien, 2026-12-19: the index is in English, the language of WAMA; the query is translated
-        to it, its language detected (any language, not only French)."""
+        to it. Since 2026-12-29 the source is the language of the ACCOUNT, no longer `auto` : the draw of the
+        translator reads its marks by pair of languages, and the eight models tried still read « Gesicht »."""
         result, embed = self._search(self.me, [('describer', self.car.pk)], query='Gesicht',
                                      translated={'ok': True, 'text': 'Face.', 'cached': False})
-        self.assertEqual(('Gesicht', 'auto', 'en'), self.translate.call_args.args)
+        self.assertEqual(('Gesicht', 'fr', 'en'), self.translate.call_args.args)
         self.assertEqual('Face', result['searched'], 'the trailing full stop of the model is dropped')
         result, embed = self._search(self.me, [('describer', self.car.pk)], query='gesicht',
                                      translated={'ok': True, 'text': 'Face', 'cached': False})
@@ -307,7 +308,7 @@ class SearchApiTest(_MediaCase):
         delay.assert_called_once_with(addresses=[['describer', self.element.pk]])
 
     def test_it_is_a_gesture_of_a_signed_in_account(self):
-        self.assertEqual(self._post().status_code, 302)
+        self.assertEqual(self._post().status_code, 403, 'a visitor without an account posts nothing')
         self.client.force_login(self.me)
         self.assertEqual(self.client.get(self.url).status_code, 405)
 
@@ -372,7 +373,8 @@ class BrowserTest(SimpleTestCase):
         from py_mini_racer import MiniRacer
         ctx = MiniRacer()
         ctx.eval(CONTENT_SEARCH_DOM)
-        ctx.eval((JS / 'wama-filter-bar.js').read_text(encoding='utf-8'))
+        for name in ('wama-search.js', 'wama-filter-bar.js'):
+            ctx.eval((JS / name).read_text(encoding='utf-8'))
         return ctx
 
     def test_the_bar_says_it_searches_the_images_while_the_answer_is_awaited(self):

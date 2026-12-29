@@ -486,6 +486,7 @@ class WamaParamsFieldsTest(SimpleTestCase):
     def test_the_search_designates_the_best_named_choice(self):
         """2026-12-03 (fresh reviewer) : « car » + Enter ticked « Carotte » before « Voiture », « table »
         the laptop before the table — the first of the alphabet that held the letters."""
+        self.ctx.eval(JS.with_name('wama-search.js').read_text(encoding='utf-8'))      # its rank
         rank = lambda asked, label, value: self.ctx.eval(  # noqa: E731
             'WamaParams.choiceRank(%s, %s, %s)' % tuple(json.dumps(x) for x in (asked, label, value)))
         self.assertLess(rank('car', 'Voiture', 'Car'), rank('car', 'Carotte', 'Carrot'))

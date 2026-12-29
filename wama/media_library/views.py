@@ -114,10 +114,16 @@ def _apply_list_filters(qs, request, natures):
     """Recherche, filtres d'attributs et tri demandés par la barre — UNE fois, pour les assets de
     l'utilisateur comme pour ceux du système. Un filtre d'une AUTRE nature que celles affichées est
     ignoré (onglet changé), un attribut non déclaré aussi : on ne filtre jamais sur une clé libre."""
+    from wama.common.utils.search_terms import also_asked, matches
     from .natures import is_canonical_attribute
     q = request.GET.get('q', '').strip()
     if q:
-        qs = qs.filter(Q(name__icontains=q) | Q(tags__icontains=q) | Q(description__icontains=q))
+        # La règle du moteur commun (accents, ordre des mots, traductions) : aucun `icontains` ne la dit.
+        also = also_asked(request.GET)
+        if natures is not None:
+            qs = qs.filter(asset_type__in=natures)
+        qs = qs.filter(pk__in=[pk for pk, *texts in qs.order_by().values_list('pk', 'name', 'tags', 'description')
+                               if matches(' '.join(str(t or '') for t in texts), q, also)])
     for param, value in request.GET.items():
         if not param.startswith('attr__') or not value or value == 'all':
             continue

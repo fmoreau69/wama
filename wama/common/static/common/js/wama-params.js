@@ -1479,23 +1479,13 @@
       '</div>' + hidden;
   }, { labelIsBlock: true, optionSources: true });
 
-  /** Sans accents ni casse : « velo » trouve « Vélo ». */
-  function _plain(s) {
-    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  }
-
-  /** À quel point `asked` désigne ce choix, par son libellé ou sa valeur : 0 le nom même, 1 son début,
-   *  2 le début d'un de ses mots, 3 un morceau, null rien. « car » désigne « Voiture » (la valeur `Car`)
-   *  avant « Carotte », « table » la table avant l'ordinateur portable. Pure. */
-  function choiceRank(asked, label, value) {
-    var best = null;
-    [_plain(label), _plain(value)].forEach(function (name) {
-      var at = name.indexOf(asked);
-      if (at < 0) return;
-      var rank = name === asked ? 0 : at === 0 ? 1 : (' ' + name).indexOf(' ' + asked) >= 0 ? 2 : 3;
-      if (best === null || rank < best) best = rank;
-    });
-    return best;
+  /** À quel point `asked` désigne ce choix, par son libellé ou sa valeur : le rang du moteur commun
+   *  (`WamaSearch.rank`, 0 le nom même … null rien), le meilleur des deux. « car » désigne « Voiture » (la
+   *  valeur `Car`) avant « Carotte », « table » la table avant l'ordinateur portable. `also` : ses traductions. */
+  function choiceRank(asked, label, value, also) {
+    var ranks = [label, value].map(function (name) { return WamaSearch.rank(name, asked, also); })
+                              .filter(function (rank) { return rank !== null; });
+    return ranks.length ? Math.min.apply(null, ranks) : null;
   }
 
   /** Les ÉTIQUETTES d'une sélection compacte, redites depuis ses cases. Une case grisée (le modèle
@@ -1533,14 +1523,18 @@
     var list = box.querySelector('.wama-multi-list');
     var search = box.querySelector('[data-multiselect-search]');
     var all = box.querySelector('[data-multiselect-all]');
-    var asked = _plain(search.value), open = all.getAttribute('aria-expanded') === 'true';
+    var open = all.getAttribute('aria-expanded') === 'true';
+    // Le moteur commun, et la traduction du mot tapé : « truck » trouve « Camion », quel que soit le choix.
+    var session = box._wpSearch = box._wpSearch || WamaSearch.session({ onTerms: function () { _filterPickList(box); } });
+    session.set(search.value);
+    var asked = session.q;
     var next = null, nextRank = 9;
     list.hidden = !asked && !open;
     list.querySelectorAll('.wama-multi-group').forEach(function (group) {
       var shown = 0;
       group.querySelectorAll('input[data-multiselect-value]').forEach(function (inp) {
         var row = inp.closest('.form-check');
-        var rank = asked ? choiceRank(asked, row.textContent, inp.getAttribute('data-multiselect-value')) : 9;
+        var rank = asked ? choiceRank(asked, row.textContent, inp.getAttribute('data-multiselect-value'), session.also) : 9;
         row.hidden = rank === null;
         row.classList.remove('is-next');
         if (rank === null) return;

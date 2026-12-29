@@ -38,7 +38,8 @@ Filtrage EN DIRECT : aucun bouton « Filtrer ». Montage automatique, aucune pag
 y est remis à 0 par la brique : conserver l'offset sur un filtre changé afficherait « 26–50 sur
 3 », donc une page vide sans explication.{% endcomment %}
 <div class="wama-filter-bar" data-wama-filter-bar
-     data-mode="{{ mode|default:'client' }}"
+     data-mode="{{ mode|default:'client' }}"{% if translate %}
+     data-f-translate="{{ translate }}"{% endif %}
      {% if cible %}data-cible="{{ cible }}"{% endif %}
      {% if cible_dans %}data-cible-dans="{{ cible_dans }}"{% endif %}
      {% if cible_vivante %}data-cible-vivante="1"{% endif %}>

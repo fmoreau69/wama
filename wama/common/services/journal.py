@@ -295,11 +295,12 @@ STATUTS = {'all': 'Tous les statuts', 'PENDING': 'En attente', 'RUNNING': 'En co
 
 
 def entrees(user, *, mondes=None, apps=None, depuis=None, jusqu_a=None, limite=50, offset=0,
-            avec_gestes=True, tri='recent', statut='all', q=''):
+            avec_gestes=True, tri='recent', statut='all', q='', also=()):
     """
     Rend `(liste d'Entree triée, total)`.
 
-    `tri` ∈ `TRIS`, `statut` ∈ `STATUTS`, `q` = recherche texte sur le titre et l'app.
+    `tri` ∈ `TRIS`, `statut` ∈ `STATUTS`, `q` = recherche texte sur le titre et l'app
+    (`search_terms.matches`, `also` : ses traductions).
 
     ⚠ TRI INTER-MODÈLES EN PYTHON. Une union SQL sur 12 tables hétérogènes (colonnes et types
     différents) demanderait une vue matérialisée ou un `UNION ALL` construit à la main, qui se
@@ -311,7 +312,7 @@ def entrees(user, *, mondes=None, apps=None, depuis=None, jusqu_a=None, limite=5
     if not getattr(user, 'is_authenticated', False):
         return [], 0
 
-    q = (q or '').strip().lower()
+    q = (q or '').strip()
     filtre_actif = bool(q) or (statut and statut != 'all')
 
     # ⚠ Quand un filtre ou une recherche est actif, on ne peut PAS se limiter aux `offset+limite`
@@ -338,7 +339,7 @@ def entrees(user, *, mondes=None, apps=None, depuis=None, jusqu_a=None, limite=5
             candidats.append((getattr(obj, src.champ_date), obj, src))
 
     if filtre_actif:
-        candidats = [t for t in candidats if _retenu(t[1], t[2], statut, q)]
+        candidats = [t for t in candidats if _retenu(t[1], t[2], statut, q, also)]
     total = len(candidats) if filtre_actif else _total_brut(user, mondes, apps, depuis, jusqu_a)
 
     # ⚠ ON TRIE ET ON TRANCHE **AVANT** DE FABRIQUER LES ENTRÉES. Fabriquer d'abord coûterait les
@@ -362,7 +363,7 @@ def _statut_de(obj):
     return normalize_status(getattr(obj, 'status', '') or getattr(obj, 'state', '') or '')
 
 
-def _retenu(obj, src, statut, q):
+def _retenu(obj, src, statut, q, also=()):
     """Filtre d'état + recherche texte. Appliqué sur l'OBJET, avant toute hydratation coûteuse."""
     if statut and statut != 'all' and _statut_de(obj) != statut:
         return False
@@ -370,7 +371,8 @@ def _retenu(obj, src, statut, q):
         # `str(obj)` est la seule chaîne lisible commune à 12 modèles hétérogènes — la même que
         # le titre affiché, donc l'utilisateur cherche exactement ce qu'il voit. L'app est
         # incluse pour que « imager » retrouve ses items sans passer par le filtre d'app.
-        return q in f'{obj} {src.app}'.lower()
+        from ..utils.search_terms import matches
+        return matches(f'{obj} {src.app}', q, also)
     return True
 
 

@@ -250,7 +250,7 @@ def set_landing_tab(user, tab: str) -> bool:
 
 def navigable_pages(user) -> list:
     """Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
-    'description', 'aliases'}]` — les apps et surfaces dans l'ordre du menu Applications, puis
+    'description', 'aliases', 'icon', 'color'}]` — les apps et surfaces dans l'ordre du menu Applications, puis
     les pages du compte. Une page du compte qui renvoie à une surface déjà listée (Registres,
     Models) n'est pas répétée : son libellé de menu devient un ALIAS de la surface."""
     from wama.accounts.permissions import accessible_apps, all_gated_apps
@@ -267,7 +267,8 @@ def navigable_pages(user) -> list:
             return
         pages.append({'key': key, 'label': spec.get('label') or key, 'url': url,
                       'world': spec.get('world') or '',
-                      'description': spec.get('description') or '', 'aliases': []})
+                      'description': spec.get('description') or '', 'aliases': [],
+                      'icon': _icon(spec.get('icon')), 'color': spec.get('color') or ''})
 
     for group in get_app_groups():
         for name, spec in group['apps']:
@@ -282,7 +283,8 @@ def navigable_pages(user) -> list:
             known['aliases'].append(page['label'])
             continue
         entry = {'key': page['key'], 'label': page['label'], 'url': page['url'], 'world': '',
-                 'description': page['description'], 'aliases': []}
+                 'description': page['description'], 'aliases': [],
+                 'icon': _icon(page['icon']), 'color': page['color'] or ''}
         pages.append(entry)
         by_url[entry['url']] = entry
     for entry in scene_pages(user, allowed):
@@ -298,6 +300,26 @@ def navigable_pages(user) -> list:
             pages.append(entry)
             by_url[entry['url']] = entry
     return pages
+
+
+def _icon(name) -> str:
+    """La classe COMPLÈTE d'une icône : une app la déclare ainsi, une surface ou une page sous sa forme courte."""
+    name = name or ''
+    return f'fas {name}' if name.startswith('fa-') else name
+
+
+def searched_pages(user) -> list:
+    """Ce que cherchent les menus de l'en-tête (2026-12-29) : `navigable_pages`, et une entrée par DOMAINE d'une app
+    qui en a plusieurs (« Enhancer › Audio »), juste après elle — `[{'label', 'url', 'description', 'aliases',
+    'icon', 'color'}]`."""
+    entries = []
+    for page in navigable_pages(user):
+        entries.append({k: page[k] for k in ('label', 'url', 'description', 'aliases', 'icon', 'color')})
+        entries += [{'label': f"{page['label']} › {domain['label']}", 'url': domain['url'],
+                     'description': domain['description'], 'aliases': [],
+                     'icon': _icon(domain['icon']) or page['icon'], 'color': page['color']}
+                    for domain in domain_links(page['key'], page['url'])]
+    return entries
 
 
 def published_entries(user, allowed_apps=None) -> list:
@@ -319,7 +341,7 @@ def published_entries(user, allowed_apps=None) -> list:
     kinds = {'presentation': 'Présentation', 'report': 'Rapport', 'archive': 'Archive'}
     return [{'key': p['key'], 'label': p['label'], 'url': p['url'], 'world': '',
              'description': ' — '.join(x for x in (kinds[p['kind']], p['detail']) if x),
-             'aliases': []}
+             'aliases': [], 'icon': _icon(p['icon']), 'color': ''}
             for p in published if can_open_page(user, 'public', p['url'], allowed_apps)]
 
 
@@ -346,6 +368,7 @@ def scene_pages(user, allowed_apps=None) -> list:
             continue
         pages.append({'key': f'scene:{scene.key}', 'label': scene.page_title, 'url': url,
                       'world': '', 'description': scene.description, 'scene': True,
+                      'icon': 'fas fa-cube', 'color': '',
                       'aliases': [f'{scene.key} 3D', scene.kicker]})
     return pages
 

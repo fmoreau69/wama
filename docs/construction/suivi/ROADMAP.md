@@ -7263,7 +7263,9 @@ Ce que l'essai apprend sur ses fichiers :
 Un serveur MCP se dérive de cette API pour l'assistant ; il ne la remplace pas (WAMA a besoin de l'API pour ses propres écrans).
 ⏳ `decision:virtualib-licences` que permettent les contrats d'achat des objets, et qui peut les voir dans WAMA ? (Fabien les cherchera)
 
-⏳ `decision:virtualib-api` reprendre Virtualib pour lui écrire cette API (remise à niveau d'abord), ou servir son catalogue par un autre logiciel ?
+✅ *(« virtualib-api », rendue)* reprendre Virtualib pour lui écrire cette API (remise à niveau d'abord), ou servir son catalogue par un autre logiciel ?
+→ *Rendue le 2026-12-29 : on reprend Virtualib, dans une prochaine session neuve (Fabien). Recherche vérifiée en service le même jour :
+ouverte à l'administrateur, masquée aux autres ; son catalogue répond en anglais, d'où la traduction du mot tapé (`WAMA_VOLETS §10`).*
 
 **Imprimer agit sur une machine réelle** : lancer une impression demande TOUJOURS un accord, réglage « auto » compris
 (plateau libre, matière : rien de cela ne se voit d'ici). Modifier avant d'imprimer : dans WAMA, les gestes simples

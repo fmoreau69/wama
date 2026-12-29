@@ -293,6 +293,10 @@ urlpatterns = [
     # images clés d'un réglage — une route pour toutes les surfaces, les réglages permis DÉCLARÉS.
     path('api/setting-tracks/<str:surface>/<item:pk>/', views.api_setting_tracks,
          name='api_setting_tracks'),
+    # LE moteur de recherche (2026-12-29) : la traduction du mot tapé, pour toute liste ; et ce que les deux
+    # menus de l'en-tête cherchent, les pages que ce compte peut ouvrir.
+    path('api/search-terms/', vector_views.api_search_terms, name='api_search_terms'),
+    path('api/pages/', views.api_pages, name='api_pages'),
     # RECHERCHE DE LA FILE PAR CONTENU (2026-10-19, `WAMA_MEMORY §7sexies`) : les cards d'une file,
     # celles dont une image répond à la requête — la barre de file commune l'appelle.
     path('api/queue/content-search/', vector_views.api_queue_content_search,

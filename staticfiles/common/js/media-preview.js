@@ -329,6 +329,57 @@
             (box.style ? ' style="' + escapeHtml(box.style) + '"' : '') + '>' + icon + '</div>';
     }
 
+    // ── L'aperçu RAPIDE, dans la tuile même (2026-12-29) ─────────────────────────────────────────
+    // Demande de Fabien sur la médiathèque : *« avoir la preview rapide directement dans la card, sans avoir
+    // besoin d'ouvrir la modale »*. Une vignette ne montre qu'une image : ce qui se JOUE (son, vidéo), se TOURNE
+    // (objet 3D) ou se LIT (texte, PDF) reçoit un bouton qui rend l'aperçu EN LIGNE commun (`renderInline`) à la
+    // place de la vignette ; ✕ la rend. Un seul ouvert à la fois : jouer le suivant ferme le précédent, et une
+    // grille qui se redessine appelle `closeQuick()` — un lecteur vit hors du DOM, il jouerait encore.
+    const QUICK = [[/^audio\//, 'fa-play', 'Écouter ici'], [/^video\//, 'fa-play', 'Lire ici'],
+                   [/^model\//, 'fa-cube', 'Tourner l’objet ici'],
+                   [/^(application\/pdf$|text\/)/, 'fa-eye', 'Lire ici']];
+    let _quickOpen = null, _quickCount = 0;
+    function closeQuick() { if (_quickOpen) _quickOpen(); }
+    /** Pose le bouton d'aperçu rapide sur la vignette `host` de `data` (`{url, mime_type…}`) ; rend le bouton,
+     *  ou null quand la vignette suffit (une image) ou que rien ne se montre en ligne. */
+    function quickPreview(host, data) {
+        const kind = data && data.url && QUICK.find(function (k) { return k[0].test(data.mime_type || ''); });
+        if (!host || !kind) return null;
+        const button = function (icon, title, className, act) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = className;
+            b.title = title;
+            b.setAttribute('aria-label', title + (data.name ? ' : ' + data.name : ''));
+            b.innerHTML = '<i class="fas ' + icon + '"></i>';
+            b.addEventListener('click', function (e) { e.stopPropagation(); act(); });
+            return b;
+        };
+        const open = button(kind[1], kind[2], 'wama-quick-open', function () {
+            closeQuick();
+            const tile = Array.from(host.childNodes);
+            const stage = document.createElement('div');
+            stage.className = 'wama-quick-stage';
+            stage.dataset.playerId = 'quick' + (++_quickCount);
+            const close = _quickOpen = function () {
+                _quickOpen = null;
+                _releaseHost(stage);
+                host.classList.remove('is-quick');
+                host.replaceChildren.apply(host, tile);
+            };
+            host.classList.add('is-quick');
+            host.replaceChildren(stage, button('fa-xmark', 'Refermer', 'wama-quick-close', close));
+            renderInline(stage, data, true);
+            // Le geste a demandé à ENTENDRE : la lecture automatique en ligne est muette, celle-ci non.
+            const video = stage.querySelector('video'), sound = stage.querySelector('.wama-play-btn');
+            if (video) video.muted = false;
+            else if (sound) sound.click();
+        });
+        host.classList.add('wama-quick-host');
+        host.appendChild(open);
+        return open;
+    }
+
     // ── Sortie MULTIPLE : grille de vignettes (2026-08-22) ────────────────────────────────
     // Rend la clé canonique `result_files` (N fichiers issus d'UN traitement — imager génère N
     // images). Remplace les boucles d'<img> écrites par app. La liste vient de la DONNÉE, jamais
@@ -3635,7 +3686,7 @@
         stepTarget: stepTarget, duringUrl: duringUrl, faceUrl: faceUrl,
         // rendu en ligne
         renderInline: renderInline, hydrateCardPreviews: hydrateCardPreviews,
-        tileHtml: tileHtml, tileIcon: tileIcon,
+        tileHtml: tileHtml, tileIcon: tileIcon, quickPreview: quickPreview, closeQuick: closeQuick,
         documentFrameHtml: documentFrameHtml, documentFrame: documentFrame,
         // faces
         sidesBar: sidesBar, viewerKind: viewerKind, compareFaces: compareFaces, compareView: compareView,

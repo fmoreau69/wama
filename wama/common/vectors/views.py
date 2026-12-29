@@ -1,4 +1,5 @@
-"""API de la recherche de la file par CONTENU — `WAMA_MEMORY.md §7sexies`."""
+"""API de la RECHERCHE : ce qu'une requête cherche en plus d'elle-même (sa traduction), et la recherche de la
+file par CONTENU — `WAMA_MEMORY.md §7sexies`."""
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
@@ -7,6 +8,24 @@ from django.views.decorators.http import require_POST
 #: une frappe au clavier en émet plusieurs, une seule tâche suffit.
 QUEUED_LOCK = 'common.index_media.queued'
 QUEUED_LOCK_SECONDS = 120
+
+
+def _payload(request) -> dict:
+    import json
+    try:
+        payload = json.loads(request.body or b'{}')
+    except (TypeError, ValueError):
+        payload = {}
+    return payload if isinstance(payload, dict) else {}
+
+
+@login_required
+@require_POST
+def api_search_terms(request):
+    """POST `{q}` → `{also: [...]}` : ce que le moteur commun (`common/js/wama-search.js`) cherche en plus de ce
+    qui est tapé — sa traduction par le service commun, pour le compte (`search_terms.also_searched`)."""
+    from wama.common.utils.search_terms import also_searched
+    return JsonResponse({'also': also_searched(str(_payload(request).get('q') or ''), request.user)})
 
 
 @login_required
@@ -19,8 +38,6 @@ def api_queue_content_search(request):
     lecture du compte appliqués) et, quand certains ne sont pas encore indexés, met leur
     indexation en tâche — le GESTE qui la déclenche (`WAMA_MEMORY §5bis` : jamais de chargement
     de modèle hors d'une action de l'utilisateur ou du lot de nuit)."""
-    import json
-
     from django.core.cache import cache
 
     from wama.common.tasks import index_media_task
@@ -28,12 +45,7 @@ def api_queue_content_search(request):
 
     # JSON lu ici et non par `batch_views.read_settings_payload` : celui-ci lit des RÉGLAGES (forme
     # d'un formulaire) et réduit toute liste à son premier élément — `cards` en est une.
-    try:
-        payload = json.loads(request.body or b'{}')
-    except (TypeError, ValueError):
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
+    payload = _payload(request)
     cards = [(c.get('surface'), c.get('pk')) for c in (payload.get('cards') or [])
              if isinstance(c, dict)]
     result = media_index.search(request.user, str(payload.get('q') or ''), cards)

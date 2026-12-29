@@ -197,8 +197,8 @@ def search_roots(user, *, remount: bool = False) -> list:
     return roots
 
 
-def _walk_root(root, terms, found, budget_s):
-    """Parcourt UNE racine, ajoute les fichiers dont le nom porte TOUS les termes ; rend
+def _walk_root(root, answers, found, budget_s):
+    """Parcourt UNE racine, ajoute les fichiers dont le nom répond (`answers`) ; rend
     `(complete, error)`. Les dossiers cachés (`.git`, `.cache`…) ne sont pas descendus."""
     started = time.monotonic()
     visited = 0
@@ -212,7 +212,7 @@ def _walk_root(root, terms, found, budget_s):
             dirs[:] = [d for d in dirs if not d.startswith('.')]
             for name in files:
                 visited += 1
-                if all(term in fold(name) for term in terms):
+                if answers(name):
                     full = Path(current) / name
                     relative = full.relative_to(base).as_posix()
                     try:
@@ -280,7 +280,7 @@ def list_folder(user, folder: str, *, limit: int = 200) -> dict:
         return {'error': f"Dossier inconnu ou hors de votre espace : {folder!r}.",
                 'locations': locations(user)}
     found = []
-    complete, error = _walk_root(root, [], found,
+    complete, error = _walk_root(root, lambda name: True, found,
                                  MOUNT_BUDGET_S if root['mount'] else LOCAL_BUDGET_S)
     found.sort(key=lambda f: f['modified'], reverse=True)
     try:
@@ -292,8 +292,8 @@ def list_folder(user, folder: str, *, limit: int = 200) -> dict:
             **({'unreadable': error} if error else {})}
 
 
-def _library_matches(user, terms) -> list:
-    """Les fichiers de la médiathèque de `user` dont le nom porte tous les termes, sous la forme de `_walk_root` ;
+def _library_matches(user, answers) -> list:
+    """Les fichiers de la médiathèque de `user` dont le nom répond (`answers`), sous la forme de `_walk_root` ;
     `holder` : la branche de l'arbre qui les range (`library/<nature>`), que leur chemin ne dit pas."""
     from wama.filemanager.views import LIBRARY_PREFIX
     from wama.media_library.models import UserAsset
@@ -301,8 +301,7 @@ def _library_matches(user, terms) -> list:
     found = []
     for asset in UserAsset.objects.filter(user=user).exclude(file='').only(
             'name', 'file', 'asset_type', 'file_size', 'updated_at'):
-        named = fold(f'{asset.name} {PurePosixPath(asset.file.name).name}')
-        if all(term in named for term in terms):
+        if answers(f'{asset.name} {PurePosixPath(asset.file.name).name}'):
             nature = ASSET_NATURES.get(asset.asset_type)
             found.append({'name': asset.name, 'path': asset.file.name, 'connected': False,
                           'location': f'Médiathèque › {nature.label if nature else asset.asset_type}',
@@ -312,9 +311,9 @@ def _library_matches(user, terms) -> list:
     return found
 
 
-def find_user_files(user, query: str, *, limit: int = 20) -> dict:
-    """Les fichiers de `user` dont le NOM contient tous les mots de `query` (casse et accents
-    ignorés), dans toutes les racines de `search_roots` et dans la médiathèque.
+def find_user_files(user, query: str, *, limit: int = 20, also=()) -> dict:
+    """Les fichiers de `user` dont le NOM répond à `query` (la règle du moteur commun,
+    `search_terms.matches` ; `also` : ses traductions), dans toutes les racines de `search_roots` et dans la médiathèque.
 
     Rend `{'results': [...], 'count', 'roots_searched', 'incomplete': [{'location', 'error'?}]}`
     — le nom exact d'abord, puis le plus récent. `incomplete` nomme les racines qui n'ont pas pu
@@ -322,17 +321,20 @@ def find_user_files(user, query: str, *, limit: int = 20) -> dict:
     `path` est directement désignable : `designate` et les outils de l'assistant l'acceptent tel
     quel, dossier connecté compris (copié à l'entrée).
     """
-    terms = [fold(t) for t in (query or '').split() if t.strip()]
-    if not terms:
+    if not (query or '').strip():
         return {'error': 'query vide', 'results': [], 'count': 0}
+    from ..utils.search_terms import matches
+
+    def answers(name):
+        return matches(name, query, also)
     found, incomplete = [], []
     roots = search_roots(user, remount=True)
     for root in roots:
-        complete, error = _walk_root(root, terms, found,
+        complete, error = _walk_root(root, answers, found,
                                      MOUNT_BUDGET_S if root['mount'] else LOCAL_BUDGET_S)
         if not complete:
             incomplete.append({'location': root['location'], **({'error': error} if error else {})})
-    library = _library_matches(user, terms)
+    library = _library_matches(user, answers)
     # Un asset qui POINTE la sortie d'une app : une ligne, celle de l'app, qui dit aussi sa branche de médiathèque.
     kept = {file['path']: file for file in library}
     for file in found:

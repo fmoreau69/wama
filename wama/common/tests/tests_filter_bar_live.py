@@ -16,6 +16,7 @@ from django.test import SimpleTestCase
 
 SOURCE = Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-filter-bar.js'
 SERVED = Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-filter-bar.js'
+ENGINE = SOURCE.with_name('wama-search.js')          # la règle de réponse de la barre
 
 #: DOM minimal : une barre à UNE facette (`app`), et une liste que le test REMPLACE comme le
 #: ferait un composant qui se redessine. `live` pilote l'option étudiée.
@@ -78,6 +79,7 @@ class LiveTargetFilterTest(SimpleTestCase):
             ctx.eval("""bar.querySelector = function (sel) {
                           return sel === '[data-f-role="sort"]' ? sorter : null; };""")
         ctx.eval("select.value = 'imager'; listed = [event('imager'), event('describer')];")
+        ctx.eval(ENGINE.read_text(encoding='utf-8'))
         ctx.eval(SOURCE.read_text(encoding='utf-8'))          # auto-montage sur la barre
         return ctx
 
@@ -209,6 +211,7 @@ class ToggleFacetTest(SimpleTestCase):
             self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
         ctx = MiniRacer()
         ctx.eval(TOGGLE_DOM)
+        ctx.eval(ENGINE.read_text(encoding='utf-8'))
         ctx.eval(SOURCE.read_text(encoding='utf-8'))
         # the component draws its list AFTER mounting, then calls the brick back
         ctx.eval("listed = [row({'data-f-fichier': 'insertions', 'data-f-classe': 'car'}),"

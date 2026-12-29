@@ -528,7 +528,7 @@ la requête par la couche commune (`WAMA_LLM`) et chercher les deux formes~~ →
 langues. »* Les images n'ont pas de langue : c'est la REQUÊTE qui se traduit, et tout index de TEXTE à
 venir (les descriptions du Describer, marche 3 de `PROSPECTION_PIPELINE` session du 2026-12-18)
 s'écrira en anglais.
-- `media_index.english_query` : la requête par `TranslatorService` (le service commun, modèle par
+- `media_index.english_query` (depuis le 2026-12-29 `search_terms.english_query`, partagée par toutes les recherches, `WAMA_VOLETS §10` ; langue d'origine = celle du compte) : la requête par `TranslatorService` (le service commun, modèle par
   défaut `ollama:translategemma:12b`, langue d'origine DÉTECTÉE, cache 30 jours) ; échec ⇒ la requête
   telle quelle. La casse se garde (« Face » et « face » ne rendent pas le même vecteur : 31 contre 24).
   `SEARCH_LANGUAGE = 'en'`, références neutres passées en anglais (« an image », « a photo », « image »

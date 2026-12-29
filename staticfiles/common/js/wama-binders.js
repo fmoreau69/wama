@@ -580,7 +580,7 @@
     }
 
     // ── La recherche de l'explorateur, dans ses classeurs (2026-12-25) ───────────────────────────
-    var searched = '';
+    var searched = '', searchedAlso = [];        // la requête, et ses traductions (`WamaSearch`)
 
     /** Ne laisse que les classeurs dont le nom porte la recherche, et ceux qui les contiennent ; la section
      *  repliée se déplie le temps de la recherche. Rend combien de noms répondent. */
@@ -588,7 +588,7 @@
         var found = 0, parents = 0;                 // lu à rebours : un parent est moins profond, et avant
         $$('.wama-binder-row', tree).reverse().forEach(function (row) {
             var depth = Number(row.dataset.binderDepth);
-            var named = !!searched && WamaApp.nameAnswers(row.querySelector('.wama-binder-name > span').textContent, searched);
+            var named = !!searched && WamaSearch.matches(row.querySelector('.wama-binder-name > span').textContent, searched, searchedAlso);
             if (named) found += 1;
             if (named || depth < parents) parents = depth;
             else if (searched) { row.classList.add('is-unmatched'); return; }
@@ -601,8 +601,9 @@
         }
         return found;
     }
-    function search(query) {
+    function search(query, also) {
         searched = String(query || '').trim();
+        searchedAlso = also || [];
         return $$('[data-wama-binders]').reduce(function (sum, tree) { return sum + matchTree(tree); }, 0);
     }
 

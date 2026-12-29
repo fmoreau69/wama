@@ -1426,6 +1426,89 @@ def check_nav_sandbox_keyboard():
     return _bilan(verdicts)
 
 
+def check_nav_search():
+    """Taper le nom d'une page dans les menus de l'en-tête la trouve et l'ouvre (2026-12-29). (ok, detail)
+
+    Les deux menus portent le même champ : la page trouvée n'est pas forcément du menu où l'on cherche. Au clavier
+    comme à la souris, sans que Bootstrap détourne les flèches ; la traduction est posée par le test (aucun modèle
+    n'est appelé), et n'est demandée que pour un mot auquel rien ne répond.
+    """
+    import json as _json
+
+    from playwright.sync_api import sync_playwright
+    from wama.common.services.nightly_tests import SkipScenario
+
+    token = _test_session_key('converter')
+    if not token:
+        raise SkipScenario('aucun compte de test disponible')
+    state_js = """(menu) => { const m = document.querySelector(menu), seen = e => e.offsetParent !== null;
+        return { found: [...m.querySelectorAll('[data-nav-results] a')].map(a => a.textContent.trim()),
+                 others: [...m.children].filter(li => !li.matches('.wama-nav-search') && seen(li)).length,
+                 inField: document.activeElement === m.querySelector('.wama-nav-search input'),
+                 inResults: !!document.activeElement.closest('[data-nav-results]') }; }"""
+    before, verdicts = _session_keys(), []
+    try:
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                asked = []
+
+                def translated(route):
+                    word = _json.loads(route.request.post_data)['q']
+                    asked.append(word)
+                    route.fulfill(status=200, content_type='application/json',
+                                  body=_json.dumps({'also': ['converter'] if word == 'umwandler' else []}))
+                page.route('**/common/api/search-terms/', translated)
+                resp = page.goto(BASE_URL + PAGE, wait_until='networkidle', timeout=60000)
+                arrival = _exiger_la_page(page, resp, PAGE)
+                if arrival:
+                    return arrival
+                for button, menu, typed, wanted in (
+                        ('#appsDropdown', '.wama-apps-menu', 'journ', 'journal'),
+                        ('#userDropdown', 'ul[aria-labelledby="userDropdown"]', 'convert', 'converter')):
+                    page.click(button)
+                    page.wait_for_timeout(300)
+                    e = page.evaluate(state_js, menu)
+                    whole = e['others']
+                    verdicts.append((e['inField'] and whole > 1 and not e['found'],
+                                     f'{button} : le champ a le focus, le menu est entier ({whole} entrées)'))
+                    page.keyboard.type(typed)
+                    page.wait_for_selector(f'{menu} [data-nav-results] a', timeout=8000)
+                    e = page.evaluate(state_js, menu)
+                    verdicts.append((e['others'] == 0 and wanted in e['found'][0].lower(),
+                                     f'« {typed} » : {e["found"][:3]}, le reste du menu est masqué'))
+                    page.keyboard.press('ArrowDown')
+                    down = page.evaluate(state_js, menu)
+                    page.keyboard.press('ArrowUp')
+                    up = page.evaluate(state_js, menu)
+                    verdicts.append((down['inResults'] and up['inField'], '↓ entre dans les réponses, ↑ en revient'))
+                    page.keyboard.press('Escape')
+                    e = page.evaluate(state_js, menu)
+                    verdicts.append((e['inField'] and e['others'] == whole and not e['found'],
+                                     'Échap vide le champ et rend le menu'))
+                    page.keyboard.press('Escape')
+                    page.wait_for_timeout(200)
+                    verdicts.append((page.evaluate("(m) => !document.querySelector(m).classList.contains('show')", menu),
+                                     'un second Échap ferme le menu'))
+                verdicts.append((asked == [], f'un mot trouvé ne part pas à la traduction : {asked}'))
+                page.click('#appsDropdown')
+                page.keyboard.type('umwandler')
+                page.wait_for_selector('.wama-apps-menu [data-nav-results] a', timeout=8000)
+                e = page.evaluate(state_js, '.wama-apps-menu')
+                verdicts.append((asked == ['umwandler'] and e['found'][0].lower().startswith('converter'),
+                                 f'« umwandler », par sa traduction : {e["found"][:2]}'))
+                target = page.get_attribute('.wama-apps-menu [data-nav-results] a', 'href')
+                page.keyboard.press('Enter')
+                page.wait_for_url(f'**{target}', timeout=20000)
+                verdicts.append((page.url.endswith(target), f'Entrée ouvre {target}'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+    return _bilan(verdicts)
+
+
 def check_tree_delete_in_use():
     """Supprimer un fichier qu'une card UTILISE : WAMA le DIT, demande confirmation, détache. (ok, detail)
 
@@ -3977,6 +4060,14 @@ def _explorer_search_verdicts(page, binder, other, tag) -> list:
     except Exception:
         pass
     out.append(('Aucun nom' in page.locator(said).inner_text(), "sans réponse, le volet le dit"))
+    # La traduction du mot tapé (posée ici, aucun modèle appelé) trouve ce que le mot ne trouve pas, et se dit.
+    terms = '**/common/api/search-terms/'
+    page.route(terms, lambda route: route.fulfill(status=200, content_type='application/json',
+                                                  body=json.dumps({'also': [other]})))
+    page.fill(field, f'unbekannt{tag}')
+    out.append((_until(lambda: page.locator(row(other)).is_visible() and 'aussi :' in page.locator(said).inner_text(),
+                       page), f"par la traduction du mot tapé ({page.locator(said).inner_text()!r})"))
+    page.unroute(terms)
     page.fill(field, '')
     out.append((_until(lambda: page.locator(row(other)).is_visible()
                        and page.locator('[data-fm-section]:visible').count() >= 3
@@ -4813,3 +4904,6 @@ def register_menu_scenarios():
     register(id='common.nav_sandbox_keyboard', app='common', stage='ui',
              description='Sous-menu « Bac à sable » au CLAVIER, sans détournement par Bootstrap',
              run=lambda ctx: check_nav_sandbox_keyboard(), timeout_s=180)
+    register(id='common.nav_search', app='common', stage='ui',
+             description='Menus de l’en-tête : taper le nom d’une page ou d’une app la trouve et l’ouvre',
+             run=lambda ctx: check_nav_search(), timeout_s=120)

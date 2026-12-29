@@ -316,13 +316,17 @@
     // ── Chargement des assets ─────────────────────────────────────────────────
 
     function resetGrid() {
+        window.WamaMediaPreview?.closeQuick();      // un son lancé dans une card ne survit pas à sa card
         currentPage = 1;
         hasMore     = false;
         loadMoreBtn.style.display = 'none';
         assetGrid.innerHTML = '';
     }
 
+    let loadTurn = 0;                  // une recherche plus récente (frappe, traduction) l'emporte
+
     async function loadAssets(showSpinner = false) {
+        const turn = ++loadTurn;
         if (showSpinner) {
             assetGrid.innerHTML = `
                 <div class="text-muted text-center w-100 py-5">
@@ -336,6 +340,7 @@
         const params = new URLSearchParams({ type: currentType, page: currentPage,
                                              scope: 'visible' });
         if (q) params.set('q', q);
+        (asked.also || []).forEach(text => params.append('also', text));
         if (asked.sort) params.set('sort', asked.sort);
         // `origin` et `attr__<nature>__<attribut>` : les noms des filtres SONT les paramètres.
         Object.entries(asked.facets).forEach(([key, value]) => params.set(key, value));
@@ -347,6 +352,7 @@
             ]);
             const userData = await userResp.json();
             const sysData  = await sysResp.json();
+            if (turn !== loadTurn) return;
 
             const userAssets   = userData.assets || [];
             const systemAssets = sysData.assets  || [];
@@ -367,7 +373,7 @@
                 assetGrid.innerHTML = `
                     <div class="text-muted text-center w-100 py-5 empty-state">
                         <i class="fas fa-inbox fa-2x mb-2 d-block"></i>
-                        ${q ? `Aucun résultat pour "<strong>${q}</strong>"` : 'Aucun asset. Utilisez le bouton + pour en ajouter.'}
+                        ${q ? `Aucun résultat pour "<strong>${esc(q)}</strong>"` : 'Aucun asset. Utilisez le bouton + pour en ajouter.'}
                     </div>`;
                 return;
             }
@@ -455,15 +461,12 @@
                            iconClass: 'asset-preview-icon' };
         if (/^video\//.test(tile.mime_type)) tileOpts.className = 'asset-preview-video';
         else if (/^image\//.test(tile.mime_type)) tileOpts.className = 'asset-preview-img';
-        // Audio : icône en zone preview (permet l'overlay), player dans le body
+        // Un son, une vidéo, un objet 3D, un document s'ouvrent DANS la card (`quickPreview`, plus bas).
         const previewHtml = `<div class="asset-preview-wrap"${isAudio ? ' style="min-height:60px;"' : ''}>
                 ${window.WamaMediaPreview && WamaMediaPreview.tileHtml
                     ? WamaMediaPreview.tileHtml(tile, tileOpts)
                     : `<i class="fas ${tileOpts.icon} asset-preview-icon"></i>`}
             </div>`;
-        const audioPlayerHtml = isAudio
-            ? `<audio class="asset-preview-audio mt-1" controls src="${asset.file_url}" preload="none"></audio>`
-            : '';
 
         // Attributs déclarés par la NATURE (langue, âge, genre pour une voix ; bpm/tonalité pour
         // une musique ; format/rigged pour un objet 3D…). Ils étaient sérialisés depuis A′ et
@@ -527,7 +530,6 @@
             ${previewHtml}
             <div class="asset-card-body">
                 <div class="asset-name" data-id="${asset.id}">${esc(asset.name)}</div>
-                ${audioPlayerHtml}
                 ${asset.description ? `<div class="asset-meta text-truncate mt-1">${esc(asset.description)}</div>` : ''}
                 ${attrsHtml}
                 <div class="asset-meta">${metaParts.join(' · ')}</div>
@@ -536,7 +538,9 @@
 
         // Clic sur la zone preview → preview modal
         // Note : .asset-preview-video a pointer-events:none (couche GPU), on écoute le wrap parent
-        card.querySelector('.asset-preview-wrap')?.addEventListener('click', () => openPreview(asset));
+        const wrap = card.querySelector('.asset-preview-wrap');
+        wrap.addEventListener('click', () => { if (!wrap.classList.contains('is-quick')) openPreview(asset); });
+        window.WamaMediaPreview?.quickPreview(wrap, assetToPreviewData(asset));
         // Clic sur le nom → preview aussi
         card.querySelector('.asset-name')?.addEventListener('click', () => openPreview(asset));
         // Bouton preview
@@ -748,8 +752,7 @@
     // ── Provider search ───────────────────────────────────────────────────────
 
     let currentProvider   = null;
-    let providerPage      = 1;
-    let providerHasMore   = false;
+    let providerSearch    = null;      // la recherche en cours : ses mots (tapé, traduit) et leurs pages
     let providerSearchTimer = null;
     let allProviders      = [];
 
@@ -819,88 +822,111 @@
     });
 
     document.getElementById('providerSearchBtn')?.addEventListener('click', () => {
-        providerPage = 1;
         runProviderSearch(true);
     });
 
     document.getElementById('providerSearchInput')?.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { providerPage = 1; runProviderSearch(true); }
+        if (e.key === 'Enter') runProviderSearch(true);
     });
 
     document.getElementById('loadMoreSearchBtn')?.addEventListener('click', () => {
-        providerPage++;
         runProviderSearch(false);
     });
 
+    // Une banque ne cherche que les mots qu'on lui dit, et la plupart ne parlent qu'anglais (mesuré le 2026-12-29 :
+    // « banc » ne rend rien chez Freesound, « bench » 311 sons). La requête tapée d'abord, puis sa traduction
+    // (`WamaSearch.terms`), dont les résultats S'AJOUTENT, sans doublon ; chacune a ses pages.
     async function runProviderSearch(reset) {
         const q        = document.getElementById('providerSearchInput').value.trim();
-        const type     = document.getElementById('providerTypeSelect').value;
         const grid     = document.getElementById('searchResultGrid');
-        const countEl  = document.getElementById('providerResultCount');
-        const moreBtn  = document.getElementById('loadMoreSearchBtn');
 
         if (!currentProvider) { toast('Sélectionnez une source', 'error'); return; }
         if (!q) { document.getElementById('providerSearchInput').focus(); return; }
 
         if (reset) {
-            grid.innerHTML = `<div class="text-muted text-center w-100 py-5" style="grid-column:1/-1;">
-                <i class="fas fa-spinner fa-spin fa-2x mb-2 d-block"></i>Recherche en cours…</div>`;
-            moreBtn.style.display = 'none';
+            window.WamaMediaPreview?.closeQuick();
+            grid.innerHTML = '';
+            document.getElementById('loadMoreSearchBtn').style.display = 'none';
+            document.getElementById('providerResultCount').textContent = '';
             currentSearchResults = [];
+            providerSearch = { q, provider: currentProvider, pending: 0,
+                               type: document.getElementById('providerTypeSelect').value,
+                               asks: [{ text: q, page: 0, more: true, total: 0, error: '' }] };
         }
+        const search = providerSearch;
+        if (!search) return;
+        const asks = search.asks.filter(ask => ask.more).map(ask => askProvider(search, ask));
+        if (reset) {
+            search.pending++;
+            asks.push(WamaSearch.terms(q).then(also => {
+                search.pending--;
+                const added = also.map(text => ({ text, page: 0, more: true, total: 0, error: '' }));
+                search.asks.push(...added);
+                sayProviderSearch(search);
+                return Promise.all(added.map(ask => askProvider(search, ask)));
+            }));
+        }
+        await Promise.all(asks);
+    }
 
-        const params = new URLSearchParams({
-            provider: currentProvider, type, q, page: providerPage,
-        });
-
+    /** La page suivante d'UN mot cherché, ajoutée à la grille. */
+    async function askProvider(search, ask) {
+        search.pending++;
+        sayProviderSearch(search);
         try {
+            const params = new URLSearchParams({ provider: search.provider, type: search.type, q: ask.text,
+                                                 page: ask.page + 1 });
             const data = await (await fetch(`${ML_URLS.providerSearch}?${params}`)).json();
-
-            if (data.error && !data.results?.length) {
-                grid.innerHTML = `<div class="text-warning p-3" style="grid-column:1/-1;">${esc(data.error)}</div>`;
-                return;
-            }
-
-            if (reset) grid.innerHTML = '';
-
-            const results = data.results || [];
-            providerHasMore = data.has_more;
-            moreBtn.style.display = providerHasMore ? 'inline-block' : 'none';
-            countEl.textContent   = data.total ? `${data.total} résultat${data.total > 1 ? 's' : ''}` : '';
-
-            if (reset && results.length === 0) {
-                grid.innerHTML = `<div class="text-muted text-center w-100 py-5" style="grid-column:1/-1;">
-                    <i class="fas fa-inbox fa-2x mb-2 d-block"></i>Aucun résultat pour "${esc(q)}".</div>`;
-                return;
-            }
-
-            results.forEach(r => grid.appendChild(buildSearchCard(r)));
-            currentSearchResults = [...currentSearchResults, ...results];
-
+            if (search !== providerSearch) return;             // une recherche plus récente l'emporte
+            ask.page++;
+            ask.more  = !!data.has_more;
+            ask.total = data.total || 0;
+            ask.error = data.error || '';
+            const known = new Set(currentSearchResults.map(r => String(r.provider_id)));
+            const fresh = (data.results || []).filter(r => !known.has(String(r.provider_id)));
+            currentSearchResults = [...currentSearchResults, ...fresh];
+            const grid = document.getElementById('searchResultGrid');
+            fresh.forEach(r => grid.appendChild(buildSearchCard(r)));
         } catch (err) {
-            grid.innerHTML = `<div class="text-danger p-3" style="grid-column:1/-1;">Erreur : ${esc(err.message)}</div>`;
+            ask.more  = false;
+            ask.error = `Erreur : ${err.message}`;
+        } finally {
+            search.pending--;
+            if (search === providerSearch) sayProviderSearch(search);
         }
+    }
+
+    /** Où en est la recherche : en cours, rien trouvé, ou combien, et sous quels mots. */
+    function sayProviderSearch(search) {
+        if (search !== providerSearch) return;
+        const grid = document.getElementById('searchResultGrid');
+        grid.querySelector('.sr-state')?.remove();
+        const error = search.asks.map(ask => ask.error).find(Boolean);
+        if (!currentSearchResults.length) {
+            const [icon, text] = search.pending ? ['fa-spinner fa-spin', 'Recherche en cours…']
+                : error ? ['fa-triangle-exclamation', error]
+                : ['fa-inbox', `Aucun résultat pour « ${search.asks.map(ask => ask.text).join(' », « ')} ».`];
+            grid.insertAdjacentHTML('beforeend', `<div class="sr-state text-muted text-center w-100 py-5" style="grid-column:1/-1;">
+                <i class="fas ${icon} fa-2x mb-2 d-block"></i>${esc(text)}</div>`);
+        }
+        document.getElementById('providerResultCount').textContent = search.asks.filter(ask => ask.total)
+            .map((ask, i) => search.asks.length > 1 ? `${ask.text} : ${ask.total}`
+                                                    : `${ask.total} résultat${ask.total > 1 ? 's' : ''}`).join(' · ');
+        document.getElementById('loadMoreSearchBtn').style.display =
+            currentSearchResults.length && !search.pending && search.asks.some(ask => ask.more) ? 'inline-block' : 'none';
     }
 
     function buildSearchCard(r) {
         const card = document.createElement('div');
         card.className = 'sr-card wama-reveal-host';
 
-        let thumbHtml = '';
-        if (r.asset_type === 'image' || r.asset_type === 'avatar') {
-            thumbHtml = `<img class="sr-thumb" src="${r.preview_url}" alt="${esc(r.title)}" loading="lazy">`;
-        } else if (AUDIO_TYPES.includes(r.asset_type)) {
-            const icon = TYPE_ICONS[r.asset_type] || 'fa-music';
-            thumbHtml = r.preview_url
-                ? `<audio class="sr-thumb-audio" controls src="${r.preview_url}" preload="none"></audio>`
-                : `<div class="sr-thumb-icon"><i class="fas ${icon}"></i></div>`;
-        } else if (r.asset_type === 'video' || r.preview_url) {
-            thumbHtml = r.preview_url
-                ? `<img class="sr-thumb" src="${r.preview_url}" alt="${esc(r.title)}" loading="lazy">`
-                : `<div class="sr-thumb-icon"><i class="fas fa-film"></i></div>`;
-        } else {
-            thumbHtml = `<div class="sr-thumb-icon"><i class="fas ${TYPE_ICONS[r.asset_type] || 'fa-file'}"></i></div>`;
-        }
+        // La vignette COMMUNE : l'image que la banque donne, sinon l'icône de la nature. Le son, la vidéo se lisent
+        // dans la card (`quickPreview`) — le reste de ce que la visionneuse montre d'eux est inchangé.
+        const picture = AUDIO_TYPES.includes(r.asset_type) ? '' : r.preview_url || '';
+        const thumbHtml = `<div class="sr-thumb-wrap">${WamaMediaPreview.tileHtml(
+            { url: picture, mime_type: picture ? 'image/jpeg' : '' },
+            { className: 'sr-thumb', alt: r.title || '', icon: TYPE_ICONS[r.asset_type] || 'fa-file',
+              iconBox: { className: 'sr-thumb-icon' } })}</div>`;
 
         const meta = [];
         if (r.author)   meta.push(esc(r.author));
@@ -927,8 +953,9 @@
         const hasPreview = r.preview_url || r._download_url;
         if (hasPreview) {
             card.style.cursor = 'pointer';
+            WamaMediaPreview.quickPreview(card.querySelector('.sr-thumb-wrap'), searchResultToPreviewData(r));
             card.addEventListener('click', e => {
-                if (e.target.closest('.sr-import-btn')) return;
+                if (e.target.closest('.sr-import-btn, .is-quick')) return;
                 const idx = currentSearchResults.indexOf(r);
                 window.showPreviewModalWithNav(
                     searchResultToPreviewData(r),

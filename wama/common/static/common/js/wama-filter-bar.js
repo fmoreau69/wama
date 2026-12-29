@@ -24,6 +24,11 @@
  * mentir puisqu'elle vient de ce qui est affiché, et une page n'a rien à déclarer. En mode
  * server, le DOM ne porte qu'une page — les options DOIVENT donc être déclarées côté serveur.
  *
+ * LA RÈGLE DE RÉPONSE et la TRADUCTION du mot tapé sont celles du moteur commun (`wama-search.js`,
+ * 2026-12-29) : en mode `client` la barre les applique, en `remote` et en `server` elle joint les
+ * traductions à la requête (`also`), que la liste applique côté serveur (`utils/search_terms.py`).
+ * `data-f-translate="0"` : une liste de personnes, dont les noms ne partent pas à la traduction.
+ *
  * MONTAGE : automatique sur `[data-wama-filter-bar]`. Aucune page n'écrit de JS.
  */
 (function (global) {
@@ -36,6 +41,9 @@
     // décrivent aucune image.
     var CONTENT_DEBOUNCE_MS = 600;
     var CONTENT_MIN_CHARS = 3;
+    // Mode `server` : ce que la page attend au plus la traduction avant de se recharger. Trop lente, elle est
+    // proposée à l'arrivée, et déjà faite si on la demande.
+    var SERVER_WAIT_MS = 1500;
 
     /** La clé `surface:pk` de l'élément d'une card — l'adresse de son aperçu commun, lue par la
      *  brique de la preview (`WamaMediaPreview.cardElement`) ; '' sans aperçu. */
@@ -56,7 +64,7 @@
     /** Texte cherchable d'un élément : `data-f-text` s'il est fourni, sinon son texte rendu. */
     function texteDe(el) {
         var t = el.getAttribute('data-f-text');
-        return (t !== null ? t : el.textContent || '').toLowerCase();
+        return t !== null ? t : el.textContent || '';
     }
 
     /**
@@ -196,6 +204,14 @@
         // serveur répond, une entrée dont une image correspond à la requête est AUSSI montrée
         // (union), et ses cards sont marquées `wama-content-hit`. `content.q` = la requête à
         // laquelle `content.keys` répond : une réponse à une frappe plus ancienne est ignorée.
+        var words = { content: '', why: '' };
+        var asked = global.WamaSearch.session({
+            translate: bar.getAttribute('data-f-translate') !== '0' && mode !== 'server',
+            onTerms: function () {
+                sayAll();
+                if (mode === 'client') { appliquerClient(); } else { annoncer(); }
+            },
+        });
         var contentUrl = mode === 'client' ? bar.getAttribute('data-content-search-url') : null;
         var content = { q: '', keys: null, timer: null, seq: 0 };
         var note = null;
@@ -271,8 +287,20 @@
             });
         }
 
-        /** Le mot discret qui dit ce que la recherche par contenu a fait (à côté du champ). */
+        /** Ce que la recherche par contenu a fait, dit après les traductions cherchées. */
         function showNote(text, title) {
+            words.content = text || '';
+            words.why = title || '';
+            sayAll();
+        }
+        function sayAll() {
+            var also = asked.said();
+            paintNote([also, words.content].filter(Boolean).join(' · '),
+                      [also ? 'La traduction du mot tapé est cherchée aussi.' : '', words.why].filter(Boolean).join(' '));
+        }
+
+        /** Le mot discret à côté du champ. */
+        function paintNote(text, title) {
             if (!note && text && recherche) {
                 note = document.createElement('span');
                 note.className = 'wama-content-note';
@@ -360,7 +388,13 @@
             }, CONTENT_DEBOUNCE_MS);
         }
 
+        /** Pose ce qui est tapé au moteur commun ; la note ne garde jamais la traduction du mot d'avant. */
+        function ask() {
+            if (asked.set(recherche ? recherche.value : '')) { sayAll(); }
+        }
+
         function appliquerClient() {
+            ask();
             if (liveTarget && selCible) {
                 elements = $$(selCible, racine || document);
                 // Une liste re-rendue revient dans l'ordre de son composant : le tri choisi se
@@ -378,7 +412,7 @@
                     }
                 }
                 if (ok && toggleGroups.length && !passesToggles(el)) { ok = false; }
-                if (ok && q && texteDe(el).indexOf(q) === -1 && !contentMatches(el, q)) { ok = false; }
+                if (ok && q && !asked.answers(texteDe(el)) && !contentMatches(el, q)) { ok = false; }
                 montrer(el, ok);
                 if (ok) { visibles++; }
                 if (contentUrl) {
@@ -427,7 +461,8 @@
                 if (!toggleButtons(g).every(toggleOn)) { facets[g.getAttribute('data-f-toggles')] = activeValues(g); }
             });
             var sorter = $('[data-f-role="sort"]', bar);
-            return { q: recherche ? recherche.value.trim() : '', facets: facets,
+            ask();
+            return { q: asked.q, also: asked.also, facets: facets,
                      sort: sorter ? sorter.value : '' };
         }
 
@@ -442,7 +477,40 @@
             // sur 3 », c.-à-d. rien, sans dire pourquoi.
             var off = form.querySelector('[name="offset"]');
             if (off) { off.value = 0; }
+            var q = recherche ? recherche.value.trim() : '';
+            if (!q || bar.getAttribute('data-f-translate') === '0') { form.submit(); return; }
+            var search = global.WamaSearch;
+            Promise.race([search.terms(q), new Promise(function (late) { setTimeout(function () { late([]); }, SERVER_WAIT_MS); })])
+                .then(function (also) { submitWith(also); });
+        }
+        /** Soumet la liste avec les traductions de sa requête (`also`). */
+        function submitWith(also) {
+            $$('input[name="also"]', form).forEach(function (field) { field.remove(); });
+            also.forEach(function (text) {
+                var field = document.createElement('input');
+                field.type = 'hidden';
+                field.name = 'also';
+                field.value = text;
+                form.appendChild(field);
+            });
             form.submit();
+        }
+        /** À l'arrivée d'une liste cherchée : ce qui l'a été en plus — ou, si la traduction avait trop tardé, un
+         *  bouton pour la chercher (jamais un rechargement qu'on n'a pas demandé). */
+        function sayServed() {
+            var q = recherche ? recherche.value.trim() : '', search = global.WamaSearch;
+            if (!q || !form || bar.getAttribute('data-f-translate') === '0') { return; }
+            var also = new URLSearchParams(global.location.search).getAll('also');
+            if (also.length) { search.remember(q, also); paintNote(search.saidAlso(also)); return; }
+            search.terms(q).then(function (found) {
+                if (!found.length) { return; }
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-link btn-sm p-0 wama-content-note';
+                button.textContent = 'chercher aussi : ' + found.join(', ');
+                button.addEventListener('click', function () { submitWith(found); });
+                (recherche.closest('.wama-filter-search') || recherche).insertAdjacentElement('afterend', button);
+            });
         }
 
         function surChangement(immediat) {
@@ -514,6 +582,7 @@
         if (effacer) { effacer.style.display = (recherche && recherche.value) ? '' : 'none'; }
         bar.classList.toggle('is-filtered', actif());
         if (mode === 'client') { appliquerClient(); }
+        if (mode === 'server') { sayServed(); }
 
         var api = {
             appliquer: surChangement, elements: elements, state: state, rederive: rederive,

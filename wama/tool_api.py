@@ -13140,6 +13140,10 @@ ROUTE_TOOLS = {
     'ai_chat_threads': 'manage_my_discussion',
     # The domain of an app page (2026-11-12) : `open_page(page, domain=…)` keeps it for the account.
     'common:api_page_domain': 'open_page',
+    # What the two menus of the header search (2026-12-29) : the pages `open_page` finds by their name ; and the
+    # translation of a typed word that every search adds.
+    'common:api_pages': 'open_page',
+    'common:api_search_terms': 'translate_text',
     # A step of the origin card from a selection of its derived cards (2026-11-16) : the tool posts
     # the route's view.
     'common:api_process_on_selection': 'start_process_on_items',

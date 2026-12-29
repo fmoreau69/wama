@@ -49,6 +49,8 @@ const MediaPicker = (() => {
   const MODAL_ID = 'wama-mediapicker-modal';
   let _options   = null;
   let _loading   = false;
+  let _loadTurn  = 0;           // une recherche plus récente (frappe, traduction) l'emporte sur celle qui se lit
+  let _asked     = null;        // ce qui est cherché et ses traductions (`WamaSearch`)
   let _activeType = 'all';   // l'onglet courant : catégorie ou nature
   let _activeExact = false;  // nature EXACTE (`image`, `video`, `document` sont aussi des catégories)
   let _tabsShown  = false;   // les onglets ne se demandent qu'une fois par ouverture
@@ -74,6 +76,7 @@ const MediaPicker = (() => {
           <input type="text" id="mp-search-input"
                  class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
                  placeholder="Rechercher…" style="width:180px">
+          <span class="small text-body-secondary" id="mp-search-also"></span>
           <button type="button" id="mp-add-toggle" class="btn btn-outline-success btn-sm"
                   title="Ajouter un fichier à ma médiathèque — ou l'enregistrer au micro">
             <i class="fas fa-plus me-1"></i>Ajouter
@@ -133,6 +136,7 @@ const MediaPicker = (() => {
     document.body.appendChild(wrapper.firstElementChild);
 
     // Search debounce
+    _asked = WamaSearch.session({ onTerms: () => _load(1, true) });
     let _debTimer;
     document.getElementById('mp-search-input').addEventListener('input', () => {
       clearTimeout(_debTimer);
@@ -288,15 +292,19 @@ const MediaPicker = (() => {
   // ── Load assets ────────────────────────────────────────────────────────────
 
   async function _load(page, reset) {
-    if (_loading) return;
+    if (_loading && !reset) return;
     _loading = true;
+    const turn = ++_loadTurn;
 
     const q   = document.getElementById('mp-search-input').value.trim();
     const url = new URL(window.ML_LIST_URL || '/media-library/api/assets/', location.origin);
     url.searchParams.set('type', _activeType);
     if (_activeExact) url.searchParams.set('exact', '1');
     url.searchParams.set('page', page);
+    _asked.set(q);
+    document.getElementById('mp-search-also').textContent = _asked.said();
     if (q) url.searchParams.set('q', q);
+    _asked.also.forEach(text => url.searchParams.append('also', text));
     if (_allSources()) {
       url.searchParams.set('scope', 'visible');
       url.searchParams.set('with_system', '1');
@@ -322,6 +330,7 @@ const MediaPicker = (() => {
     try {
       const res  = await fetch(url);
       const data = await res.json();
+      if (turn !== _loadTurn) return;
       spinner.style.display = 'none';
       if (data.tabs) _renderTabs(data.tabs);
 
@@ -355,6 +364,7 @@ const MediaPicker = (() => {
         loadMore.style.display = 'none';
       }
     } catch (err) {
+      if (turn !== _loadTurn) return;
       spinner.style.display = 'none';
       errorDiv.textContent  = `Erreur : ${err.message}`;
       errorDiv.style.display = '';

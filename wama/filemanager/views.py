@@ -558,7 +558,9 @@ def api_search(request):
     ⚠ Une route de ce nom a existé jusqu'au 2026-12-16 (`REMOVAL_LEDGER R306`) : elle cherchait dans 25
     dossiers écrits à la main, et plus rien ne l'appelait. Celle-ci n'a pas de liste à elle."""
     from wama.common.services.user_files import find_user_files
-    return JsonResponse(find_user_files(get_user(request), request.GET.get('q', ''), limit=100))
+    from wama.common.utils.search_terms import also_asked
+    return JsonResponse(find_user_files(get_user(request), request.GET.get('q', ''), limit=100,
+                                        also=also_asked(request.GET)))
 
 
 @require_GET

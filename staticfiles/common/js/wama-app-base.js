@@ -2446,20 +2446,8 @@
     return /^https?:\/\//i.test(String(ref == null ? '' : ref).trim());
   }
 
-  /** Un nom COMPARABLE à ce qu'on tape, sans casse ni accents (le pendant de `text_fold.fold`). */
-  function foldText(text) {
-    return String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  }
-  /** Ce nom répond-il à la recherche ? Chaque mot y est, dans n'importe quel ordre : la règle du serveur
-   *  (`user_files.find_user_files`), pour les listes qu'une page filtre elle-même. */
-  function nameAnswers(name, query) {
-    var words = foldText(query).split(/\s+/).filter(Boolean), folded = foldText(name);
-    return !!words.length && words.every(function (word) { return folded.indexOf(word) !== -1; });
-  }
-
   global.WamaApp = {
     isRemote: isRemote,
-    nameAnswers: nameAnswers,
     copyText: copyText,
     loadScript: loadScript,
     loadScripts: loadScripts,
