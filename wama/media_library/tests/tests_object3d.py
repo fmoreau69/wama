@@ -97,10 +97,13 @@ class ObjectIsPreparedTest(TestCase):
 
     @classmethod
     def setUpClass(cls):
-        super().setUpClass()
+        # Avant `super()` : un saut levé après laisserait sa transaction ouverte, et tous les tests
+        # suivants de la suite perdraient leur connexion (147 erreurs, 2026-12-29).
+        from unittest import SkipTest
         from wama.common.manifests.builtin.library import vendored_executable
         if vendored_executable('blender') is None:
-            raise cls.skipTest(cls, 'Blender de WAMA non installé')
+            raise SkipTest('Blender de WAMA non installé')
+        super().setUpClass()
 
     def setUp(self):
         import tempfile
