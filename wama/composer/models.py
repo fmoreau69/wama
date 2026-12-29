@@ -298,6 +298,8 @@ class ComposerGeneration(MediaDurationMixin, DerivedCardMixin, KeptOutputsMixin,
             named = '' if is_media_platform(url) else urlsplit(url).path
         return os.path.splitext(os.path.basename(named))[0]
 
+    PART_NOUNS = ('piste', 'pistes')
+
     @property
     def derived_label(self) -> str:
         """Une piste séparée se nomme par son INSTRUMENT (`DerivedCardMixin.derived_label`) — le

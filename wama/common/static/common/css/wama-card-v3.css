@@ -404,11 +404,27 @@
   --wama-share-right: 1.9rem;
   .wcv3-unfold { display: block; }
 
-  &:is(:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
+  &:not(.is-lot-foot):is(:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
         .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
     :is(.wcv3-preview, .wama-card-preview) { display: none; }
 
     &:not(.is-kept) {
+      /* Son lot replié se réduit à un REPÈRE sur sa ligne, « 2/3 » (C1, accord de Fabien du 2026-12-29) : le pied
+         entier revient avec la card touchée, ou le lot ouvert. Sans ancres CSS, le pied garde sa ligne. */
+      @supports (anchor-name: --a) {
+        &.has-lot-foot { padding-bottom: .2rem; border-radius: var(--bs-border-radius);
+          .wcv3-sec--input { anchor-name: var(--wama-foot-line-of, none); padding-right: calc(var(--wama-foot-marks, 1) * 4rem); } }
+        + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived {
+          &.is-attached > .batch-group:has(> .collapse:not(.show)) > .is-lot-foot.batch-group-header {
+            position: absolute; position-anchor: var(--wama-foot-line-of, auto); width: max-content; padding: 0; border: 0; background: none;
+            left: auto; right: calc(anchor(right) + var(--wama-foot-rank, 0) * 4rem);
+            bottom: auto; top: anchor(center); transform: translateY(-50%); container-type: normal;
+            > :not(.wama-foot-line), .wama-foot-actions, .wama-foot-open > :not(.wama-foot-mark) { display: none; }
+            .wama-foot-mark { display: inline-block !important; }
+          }
+        }
+      }
+
       padding: .2rem .4rem .2rem var(--wcv3-unfold-room, 1.1rem);   /* la place du bouton de dépliage, en tête de ligne */
       align-self: start;                          /* en mosaïque, une voisine dépliée ne l'étire pas */
       &:not([data-stack]) { --wama-share-top: -.5rem; }   /* « Partagée » passe sur le bord : la ligne porte les gestes (une card de la pile, elle, est rognée) */
@@ -461,6 +477,7 @@
          autres que ▶ — à un toucher de là. */
       @container (max-width: 760px) {
         .wcv3 { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+        &.has-lot-foot .wcv3 { grid-template-columns: minmax(calc(var(--wama-foot-marks, 1) * 4rem + 1.4rem), 1fr) minmax(0, max-content) max-content; }
         :is(.wcv3-sec--settings, .wcv3-sec--output) { display: none; }
         &.is-batch .row .row > :not(:first-child, :has([data-batch-field="total"])) { display: none; }
       }

@@ -41,3 +41,111 @@
 .wama-queue-grid .wama-derived:not(.wama-depth-root) > .wama-queue-entry:not([data-received-from], [data-shared]) > .wama-card::before {
     content: ""; position: absolute; pointer-events: none; top: 1.4rem; left: calc(-1 * var(--wama-grid-gap) - 1px);
     width: var(--wama-grid-gap); height: 2px; background: var(--wama-accent); }
+
+/* ── LE PIED DE LOT (`_batch_foot.html`, accord de Fabien du 2026-12-29) : le lot rangé sous une card FOND dans
+   elle — une ligne par lot, à la suite de la card, son bord de la couleur d'état de la card. Replié : ce qu'il
+   est, sa conclusion ou ce qui varie, son compte, « Voir les N cards », ▶. Ouvert : tous ses gestes, réunis dans
+   une capsule de la couleur du lot, son évaluation, puis ses cards en retrait. ───────────────────── */
+.is-lot-foot.wama-card {
+    margin: 0; padding: .3rem .7rem .35rem; border-radius: 0 0 .5rem .5rem;
+    border: 1px solid rgba(var(--wama-accent-rgb), .35); border-left: 4px solid var(--wama-foot-edge);
+    background: linear-gradient(rgba(var(--wama-accent-rgb), .11) 0 100%) var(--bs-body-bg);
+    font-size: .76rem;
+    &:hover { background-image: linear-gradient(rgba(var(--wama-accent-rgb), .16) 0 100%); }
+    .wcv3-unfold { display: none !important; }
+    .wama-status-dot { width: .5rem; height: .5rem; }
+}
+.wama-foot-line, .wama-foot-open { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.wama-foot-line { flex-wrap: nowrap; }
+.wama-foot-open { flex: 1 1 0; min-width: 0; cursor: pointer; user-select: none; }
+.wama-foot-open > * { min-width: 0; }
+.wama-foot-name { display: flex; align-items: baseline; gap: .35rem; font-weight: 600; color: var(--wama-text-strong);
+    > i { color: var(--wama-accent-soft-text); }
+    > [data-batch-field="title"] { max-width: 18rem; font-weight: 400; }
+}
+/* Sans nom donné, le titre est celui du fichier — que la card dit déjà. */
+.is-lot-foot[data-batch-label=""] [data-batch-field="title"] { display: none; }
+.wama-foot-best { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; color: var(--wama-text-strong);
+    > i { color: var(--wama-accent-soft-text); } }
+.wama-foot-said { color: var(--wama-text-label); overflow-wrap: anywhere; }
+.wama-foot-count { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap;
+    [data-foot-dots] { display: inline-flex; gap: .25rem; } }
+.wama-foot-failed { white-space: nowrap; }
+.wama-foot-toggle { margin-left: auto; padding: .15rem .3rem; border: 0; background: none; white-space: nowrap; color: var(--wama-accent-text);
+    &:hover { text-decoration: underline; }
+    i { transition: transform .15s ease; } }
+.wama-foot-fold, .wama-foot-mark { display: none; }
+.wama-foot-mark { padding: 0 .45rem; border-radius: 999px; font-size: .68rem; line-height: 1.6; white-space: nowrap; color: var(--wama-accent-text);
+    background: rgba(var(--wama-accent-rgb), .12); border: 1px solid rgba(var(--wama-accent-rgb), .5); }
+.wama-foot-actions .btn-group-actions { flex-wrap: nowrap; gap: .25rem; padding: .15rem; border-radius: .5rem;
+    border: 1px solid rgba(var(--wama-accent-rgb), .5); }
+
+/* Une ligne : sur téléphone aussi, ▶ et son menu restent côte à côte (`app_modern.css` empile les groupes). */
+.wama-foot-actions .btn-group { flex-direction: row; width: auto;
+    .btn { width: auto; margin-bottom: 0; } }
+
+.batch-group:has(> .collapse[data-wama-batch-key].show) > .is-lot-foot {
+    .wama-foot-see, .wama-foot-best { display: none; }
+    .wama-foot-fold { display: inline; }
+    .wama-foot-toggle i { transform: rotate(180deg); }
+    .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { padding-top: .3rem; border-top: 1px dashed rgba(var(--wama-accent-rgb), .28); }
+}
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .is-lot-foot {
+    .btn-group-actions > :not(.btn-group:has(.batch-start-btn)), .btn-group-actions:not(:has(.batch-start-btn)),
+    .wama-batch-evaluation, .wama-batch-order, .wama-batch-processes { display: none; }
+    .wama-foot-open:has(.wama-foot-best) .wama-foot-details { display: none; }
+}
+/* L'éventail d'un lot replié est celui d'une card mère : le pied n'en a pas. */
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header.is-lot-foot,
+.batch-group:has(> .collapse[data-wama-batch-key]:not(.show)) > .batch-group-header.is-lot-foot:hover {
+    margin-bottom: 0 !important; box-shadow: none; transform: none;
+    &::after { content: none; }
+}
+.wama-derived > .batch-group:has(> .is-lot-foot):has(> .collapse[data-wama-batch-key]) { margin-bottom: 0 !important; }
+.wama-derived:has(> .batch-group > .is-lot-foot) { margin: 0 0 .5rem !important; border: 0 !important;
+    --wama-foot-edge: var(--wama-app-color, rgba(var(--wama-overlay-rgb), .1)); }
+
+/* La card porte ses pieds : rien entre eux, et le même bord. */
+.wama-card:has(+ .wama-derived > .batch-group > .is-lot-foot) {
+    margin-bottom: 0 !important; border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-color: transparent !important; }
+.wama-derived:has(+ .wama-derived > .batch-group > .is-lot-foot):has(> .batch-group > .is-lot-foot) { margin-bottom: 0 !important;
+    > .batch-group > .is-lot-foot { border-radius: 0; }
+    + .wama-derived > .batch-group > .is-lot-foot { border-top-style: dashed; }
+}
+.wama-card[data-status="RUNNING"] { + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived { --wama-foot-edge: var(--wama-state-running); } }
+.wama-card[data-status="SUCCESS"] { + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived { --wama-foot-edge: var(--wama-state-success-edge); } }
+.wama-card[data-status="FAILURE"] { + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived { --wama-foot-edge: var(--wama-state-failure); } }
+.wama-card[data-status="AWAITING_RESOURCES"] { + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived { --wama-foot-edge: var(--wama-state-awaiting); } }
+.wama-card[data-status="STALE"] { + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived { --wama-foot-edge: var(--wama-state-stale); } }
+
+/* Dans la PILE, une card lointaine n'est qu'une part d'elle-même : seule celle de premier plan montre ses pieds. */
+.wama-queue-stacked .wama-derived:not(.wama-depth-root) > .batch-group > .is-lot-foot { display: none; }
+.wama-queue-stacked .wama-card[data-stack="0"] {
+    + .wama-derived, + .wama-derived + .wama-derived, + .wama-derived + .wama-derived + .wama-derived { > .batch-group > .is-lot-foot { display: block; } } }
+.wama-queue-stacked .wama-derived:has(> .batch-group > .is-lot-foot) { margin-bottom: 0 !important; }
+
+/* En MOSAÏQUE, la card et son lot sont UNE tuile, et les cards d'un lot ouvert suivent dans la même grille : le
+   pied se pose au bas de la tuile de sa source (ancres CSS ; places et hauteurs de `wama-queue-depth.js`, qui marque
+   `.is-attached`). Sans ancres, ou sa source masquée, il reste une tuile à la suite, reliée par un trait. */
+@supports (anchor-name: --a) and (width: anchor-size(width)) {
+    [data-wama-queue] { position: relative; }
+    .wama-queue-grid .wama-card.has-lot-foot { padding-bottom: calc(var(--wama-foot-room, 0px) + .4rem); border-radius: .5rem; }
+    .wama-queue-grid .wama-derived.is-attached > .batch-group > .is-lot-foot.batch-group-header {
+        position: absolute; position-anchor: var(--wama-foot-of, auto);
+        left: anchor(left); width: anchor-size(width); bottom: calc(anchor(bottom) + var(--wama-foot-below, 0px));
+        &::before { content: none; }
+    }
+}
+.wama-queue-grid .wama-derived:not(.is-attached) > .batch-group > .is-lot-foot { border-radius: .5rem; align-self: start; }
+.wama-queue-grid .is-lot-foot .wama-foot-line { flex-wrap: wrap; justify-content: flex-end; }
+.wama-queue-grid .is-lot-foot .wama-foot-open { flex-basis: 12rem; }
+
+/* À l'étroit, les gestes passent sous la ligne. */
+.is-lot-foot { container-type: inline-size; }
+@container (max-width: 520px) {
+    .batch-group:has(> .collapse[data-wama-batch-key].show) > .is-lot-foot .wama-foot-line { flex-wrap: wrap; justify-content: flex-end; }
+    .batch-group:has(> .collapse[data-wama-batch-key].show) > .is-lot-foot .wama-foot-open { flex-basis: 100%; }
+}
+
+/* ENTRÉ dans le lot : sa source n'est plus à l'écran, le pied devient la tête de ce qu'on voit. */
+.wama-depth-root > .batch-group > .is-lot-foot { border-radius: .5rem; margin-bottom: .5rem; }

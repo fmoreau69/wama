@@ -535,7 +535,8 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
             function step(key, status) {
                 return el({dataset: {process: key},
                            kids: {'.wama-status-dot': el({dataset: {s: status}}),
-                                  '.wcv3-proc-note': el({text: '0/2'}),
+                                  // The mark of the plan (« = », « ⑂ ») is a note too: the count is the <small>.
+                                  'small.wcv3-proc-note': el({text: '0/2'}),
                                   '.wcv3-proc-name': el({text: 'Lecture'})}});
             }
         """)
@@ -561,8 +562,8 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
             var cards = [daughter([row('read', 'active', 'SUCCESS'), row('second_read', 'active', 'SUCCESS')]),
                          daughter([row('read', 'active', 'SUCCESS'), row('second_read', 'na', 'PENDING')])];
             window.WamaQueueActions.syncBatchSteps(group, cards);
-            var mid = [read.kids['.wama-status-dot'].dataset.s, read.kids['.wcv3-proc-note'].textContent,
-                       second.kids['.wama-status-dot'].dataset.s, second.kids['.wcv3-proc-note'].textContent];
+            var mid = [read.kids['.wama-status-dot'].dataset.s, read.kids['small.wcv3-proc-note'].textContent,
+                       second.kids['.wama-status-dot'].dataset.s, second.kids['small.wcv3-proc-note'].textContent];
             // A daughter relaunched : the step of the lot is running again.
             cards[1].kids['[data-process="read"]'].kids['.wama-status-dot'].dataset.s = 'RUNNING';
             window.WamaQueueActions.syncBatchSteps(group, cards);
@@ -581,6 +582,41 @@ class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
             return read.kids['.wama-status-dot'].dataset.s;
         })()""")
         self.assertEqual('RUNNING', out, 'nothing is guessed from half of the daughters')
+
+    def test_the_foot_of_a_lot_says_what_the_server_says(self):
+        """The foot (`_batch_foot.html`) read again on the cards of the page: a dot per ACTIVE card, one for all
+        beyond the server's bound, « 2 sur 3 » — and nothing written when nothing moved: the observer of the queue
+        reads the lot again at each write."""
+        from types import SimpleNamespace
+        from wama.common.services.batch_identity import FOOT_DOTS, foot_of
+        v8 = self._v8()
+        v8.eval("""
+            var writes = 0;
+            document.createElement = function () { return {dataset: {}}; };
+            function foot() {
+                var said = {}, dots = {children: [], appendChild: function (d) { writes++; this.children.push(d); }};
+                Object.defineProperty(dots, 'textContent', {set: function () { writes++; this.children = []; }});
+                return {dots: dots, said: said, querySelector: function (s) {
+                    if (s.indexOf('data-foot-dots') !== -1) return dots;
+                    var k = s.indexOf('ratio') !== -1 ? 'ratio' : 'count';
+                    return said[k] = said[k] || {textContent: ''}; }};
+            }
+            function sync(group, statuses, off) {
+                window.WamaQueueActions.syncFoot(group, statuses.map(function (s, i) {
+                    return {dataset: {status: s}, classList: {contains: function () { return off.indexOf(i) !== -1; }}}; }));
+                return JSON.stringify([group.dots.children.map(function (d) { return d.dataset.s; }),
+                                       group.said.count.textContent, group.said.ratio.textContent]);
+            }
+        """)
+        for statuses, off in ((['SUCCESS', 'RUNNING', 'PENDING'], []), (['SUCCESS', 'FAILURE', 'SUCCESS'], [1]),
+                              (['SUCCESS'] * FOOT_DOTS, []), (['SUCCESS'] * FOOT_DOTS + ['RUNNING'], []), (['SUCCESS'], [0])):
+            with self.subTest(statuses=statuses, off=off):
+                cards = [SimpleNamespace(pk=i, status=s, derived_role=f'variation:{i}') for i, s in enumerate(statuses)]
+                said = foot_of({'derived_of': 9, 'items': cards, 'inactive': {str(i) for i in off}})
+                call = f'sync(g, {json.dumps(statuses)}, {off})'
+                self.assertEqual([said['dots'], f"{said['done']} sur {said['active']}", f"{said['done']}/{said['active']}"],
+                                 json.loads(v8.eval(f'var g = foot(); {call}')))
+                self.assertEqual(0, v8.eval(f'writes = 0; {call}; writes'), 'nothing moved, nothing written')
 
     def test_the_page_follows_the_dots_changed_in_place(self):
         src = self.JS.read_text(encoding='utf-8')

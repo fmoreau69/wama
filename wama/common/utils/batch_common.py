@@ -613,7 +613,7 @@ def nest_derived_lots(rows):
         host = hosts.get(next(iter(sources))) if len(sources) == 1 else None
         if host is not None and host[0] is not row:
             above[id(row)] = (host, next(iter(sources)))
-    top = []
+    top, nested = [], []
     for row in rows:
         # Remonter la lignée : elle doit finir sur une ligne du niveau supérieur, jamais revenir.
         seen, cursor = {id(row)}, above.get(id(row))
@@ -626,13 +626,31 @@ def nest_derived_lots(rows):
         (_, item), source = above[id(row)]
         row['derived_of'] = source
         item.derived_lots = getattr(item, 'derived_lots', []) + [row]
+        nested.append(row)
         # La source DIT ses cards dérivées : la décoration de la page (`decorate_cards`) les atteint
         # par elle — les vues ne décorent que les lignes du niveau supérieur rendues ici.
         host = getattr(item, 'elem', item)
         if host is not None:
             host.derived_elements = list(getattr(host, 'derived_elements', None) or ()) + [
                 e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
+    _mark_inactive(nested)
     return top
+
+
+def _mark_inactive(rows):
+    """Pose `inactive` sur chaque lot rangé sous une source : ses cards désactivées, lues ensemble pour la page —
+    le pied du lot (`batch_identity.foot_of`) ne compte que les actives."""
+    if not rows:
+        return
+    from wama.common.services.card_activity import inactive_ids
+    try:
+        off = inactive_ids([e for row in rows for e in (getattr(it, 'elem', it) for it in row.get('items') or ())
+                            if e is not None])
+    except Exception:
+        logger.warning('[batch] cards désactivées illisibles', exc_info=True)
+        off = set()
+    for row in rows:
+        row['inactive'] = off
 
 
 def card_label_of(element, link=None, lot_mates=None) -> str:

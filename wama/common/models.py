@@ -265,6 +265,10 @@ class DerivedCardMixin(models.Model):
                                      related_name='derived_cards')
     derived_role = models.CharField(max_length=64, blank=True, default='', db_default='')
 
+    #: Ce que sont les PARTIES qu'un process tire d'une card de ce modèle (singulier, pluriel) — dit par le pied
+    #: de leur lot (`batch_identity.foot_of`) ; le composer : des pistes.
+    PART_NOUNS = ('partie', 'parties')
+
     class Meta:
         abstract = True
 

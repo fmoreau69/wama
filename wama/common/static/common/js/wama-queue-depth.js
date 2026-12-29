@@ -44,6 +44,65 @@
         return at;
     }
 
+    // ── Le PIED d'un lot, posé sur sa source ──────────────────────────────────────────────────────
+
+    /** Le pied du lot rangé là (`_batch_foot.html`) ; une card dérivée seule n'en a pas. */
+    function footOf(derived) { return derived.querySelector(':scope > .batch-group > .is-lot-foot'); }
+
+    function put(el, name, value) {
+        if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+    }
+
+    /** Donner à chaque pied sa place au bas de la tuile de sa source (mosaïque) ou sur sa ligne (Compact) : le
+     *  nom de l'ancre, la hauteur que la source lui réserve, ce que tiennent les pieds suivants. Les règles
+     *  sont dans la feuille ; ici, seulement ce qui se mesure. */
+    function placeFeet(queue) {
+        var sources = new Map();
+        queue.querySelectorAll(DERIVED).forEach(function (derived) {
+            var foot = footOf(derived), source = foot && !derived.classList.contains(ROOT) ? sourceOf(derived) : null;
+            var shown = !!(source && source.offsetParent);
+            derived.classList.toggle('is-attached', shown);
+            if (!shown) return;
+            if (!sources.has(source)) sources.set(source, []);
+            sources.get(source).push({ derived: derived, foot: foot });
+        });
+        queue.querySelectorAll('.has-lot-foot').forEach(function (card) {
+            if (!sources.has(card)) card.classList.remove('has-lot-foot');
+        });
+        sources.forEach(function (feet, source) {
+            var anchor = '--wama-' + (queue.id || 'queue') + '-' + source.dataset.id, below = 0;
+            feet.slice().reverse().forEach(function (one, i) {
+                put(one.derived, '--wama-foot-of', anchor);
+                put(one.derived, '--wama-foot-line-of', anchor + '-line');
+                put(one.derived, '--wama-foot-below', below + 'px');
+                put(one.derived, '--wama-foot-rank', String(i));
+                below += one.foot.offsetHeight;
+                if (sizes) sizes.observe(one.foot);
+            });
+            source.classList.add('has-lot-foot');
+            put(source, 'anchor-name', anchor);
+            put(source, '--wama-foot-line-of', anchor + '-line');
+            put(source, '--wama-foot-room', below + 'px');
+            put(source, '--wama-foot-marks', String(feet.length));
+            if (sizes) sizes.observe(source);
+        });
+    }
+
+    // Un pied qui s'ouvre, une source masquée par un filtre ou montrée dans un onglet : leur taille le dit.
+    var due = new Set(), sizes = window.ResizeObserver ? new ResizeObserver(function (seen) {
+        seen.forEach(function (one) {
+            var queue = one.target.isConnected && queueOf(one.target);
+            if (queue) due.add(queue); else sizes.unobserve(one.target);
+        });
+        requestAnimationFrame(function () { due.forEach(placeFeet); due.clear(); });
+    }) : null;
+
+    /** La card que montre un pied : sa source. */
+    function sourceOfFoot(el) {
+        var derived = el && el.closest(DERIVED);
+        return derived && footOf(derived) ? sourceOf(derived) : null;
+    }
+
     function nameOf(card) {
         var name = card && card.querySelector('.wcv3-in-name, .filename');
         return (name && name.textContent.trim()) || (card && card.dataset.id ? '#' + card.dataset.id : 'card');
@@ -94,6 +153,7 @@
         remember(queue, derived);
         fold(derived, true);
         paint(queue);
+        placeFeet(queue);
         reannounce(queue);
     }
 
@@ -103,6 +163,7 @@
         remember(queue, null);
         if (before && lineage(before).length > LEVELS) fold(before, false);
         paint(queue);
+        placeFeet(queue);
         reannounce(queue);
     }
 
@@ -222,15 +283,18 @@
             var root = kept && Array.prototype.filter.call(queue.querySelectorAll(DERIVED),
                 function (derived) { return lotOf(derived) === kept; })[0];
             if (root) enter(root); else if (kept) remember(queue, null);
+            placeFeet(queue);
             // Après ce qui a changé la file (l'observateur passe une fois le geste fini, repli rendu).
             new MutationObserver(function (mutations) {
                 if (addsFold(mutations)) closeDeep(queue);
                 settle(queue);
+                placeFeet(queue);
             }).observe(queue, { childList: true, subtree: true });
         });
     }
 
-    window.WamaQueueDepth = { enter: enter, leave: leave, reveal: reveal, settle: settle, nameLineage: nameLineage };
+    window.WamaQueueDepth = { enter: enter, leave: leave, reveal: reveal, settle: settle, nameLineage: nameLineage,
+                              sourceOfFoot: sourceOfFoot };
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();

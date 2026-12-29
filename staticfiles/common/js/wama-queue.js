@@ -479,8 +479,15 @@
                 .filter(function (c) {
                     return !c.classList.contains('wama-new-item-card') &&
                            !c.classList.contains('wama-new-card') &&
+                           !c.classList.contains('is-lot-foot') &&      // il est un bout de sa source
                            !c.closest('.wama-f-hors-filtre') && !masked(c);
                 });
+        }
+
+        /** La card qu'un pied de lot prolonge, dans la pile ; null pour une card. */
+        function sourceOfFoot(el) {
+            const foot = el && (el.matches('.batch-group') ? el.querySelector(':scope > .is-lot-foot') : el.closest('.is-lot-foot'));
+            return foot && window.WamaQueueDepth ? WamaQueueDepth.sourceOfFoot(foot) : null;
         }
 
         function batchOf(card) { return card.closest('.collapse[data-wama-batch-key]'); }
@@ -622,7 +629,7 @@
         queue.addEventListener('click', function (ev) {
             if (!on()) return;
             const card = ev.target.closest('.wama-card');
-            if (!card || card.classList.contains('is-stack-focus')) return;
+            if (!card || card.classList.contains('is-stack-focus') || card.classList.contains('is-lot-foot')) return;
             unfocus();
             card.classList.add('is-stack-focus');
             focusKey = card.dataset.id || focusKey;
@@ -649,7 +656,7 @@
             let i = list.findIndex(function (c) { return c.classList.contains('is-stack-focus'); });
             if (i < 0) i = 0;
             const chosen = owner ? queue.querySelector('.inspector-selected') : null;
-            const at = chosen ? list.indexOf(chosen) : -1;
+            const at = chosen ? list.indexOf(sourceOfFoot(chosen) || chosen) : -1;
             const next = at >= 0 ? at
                 : Math.max(0, Math.min(list.length - 1, i + PILE_STEP[ev.key]));
             if (next === i) return;

@@ -380,3 +380,55 @@ def forget(batch) -> int:
     from wama.common.models import BatchLabel
     app, kind, pk = _key(batch)
     return BatchLabel.objects.filter(app=app, batch_type=kind, batch_id=pk).delete()[0]
+
+
+# ── Le PIED d'un lot rangé sous sa card source ───────────────────────────────────────────────
+
+#: Au-delà, un point par card ne se lit plus : un seul, l'état commun.
+FOOT_DOTS = 8
+#: Les extraits ou les pistes que nomme le pied ; au-delà, les premiers et le compte du reste.
+FOOT_NAMES = 6
+#: Les moteurs nommés après le meilleur ; les suivants se comptent.
+FOOT_OTHERS = 2
+
+
+def foot_of(row) -> dict:
+    """Ce que DIT le pied d'un lot rangé sous sa card source (`_batch_foot.html`, `CARD_DESIGN §11`, accord de
+    Fabien du 2026-12-29), ou `{}` pour un lot qui n'est rangé sous aucune card : ce que sont ses cards
+    (`one`, `many`, `noun` : variations, extraits, ou le nom que le modèle donne à ses parties), ce qui
+    y varie (`details`) ou — mesuré sur les mêmes références — sa conclusion (`best`, `others`, `more`), et
+    l'état de ses cards ACTIVES (`done` sur `active`, `dots`). Aucune requête : `row` porte ce que la file a lu
+    (`batch_common.nest_derived_lots`, cards désactivées comprises : `inactive`)."""
+    from wama.common.models import normalize_job_status
+    from wama.common.services.process_runs import batch_step_status
+    from wama.common.utils.derived_cards import SEGMENT, VARIATION, role_kind
+    if not (row or {}).get('derived_of'):
+        return {}
+    cards = [e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
+    kinds = {role_kind(getattr(e, 'derived_role', '')) for e in cards}
+    kind = kinds.pop() if len(kinds) == 1 else ''
+    one, many = {VARIATION: ('variation', 'variations'), SEGMENT: ('extrait', 'extraits'),
+                 '': ('card', 'cards')}.get(kind) or getattr(cards[0], 'PART_NOUNS', ('partie', 'parties'))
+    off = row.get('inactive') or ()
+    states = [normalize_job_status(getattr(e, 'shown_state', None) or getattr(e, 'status', ''))
+              for e in cards if str(getattr(e, 'pk', '')) not in off]
+    identity = row.get('identity') or {}
+    if kind == VARIATION or not kind:
+        details = list(identity.get('details') or ())
+    else:                                                 # des extraits, des pistes : chacune par son nom
+        names = [str(getattr(e, 'derived_label', '') or '') for e in cards]
+        names = [n.removeprefix('Extrait').lstrip(' ,') for n in names if n]
+        shown = names if len(names) <= FOOT_NAMES else names[:FOOT_NAMES - 1]
+        details = [', '.join(shown) + (f' et {len(names) - len(shown)} de plus' if len(names) > len(shown) else '')
+                   ] if names else []
+    out = {'kind': kind, 'one': one, 'many': many, 'noun': one if len(cards) == 1 else many, 'details': details,
+           'active': len(states), 'done': states.count('SUCCESS'),
+           'dots': states if len(states) <= FOOT_DOTS else [batch_step_status(states)]}
+    measured = row.get('evaluation') or {}
+    rate = 'coherence_percent' if measured.get('front') == 'coherence' else 'primary_percent'
+    ranked = [{'label': m['model_label'], 'percent': m[rate]} for m in measured.get('models') or ()
+              if m.get(rate) is not None]
+    if measured.get('comparable') and len(ranked) > 1:
+        rest = ranked[1:]
+        out.update(best=ranked[0], others=rest[:FOOT_OTHERS], more=len(rest[FOOT_OTHERS:]))
+    return out

@@ -8,6 +8,7 @@ page ni aucun script d'app ne recompose la file à côté d'elle.
 """
 import re
 from pathlib import Path
+from operator import itemgetter
 from types import SimpleNamespace
 from unittest import mock
 
@@ -284,6 +285,53 @@ class FamilyOfACardTest(SimpleTestCase):
         self.assertEqual(1, html.count('class="wama-derived"'))
         self.assertNotIn('wama-derived', html[html.index('data-batch-id="3"'):], 'nothing under a plain lot')
         self.assertNotIn('wama-derived', _render(app='reader', batches=[_row(1, (5, None))]))
+
+    def test_the_lot_under_its_source_is_its_foot_and_keeps_every_gesture(self):
+        """2026-12-29 (Fabien) — the mother card of a lot filed under a card melts into that card: one line instead of
+        a second card, with the SAME gestures as any mother card (the stylesheet shows or hides them) ; a lot filed
+        under no card is the mother card it was."""
+        from wama.common.utils.batch_common import nest_derived_lots
+        parts = _row(2, (6, 5), (7, 5))
+        for it in parts['items']:
+            it.elem.derived_role = 'stem'
+        rows = nest_derived_lots([_row(1, (5, None)), parts, _row(3, (8, None), (9, None))])
+        html = _render(app='reader', batches=rows)
+        foot, plain = html[html.index('data-batch-id="2"'):html.index('data-batch-id="3"')], html[html.index('data-batch-id="3"'):]
+        self.assertEqual((1, 0), (foot.count('is-lot-foot'), plain.count('is-lot-foot')))
+        for mark in ('data-bs-toggle="collapse"', 'batch-settings-btn', 'batch-start-btn', 'batch-duplicate-btn', 'batch-delete-btn',
+                     'data-batch-zip', 'data-batch-field="title"', 'data-batch-field="total_label"',
+                     'data-batch-show="failure_count"', 'data-batch-order', 'wcv3-unfold'):
+            with self.subTest(mark=mark):
+                self.assertIn(mark, plain, 'a gesture of any mother card')
+                self.assertIn(mark, foot, 'the foot has it too')
+        self.assertIn('data-one="partie" data-many="parties">2 parties<', foot)
+        self.assertRegex(foot, r'data-batch-field="details">part 6, part 7<')
+
+    def test_what_the_foot_says_of_its_cards(self):
+        from wama.common.services.batch_identity import FOOT_NAMES, foot_of
+        self.assertEqual({}, foot_of(_row(3, (8, None))), 'a lot filed under no card has no foot')
+
+        def row(roles, statuses=None, **more):
+            cards = [SimpleNamespace(pk=i, derived_role=r, derived_label=f'n{i}', status=(statuses or ['SUCCESS'] * 99)[i])
+                     for i, r in enumerate(roles)]
+            return {'derived_of': 5, 'items': [SimpleNamespace(elem=c) for c in cards],
+                    'identity': {'details': ['Modèle : a, b']}, **more}
+        said = foot_of(row(['variation:a', 'variation:b', 'variation:c'], ['SUCCESS', 'success', 'PENDING'], inactive={'2'}))
+        self.assertEqual(('variations', ['Modèle : a, b'], 2, 2, ['SUCCESS', 'SUCCESS']),
+                         (said['noun'], said['details'], said['done'], said['active'], said['dots']), 'a card put aside does not count')
+        self.assertEqual(('extrait', ['n0']), itemgetter('noun', 'details')(foot_of(row(['segment:0-5']))))
+        self.assertEqual('cards', foot_of(row(['segment:0-5', 'variation:a']))['noun'], 'nothing common is claimed')
+        many = foot_of(row(['part'] * (FOOT_NAMES + 2)))['details'][0]
+        self.assertTrue(many.startswith('n0, n1') and many.endswith(' et 3 de plus'), many)
+        # Its conclusion: the best engine by the measure in front, only when all are measured on the same references.
+        models = [{'model_label': m, 'primary_percent': p, 'coherence_percent': c} for m, p, c in
+                  (('A', 9.0, 3.0), ('B', 8.0, 4.0), ('C', 7.0, 5.0), ('D', 6.0, 6.0), ('E', 5.0, None))]
+        measured = {'models': models, 'front': 'coherence', 'comparable': True}
+        said = foot_of(row(['variation:a'], evaluation=measured))
+        self.assertEqual(({'label': 'A', 'percent': 3.0}, ['B', 'C'], 1),
+                         (said['best'], [o['label'] for o in said['others']], said['more']))
+        for less in ({**measured, 'comparable': False}, {**measured, 'models': models[:1]}, None):
+            self.assertNotIn('best', foot_of(row(['variation:a'], evaluation=less)))
 
     def test_a_new_derived_card_goes_where_its_family_is(self):
         from wama.common.utils import derived_cards

@@ -83,7 +83,10 @@ d'origine, sinon la plage des entrées — et ce qui VARIE d'une card à l'autre
 affiché à côté. `data-batch-title` porte le titre aux briques qui nomment le lot ailleurs (volet,
 menu « Ajouter à un lot »), `data-batch-label` le nom donné (vide si dérivé) au geste « Renommer le
 lot… » du menu de la card.{% endcomment %}
-<div class="{{ card_class|default:'' }} wama-card is-batch batch-group-header" data-status="batch"
+{% comment %}Rangé sous sa card SOURCE, le lot en est le PIED (2026-12-29) : une ligne (`_batch_foot.html`) à la
+place des quatre colonnes ; ses gestes, son ordre et son évaluation sont les mêmes, plus bas.{% endcomment %}
+{% lot_foot batch_info as foot %}
+<div class="{{ card_class|default:'' }} wama-card is-batch batch-group-header{% if foot %} is-lot-foot{% endif %}" data-status="batch"
      data-batch-title="{{ batch_info.identity.title|default:'' }}" data-batch-label="{{ batch_info.identity.manual|default:'' }}"
      data-batch-created="{{ batch_info.obj.created_at|date:'d/m/Y H:i' }}"
      {% if domain %}data-domain="{{ domain }}"{% endif %}
@@ -92,7 +95,8 @@ lot… » du menu de la card.{% endcomment %}
      {% if u_batch_realign %}data-batch-realign-url="{{ u_batch_realign }}" data-batch-reference="{% if batch_info.reference %}1{% else %}0{% endif %}"{% endif %}
      data-batch-total="{{ batch_info.obj.total }}" data-batch-success="{{ batch_info.success_count }}"
      data-batch-running="{{ batch_info.running_count }}" data-batch-failure="{{ batch_info.failure_count }}">
-    <div class="row align-items-center">
+    <div class="{% if foot %}wama-foot-line{% else %}row align-items-center{% endif %}">
+        {% if foot %}{% include 'common/_batch_foot.html' %}{% else %}
         <div class="col-md-9" data-bs-toggle="collapse"
              data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}" aria-expanded="false"
              style="cursor:pointer; user-select:none;">
@@ -146,8 +150,9 @@ lot… » du menu de la card.{% endcomment %}
                 </div>
             </div>
         </div>
+        {% endif %}
         {# Actions batch : HORS du toggle (clics → handlers délégués .batch-*-btn) #}
-        <div class="col-md-3">
+        <div class="{% if foot %}wama-foot-actions{% else %}col-md-3{% endif %}">
             <div class="btn-group-actions">
                 {% if show_settings|default:True %}
                 <button class="btn btn-sm btn-outline-secondary batch-settings-btn py-0 px-2"
@@ -245,7 +250,8 @@ lot… » du menu de la card.{% endcomment %}
     </div>
     {% include 'common/_card_unfold.html' %}
     {# Les ÉTAPES du lot, chacune lancée sur toutes les filles (2026-11-18) — rien sans pipeline. #}
-    {% include 'common/_batch_processes.html' %}
+    {# Les étapes d'un lot de VARIATIONS sont encadrées sur sa source : le pied ne les redit pas. #}
+    {% if foot.kind != 'variation' %}{% include 'common/_batch_processes.html' %}{% endif %}
     {% comment %}L'ORDRE du lot qui tourne (marche 6 de l'ordonnanceur de lot) : ce que
     `common:api_batch_order` en dit — le mode et son pourquoi, le cycle en cours, les cards qui
     attendent, le passage d'une répétition — et la bascule de mode. Rendue VIDE et masquée :

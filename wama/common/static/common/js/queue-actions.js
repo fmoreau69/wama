@@ -896,7 +896,11 @@
                   .forEach(function (el) { el.textContent = text; });
         }
         setField('total', total);
-        setField('total_label', total + ' élément' + (total > 1 ? 's' : ''));
+        // Le pied d'un lot rangé sous sa source dit ce que sont ses cards : « 3 variations » (`_batch_foot.html`).
+        header.querySelectorAll('[data-batch-field="total_label"]').forEach(function (el) {
+            const one = (el.dataset && el.dataset.one) || 'élément', many = (el.dataset && el.dataset.many) || 'éléments';
+            el.textContent = total + ' ' + (total > 1 ? many : one);
+        });
         Object.keys(counts).forEach(function (key) {
             setField(key, counts[key]);
             header.querySelectorAll('[data-batch-show="' + key + '"]')
@@ -1424,6 +1428,7 @@
         });
         syncBatchSteps(group, cards);
         syncSourceSteps(group, cards);
+        syncFoot(group, cards);
         syncBatchOrder(group, cards);
         if (String(success) === header.dataset.batchSuccess
                 && String(running) === header.dataset.batchRunning
@@ -1466,7 +1471,7 @@
             const status = batchStepStatus(statuses, done);
             const dot = step.querySelector('.wama-status-dot');
             if (dot && dot.dataset.s !== status) dot.dataset.s = status;
-            const note = step.querySelector('.wcv3-proc-note');
+            const note = step.querySelector('small.wcv3-proc-note');   // pas le repère « = » / « ⑂ » du plan
             const text = done + '/' + statuses.length;
             if (note && note.textContent !== text) note.textContent = text;
             const label = step.querySelector('.wcv3-proc-name');
@@ -1508,6 +1513,33 @@
             WamaApp.updateLotStep(one.step, {
                 status: batchStepStatus(one.statuses, one.done), done: one.done, active: one.statuses.length, text: text,
                 title: 'à jour sur ' + one.done + ' card' + (one.done > 1 ? 's' : '') + ' du lot sur ' + one.statuses.length });
+        });
+    }
+
+    // Le PIED d'un lot (`_batch_foot.html`, 2026-12-29) : un point par card ACTIVE — un seul, l'état commun,
+    // au-delà de FOOT_DOTS, la règle de `batch_identity.foot_of` — et « 2 sur 3 ». N'écrit que ce qui change :
+    // l'observateur de la file relit le lot à chaque écriture.
+    const FOOT_DOTS = 8;
+    function syncFoot(group, cards) {
+        const dots = group.querySelector('.is-lot-foot [data-foot-dots]');
+        if (!dots) return;
+        let states = cards.filter(function (c) { return !c.classList.contains('wama-card-inactive'); })
+                          .map(function (c) { return (c.dataset.status || '').toUpperCase(); });
+        const active = states.length, done = states.filter(function (s) { return s === 'SUCCESS'; }).length;
+        if (active > FOOT_DOTS) states = [batchStepStatus(states, done)];
+        const shown = Array.prototype.map.call(dots.children, function (dot) { return dot.dataset.s; });
+        if (shown.join() !== states.join()) {
+            dots.textContent = '';
+            states.forEach(function (state) {
+                const dot = document.createElement('span');
+                dot.className = 'wama-status-dot';
+                dot.dataset.s = state;
+                dots.appendChild(dot);
+            });
+        }
+        [['[data-foot-count]', done + ' sur ' + active], ['[data-foot-ratio]', done + '/' + active]].forEach(function (one) {
+            const el = group.querySelector('.is-lot-foot ' + one[0]);
+            if (el && el.textContent !== one[1]) el.textContent = one[1];
         });
     }
 
@@ -1928,6 +1960,9 @@
                                 confirmUpstreams: confirmUpstreams,
                                 // Les étapes d'un lot relues sur ses filles (gardé en V8).
                                 syncBatchSteps: syncBatchSteps, batchStepStatus: batchStepStatus,
+                                syncFoot: syncFoot,
+                                // Une card désactivée ou réactivée ne change pas d'état : le menu le dit ici.
+                                syncLot: syncBatchFromCards,
                                 // Une card qui QUITTE la file sans être supprimée (« Transférer
                                 // à… », 2026-10-01) : même séquence que la suppression — elle
                                 // part, son lot dit ce qu'il devient, sans rechargement.

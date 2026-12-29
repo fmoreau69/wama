@@ -700,6 +700,10 @@
         queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)').forEach(function (c) {
             c.classList.toggle(INACTIVE_CLASS, inactiveKeys.has(activityKey(queue, c.dataset.id)));
         });
+        // Le pied d'un lot et le cadre de sa source ne comptent que les cards actives.
+        if (global.WamaQueueActions && WamaQueueActions.syncLot) {
+            queue.querySelectorAll('.wama-derived > .batch-group').forEach(function (g) { WamaQueueActions.syncLot(g); });
+        }
     }
 
     /** La card SOURCE d'une card dérivée, redemandée au serveur (2026-12-02) : le geste vient
@@ -1116,7 +1120,8 @@
         // Le titre entier au survol s'il est coupé : `WamaFullText` (base.html), pas un `title` recopié.
         if (span) { span.textContent = title || 'Batch'; }
         var details = card.querySelector('[data-batch-field="details"]');
-        if (details) {
+        // Le pied d'un lot de pistes ou d'extraits nomme ses cards : renommer le lot n'y change rien.
+        if (details && !card.classList.contains('is-lot-foot')) {
             var text = (identity.details || []).join(' · ');
             details.textContent = text;
         }

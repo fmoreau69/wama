@@ -366,6 +366,14 @@ def batch_process_rows(app, domain, batch_info):
 
 
 @register.simple_tag
+def lot_foot(batch_info):
+    """Ce que dit le PIED d'un lot rangé sous sa card source (`batch_identity.foot_of`), `{}` pour un autre lot —
+    au rendu, donc sur les cards décorées (`shown_state`)."""
+    from wama.common.services.batch_identity import foot_of
+    return foot_of(batch_info)
+
+
+@register.simple_tag
 def lot_order_modes():
     """Les modes du ▶ d'un lot (`batch_plan.mode_choices` : automatique, card après card, modèle
     après modèle), pour le menu accolé au ▶ de la card mère — les mots et le défaut viennent de
