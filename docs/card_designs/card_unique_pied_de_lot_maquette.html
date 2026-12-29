@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="fr" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WAMA — Card unique, pied de lot (maquettes)</title>
+<!--
+  MAQUETTE statique (2026-12-29) pour `decision:card-pied-de-lot` (CARD_DESIGN §11.2).
+  Les feuilles de style sont celles de WAMA, liées et non recopiées ; seul le bloc <style> ci-dessous est
+  neuf : c'est lui, et lui seul, que la décision porterait. Contenu fictif.
+-->
+<link rel="stylesheet" href="../../wama/static/vendors/bootstrap-5.3.0/css/bootstrap.min.css">
+<link rel="stylesheet" href="../../wama/common/static/common/css/wama-theme.css">
+<link rel="stylesheet" href="../../wama/static/vendors/font-awesome-6.4.0/css/all.min.css">
+<link rel="stylesheet" href="../../wama/common/static/common/css/app_modern.css">
+<link rel="stylesheet" href="../../wama/common/static/common/css/wama-inspector.css">
+<link rel="stylesheet" href="../../wama/common/static/common/css/wama-card-v3.css">
+<style>
+  /* ── La page de la maquette ── */
+  body { padding: 2rem 1rem 5rem; }
+  .sheet { max-width: 1180px; margin: 0 auto; }
+  .sheet h1 { font-size: 1.35rem; margin-bottom: .3rem; }
+  .sheet h2 { font-size: 1.05rem; margin: 2.6rem 0 .2rem; }
+  .sheet .why { color: var(--wama-text-secondary); font-size: .86rem; max-width: 78ch; margin-bottom: .8rem; }
+  .queue { --wcv3-c-input: 215px; --wcv3-c-settings: minmax(0,1fr); --wcv3-c-output: minmax(0,1.15fr);
+           --wcv3-c-state: 112px; --wcv3-c-actions: 222px; }
+  .queue .wama-card { margin-bottom: .5rem; }
+  .children { border-left: 2px solid var(--wama-accent); margin-left: .75rem; padding-left: .5rem; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+  .tiles > div { width: 340px; }
+
+  /* ══ LE PIED DE LOT ══ une zone de la card, bord à bord, à la couleur des lots */
+  .lot-foot { margin: .6rem calc(-1 * var(--foot-bleed, 1rem)) calc(-1 * var(--foot-drop, 1rem));
+              padding: .5rem var(--foot-bleed, 1rem) .55rem;
+              border-top: 1px solid rgba(var(--wama-accent-rgb), .45);
+              background: rgba(var(--wama-accent-rgb), .07);
+              border-radius: 0 0 .35rem .35rem; }
+  .lot-foot .wcv3-sec + .wcv3-sec { border-left-color: rgba(var(--wama-accent-rgb), .22); }
+  .lot-name { font-weight: 600; font-size: .86rem; color: var(--wama-text-strong); }
+  .lot-name i { color: var(--wama-accent-soft-text); }
+  .lot-sub { font-size: .72rem; color: var(--wama-text-secondary); }
+  /* Les gestes du LOT : une capsule à sa couleur. Ceux de la card n'en ont jamais. */
+  .lot-acts { display: inline-flex; gap: .25rem; padding: .16rem .2rem; border-radius: .45rem;
+              border: 1px solid rgba(var(--wama-accent-rgb), .55); }
+  .lot-line { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; font-size: .76rem; color: var(--wama-text); }
+  .lot-line + .lot-line, .wcv3 + .lot-line { margin-top: .45rem; padding-top: .4rem; border-top: 1px dashed rgba(var(--wama-accent-rgb), .28); }
+  .lot-line .push { margin-left: auto; }
+  .lot-toggle { background: none; border: 0; color: var(--wama-accent-soft-text); font-size: .78rem; padding: .2rem .3rem; }
+  .lot-dots { display: inline-flex; gap: .3rem; align-items: center; }
+  .best { color: var(--wama-text-strong); font-weight: 600; }
+  /* Un lot SANS source, forme « pied seul » : la même zone, posée comme une card */
+  .lot-alone { border: 1px solid rgba(var(--wama-accent-rgb), .45); border-left-width: 4px; margin: 0 0 .5rem; border-radius: .4rem; padding: .55rem 1rem; }
+  /* Compact : la card reste UNE ligne, le pied s'y réduit à un repère */
+  .lot-mark { display: none; background: rgba(var(--wama-accent-rgb), .12); border: 1px solid rgba(var(--wama-accent-rgb), .55); border-radius: 1rem;
+              color: var(--wama-accent-text); font-size: .7rem; padding: 0 .45rem; white-space: nowrap; }
+  [data-card-design="v2"] .lot-mark { display: inline-block; flex: none; }
+  [data-card-design="v2"] .wcv3-sec--input:has(.lot-mark) { display: flex; align-items: center; gap: .5rem; }
+  [data-card-design="v2"] .keep-foot .lot-foot { margin: .2rem 0 0; padding: .1rem .4rem; }
+  [data-card-design="v2"] :not(.keep-foot) > .wcv3-body > .lot-foot { display: none; }
+  .best i { color: var(--wama-accent-soft-text); }
+  .narrow .wcv3 { grid-template-columns: minmax(0,1fr); }
+  .narrow .wcv3-sec + .wcv3-sec { border-left: 0; padding-left: 0; }
+</style>
+</head>
+<body>
+<div class="sheet" id="sheet"></div>
+<script>
+const B = (c, i, t) => `<button type="button" class="btn btn-sm btn-outline-${c} py-0 px-2" title="${t}"><i class="fas ${i}"></i></button>`;
+const chip = (i, t, k = '') => `<span class="wama-chip ${k}"><i class="fas ${i}"></i><span class="wama-chip-label">${t}</span></span>`;
+const dot = s => `<span class="wama-status-dot" data-s="${s}"></span>`;
+const sec = (k, l, h) => `<div class="wcv3-sec wcv3-sec--${k}"><span class="wcv3-lbl">${l}</span>${h}</div>`;
+const bar = p => `<div class="wama-progress-track mt-1"><div class="wama-progress-fill" style="width:${p}%"></div></div>`;
+const cardActs = B('secondary', 'fa-cog', 'Régler cette card') + B('success', 'fa-rotate-right', 'Relancer cette card') + B('primary', 'fa-pen', 'Éditer') + B('info', 'fa-download', 'Télécharger') + B('warning', 'fa-copy', 'Dupliquer') + B('danger', 'fa-trash', 'Supprimer');
+const lotActs = (few) => `<span class="lot-acts">${few ? '' : B('secondary', 'fa-cog', 'Régler les 3 cards du lot')}${B('success', 'fa-play', 'Lancer les 3 cards du lot')}${few ? '' : B('info', 'fa-download', 'Télécharger les sorties du lot') + B('warning', 'fa-copy', 'Dupliquer le lot') + B('danger', 'fa-trash', 'Supprimer le lot')}</span>`;
+const toggle = (open, n = 3) => `<button type="button" class="lot-toggle" aria-expanded="${open}"><i class="fas fa-chevron-${open ? 'up' : 'down'}"></i> ${open ? 'Replier' : 'Voir'} les ${n} cards</button>`;
+
+const header = (id, name, props, set, out, state, acts) => `<div class="wcv3">
+  ${sec('input', 'Entrée', `<span class="wcv3-head">#${id}<span class="sep">·</span>29/12 14:08</span><span class="wcv3-in-name">${name}</span><span class="wcv3-in-props">${props}</span>`)}
+  ${sec('settings', 'Réglages', `<div class="wcv3-out">${set}</div>`)}
+  ${sec('output', 'Sortie', `<div class="wcv3-out">${out}</div>`)}
+  ${sec('state', 'État', state)}
+  ${sec('actions', 'Actions', `<div class="btn-group-actions wcv3-actions">${acts}</div>`)}</div>`;
+const done = `<div class="wcv3-state-line">${dot('SUCCESS')} Terminé</div><small class="text-body-secondary">4 min 12 s</small>`;
+const srcHeader = header(812, 'reunion_projet.wav', 'wav · 16 kHz · 47 min', chip('fa-microchip', '3 moteurs') + chip('fa-users', 'Locuteurs'), chip('fa-align-left', 'Transcription 6 121 mots'), done, cardActs);
+const srcMarked = srcHeader.replace('reunion_projet.wav</span>', 'reunion_projet.wav</span>' + `<button type="button" class="lot-mark" title="Lot de 3 variations, 2 terminées : ouvrir"><i class="fas fa-layer-group"></i> 2/3</button>`);
+const pipeline = `<div class="wcv3-processes"><span class="wcv3-lbl">Étapes</span><span class="wcv3-proc-flow">${[['Meilleure version', 'SUCCESS'], ['Résumé', 'SUCCESS'], ['Cohérence', 'PENDING']].map(p => `<span class="wcv3-proc">${dot(p[1])}<span class="wcv3-proc-name">${p[0]}</span></span>`).join('<i class="fas fa-arrow-right-long wcv3-proc-sep"></i>')}</span></div>`;
+const preview = `<div class="wcv3-preview">Bonjour à tous, on commence par le point sur le calendrier. La recette est décalée d'une semaine, le reste tient…</div>`;
+const card = (inner, cls = '', st = 'SUCCESS') => `<div class="wama-card synthesis-card ${cls}" data-status="${st}"><div class="wcv3-body">${inner}</div></div>`;
+
+const child = (n, m, s, o, props = 'reunion_projet.wav', engine = m) => card(header(n, m, props, chip('fa-microchip', engine), o, s === 'SUCCESS' ? done : `<div class="wcv3-state-line">${dot(s)} En cours</div>${bar(42)}`, cardActs), '', s);
+const children = `<div class="children">${child(813, 'Whisper large v3', 'SUCCESS', chip('fa-align-left', '6 087 mots'))}${child(814, 'Qwen3-ASR 1.7B', 'SUCCESS', chip('fa-align-left', '6 134 mots'))}${child(815, 'Canary 1B v2', 'RUNNING', chip('fa-align-left', 'Transcription', 'wama-chip--blueprint'))}</div>`;
+
+const lotState = `<div class="wcv3-state-line">${dot('RUNNING')} 2 sur 3</div>${bar(78)}`;
+const accord = `<span><i class="fas fa-code-compare"></i> Désaccord entre moteurs</span><span>Whisper <b>8,4 %</b></span><span>Qwen3-ASR <b>7,1 %</b></span><span>Canary, en cours</span>`;
+const steps = `<span class="lot-dots">${dot('SUCCESS')} Nivellement 3/3 <i class="fas fa-arrow-right-long wcv3-proc-sep"></i> ${dot('RUNNING')} Transcription 2/3 ${B('primary', 'fa-play', 'Lancer « Transcription » sur les 3 cards')}</span>`;
+
+/* A — le pied en colonnes : tout le lot se lit, sous les colonnes de la card */
+const footA = (open) => `<div class="lot-foot"><div class="wcv3">
+  ${sec('input', 'Lot', `<span class="lot-name"><i class="fas fa-layer-group"></i> 3 variations</span> <small class="text-body-secondary">#4550</small><div>${toggle(open)}</div>`)}
+  ${sec('settings', 'Ce qui varie', `<div class="wcv3-out">${chip('fa-microchip', 'Moteur')}</div><span class="lot-sub">Whisper, Qwen3-ASR, Canary</span>`)}
+  ${sec('output', 'Résultat du lot', `<div class="wcv3-out">${chip('fa-star', 'Fondu dans « Meilleure version »')}</div>`)}
+  ${sec('state', 'État', lotState)}
+  ${sec('actions', 'Sur les 3 cards', lotActs())}</div>
+  <div class="lot-line">${steps}</div><div class="lot-line">${accord}</div></div>`;
+/* B — le pied en une ligne : de quoi décider d'ouvrir ; le reste une fois ouvert */
+const lineB = (open, name = '3 variations', extra = '<span class="lot-sub">Moteur : Whisper, Qwen3-ASR, Canary</span>') => `<div class="lot-line"><span class="lot-name"><i class="fas fa-layer-group"></i> ${name}</span>${extra}
+  <span class="lot-dots" title="Whisper terminé, Qwen3-ASR terminé, Canary en cours">${dot('SUCCESS')}${dot('SUCCESS')}${dot('RUNNING')} 2 sur 3</span>
+  <span class="push"></span>${toggle(open)}${lotActs(!open)}</div>`;
+const footBest = `<div class="lot-foot">${lineB(false, '3 variations', '<span class="best"><i class="fas fa-star"></i> Qwen3-ASR, 7,1 % d’erreurs</span><span class="lot-sub">Whisper 8,4 %, Canary 9,0 %</span>').replace('RUNNING','SUCCESS').replace('2 sur 3','3 sur 3')}</div>`;
+/* Au-delà de six cards : un compte et une barre, plus de points */
+const count = (d, n, ko) => `<span class="lot-dots">${dot(d + ko < n ? 'RUNNING' : 'SUCCESS')} ${d} sur ${n}${ko ? `<span class="text-danger"><i class="fas fa-times"></i> ${ko} en échec</span>` : ''}</span>`;
+const row = (name, extra, state, n, open = false) => `<div class="lot-line"><span class="lot-name"><i class="fas fa-layer-group"></i> ${name}</span>${extra}${state}<span class="push"></span>${toggle(open, n)}${lotActs(!open).replaceAll('les 3 cards', `les ${n} cards`)}</div>`;
+const best12 = `<span class="best"><i class="fas fa-star"></i> Qwen3-ASR, 7,1 % d’erreurs</span><span class="lot-sub">puis Canary 7,9 %, Whisper 8,4 % et 9 autres</span>`;
+const footMany = `<div class="lot-foot">${row('25 variations', best12, count(22, 25, 3), 25)}</div>`;
+const footTwo = `<div class="lot-foot">${row('3 variations', '<span class="lot-sub">Moteur : Whisper, Qwen3-ASR, Canary</span>', count(3, 3, 0), 3)}${row('2 extraits', '<span class="lot-sub">00:00 à 12:40, 31:05 à 47:00</span>', count(1, 2, 0), 2)}</div>`;
+const many = (n, id, title) => row(title, `<small class="text-body-secondary">#${id}</small>` + best12, count(22, n, 3), n);
+const evalFull = `<div class="lot-line"><span><i class="fas fa-scale-balanced"></i> Évaluation</span>${best12}<span class="push"></span>${toggle(false, 25)}</div>`;
+const aloneEval = card(`<div class="wcv3">
+  ${sec('input', 'Entrée', `<span class="wcv3-head">#4460<span class="sep">·</span>12/09 10:05</span><span class="wcv3-in-name"><i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text)"></i> reunion_projet.wav</span><span class="wcv3-in-props">un fichier, 25 cards</span>`)}
+  ${sec('settings', 'Réglages communs', `<div class="wcv3-out">${chip('fa-users', 'Locuteurs')}</div><span class="lot-sub">12 moteurs</span>`)}
+  ${sec('output', 'Sortie', `<div class="wcv3-out">${chip('fa-align-left', '22 transcriptions')}</div>`)}
+  ${sec('state', 'État', `<div class="wcv3-state-line">${dot('SUCCESS')} 22 sur 25</div><small class="text-danger">3 en échec</small>`)}
+  ${sec('actions', 'Sur les 25 cards', lotActs().replaceAll('les 3 cards', 'les 25 cards'))}</div><div class="lot-foot">${evalFull}</div>`);
+const footB = (open) => `<div class="lot-foot">${lineB(open)}${open ? `<div class="lot-line">${steps}</div><div class="lot-line">${accord}</div>` : ''}</div>`;
+
+/* Lot SANS source : trois fichiers déposés ensemble */
+const kids = `<div class="children">${child(821, 'entretien_01.wav', 'SUCCESS', chip('fa-align-left', '4 210 mots'), 'wav · 16 kHz · 41 min', 'Whisper large v3')}${child(822, 'entretien_02.wav', 'SUCCESS', chip('fa-align-left', '3 977 mots'), 'wav · 16 kHz · 38 min', 'Whisper large v3')}${child(823, 'entretien_03.wav', 'RUNNING', chip('fa-align-left', 'Transcription', 'wama-chip--blueprint'), 'wav · 16 kHz · 33 min', 'Whisper large v3')}</div>`;
+const common = chip('fa-microchip', 'Whisper large v3') + chip('fa-users', 'Locuteurs');
+const lotHeader = `<div class="wcv3">
+  ${sec('input', 'Entrée', `<span class="wcv3-head">#4551<span class="sep">·</span>29/12 14:20</span><span class="wcv3-in-name"><i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text)"></i> Entretiens</span><span class="wcv3-in-props">3 fichiers · wav · 1 h 52 min</span>`)}
+  ${sec('settings', 'Réglages communs', `<div class="wcv3-out">${common}</div>`)}
+  ${sec('output', 'Sortie', `<div class="wcv3-out">${chip('fa-align-left', '8 187 mots sur 2 cards')}</div>`)}
+  ${sec('state', 'État', lotState)}
+  ${sec('actions', 'Sur les 3 cards', lotActs())}</div>`;
+const aloneFull = card(lotHeader + `<div class="lot-foot"><div class="lot-line">${steps}<span class="push"></span>${toggle(true)}</div></div>`, '', 'RUNNING');
+const aloneFoot = (open) => `<div class="lot-foot lot-alone">${lineB(open, 'Entretiens', `<small class="text-body-secondary">#4551</small><span class="lot-sub">3 fichiers · Whisper large v3 · Locuteurs</span>`)}${open ? `<div class="lot-line">${steps}</div>` : ''}</div>`;
+
+/* Aujourd'hui : la card, puis la card mère du lot, puis les filles */
+const today = card(srcHeader + pipeline + preview) + `<div class="children">` + card(`<div class="wcv3">
+  ${sec('input', '', `<span class="wcv3-head">29/12 14:08</span><span class="wcv3-in-name"><i class="fas fa-layer-group" style="color:var(--wama-accent-soft-text)"></i> reunion_projet.wav</span><span class="wcv3-in-props">#4550 · 3 éléments</span>`)}
+  ${sec('settings', '', '')}${sec('output', '', `<span class="badge" style="background:rgba(var(--wama-accent-rgb),.15);color:var(--wama-accent-text);border:1px solid rgba(var(--wama-accent-rgb),.5)"><i class="fas fa-layer-group"></i> Batch</span>`)}
+  ${sec('state', '', lotState)}${sec('actions', '', `<div class="wcv3-actions">${B('secondary', 'fa-cog', '') + B('success', 'fa-play', '') + B('info', 'fa-download', '') + B('warning', 'fa-copy', '') + B('danger', 'fa-trash', '')}</div>`)}</div><div class="lot-line mt-2">${steps}</div><div class="lot-line mt-1">${accord}</div>`, 'is-batch', 'RUNNING') + children + `</div>`;
+
+const block = (id, t, why, html) => `<section id="${id}"><h2>${t}</h2><p class="why">${why}</p><div class="queue">${html}</div></section>`;
+document.getElementById('sheet').innerHTML = `<h1>Card unique : le lot au pied de la card</h1>
+<p class="why">Un enregistrement transcrit par trois moteurs. Les boutons encadrés de cyan visent les cards du lot ; ceux de l'en-tête visent la card.</p>`
+ + block('now', "Aujourd'hui", "Deux cards pour une seule chose : la card, puis celle de son lot, avec deux rangées de boutons identiques.", today)
+ + block('a', 'Pied A, en colonnes', "Tout le lot se lit sans rien ouvrir, sous les colonnes de la card. La card grandit de trois lignes, lot ouvert ou non.", card(srcHeader + pipeline + preview + footA(false)))
+ + block('b', 'Pied B, en une ligne (proposé)', "Fermé : ce que contient le lot, où il en est, un ▶ et de quoi l'ouvrir.", card(srcHeader + pipeline + preview + footB(false)))
+ + block('b-best', 'Pied B, lot mesuré contre une référence', "La ligne donne sa conclusion : le meilleur moteur, puis les autres.", card(srcHeader + pipeline + preview + footBest))
+ + block('b-many', 'Pied B, évaluation de 12 moteurs en 25 cards', "Le cas le plus lourd des lots existants. La ligne ne grandit pas.", card(srcHeader + footMany))
+ + block('b-two', 'Pied B, une card qui porte deux lots', "Une ligne par lot, chacune avec son ouverture et son ▶.", card(srcHeader + footTwo))
+ + block('b-open', 'Pied B, ouvert', "Ouvert : les étapes, l'accord entre moteurs et les autres gestes du lot apparaissent, puis ses cards.", card(srcHeader + pipeline + preview + footB(true)) + children)
+ + block('s1', 'Lot sans source, forme 1 : une card entière (proposé)', "Trois fichiers déposés ensemble. L'en-tête parle du lot ; le pied ne garde que les étapes et l'ouverture.", aloneFull + kids)
+ + block('s1-eval', 'Lot sans source, forme 1 : évaluation sur un même fichier (proposé)', "Le cas le plus fréquent du Transcriber : le même enregistrement, douze moteurs.", aloneEval)
+ + block('s2', 'Lot sans source, forme 2 : le pied seul', "Le même pied qu'au-dessus, sans card au-dessus de lui. Fermé, puis ouvert.", aloneFoot(false) + aloneFoot(true) + kids)
+ + block('s2-many', 'Lot sans source, forme 2 : évaluation sur un même fichier', "Vingt-cinq cards du même enregistrement, sans card au-dessus d'elles.", `<div class="lot-foot lot-alone">${many(25, 4460, 'reunion_projet.wav')}</div>`)
+ + `<section id="compact"><h2>En densité Compact</h2><p class="why">Une card tient sur une ligne. Le pied s'y réduit à un repère (1re card, proposé), ou garde sa propre ligne (2e card).</p><div class="queue" data-card-design="v2">${card(srcMarked + footB(false))}${child(816, 'conference.wav', 'SUCCESS', chip('fa-align-left', '9 402 mots'), '', 'Whisper large v3')}${card(srcHeader + footB(false), 'keep-foot')}</div></section>`
+ + `<section id="tiles"><h2>En mosaïque</h2><p class="why">Les deux pieds dans une tuile de 340 px.</p><div class="tiles queue narrow"><div>${card(srcHeader + footA(false))}</div><div>${card(srcHeader + footB(false))}</div><div>${aloneFoot(false)}</div></div></section>`;
+</script>
+</body>
+</html>
