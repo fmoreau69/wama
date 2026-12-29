@@ -4744,15 +4744,16 @@ manifestes, etc ? »*
       si ce compte n'existe plus, un administrateur, avec l'accord du propriétaire de l'élément quand il agit sur celui d'un autre.
     - **Accepter lève pour CET élément seul** : l'original et ses autres copies restent protégés. Sans réponse, rien ne se lève,
       aucun délai. Le « oui » d'un programme ne vaut rien. Une demande que les faits ont réglée (protection levée
-      autrement, élément ou source passé à un autre compte) se ferme au changement de protection suivant, et qui demandait est prévenu.
+      autrement, élément ou source passés à un autre compte) se ferme au changement de protection suivant, et qui demandait est prévenu.
     - **Ce qui vient d'un lot, d'un classeur ou d'un projet se règle sur lui** : son propriétaire l'y lève, ou en retire l'élément,
       qui garde alors la protection à son nom et se règle sur lui ;
       un administrateur peut le lui demander là. Le propriétaire d'une card rangée dans le classeur d'un autre s'entend avec lui.
     - **La demande est une ligne `ObjectGrant`** (niveau `unprotect`), comme un retrait de partage : même page, même cloche, mêmes
       listes, et la file de décisions de la supervision pour les administrateurs.
-    - **Choix faits en construisant, à confirmer par l'usage** : « le propriétaire » dont l'accord compte est celui qui TIENT la
-      protection. Un administrateur qui la fait lever sur la copie d'un tiers demande donc à la source, et le tiers en est prévenu
-      ensuite. Et une protection n'empêche jamais de SUPPRIMER son propre élément : rien ne reste bloqué.
+    - **Confirmé par Fabien le même jour** : « le propriétaire » dont l'accord compte est celui qui TIENT la protection (un
+      administrateur qui la fait lever sur la copie d'un tiers demande à la source ; le tiers est prévenu ensuite). Et une protection
+      n'empêche jamais de SUPPRIMER son élément : ce qui vient d'un compte supprimé ne doit **jamais** rester bloqué. Un projet que
+      ni propriétaire ni responsable ne tiennent plus revient, lui aussi, à un administrateur.
     - ⚠ Limites : la réponse ne change pas de PROPRIÉTAIRE (c'est la cession, qui existe) ; un compte DÉSACTIVÉ existe encore, donc
       lui seul répond ; une demande ne se retire pas depuis sa page ; un administrateur ne voit pas les éléments privés des autres.
   - ✅ Le son envoyé à un moteur distant : refusé quand le compte masque ses données (ex-question « son-distant-pseudonymise »),
@@ -11595,6 +11596,13 @@ proprement et en profondeur. »*
   2. les **liens orphelins** des autres familles, sur le modèle de `media_integrity` ;
   3. les **gardes** : ce que la surveillance relève se montre à la supervision, jamais appliqué
      sans décision.
+- **Demande de Fabien, 2026-12-29** : *« à la suppression du compte, il faudrait des choix de suppression de ce que contient le
+  compte »*. Vérifié le même jour : rien n'est construit pour un COMPTE. La page des comptes demande un simple « Êtes-vous sûr »,
+  puis efface tout d'un coup, partages compris. Ce que l'écran devra proposer, avec les gestes qui existent déjà pour un ÉLÉMENT :
+  un relevé de ce que contient le compte ; ce qui est partagé, cédé (`card_transfer.relinquish_element`) ; ce qui ne l'est pas,
+  supprimé ou transféré à quelqu'un (« Transférer à… ») ; les fichiers libérés, comme au retrait d'une card. La purge des
+  durées de conservation ne remplace pas ce geste : elle ne connaît que des comptes qui existent. **En attendant, DÉSACTIVER un compte
+  (même page) plutôt que le supprimer** : ce geste n'efface rien.
 - **Mesuré le 2026-12-09** : supprimer un compte efface aujourd'hui ses éléments par cascade, SANS
   le geste de retrait, et **le modèle privé d'un compte supprimé deviendrait système** — l'inverse
   de la règle. La mesure (les clés, leur nombre, les deux qui changent la nature d'une ligne) vit en

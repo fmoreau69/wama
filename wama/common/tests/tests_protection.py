@@ -442,6 +442,68 @@ class AskingToLiftTest(_People):
         (told,) = Notification.objects.filter(recipient=self.other, kind='protection_answered')
         self.assertIn('toujours protégé', told.body)
 
+    def test_what_is_left_is_said_as_it_is(self):
+        """Only the asker's own lock remains: telling them to ask again would lead to a refusal."""
+        from wama.common.models import Notification
+        from wama.common.services.protection_requests import ask
+        source = _card(self.owner)
+        mine = _copy_of(source, self.other)
+        set_level(self.other, mine, LOCKED)
+        set_level(self.owner, source, SENSITIVE)
+        ask(self.other, mine)
+        self._committed(set_level, self.owner, source, '')
+        (told,) = Notification.objects.filter(recipient=self.other, kind='protection_answered')
+        self.assertIn('par ailleurs', told.body)
+        self.assertNotIn('redemander', told.body)
+
+    def test_one_unreadable_request_does_not_stop_the_others(self):
+        from wama.common.services import protection_requests
+        source, mine = self._drawn()
+        beside = _copy_of(source, self.other)
+        for element in (mine, beside):
+            protection_requests.ask(self.other, element)
+        read = protection_requests._still_asked
+
+        def unreadable(grant, item):
+            if item.pk == beside.pk:
+                raise RuntimeError('a table is missing')
+            return read(grant, item)
+        with mock.patch.object(protection_requests, '_still_asked', unreadable):
+            self._committed(set_level, self.owner, source, '')
+        self.assertEqual(['revoked', 'offered'], [self._lines(e)[0].state for e in (mine, beside)])
+
+    def test_a_project_left_by_its_owner_and_lead_is_in_the_hands_of_an_administrator(self):
+        """Fabien, 2026-12-29: what comes from a deleted account must never stay blocked."""
+        from wama.common.services.protection import elements_of
+        from wama.common.services.protection_requests import ask
+        gone = User.objects.create_user('prot_gone', password='x')
+        project = Project.objects.create(code='prot-gone', name='G', owner=gone, lead=gone)
+        ProjectMembership.objects.create(project=project, user=self.other, role='viewer')
+        set_level(gone, project, LOCKED)
+        where = [('projects', 'element', str(project.pk))]
+        self.assertFalse(elements_of(self.admin, where), 'a project someone holds stays theirs')
+        gone.delete()
+        self.assertTrue(elements_of(self.admin, where))
+        project.refresh_from_db()
+        with self.assertRaises(ProtectionRefused):
+            ask(self.other, project)
+        self.assertEqual(1, ask(self.admin, project)['lifted'])
+        self.assertEqual('', level_of(project))
+
+    def test_an_answered_request_is_read_by_everyone_it_was_sent_to(self):
+        from wama.common.services.access_requests import answer_any, request_page_url
+        from wama.common.services.protection_requests import ask
+        source, mine = self._drawn()
+        source.delete()
+        User.objects.filter(pk=self.owner.pk).delete()
+        ask(self.other, mine)
+        (line,) = self._lines(mine)
+        answer_any(self.admin, line, True)
+        for person, status in ((self.second, 200), (self.admin, 200), (self.other, 200),
+                               (User.objects.create_user('prot_stranger', password='x'), 404)):
+            self.client.force_login(person)
+            self.assertEqual(status, self.client.get(request_page_url(line)).status_code, person.username)
+
     def test_a_whole_selection_is_swept_once_and_a_failure_undoes_nothing(self):
         from django.db import transaction
 

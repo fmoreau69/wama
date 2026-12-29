@@ -679,7 +679,11 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
 - **Relu à neuf** : aucun blocage ; sept écarts corrigés ensuite (demandes sans objet fermées, cloches des autres administrateurs, écoute
   de l'assistant ramenée au tirage commun, renvoi sans issue vers le classeur d'un autre, trois phrases périmées). Une seconde
   relecture, sur ces corrections, en a trouvé trois de plus (demandes qui restaient ouvertes par d'autres chemins, demandeur non prévenu,
-  balayage dans la transaction du geste) : corrigées. ⚠ Ce dernier commit n'est pas relu à neuf.
+  balayage dans la transaction du geste) : corrigées. Une troisième a
+  trouvé un message faux, un balayage qu'une demande illisible arrêtait et un projet protégé laissé sans personne : corrigés, gardés par
+  des tests. ⚠ Ce dernier commit n'est pas relu à neuf.
+- ✅ **Les deux choix confirmés par Fabien le soir même** (`ROADMAP §16.4bis`). ⏳ **Supprimer un COMPTE avec des choix** : vérifié, rien
+  n'est construit ; demande et contenu de l'écran dans `ROADMAP §29`. En attendant, désactiver un compte plutôt que le supprimer.
 - **Rouges à d'autres** (sur `8cc57aea0`, dans un arbre à part) : `tests_tool_api_coverage` ×4, `tests_volet` ×3, `tests_process_pipeline`
   (manifestes `converter`, `imager`), `tests_tool_effects`, `tests_surfaces.TrackLanesTest`, `tests_display_format`, `tests_poller_js`,
   `tests_manifest_proposals`, `tests_account_tier`, `tests_touch`, `tests_account_pages`, un chacun.

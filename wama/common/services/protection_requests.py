@@ -115,7 +115,8 @@ def ask(user, item) -> dict:
         raise ProtectionRefused(
             f"La protection vient de ce qui le contient ({_named(holder, mark, user)}) : "
             + ('demandez-la là.' if holder is not None and _may_ask(user, holder) else
-               "seul son propriétaire peut l'y lever."), status=409)
+               f"seul {'son propriétaire' if holder is None or _owner_of(holder) else 'un administrateur'} "
+               "peut l'y lever."), status=409)
     direct = {mark: found[mark] for mark, who in deciders.items() if who == ADMINISTRATORS} if _is_admin(user) else {}
     if direct and not a_person_decides():
         raise ProtectionRefused(DECIDED_IN_WAMA[0].upper() + DECIDED_IN_WAMA[1:] + '.')
@@ -163,6 +164,12 @@ def _marks_of(grant, item) -> dict:
     found = graph.of(_key(item))
     return {mark: found[mark] for mark, who in _deciders(graph, item, grant.granted_by).items()
             if who == (grant.beneficiary_id or ADMINISTRATORS)}
+
+
+def _still_asked(grant, item) -> dict:
+    """`_marks_of`, ou rien quand qui demandait n'a plus à le faire : l'élément n'est plus le sien."""
+    asker = grant.granted_by
+    return _marks_of(grant, item) if item is not None and asker is not None and _may_ask(asker, item) else {}
 
 
 def comes_from(grant, item, viewer) -> str:
@@ -228,7 +235,7 @@ def answer(user, grant, accept: bool) -> dict:
         if not allowed:
             raise AccessRequestRefused('cette demande ne vous est pas adressée')
         item, asker = target(grant), grant.granted_by
-        marks = _marks_of(grant, item) if item is not None and asker is not None and _may_ask(asker, item) else {}
+        marks = _still_asked(grant, item)
         if marks and accept:
             _lift(item, marks, user)
         if grant.beneficiary_id is None:                      # la trace dit quel administrateur a répondu
@@ -245,6 +252,14 @@ def answer(user, grant, accept: bool) -> dict:
     return {'state': grant.state}
 
 
+def was_asked(user, grant) -> bool:
+    """`user` a été prévenu de cette demande : il la relit, close, même tranchée par un autre."""
+    from wama.common.models import Notification
+    from wama.common.services.access_requests import request_page_url
+    return Notification.objects.filter(recipient=user, url=request_page_url(grant),
+                                       kind__in=(REQUESTED_KIND, ARBITRATION_KIND)).exists()
+
+
 def _read_notices(grant) -> None:
     """Une demande close n'attend plus personne : sa notification se lit chez tous ceux qui pouvaient y répondre."""
     from django.utils import timezone
@@ -257,7 +272,8 @@ def _read_notices(grant) -> None:
 
 def close_settled() -> int:
     """Ferme les demandes que les faits ont réglées — la protection a été levée autrement, ou ce n'est plus à ce
-    compte d'y répondre — et le dit à qui demandait. Appelé après tout changement (`protection.settle_requests`)."""
+    compte d'y répondre — et le dit à qui demandait. Appelé quand une protection se règle ou se lève
+    (`protection.settle_requests`). Une ligne illisible (une app retirée) n'arrête pas les autres."""
     from django.db import transaction
 
     from wama.common.models import ObjectGrant
@@ -265,15 +281,18 @@ def close_settled() -> int:
     waiting, closed = ObjectGrant.objects.filter(level=LEVEL, offered=True, state__in=(
         ObjectGrant.STATE_OFFERED, ObjectGrant.STATE_REQUESTED)), 0
     for pk in list(waiting.values_list('pk', flat=True)):
-        with transaction.atomic():
-            grant = waiting.select_for_update().filter(pk=pk).first()           # une réponse a pu passer avant
-            item = target(grant) if grant is not None else None
-            if item is None or _marks_of(grant, item):
-                continue
-            close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
-            _read_notices(grant)
-        _tell_settled(grant, item)
-        closed += 1
+        try:
+            with transaction.atomic():
+                grant = waiting.select_for_update().filter(pk=pk).first()       # une réponse a pu passer avant
+                item = target(grant) if grant is not None else None
+                if item is None or _still_asked(grant, item):
+                    continue
+                close_request(grant, grant.granted_by, ObjectGrant.STATE_REVOKED)
+                _read_notices(grant)
+            _tell_settled(grant, item)
+            closed += 1
+        except Exception:
+            logger.warning('[protection] demande %s illisible, laissée ouverte', pk, exc_info=True)
     return closed
 
 
@@ -284,8 +303,13 @@ def _tell_settled(grant, item) -> None:
     if item is None or grant.granted_by is None:
         return
     rest = level_of(item)
-    said = (f"Il est toujours protégé (« {LABELS[rest]} »), mais ce n'est plus à ce compte d'y répondre : vous pouvez "
-            "le redemander." if rest else "Il n'est plus protégé.")
+    if not rest:
+        said = "Il n'est plus protégé."
+    elif offer(item, grant.granted_by, _graph([item])):
+        said = (f"Il est toujours protégé (« {LABELS[rest]} »), mais ce n'est plus à ce compte d'y répondre : vous pouvez "
+                "le redemander.")
+    else:
+        said = f"Il reste protégé (« {LABELS[rest]} ») par ailleurs."
     _tell_person(grant.granted_by, ANSWERED_KIND, f"Votre demande sur « {_label(item)} » n'a plus d'objet",
                  f"{_family_label(item)}. {said}", request_page_url(grant), item)
 
