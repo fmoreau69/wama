@@ -83,7 +83,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-repli-des-ancres` — Fabien : cocher ou non abeam_front_fallback sur 4da52df3. ⚠ Le tracking relit sa propre sortie (revu le 2026-12-26 : une relance sans autre…
   - `decision:cam-deux-bascules-de-calibration` — Fabien : cocher aussi marking_pitch sur 4da52df3
   - `decision:cam-peremption-amont-plus-recent` — Fabien : marquer périmée une passe dont un amont déclaré a été recalculé après elle (sur 4da52df3 : « Cap visuel »)
-  - `decision:cam-campagne-des-bascules` — Fabien : lancer l'étape 1 (elle réécrit des passes), puis la campagne 3-4
+  - `decision:cam-plan-de-sol-et-passe-profondeur` — Fabien : que cette passe garde le plan en service quand la bascule est cochée
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
 - **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
   - `decision:tout-accepter-les-variantes` — « Tout accepter » abîme le texte voté : le bouton (brick-text-proposals.js, all) applique aussi les mots des autres versions, contre la…
@@ -596,3 +596,12 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   rejoué sur le code d'origine. Trois relectures à neuf ; ⚠ les corrections de la troisième, et la porte des membres d'un projet, ne sont pas relues à neuf.
 - **Rouge à d'autres, vu sans la Protection aussi** : `common.panel_layout` 32/33 sur serveur d'essai (hauteur de la section de l'avatar).
 - ⏳ `decision:protection-compte-parti`, `decision:son-distant-pseudonymise` (`ROADMAP §16.4bis`).
+
+## §PALIER — 2026-12-29 (matin), « CAM ANALYZER : L'AMONT REFAIT SUR UNE COPIE, LES BASCULES ESSAYÉES » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers) — 🔚 Fabien choisit entre l'originale et la copie
+
+- ✅ **`4da52df3` non écrite** (empreinte complète identique) ; tout s'est joué sur une copie, `bb74ef6f`, amont refait puis aval.
+- ✅ **Ordre des calculs corrigé** : le recalage sur la voie passait avant la focale et la rotation vue ; la trace filtrée n'était refaite qu'au tracking.
+- ✅ **`manage.py cam_flag_campaign`** : 51 essais en mémoire, base en lecture seule, verdict par intervalle. Aucune combinaison ne bat celle qui est cochée.
+- **Preuves** : rejeu de l'originale = résultats en base ; 19 contre-épreuves rouges ; pas de relecture à neuf. Résultats et limites :
+  `CAM_ANALYZER_CHAINE_TRAITEMENT`, « La campagne du 2026-12-29 ».
+- ⏳ `decision:cam-plan-de-sol-et-passe-profondeur` ; une seule session mesurée, aucune position vraie de véhicule.
