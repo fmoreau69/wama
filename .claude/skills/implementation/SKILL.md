@@ -121,6 +121,10 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
 - 🔴 **Un livrable de plus d'une heure sur des modules SERVIS s'écrit dans un worktree** (vécu le 2026-12-28 : un arrêt du
   service en pleine nuit, des fichiers à moitié écrits dans l'arbre que les processus relisent à la demande). Worktree créé sous
   WSL ; il n'atteint l'arbre principal que testé, fusionné à trois voies sur la branche du moment, commité ; puis relance.
+  ⚠ **La branche a avancé entre-temps : `git rebase` y refuse** (« You have unstaged changes », vécu le 2026-12-29) — les
+  migrations recopiées comptent trois fichiers SUIVIS, en CRLF. ✅ Tout commité, dans SON worktree seulement :
+  `git reset -q --hard dev`, `git cherry-pick <mon sha>`, recopier les migrations, rejouer les tests. Un bloc GÉNÉRÉ que
+  l'arbre principal porte déjà périmé se remplace par le blob neuf, il ne se fusionne pas.
 - **Patch de venv** → `patches/apply_patches.py` ; **migration** → additive, le code en service la
   lit sans casser.
 - **Un geste ou un rendu NEUF de l'interface a son geste NAVIGATEUR, dans le même livrable** —
