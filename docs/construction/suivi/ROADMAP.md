@@ -4612,6 +4612,24 @@ eds-pseudo, privacy-filter dès transformers ≥ 5.6 ou par l'ONNX).
   SILENCE (l'union retombait sur les motifs) — désormais nommé (`unavailable`) ; `pip check`
   signale `inference` (tldextract~=5.1.2) : conflit déclaratif seul, vérifié à l'exécution.
 
+- 🔚 **Domaine AUDIO de l'Anonymizer — point d'entrée d'une session neuve** (Fabien, 2026-12-29 : *« je redémarre sur une session
+  fraîche pour l'anonymisation audio afin d'aligner le fonctionnement sur celle des documents »*). ⏳ Rien n'est construit.
+  - **À aligner sur** le domaine `document` ci-dessus : une DÉCLARATION (`app_modes`, un domaine de plus et son schéma), le même
+    élément `Media`, des process réservés par `ProcessSpec.domains`, un document de détections corrigeable
+    (`detection_corrections` : corriger ne redétecte rien), puis l'occultation dans le fichier même.
+  - **Chaîne à construire** : transcrire avec l'heure de chaque mot, détecter les données dites, corriger, couvrir leurs instants
+    (bip ou silence), et relire le fichier produit en disant ce qui s'y entend encore, comme `occult_text`.
+  - **Existe déjà, à ne pas réécrire** : la transcription distante et locale au contrat (`common/backends/*asr*`), les mots datés
+    (`acoustic_alignment.timed_words`, `forced_alignment_base`), l'union des détecteurs (`privacy/service_client.detect_segments`),
+    les passages (`detections.text_span`, en caractères : il leur manque des instants, à dire sur l'axe commun, `ROUTE §10.7`),
+    la restauration audio d'une vidéo par le Converter (`cross_app._enhance_video_audio`), précédent de « la piste audio » ci-dessus.
+  - **À prospecter** : la VOIX elle-même, qui identifie quelqu'un (§16.4, axe b). Aucun modèle de conversion de voix n'est au
+    catalogue : `/route-modele`. Deux besoins distincts, chacun son interrupteur : ce qui est dit, et qui parle.
+  - **Aujourd'hui** aucune extension sonore n'est déclarée (`APP_CATALOG`, `input_extensions` : image, vidéo, PDF, DOCX).
+  - **Lien avec le refus du son** (ci-dessous) : quand le domaine existera, « masquer puis envoyer » pourra remplacer « refuser ».
+    Le lieu est unique, `BaseModelBackend.unsent_reason` et `gate.WHOLE_FILES`. ⚠ La transcription qui sert à masquer est
+    elle-même un envoi : elle doit rester sur la machine pour ces comptes.
+
 **✅ La porte avant un modèle distant — décidée par Fabien le 2026-10-28 (soir), livrée.** *« Les
 choix doivent rester un geste utilisateur […] Les seuls choix qui me reviennent sont les choix par
 défaut. »* Donc : un TROISIÈME axe dans la carte « Modèles cloud » du profil, à côté du niveau
@@ -4633,8 +4651,16 @@ quand même trahirait celui de l'utilisateur.
 - ⚠ Limites consignées : les IMAGES jointes partent telles quelles (aucune détection visuelle à
   cette porte) ; ce que le CLI Claude Code lit lui-même (dépôt, résultats d'outils par le serveur
   MCP) ne repasse pas par la porte ; une tâche Claude Code de FOND rend sa réponse au journal sans
-  la repasser (les pseudonymes y restent) ; un moteur d'app qui envoie de l'AUDIO à un fournisseur
-  (`backends/manager.py`, `authorize(cloud_access…)`) n'est pas couvert — ni texte, ni porte.
+  la repasser (les pseudonymes y restent) ; ~~un moteur d'app qui envoie de l'AUDIO à un fournisseur
+  n'est pas couvert~~ ✅ *2026-12-29* : il est refusé, voir juste après.
+- ✅ **Un FICHIER ENTIER (image, son) ne part que « tel quel » — décision de Fabien, 2026-12-29** (*« oui le refus »*). Un son ne se
+  pseudonymise pas : la voix elle-même identifie. Un compte qui masque ses données pour un hébergement n'y envoie donc aucun son,
+  et le moteur le dit avec le réglage à changer. UNE règle pour tout moteur distant (`BaseModelBackend.unsent_reason`), que l'OCR
+  écrivait seul. Le tirage automatique écarte ces modèles en UN lieu (`auto_model.cloud_keys_for` → `gate.refusing_keys`), que le
+  Describer et le tri des pages appliquaient chacun de leur côté ; l'écoute de l'assistant revient au modèle local.
+  - Par défaut rien ne change : les hébergements souverains reçoivent « tel quel », et le seul modèle de transcription distant
+    est souverain (`albert:whisper-large-v3`). Seul un compte qui a demandé à y masquer ses données est concerné.
+  - ⚠ Limite : le menu des modèles propose encore ce modèle à la main ; le refus est dit au lancement.
 
 **✅ La PROTECTION d'un élément — idée de Fabien, 2026-12-28, construite le 2026-12-29** (bloc « Construit » ci-dessous). *« Pouvoir marquer une card
 comme portant des données sensibles ou privées pour imposer ni lecture ni modification par un modèle non souverain, ni sortie
@@ -4709,12 +4735,21 @@ manifestes, etc ? »*
     l'assistant ; un manifeste exporté d'un élément verrouillé est une sortie, pas un porteur de niveau ; le classeur
     protégé d'un AUTRE, visible du propriétaire de la card, la protège aussi (les personnes s'entendent) ; une card qui
     partageait le fichier d'une card de la MÊME app, puis change d'entrée après un résultat, ne garde rien de l'ancienne.
-  - ⏳ `decision:protection-compte-parti` — la copie d'un élément protégé dont le compte a été SUPPRIMÉ garde sa protection
-    et personne ne peut la lever. Laissé ainsi, le côté sûr ; la rendre à un administrateur est l'autre voie.
-  - ⏳ `decision:son-distant-pseudonymise` — trouvé en route, à côté de la Protection : le réglage du compte qui remplace les
-    données personnelles avant un envoi distant ne vaut que pour du TEXTE. Un moteur distant qui reçoit du SON (transcription, voix) l'envoie tel quel
-    (`backends/base.py`, `sends_as_is`, lu par le seul moteur d'OCR distant). « Données sensibles » le couvre, puisqu'elle
-    borne l'hébergement ; le réglage du compte, seul, non. Refuser le moteur distant à ce compte, ou le lui dire ?
+  - ✅ **Lever la protection posée par un AUTRE — décidé par Fabien le 2026-12-29** (ex-question « protection-compte-parti ») : *« un
+    administrateur doit pouvoir garder la main […] avec acceptation du propriétaire s'il existe encore. Si le propriétaire n'existe
+    plus, l'administrateur reprend la main sur l'élément »*. Construit le même jour (`common/services/protection_requests.py`).
+    - **Qui demande** : le propriétaire de l'élément, arrêté par la marque d'un autre ; un administrateur, sur ce qu'il voit.
+      « Protection ▸ Demander à la lever » au clic droit, et l'outil `request_protection_lift` de l'assistant.
+    - **Qui répond**, marque par marque : le propriétaire de ce qui la porte ; si cela a été supprimé, le compte qui l'avait posée ;
+      si ce compte n'existe plus, un administrateur, avec l'accord du propriétaire de l'élément quand il agit sur celui d'un autre.
+    - **Accepter lève pour CET élément seul** : l'original et ses autres copies restent protégés. Sans réponse, rien ne se lève,
+      aucun délai. Ce qui vient d'un lot, d'un classeur ou d'un projet se demande sur lui. Le « oui » d'un programme ne vaut rien.
+    - **La demande est une ligne `ObjectGrant`** (niveau `unprotect`), comme un retrait de partage : même page, même cloche, mêmes
+      listes, et la file de décisions de la supervision pour les administrateurs.
+    - ⚠ Limites : la réponse ne change pas de PROPRIÉTAIRE (c'est la cession, qui existe) ; un compte DÉSACTIVÉ existe encore, donc
+      lui seul répond ; une demande ne se retire pas depuis sa page ; un administrateur ne voit pas les éléments privés des autres.
+  - ✅ Le son envoyé à un moteur distant : refusé quand le compte masque ses données (ex-question « son-distant-pseudonymise »),
+    voir plus haut « Un FICHIER ENTIER ».
 
 ### Transcriber — exports + archétype d'export (2026-06-19)
 - **Bugs export corrigés** : DOCX (`HttpResponse` non importé dans `views.py`), PDF (curseur `multi_cell` qui dérive → `new_x="LMARGIN"` ; texte FR), diarisation rendue conditionnellement (labels si `speaker_id`, sinon timecode seul).

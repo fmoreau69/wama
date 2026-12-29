@@ -1269,7 +1269,8 @@ rien chez un souverain ou un privé) ; détection impossible ⇒ rien ne part ; 
 `llm_utils.chat_with_source` (`llm_utils.py:892-896`, *ligne relevée le 2026-11-10*) et l'abonnement Claude Code
 (`services/claude_code.py:320-322`). Hors de sa portée (consigné dans `gate.py`) : les images
 jointes, et les résultats d'outils que le CLI Claude Code obtient par MCP. ✅ *2026-11-02* : le
-domaine document de l'Anonymizer, sur la même brique (`ROADMAP §16.4bis`).
+domaine document de l'Anonymizer, sur la même brique (`ROADMAP §16.4bis`). ✅ *2026-12-29* : un fichier envoyé ENTIER (image,
+son) ne part que vers un hébergement réglé sur « envoyer tel quel ». ⏳ Le domaine audio de l'Anonymizer (même section).
 
 ## 12.2 Priorité aux solutions ouvertes ✅
 

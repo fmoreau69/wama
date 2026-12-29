@@ -117,8 +117,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:reclassement-distant` — Confier le RECLASSEMENT des passages retrouvés à un modèle distant, ou le garder local
   - `decision:abonnement-claude-conservation` — DÉCISION : l'abonnement Claude est déclaré hébergé third_party (« sans conservation »). Ce sont les conditions d'un abonnement GRAND PUBLIC…
   - `decision:retouche-video` — Retouche vidéo dans l'Imager : le contrat (D-c) et le choix du moteur (D-d)
-  - `decision:protection-compte-parti` — la copie d'un élément protégé dont le compte a été SUPPRIMÉ garde sa protection et personne ne peut la lever. Laissé ainsi, le côté sûr ;…
-  - `decision:son-distant-pseudonymise` — trouvé en route, à côté de la Protection : le réglage du compte qui remplace les données personnelles avant un envoi distant ne vaut que…
   - `decision:filtre-par-forme` — FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard » : choisir des objets par leur forme (rond,…
   - `decision:seuil-sous-inverser` — Le seuil sous « Inverser », à trancher par Fabien (vu en service le 2026-12-05) : un seuil bas est prudent quand on floute ce qu'on trouve,…
   - `decision:etalonnage-au-floutage` — ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le modèle qui l'a vue, aujourd'hui absente d'une…
@@ -599,7 +597,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   rejoué sur le code d'origine. Trois relectures à neuf ; ⚠ les corrections de la troisième, et la porte des membres d'un projet, ne sont pas relues à neuf.
 - **Rouges à d'autres** : la route `visitor_chat` (`b812ce1cf`) n'a pas d'outil d'assistant, ni sa raison dans `PAGE_ONLY_ROUTES` (95 routes pour un plafond de 94,
   `test_the_budget_of_routes_without_tool_is_exact` et `test_the_page_measure_is_the_budget_s_measure`) ; et, vu sans la Protection aussi, `common.panel_layout` 32/33 sur serveur d'essai (hauteur de la section de l'avatar).
-- ⏳ `decision:protection-compte-parti`, `decision:son-distant-pseudonymise` (`ROADMAP §16.4bis`).
+- ✅ Les deux questions laissées ouvertes ce matin-là sont décidées et construites le même jour (bloc « LEVER LA PROTECTION D'UN AUTRE »).
 
 ## §PALIER — 2026-12-29 (matin), « CAM ANALYZER : L'AMONT REFAIT SUR UNE COPIE, LES BASCULES ESSAYÉES » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers) — 🔚 Fabien choisit entre l'originale et la copie
 
@@ -667,3 +665,18 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
   (le direct écrit une liste de coupes, chaque caméra reste entière).
 - ⏳ `decision:recorder-derive-d-horloge`, `decision:monteur-mode-direct`, `decision:regie-boitier` ; donner le relais depuis « Formats de données » ; et ce que
   laissait le palier du matin (vrai poste, registre des appareils, dossier distant, `.xdf`, Data Analyzer, juger `recorder_01`).
+
+## §PALIER — 2026-12-29 (après-midi), « LEVER LA PROTECTION D'UN AUTRE ; AUCUN SON À UN MOTEUR DISTANT QUAND LE COMPTE MASQUE SES DONNÉES » — ✅ commité, non poussé, migration `common/0090` à appliquer — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
+
+- ✅ **La Protection jouée en service** : `common.card_protection` vert le 29/12 à 14:39.
+- ✅ **Lever la protection posée par un autre** (décision de Fabien ; règles et limites : `ROADMAP §16.4bis`) : on la demande à qui la
+  tient ; si son compte n'existe plus, un administrateur décide. `services/protection_requests.py`, outil `request_protection_lift`.
+- ✅ **Un fichier entier (image, son) ne part que vers un hébergement réglé sur « envoyer tel quel »** : règle de l'OCR étendue à tout
+  moteur distant, tirage automatique écarté en un seul lieu. Rien ne change pour un compte aux réglages par défaut.
+- **Réponse à la question de Fabien** : la propriété se transfère quand on supprime un ÉLÉMENT partagé, pas quand on supprime un COMPTE,
+  où tout part encore d'un coup (`WAMA_COLLABORATION`, « Le compte SUPPRIMÉ »). Chantier à part, déjà prévu.
+- **Preuves** : 116 modules de tests joués avant la fusion ; 17 rouges, tous rejoués et rouges sans ce travail ; 19 contre-épreuves rouges.
+- 🔄 **Écrit, pas joué** : `common.protection_request` (deux comptes, une copie qui demande, l'autre qui accepte).
+- **Rouges à d'autres** (sur `8cc57aea0`, dans un arbre à part) : `tests_tool_api_coverage` ×4, `tests_volet` ×3, `tests_process_pipeline`
+  (manifestes `converter`, `imager`), `tests_tool_effects`, `tests_surfaces.TrackLanesTest`, `tests_display_format`, `tests_poller_js`,
+  `tests_manifest_proposals`, `tests_account_tier`, `tests_touch`, `tests_account_pages`, un chacun.
