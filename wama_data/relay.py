@@ -23,6 +23,8 @@ secondes, exigée dès qu'une source date ses données : supposée, un écart pa
 avec celle de WAMA pendant toute la prise et l'écrit dans le journal ; il ne corrige aucun instant. Ce que
 le poste date lui-même à la réception l'est par une horloge qu'une remise à l'heure en pleine prise ne fait pas sauter.
 
+Deux logiciels ont déjà leur branchement, à copier à côté de ce fichier : `relay_lsl.py` (LSL) et `relay_rtmaps.py` (RTMaps).
+
 Le relais relancé ouvre une AUTRE prise : ce que l'ancien n'avait pas envoyé est dans son journal, à importer.
 """
 import json

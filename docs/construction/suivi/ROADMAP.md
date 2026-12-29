@@ -12095,13 +12095,59 @@ formats et qualités.
       s'écrit en 23 s et 108 Mo de mémoire.
     ⏳ `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la
     demande (Studio, « Recaler un flux par ses impulsions », qui lit le flux « Horloge … » tel quel). La corriger d'office dans le `.wdat` ?
-    ⏳ `decision:recorder-logiciel-des-flux` — quel logiciel date les flux des postes, LSL ou RTMaps ? Le branchement du relais
-    sur lui reste à écrire (quelques lignes : lire un échantillon, le passer à `push`).
+    Fabien, 2026-12-29 : *« comment faire pour s'assurer que la synchronisation est correcte au fil des enregistrements sans
+    surcharger les ressources ? »* Réponse et recommandation : bloc « Tenir la synchronisation » ci-dessous.
+    ✅ Décidé par Fabien le 2026-12-29 (ex-question « recorder-logiciel-des-flux ») : *« les 2, LSL et RTMaps »*. Les deux
+    branchements se copient sur le poste à côté de `relay.py` :
+    · *RTMaps* (`wama_data/relay_rtmaps.py`) : le script d'un composant « Python » du diagramme ; une entrée par flux nommé dans ses
+      réglages, l'instant est celui du diagramme. ⚠ Joué dans le VRAI paquet Python de RTMaps 4 (3 000 données à 1 kHz, instants
+      intacts, journal identique chez WAMA), son moteur simulé : la licence de cette machine est échue (« Wrong host for license »).
+      Le Python du poste doit être antérieur à 3.12 (le pont importe `imp`) et avoir numpy ;
+    · *LSL* (`wama_data/relay_lsl.py`) : écoute tout ce qui se diffuse. LSL date à l'horloge de l'ordinateur qui ÉMET : une prise par
+      émetteur, que « Reprendre » réunit dans une card. ⚠ Éprouvé contre une doublure écrite d'après la source de `pylsl`, jamais avec un vrai flux.
+    ⏳ Rien dans l'interface ne donne ces fichiers : ils se prennent dans le dépôt (à proposer sur « Formats de données »).
     ⏳ Relier les imports du monde Data : RTMaps `.rec` se lit (`wama_data/sources/rtmaps.py`) ; le lecteur LSL `.xdf`
     reste à écrire (`sources/tabular.py`, en-tête).
     ✅ Décidé par Fabien le 2026-12-29 (ex-question « data-registres-page ») : UNE page pour les entrées et sorties du monde Data, avec
     tri, filtres et recherche, et pas de manifeste par format : « Formats de données » (`wama_data/formats.py`, menu WAMA), les
     trois registres réunis par extension ; l'assistant la lit par `list_data_formats`.
+  - **Tenir la synchronisation dans la durée** (Fabien, 2026-12-29 ; étude, rien de construit) :
+    · *À quoi sert l'horloge du poste* : à rien pour un flux SEUL, daté par sa source. Elle sert à ranger PLUSIEURS sources sur un
+      axe : deux quartz n'avancent pas à la même vitesse. 1 millionième d'écart fait 3,6 ms par heure ; mesuré sur cette machine le
+      2026-12-29, l'heure de WAMA contre le quartz brut : 0,7 ms en 48 s, soit environ 50 ms par heure. L'écart de départ ne suffit
+      donc pas, il faut la PENTE ;
+    · *Ce que coûte la mesure* : cinq paquets vides toutes les 10 s par poste, déjà en place. Aucune image n'est analysée ;
+    · *Les modes d'une caméra* : INTERNE, le quartz de la caméra, dérive ; TIMECODE, une étiquette par image, range les fichiers au
+      montage mais n'aligne pas les prises de vue ; GENLOCK, toutes les images prises au même instant, sans dérive entre
+      caméras ; WORD CLOCK, le même service pour le son ; PTP, les horloges accordées par le réseau, postes compris. Aucun ne dit
+      l'heure de WAMA : il reste à mesurer UN écart pour le groupe au lieu d'un par caméra ;
+    · *Ce qui manque* : ⏳ une caméra de la page n'est située qu'à son départ. Contrôle sans charge proposé : à l'arrêt, comparer la
+      durée du fichier au temps écoulé à l'heure de WAMA ; ⏳ un repère commun (éclair et bip) au début et à la fin d'une longue
+      prise, le seul contrôle qui voit TOUTE la chaîne, retard de la caméra compris ;
+    · *Recommandation* : corriger d'office, mais dans le PLACEMENT (un décalage et une pente à côté du flux), jamais dans les
+      instants de la source ; seulement quand la dérive dépasse son erreur de mesure et reste régulière ; le dire sur la card. Un saut
+      d'horloge reste dit, pas corrigé.
+  - **Plusieurs caméras et un montage projeté en direct** (idée de Fabien, 2026-12-29 : boîtier d'acquisition Blackmagic, chaque
+    flux enregistré et synchronisé, *« le montage virtuel se ferait depuis l'application Movie Maker en mode live »* ; étude, rien de construit) :
+    · *Le principe* : le direct n'écrit pas une vidéo, il écrit la LISTE DES COUPES (à tel instant, telle caméra) sur l'axe commun. Chaque
+      caméra est enregistrée entière ; le montage du direct se rouvre donc dans le Monteur et se corrige, et la vidéo montée n'est
+      rendue qu'à l'export. C'est la coupe virtuelle de WAMA (`media_cut`) étendue au choix de la source ;
+    · *Tout ce qui est rapide reste au poste* : capture, copie sur disque, bascule et projection. WAMA reçoit les fichiers et la liste ;
+      le serveur (sous WSL2) ne voit pas le boîtier, et un aller-retour par lui retarderait l'image projetée ;
+    · *Trois voies, selon le boîtier* : (a) une console ATEM « ISO » enregistre elle-même chaque entrée, bascule, sort l'image à projeter et
+      écrit la liste des coupes dans un projet `.drp` (format non publié, lu par un adaptateur OpenTimelineIO) : WAMA importe ; (b) une
+      carte DeckLink ou UltraStudio avec OBS au poste (③) : WAMA pilote la bascule et note chaque coupe ; un fichier par caméra y
+      demande une extension tierce ; (c) une page de WAMA, sans rien installer : la brique enregistre DÉJÀ plusieurs caméras ; il manque
+      la bascule au clavier, la fenêtre à projeter et la liste. ⏳ À éprouver : combien de caméras la page encode sans perdre d'images, et
+      si le navigateur voit chaque entrée du boîtier ;
+    · *Le genlock se règle sur les caméras*, pas dans WAMA : sans lui, deux caméras à 25 images/s sont décalées de 20 ms au plus une fois leurs
+      images rapprochées, invisible au montage, trop pour mesurer un geste. Le regroupement synchrone de DeckLink l'exige des sources ;
+    · *Recommandation* : commencer par (c), avec des caméras ordinaires, puisque l'enregistrement existe ; la liste des coupes, une fois définie,
+      reçoit ensuite (a) et (b) sans rien changer au Monteur.
+    ⏳ `decision:monteur-mode-direct` — le direct est-il un MODE du Monteur (« un seul Monteur, avec des modes », `STUDIO_VISION`), qui déclare
+    `live_sources` comme le Recorder et partage donc son enregistrement (recommandé), ou une page du Recorder ? Et le nom : « Movie
+    Maker » est celui d'un logiciel de Microsoft ; proposé, « Monteur », mode « Régie ».
+    ⏳ `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b).
   - *Ordre retenu* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
     (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
     page se faisant après, donc modifiable. ② Un serveur de flux par la route `library` : MediaMTX (MIT ; reçoit

@@ -411,13 +411,333 @@ class RelayTest(Workspace, TestCase):
         self.assertEqual(([300] * 4, 0), ([len(s.times) for s in read.streams], read.unread))
 
     def test_the_relay_runs_where_wama_is_not_installed(self):
-        """It is copied alone on the computer : the standard library, and nothing of WAMA."""
+        """It is copied on the computer, a connection beside it : the standard library, the software connected, nothing of WAMA."""
         import ast
         import sys
-        tree = ast.parse(Path(__file__).with_name('relay.py').read_text(encoding='utf-8'))
-        names = {(n.module or '.') if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree)
-                 if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
-        self.assertEqual(set(), {n.split('.')[0] for n in names} - set(sys.stdlib_module_names))
+        for file, more in (('relay', set()), ('relay_lsl', {'relay', 'pylsl'}), ('relay_rtmaps', {'relay', 'rtmaps'})):
+            with self.subTest(file=file):
+                tree = ast.parse(Path(__file__).with_name(f'{file}.py').read_text(encoding='utf-8'))
+                names = {(n.module or '.') if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree)
+                         if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+                self.assertEqual(more, {n.split('.')[0] for n in names} - set(sys.stdlib_module_names))
+
+
+class OfflineRelay(Relay):
+    """Le relais, son journal sur le disque, sans réseau : `stop` rend ce que WAMA a (`has_all`)."""
+
+    def __init__(self, *args, has_all=True, **kwargs):
+        super().__init__('http://wama', 'x', *args, **kwargs)
+        self.started, self.stopped, self.has_all = False, None, has_all
+
+    def start(self):
+        self.started = True
+
+    def stop(self, wait=60):
+        self.stopped = wait
+        self._file.close()
+        return self.has_all
+
+
+class Connection(Workspace):
+    """Un branchement chargé comme sur le poste : `relay.py` à côté de lui, rien de WAMA."""
+
+    def _load(self, name, **modules):
+        import importlib.util
+        import sys
+
+        from . import relay
+        patched = mock.patch.dict(sys.modules, {'relay': relay, **modules})
+        patched.start()
+        self.addCleanup(patched.stop)
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f'{name}.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+class LslOutlet:
+    """Un flux diffusé, et ce que `pylsl` en montre (`StreamInfo`, `StreamInlet` : mêmes noms, mêmes retours)."""
+
+    def __init__(self, name, host, clock, *, uid, labels=None, units=None, channels=1, rate=100.0, source='', kind='EEG'):
+        self.said = dict(name=name, hostname=host, uid=uid, type=kind, channel_count=channels, nominal_srate=rate, source_id=source)
+        for key, value in self.said.items():
+            setattr(self, key, lambda value=value: value)
+        self.get_channel_labels, self.get_channel_units = (lambda: labels), (lambda: units)
+        self.clock, self.waiting, self.lost, self.reset, self.answers = clock, [], False, False, True
+
+    def send(self, *samples):
+        self.waiting += [(list(values), self.clock()) for values in samples]
+
+
+class LslNetwork:
+    def __init__(self, local_clock):
+        self.local_clock, self.outlets, self.opened = local_clock, [], []
+
+    def resolve_streams(self, wait_time=1.0):
+        return list(self.outlets)
+
+    def StreamInlet(self, info, recover=True):
+        self.opened.append(info.uid())
+        network, outlet = self, info
+
+        class Inlet:
+            held = outlet
+
+            def open_stream(self, timeout):
+                pass
+
+            def info(self, timeout):
+                return self.held
+
+            def pull_chunk(self, timeout=0.0, max_samples=1024):
+                if self.held.lost:
+                    raise RuntimeError('the stream has been lost.')
+                taken, self.held.waiting = self.held.waiting[:2], self.held.waiting[2:]
+                return [t[0] for t in taken], [t[1] for t in taken]
+
+            def time_correction(self, timeout):
+                if not self.held.answers:
+                    raise RuntimeError('the operation failed due to a timeout.')
+                return network.local_clock() - self.held.clock()
+
+            def was_clock_reset(self):
+                was, self.held.reset = self.held.reset, False
+                return was
+        info.inlet = Inlet()
+        return info.inlet
+
+
+class LslTest(Connection, SimpleTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.module, self.now, self.relays, self.said = self._load('relay_lsl'), 1000.0, [], []
+        self.network = LslNetwork(lambda: self.now)
+
+    def _listener(self, *outlets, **kwargs):
+        self.network.outlets = list(outlets)
+
+        def open_relay(computer, clock):
+            self.relays.append(OfflineRelay(self.folder / str(len(self.relays)), name=computer, software='LSL', clock=clock,
+                                            on_state=self.said.append))
+            self.addCleanup(self.relays[-1]._file.close)
+            return self.relays[-1]
+        listener = self.module.Listener(self.network, open_relay, say=self.said.append, **kwargs)
+        listener.look()
+        return listener
+
+    def _kept(self, rank=0):
+        return {s.name: (list(s.times), s.values(0, 99)) for s in live_log.read_log(self.relays[rank].path).streams}
+
+    def test_each_sending_computer_makes_a_take_at_its_own_clock(self):
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now + 5e6, uid='a', channels=2, labels=['Fp1', None], units=['uV', None])
+        button = LslOutlet('bouton', 'console', lambda: self.now - 700, uid='b', rate=0.0, kind='Markers')
+        listener = self._listener(eeg, button)
+        eeg.send([1.0, 2.0], [3.0, 4.0], [5.0, 6.0])
+        button.send(['début'])
+        self.assertEqual(4, listener.turn())
+        self.assertEqual({'EEG': ([5e6 + 1000] * 3, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])}, self._kept(0))
+        self.assertEqual({'bouton': ([300.0], [['début']])}, self._kept(1))
+        self.assertEqual([5e6 + 1000, 300.0], [relay.clock() for relay in self.relays])
+        streams = [live_log.read_log(relay.path).streams[0] for relay in self.relays]
+        self.assertEqual((['Fp1', 'value_2'], {'Fp1': 'uV'}, 100, 'timeseries'),
+                         (streams[0].columns, streams[0].units, streams[0].rate, streams[0].type))
+        self.assertEqual((['value'], None, 'events'), (streams[1].columns, streams[1].rate, streams[1].type))
+        self.assertTrue(all(relay.started for relay in self.relays))
+        self.assertEqual([], listener.stop())
+
+    def test_a_drift_of_the_sender_is_followed_by_the_clock_and_never_put_in_the_times(self):
+        pace = [1.0]
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now * pace[0], uid='a')
+        listener = self._listener(eeg)
+        eeg.send([1.0])
+        listener.turn()
+        self.now, pace[0] = 1010.0, 1.0001
+        eeg.send([2.0])
+        listener.turn()
+        self.assertEqual([1000.0, 1010.0 * 1.0001], self._kept()['EEG'][0])
+        self.assertAlmostEqual(1010.0 * 1.0001, self.relays[0].clock(), places=6)
+        self.assertEqual(1, len(self.relays))
+
+    def test_two_alike_devices_are_two_streams_and_one_started_again_is_still_one(self):
+        """LSL opens again by itself a stream started again : counted as new, each of its samples would be there twice."""
+        one, two = (LslOutlet('EEG', 'casque', lambda: self.now, uid=uid, source='same') for uid in 'ab')
+        listener = self._listener(one, two)
+        one.send([1.0])
+        two.send([2.0])
+        listener.turn()
+        one.uid = lambda: 'c'
+        listener.look()
+        self.assertEqual(['a', 'b'], self.network.opened)
+        one.send([3.0])
+        listener.turn()
+        self.assertEqual({'EEG': [[1.0], [3.0]], 'EEG 2': [[2.0]]}, {k: v[1] for k, v in self._kept().items()})
+
+    def test_a_lost_stream_leaves_the_others_and_takes_its_place_again(self):
+        eeg, eye = (LslOutlet(name, 'casque', lambda: self.now, uid=name) for name in ('EEG', 'eye'))
+        listener = self._listener(eeg, eye)
+        eeg.send([1.0])
+        listener.turn()
+        eeg.lost = True
+        eye.send([5.0])
+        listener.turn()
+        self.assertTrue(any('EEG' in line and 'cessé' in line for line in self.said), self.said)
+        back = LslOutlet('EEG', 'casque', lambda: self.now, uid='z')
+        self.network.outlets = [eye, back]
+        listener.look()
+        back.send([2.0])
+        listener.turn()
+        self.assertEqual({'EEG': [[1.0], [2.0]], 'eye': [[5.0]]}, {k: v[1] for k, v in self._kept().items()})
+
+    def test_a_clock_begun_again_opens_a_take_and_a_program_started_again_does_not(self):
+        shift = [0.0]
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now + shift[0], uid='a')
+        listener = self._listener(eeg)
+        for value, moved in ((1.0, 0.0), (2.0, 0.0), (3.0, -900.0)):
+            eeg.reset, shift[0] = value > 1, moved
+            eeg.send([value])
+            listener.turn()
+        self.assertEqual([[[1.0], [2.0]], [[3.0]]], [self._kept(rank)['EEG'][1] for rank in (0, 1)])
+        self.assertEqual((0, 100.0), (self.relays[0].stopped, self.relays[1].clock()))
+        self.relays[0].has_all = False
+        self.assertEqual([self.relays[0].path], listener.stop(), 'the first take is waited for too')
+
+    def test_a_computer_started_again_whose_stream_has_no_identity_opens_a_take(self):
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now, uid='a')
+        listener = self._listener(eeg)
+        eeg.send([1.0])
+        listener.turn()
+        eeg.lost = True
+        listener.turn()
+        back = LslOutlet('EEG', 'casque', lambda: self.now - 990, uid='b')
+        self.network.outlets = [back]
+        listener.look()
+        back.send([2.0])
+        listener.turn()
+        self.assertEqual([([1000.0], [[1.0]]), ([10.0], [[2.0]])], [self._kept(rank)['EEG'] for rank in (0, 1)])
+
+    def test_a_sender_whose_clock_cannot_be_measured_keeps_its_data(self):
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now + 5000, uid='a')
+        eeg.answers = False
+        listener = self._listener(eeg)
+        eeg.send([1.0])
+        self.now += 0.03                            # the time the network took
+        listener.turn()
+        self.assertEqual([6000.0], self._kept()['EEG'][0])
+        self.assertAlmostEqual(6000.0, self.relays[0].clock(), places=6)
+        self.assertTrue(any('ne répond pas' in line for line in self.said), self.said)
+
+    def test_only_the_streams_asked_for_are_kept(self):
+        eeg, eye = (LslOutlet(name, 'casque', lambda: self.now, uid=name) for name in ('EEG', 'eye'))
+        listener = self._listener(eeg, eye, wanted=['eeg'])
+        eye.send([1.0])
+        self.assertEqual((0, ['EEG'], []), (listener.turn(), self.network.opened, self.relays))
+
+
+class RtmapsTest(Connection, SimpleTestCase):
+    """Le pont Python de RTMaps 4 en double : les noms et l'ordre d'appel de `base_component` et `command_dispatcher`."""
+
+    def setUp(self):
+        super().setUp()
+        from types import ModuleType
+        self.now, self.console, self.asked = 7.0, [], []
+        core, kinds, policy, base, package = (ModuleType(n) for n in ('rtmaps.core', 'rtmaps.types', 'rtmaps.reading_policy',
+                                                                      'rtmaps.base_component', 'rtmaps'))
+        core.current_time = lambda: self.asked.append(1) or int(self.now * 1e6)
+        core.report_warning = self.console.append
+        kinds.ANY, kinds.FILE, kinds.PATH, policy.REACTIVE = 0, 5, 6, 1
+        package.core, package.types, package.reading_policy = core, kinds, policy
+
+        class BaseComponent:
+            def __init__(self):
+                self.inputs, self.properties, self.input_that_answered = {}, {}, None
+
+            def add_property(self, name, value, subtype=0, flag=0):
+                self.properties.setdefault(name, value)
+
+            def get_property(self, name):
+                return self.properties[name]
+
+            def add_input(self, name, type, typename=''):
+                self.inputs[name] = SimpleNamespace(ioelt=None)
+
+            def force_reading_policy(self, type, param=-1):
+                self.policy = type
+        base.BaseComponent = BaseComponent
+        self.module = self._load('relay_rtmaps', **{'rtmaps': package, 'rtmaps.core': core, 'rtmaps.types': kinds,
+                                                    'rtmaps.reading_policy': policy, 'rtmaps.base_component': base})
+        self.relays = []
+
+    def _component(self, streams, **has):
+        (self.folder / 'jeton.txt').write_text('\ufeffabc\n', encoding='utf-8')
+
+        def relay(server, token, folder, **kwargs):
+            self.assertEqual(('http://wama', 'abc'), (server, token))
+            self.relays.append(OfflineRelay(folder, **has, **kwargs))
+            self.addCleanup(self.relays[-1]._file.close)
+            return self.relays[-1]
+        patched = mock.patch.object(self.module, 'Relay', relay)
+        patched.start()
+        self.addCleanup(patched.stop)
+        component = self.module.rtmaps_python()
+        component.properties = {'wama_streams': streams, 'wama_address': 'http://wama', 'wama_folder': str(self.folder / 'prises'),
+                                'wama_token_file': str(self.folder / 'jeton.txt')}
+        component.Dynamic()
+        component.Birth()
+        return component
+
+    def _give(self, component, rank, data, ts):
+        component.inputs[component.ports[rank][0]].ioelt = SimpleNamespace(data=data, ts=ts)
+        component.input_that_answered = rank
+        component.Core()
+
+    def test_the_streams_named_in_the_settings_are_the_inputs(self):
+        self.assertEqual([('in_vitesse_v_hicule', 'vitesse véhicule', 'km/h'), ('in_volant', 'volant', ''), ('in_volant_2', 'volant', '°'),
+                          ('in_flux', 'é', '')], self.module.declared(' vitesse véhicule (km/h), volant,, volant (°) ,é'))
+
+    def test_what_the_diagram_gives_is_kept_at_the_time_of_the_diagram(self):
+        import numpy as np
+        component = self._component('vitesse (km/h), gps, marqueur, image')
+        self._give(component, 0, 12, 1_500_000)
+        self._give(component, 1, np.array([48.1, 2.3], dtype='float32'), 1_600_000)
+        self._give(component, 2, 'début', 1_700_000)
+        for _ in range(2):
+            self._give(component, 3, object(), 1_800_000)
+        self._give(component, 1, np.array([1.0, 2.0, 3.0]), 1_900_000)
+        component.input_that_answered = None
+        component.Core()
+        found = {s.name: s for s in live_log.read_log(self.relays[0].path).streams}
+        self.assertEqual(([1.5], [[12]], {'value': 'km/h'}), (list(found['vitesse'].times), found['vitesse'].values(0, 9), found['vitesse'].units))
+        self.assertEqual((['value_1', 'value_2'], ['value_1', 'value_2', 'value_3'], 'events'),
+                         (found['gps'].columns, found['gps (3 valeurs)'].columns, found['marqueur'].type))
+        self.assertEqual(4, len(found))
+        self.assertEqual(1, len(self.console), 'an image is told once')
+        component.Death()
+        self.assertLess(self.relays[0].stopped, 5, 'RTMaps ends a component after 5 s')
+        self.assertEqual(1, len(self.console), 'WAMA has all : nothing to say')
+
+    def test_the_time_of_the_diagram_is_not_asked_for_each_sample(self):
+        """Two questions at once may get the same number in the bridge, and one of them would never be answered."""
+        component = self._component('vitesse')
+        with mock.patch.object(self.module.time, 'perf_counter', return_value=50.0) as here:
+            for i in range(200):
+                self._give(component, 0, i, 7_000_000 + i)
+            self.assertEqual(1, len(self.asked))
+            here.return_value, self.now = 50.4, 99.0
+            self.assertAlmostEqual(7.4, component.relay.clock(), places=6)
+            here.return_value, self.now = 51.5, 8.5
+            self.assertAlmostEqual(8.5, component.relay.clock(), places=6)
+        self.assertEqual(2, len(self.asked))
+
+    def test_a_missing_setting_is_said_at_the_start_and_an_incomplete_end_too(self):
+        component = self.module.rtmaps_python()
+        component.Dynamic()
+        with self.assertRaisesRegex(ValueError, 'wama_token_file'):
+            component.Birth()
+        component.Death()
+        component = self._component('vitesse', has_all=False)
+        component.Death()
+        self.assertIn(str(self.relays[0].path), self.console[-1])
 
 
 class ClockTest(Workspace, SimpleTestCase):
