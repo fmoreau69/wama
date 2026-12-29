@@ -78,6 +78,28 @@ class LoadRefusalTest(SimpleTestCase):
     def test_a_loaded_backend_passes(self):
         self.assertIsNone(self._refusal(True))
 
+    def test_a_second_load_keeps_the_model_already_there(self):
+        """The GPU worker keeps a backend between cards and calls `load()` for each: FrWhisper and Kyutai
+        stacked a copy per card until CUDA ran out (2026-10-02). Their own guard held those two only."""
+        class Weights:
+            pass
+
+        class Stacking:
+            def __init__(self):
+                self._model, self.name = None, 'x'
+
+            def load(self, model_name=None):
+                self._model = Weights()
+                return True
+
+        class Keeping(Stacking):
+            def load(self, model_name=None):
+                return self._model is not None or super().load(model_name)
+
+        refused = bp._load_refusal(Stacking(), 'huggingface:Org/X')
+        self.assertIn('`_model`', (refused or {}).get('error', ''))
+        self.assertIsNone(bp._load_refusal(Keeping(), 'huggingface:Org/X'))
+
     def test_a_card_without_room_says_nothing_of_the_backend(self):
         from wama.common.utils.task_skeleton import ServiceNotReady
         backend = mock.Mock()
@@ -136,7 +158,8 @@ class TrialEnvironmentTest(SimpleTestCase):
         with mock.patch.object(bp, '_proposed_class', side_effect=ImportError('no class here')):
             found, derive = self._environment('main', ['other'])
         self.assertEqual(found, 'other')
-        self.assertIsNone(derive.call_args.kwargs['executor'])
+        self.assertEqual(IMAGE[1], derive.call_args.kwargs['executor'].__name__,
+                         'the class of the contract: without any, the derivation always answered « here »')
 
     def _smoke(self, stdout, returncode=0, stderr=''):
         proc = mock.Mock(stdout=stdout, stderr=stderr, returncode=returncode)
@@ -249,6 +272,27 @@ class SpeechSmokeContractTest(SimpleTestCase):
         self.assertTrue(res['ok'], res)
         self.assertEqual((0.0, [60.0, 62.0], 1), (res['wer'], res['window'], res['segments']))
 
+    def test_the_rest_of_a_long_recording_is_there(self):
+        """2026-12-29 (Cohere): one text per 35 s piece, only the first kept, no error — and the 30 s trial
+        passed. Counter-checks: everything heard; an engine bounded below is never handed such an extract."""
+        import numpy as np
+        engine = mock.Mock(max_audio_seconds=None)
+
+        def told(text, end, cap=None):
+            engine.max_audio_seconds = cap
+            engine.transcribe.return_value = mock.Mock(success=True, text=text, segments=[mock.Mock(end_time=end)])
+            with tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(bp, '_reference_window', return_value=(60.0, 135.0, 'mot ' * 100)), \
+                    mock.patch('wama.common.utils.audio_decode.decode_window',
+                               return_value=(np.zeros(16000 * 75, dtype='float32'), 16000)):
+                return bp.transcribed_long(engine, 'clip.wav', 'ref.srt', 'fr', Path(folder))
+        self.assertIn('45 mots rendus pour 100', told('mot ' * 45, 34.0))
+        self.assertIn('finit à 0 s', told('mot ' * 95, 0.0))
+        self.assertEqual('', told('mot ' * 95, 74.0))
+        self.assertEqual('', told('mot', 1.0, cap=30))
+        with mock.patch.object(bp, 'transcribed_long', return_value='la suite est perdue'):
+            self.assertEqual('la suite est perdue', self._smoke('Bonjour à tous.', [(0.0, 1.5, 'x')]).get('error'))
+
     def test_no_text_fails(self):
         res = self._smoke('', [])
         self.assertFalse(res['ok'])
@@ -265,6 +309,58 @@ class SpeechSmokeContractTest(SimpleTestCase):
         res = self._smoke('the weather is fine today', [(0.0, 1.5, 'the weather is fine today')])
         self.assertFalse(res['ok'])
         self.assertIn("taux d'erreur", res['error'])
+
+    def test_a_capability_offered_reads_the_setting_that_carries_it(self):
+        """2026-12-29 (Cohere): `supports_clean_mode` declared, `transcript_mode` read — the name of its
+        library —, `clean_mode` ignored, and the trial green. Declared by the class or for one model;
+        read as an argument or in `kwargs`. Counter-check: nothing declared, nothing owed."""
+        def errors(declared, read='', entry='{}'):
+            code = (TRANSCRIBING.replace('    REQUIRED_PACKAGES', f'    {declared}\n    REQUIRED_PACKAGES', 1)
+                    .replace('{"Org/Asr": {}}', '{"Org/Asr": %s}' % entry)
+                    .replace('**kwargs):\n', f'**kwargs):\n        {read or "pass"}\n'))
+            return [e for e in bp.check_source(code, engine='transformers', model_id='Org/Asr',
+                                               contract=SPEECH)['errors'] if 'sans jamais lire' in e]
+        on = 'supports_clean_mode = True'
+        self.assertIn('`clean_mode`', ' '.join(errors(on, 'mode = kwargs.get("transcript_mode")')))
+        self.assertEqual([], errors(on, 'mode = "clean" if kwargs.get("clean_mode") else "verbatim"'))
+        self.assertEqual([], errors('supports_clean_mode = False'))
+        self.assertEqual(1, len(errors('pass', entry='{"capabilities": {"supports_clean_mode": True}}')))
+        self.assertEqual([], errors('supports_hotwords = True', 'words = hotwords'))
+        self.assertEqual(1, len(errors('supports_hotwords = True')))
+
+    def test_a_transcription_without_a_length_bound_is_said_before_validating(self):
+        """2026-12-29 (Cohere): « the library cuts by itself », every piece in ONE batch: 5.2 GB for 5 min,
+        9.2 for 26, and no bound. An ERROR there, so that the role corrects it; only said for an engine whose
+        windows are computed one after the other (FrWhisper), or that hides its generation."""
+        def told(code, level):
+            return any('max_audio_seconds' in w for w in bp.check_source(
+                code, engine='transformers', model_id='Org/Asr', contract=SPEECH)[level])
+
+        def generating(line):
+            return TRANSCRIBING.replace('        return TranscriptionResult(', f'        {line}\n        return TranscriptionResult(', 1)
+        bounded = ('    REQUIRED_PACKAGES', '    max_audio_seconds = 1200\n    REQUIRED_PACKAGES', 1)
+        whole, windows = generating('self.m.generate(audio_path)'), generating('[self.m.generate(w) for w in audio_path]')
+        self.assertEqual((True, False), (told(whole, 'errors'), told(whole.replace(*bounded), 'errors')))
+        self.assertEqual((False, True), (told(windows, 'errors'), told(windows, 'warnings')))
+        self.assertEqual((True, False), (told(TRANSCRIBING, 'warnings'), told(TRANSCRIBING.replace(*bounded), 'warnings')))
+
+    def test_every_speech_backend_of_the_pool_reads_what_it_offers(self):
+        """The rule on the real engines: each capability of the contract that a backend declares."""
+        import ast
+        judged = 0
+        for path in sorted(bp.backends_dir().glob('*.py')):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            tables = {t.id: bp._literal(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                      for t in n.targets if isinstance(t, ast.Name)}
+            for cls in (n for n in tree.body if isinstance(n, ast.ClassDef)
+                        and SPEECH[1] in {getattr(b, 'id', '') for b in n.bases}):
+                attrs = {t.id: bp._literal(s.value) for s in cls.body if isinstance(s, ast.Assign)
+                         for t in s.targets if isinstance(t, ast.Name)}
+                with self.subTest(backend=path.name):
+                    self.assertEqual({}, bp.declared_unread(cls, attrs, tables.get('SUPPORTED_MODELS'), SPEECH))
+                    self.assertEqual(0, bp.unbounded_generation(tree, cls), 'a bound, or window by window')
+                judged += 1
+        self.assertGreater(judged, 3, 'the pool is read')
 
     def test_a_contract_without_smoke_says_so(self):
         res = bp.smoke('', module='m', model_key='k:m', contract=('x', 'DetectionBackend'),

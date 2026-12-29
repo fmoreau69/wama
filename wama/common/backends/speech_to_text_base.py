@@ -145,6 +145,14 @@ class SpeechToTextBackend(BaseModelBackend):
     #: Parakeet, servi par le même moteur, non.
     supports_clean_mode: bool = False
 
+    #: Le réglage que `transcribe` reçoit pour chaque capacité DÉCLARÉE : un moteur qui se dit capable le
+    #: lit sous CE nom, sinon le réglage s'offre et ne fait rien. Lu par le contrôle d'un backend proposé
+    #: (`backend_proposals.check_source`) — Cohere Transcribe, 2026-12-29 : il lisait `transcript_mode`,
+    #: le nom de sa librairie, et ignorait `clean_mode` ; son essai passait.
+    READ_WHEN_DECLARED = {'transcribe': {'supports_hotwords': 'hotwords',
+                                         'supports_vad_filter': 'vad_filter',
+                                         'supports_clean_mode': 'clean_mode'}}
+
     # Resource requirements
     min_vram_gb: float = 0
     # `recommended_vram_gb` est HÉRITÉ du contrat commun : c'est la valeur de repli que le
@@ -156,6 +164,10 @@ class SpeechToTextBackend(BaseModelBackend):
     # (ex. Whisper, fenêtré). Si un audio dépasse, la couche d'orchestration (workers) le
     # DÉCOUPE automatiquement en morceaux ≤ cette limite et recolle les timestamps. Sert
     # notamment aux moteurs génératifs (VibeVoice ≈ 60 min de budget tokens).
+    # ⚠ À DÉCLARER par tout moteur. Une librairie qui découpe elle-même n'est « illimitée » (None) que si
+    # elle calcule ses morceaux l'un après l'autre ; passés en UN lot à `generate`, leur mémoire croît
+    # avec la durée : déclarer alors 1800, le worker découpe au-delà et recolle les temps (mesuré le
+    # 2026-12-29, Cohere Transcribe : 5,2 Go pour 5 min, 9,2 pour 26 ; rien ne reste d'un passage à l'autre).
     max_audio_seconds: Optional[float] = None
 
     # `catalogue_key` et `authorize()` : HÉRITÉS du contrat commun depuis le 2026-10-07 (posés
@@ -199,7 +211,9 @@ class SpeechToTextBackend(BaseModelBackend):
             audio_path: Path to the audio file.
             language: Optional language code (e.g., 'en', 'fr'). Auto-detect if None.
             hotwords: Optional comma-separated list of domain-specific terms.
-            **kwargs: Additional backend-specific parameters. Two are OFFERED to every engine
+            **kwargs: What the transcriber passes by name. The settings of a DECLARED capability
+                (`READ_WHEN_DECLARED`), to be translated into the engine's own arguments :
+                `clean_mode=True` (an edited text, verbatim otherwise), `vad_filter`. Two are OFFERED to every engine
                 by the transcriber, and ignored by one that cannot honour them :
                 `progress_callback(ratio)` and `on_partial(text_so_far)` (2026-12-10, the
                 convention of the OCR engines — `ocr_base.run`) : an engine that renders its

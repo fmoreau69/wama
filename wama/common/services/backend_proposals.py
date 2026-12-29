@@ -81,9 +81,10 @@ def required_methods(contract: tuple) -> set:
     return (set(info['propres_abstraites']) | base_abstract) - set(info['definies'])
 
 
-def contract_must_read(contract: tuple) -> dict:
+def contract_must_read(contract: tuple, declaration: str = 'MUST_READ') -> dict:
     """`{méthode: (paramètres…)}` que le CONTRAT déclare impossibles à ignorer (`MUST_READ`, lu par
-    AST dans son module, jamais importé — même lecture que `required_methods`)."""
+    AST dans son module, jamais importé — même lecture que `required_methods`). `declaration` :
+    `READ_WHEN_DECLARED`, `{méthode: {capacité: paramètre}}`, dus par qui déclare la capacité."""
     module, cls = contract
     try:
         tree = ast.parse((backends_dir() / f'{module}.py').read_text(encoding='utf-8'))
@@ -92,11 +93,29 @@ def contract_must_read(contract: tuple) -> dict:
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == cls:
             for s in node.body:
-                if isinstance(s, ast.Assign) and any(getattr(t, 'id', '') == 'MUST_READ'
+                if isinstance(s, ast.Assign) and any(getattr(t, 'id', '') == declaration
                                                      for t in s.targets):
                     value = _literal(s.value)
                     return value if isinstance(value, dict) else {}
     return {}
+
+
+def declared_unread(cls, attrs: dict, supported, contract: tuple) -> dict:
+    """`{capacité: paramètre}` que la classe DÉCLARE (attribut, ou `capabilities` d'un modèle servi) sans
+    jamais lire le réglage qui la porte (`READ_WHEN_DECLARED` du contrat), par son nom ou dans `kwargs`."""
+    entries = [e for e in (supported or {}).values() if isinstance(e, dict)]
+    flags = {flag for told in [attrs, *(e.get('capabilities') or {} for e in entries)]
+             for flag, value in told.items() if value is True}
+    unread = {}
+    for method, settings_of in contract_must_read(contract, 'READ_WHEN_DECLARED').items():
+        node = next((s for s in cls.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     and s.name == method), None)
+        read = {getattr(n, 'id', getattr(n, 'value', None)) for statement in (node.body if node else [])
+                for n in ast.walk(statement)
+                if isinstance(n, ast.Name) or (isinstance(n, ast.Constant) and isinstance(n.value, str))}
+        unread.update({flag: name for flag, name in settings_of.items()
+                       if node is not None and flag in flags and name not in read})
+    return unread
 
 
 def model_id_of(model_key: str) -> str:
@@ -123,35 +142,37 @@ def _is_vendored_engine(engine: str) -> bool:
         return False
 
 
-def pip_engine_roots(engine: str) -> dict:
+def pip_engine_roots(engine: str, environment: str = '') -> dict:
     """`{module d'import: dossier installé}` de la librairie PIP du moteur (route library, canal
     pip) ; vide pour un moteur vendorisé ou sans librairie au registre. Ce que la matière du rôle
-    lui montre (`run_backend.pip_engine_material`) et ce que `check_source` y cherche : le même code."""
+    lui montre (`run_backend.pip_engine_material`) et ce que `check_source` y cherche : le même code.
+    `environment` : celui où le modèle tourne, quand ce n'est pas celui de ce processus."""
     try:
         import importlib.metadata as im
 
         from wama.common.models import Library
-        from wama.common.services.library_index import distribution_modules
+        from wama.common.services.library_index import distribution_modules, environment_distribution
         lib = Library.objects.filter(key=engine).first()
         spec = (getattr(lib, 'pip_spec', '') or '').strip()
         if lib is None or getattr(lib, 'vendor', None) or not spec:
             return {}
         dist = spec.partition('==')[0].split('[', 1)[0].strip()
-        found = im.distribution(dist)
-        roots = {module: Path(found.locate_file(module)) for module in sorted(distribution_modules(dist))}
+        found = environment_distribution(dist, environment) if environment else im.distribution(dist)
+        roots = {module: Path(found.locate_file(module))
+                 for module in sorted(distribution_modules(dist, environment))}
     except Exception:  # noqa: BLE001 — registre ou distribution illisibles : rien à lire
         return {}
     return {module: root for module, root in roots.items() if root.is_dir()}
 
 
-def engine_code_roots(engine: str) -> list:
+def engine_code_roots(engine: str, environment: str = '') -> list:
     """Les dossiers du CODE du moteur : son clone s'il est vendorisé, sinon les paquets installés
     de sa librairie pip — où se lit la fonction qui a levé l'erreur d'un essai
     (`run_backend.raised_material`). Ce qui y télécharge ne se lit qu'au clone (`check_source`)."""
     if _is_vendored_engine(engine):
         from wama.model_manager.services.vendor_installer import vendor_dir
         return [Path(vendor_dir(engine))]
-    return list(pip_engine_roots(engine).values())
+    return list(pip_engine_roots(engine, environment).values())
 
 
 def _vendored_code_caps_process_vram(engine: str) -> bool:
@@ -370,6 +391,11 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
             errors.append(f"{method} ne lit jamais {unread} : le contrat veut qu'un moteur qui ne "
                           "les suit pas les REFUSE en le disant (ex. self.refuse_score), jamais en "
                           "les ignorant")
+    for flag, setting in declared_unread(cls, attrs, supported if isinstance(supported, dict) else {},
+                                         contract).items():
+        errors.append(f"déclare {flag} sans jamais lire `{setting}`, le nom sous lequel WAMA passe ce réglage : "
+                      "il serait offert et sans effet — le lire (kwargs.get) et le traduire dans "
+                      "l'argument de la librairie, ou ne pas déclarer la capacité")
     if HF_ENV_MUTATION.search(code):
         errors.append("mutation du cache HF dans l'environnement (interdit, AGENTS.md)")
     if NETWORK_FETCH.search(code):
@@ -432,9 +458,33 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
                       "par wama.common.services.resource_governor.restore_cuda_cap()")
     if 'component_paths' not in code:
         warnings.append("n'emploie pas component_paths : d'où viennent les poids ?")
+    if contract[1] == 'SpeechToTextBackend' and (whole := unbounded_generation(tree, cls)):
+        errors.append(f"donne tout l'enregistrement à generate() d'un coup (ligne {whole}) sans borner sa durée : même "
+                      "découpé par la librairie, le lot grossit la mémoire avec la durée — déclarer "
+                      "max_audio_seconds (1800 à défaut de mesure), le worker découpe au-delà et recolle les temps")
+    elif contract[1] == 'SpeechToTextBackend' and attrs.get('max_audio_seconds') is None:
+        warnings.append("max_audio_seconds = None (aucune borne) : un enregistrement de plusieurs heures passe d'un "
+                        "seul tenant — juste si les morceaux se calculent l'un après l'autre, sinon la "
+                        "mémoire croît avec la durée : à mesurer avant de valider")
     if 'NotImplementedError' in code:
         warnings.append('trou DÉCLARÉ (NotImplementedError) — à lire avant de valider')
     return {'ok': not errors, 'errors': errors, 'warnings': warnings, 'class_name': cls.name}
+
+
+def unbounded_generation(tree, cls) -> int:
+    """La ligne d'un `generate()` appelé HORS de toute boucle par une transcription qui ne borne pas la
+    durée de son entrée (`max_audio_seconds` absent ou None), ou 0. Un moteur qui passe ses fenêtres l'une
+    après l'autre (FrWhisper) n'a rien à borner. Cohere Transcribe, 2026-12-29 : None proposé deux fois
+    sous « la librairie découpe elle-même » ; une erreur, car un avertissement ne relance pas le rôle."""
+    bound = next((_literal(s.value) for s in cls.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value
+                  and 'max_audio_seconds' in {getattr(t, 'id', '') for t in getattr(s, 'targets', None) or [s.target]}),
+                 None)
+    if bound is not None:
+        return 0
+    looped = {id(n) for loop in ast.walk(tree)
+              if isinstance(loop, (ast.For, ast.While, ast.ListComp, ast.GeneratorExp)) for n in ast.walk(loop)}
+    return next((n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and id(n) not in looped
+                 and getattr(n.func, 'attr', '') == 'generate'), 0)
 
 
 def identifier_given_to_component_paths(cls) -> str:
@@ -548,6 +598,10 @@ def _in_an_empty_folder(run):
                       "sans télécharger")}
 
 
+def _contract_class(contract: tuple):
+    return getattr(importlib.import_module(f'wama.common.backends.{contract[0]}'), contract[1])
+
+
 def trial_environment(code: str, module: str, model_key: str, contract: tuple) -> str:
     """L'environnement AUTRE où doit tourner l'essai du backend proposé ('' : ici) — celui que la
     porte commune lui donnera une fois validé (`environment_runner.model_environments`), dérivé de la
@@ -573,7 +627,9 @@ def trial_environment(code: str, module: str, model_key: str, contract: tuple) -
         except Exception:  # noqa: BLE001 — le module ne s'importe pas ICI : c'est l'indice même qu'il
             # vit ailleurs ; l'environnement se dérive alors de la ligne seule (2026-12-10, relecture)
             executor = None
-        environments = model_environments(row, executor=executor)
+        # Sans classe proposée, celle du CONTRAT, qui n'exige aucun module : sans aucune, la dérivation
+        # rend toujours [] et l'essai revenait ici (2026-12-29 ; aussi la matière du rôle, AVANT son module).
+        environments = model_environments(row, executor=executor or _contract_class(contract))
     except Exception:  # noqa: BLE001 — catalogue ou déclaration illisibles : l'essai tourne ici
         logger.debug('[backend] environnement de l\'essai de %s illisible', model_key, exc_info=True)
         return ''
@@ -694,16 +750,53 @@ def _load_refusal(backend, model_key: str):
     module_logger.addHandler(handler)
     try:
         loaded = backend.load(model_id_of(model_key))
+        if loaded:
+            return _reload_refusal(backend, model_id_of(model_key))
     except ServiceNotReady as wait:          # la carte, ou un service : rien n'est dit de ce backend
         return {'ran': False, 'reason': str(wait)}
     finally:
         module_logger.removeHandler(handler)
-    if loaded:
-        return None
     cause = f' ; journalisé : {errors[-1]}' if errors else ''
     return {'ran': True, 'ok': False,
             'error': f'load() a rendu {loaded!r} — le contrat commun attend True '
                      f'(BaseModelBackend.load -> bool, True une fois chargé){cause}'}
+
+
+def _held_objects(backend) -> dict:
+    """Ce que l'instance TIENT après un chargement (modèle, processeur, session…) : ses attributs
+    d'instance, moins les valeurs simples."""
+    plain = (str, bytes, int, float, bool, type(None), Path, list, tuple, dict, set)
+    return {name: value for name, value in vars(backend).items() if not isinstance(value, plain)}
+
+
+def _reload_refusal(backend, model_id: str):
+    """Le verdict d'un essai dont un SECOND `load()` recharge ce qui est déjà là, ou None. Un worker
+    garde le backend d'une card à la suivante et rappelle `load()` à chacune : recharger EMPILE une
+    copie du modèle sur la précédente, jusqu'au manque de mémoire (FrWhisper et Kyutai, campagne du
+    2026-10-02). Le contrat le disait (« idempotent si déjà chargé »), aucun essai ne le jouait :
+    il ne chargeait qu'une fois (rappel de Fabien, 2026-12-29, route de Cohere)."""
+    before = _held_objects(backend)
+    again = backend.load(model_id)
+    after = _held_objects(backend)
+    replaced = [name for name, value in before.items()
+                if after.get(name) is not value and type(after.get(name)) is type(value)
+                and not _same(after[name], value)]
+    if again and not replaced:
+        return None
+    what = (f"a remplacé {', '.join(f'`{name}`' for name in replaced)}" if replaced
+            else f'a rendu {again!r}')
+    return {'ran': True, 'ok': False,
+            'error': f'un second load() du même modèle, déjà chargé, {what} : le worker garde le backend '
+                     f"entre deux cards et le rappelle à chacune, chaque copie s'empile en mémoire — "
+                     f'rendre True sans rien recharger quand le modèle demandé est déjà là'}
+
+
+def _same(one, other) -> bool:
+    """Deux objets ÉGAUX (un `torch.device` reposé), sans qu'une comparaison terme à terme lève."""
+    try:
+        return bool(one == other)
+    except Exception:
+        return False
 
 
 class _ErrorCollector(logging.Handler):
@@ -885,6 +978,8 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
                 if refused := _load_refusal(backend, model_key):
                     return refused
                 result = backend.transcribe(audio_path=str(extract), language=language)
+                cut_short = (transcribed_long(backend, clip.file.path, reference, language, Path(tmp))
+                             if getattr(result, 'success', False) else '')
             backend.unload()
         except Exception as e:
             return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
@@ -912,7 +1007,46 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
             out.update(ok=False, error=f'taux d\'erreur {wer:.0%} sur l\'extrait (> '
                                        f'{SMOKE_SPEECH_MAX_WER:.0%}) : la sortie n\'a pas de rapport '
                                        f'avec la parole')
+    if out['ok'] and cut_short:
+        out.update(ok=False, error=cut_short)
     return out
+
+
+#: L'extrait LONG que l'essai de transcription rejoue : au moins deux coupes d'une librairie qui découpe
+#: vers 30 s. Et la part de la parole, ou de la durée, sous laquelle la suite est tenue pour perdue.
+SMOKE_SPEECH_LONG_SECONDS = 75.0
+SMOKE_SPEECH_LONG_SHARE = 0.6
+
+
+def transcribed_long(backend, clip_path, reference, language, folder: Path) -> str:
+    """Ce que l'essai reproche à la transcription d'un extrait LONG, ou '' : la SUITE y est-elle ? Cohere
+    Transcribe (2026-12-29) rend un texte par morceau de 35 s ; un backend proposé ne gardait que le
+    premier, sans erreur, et l'essai de 30 s passait. Un moteur dont la borne est plus courte ne reçoit
+    jamais un tel extrait (le worker découpe) : rien à jouer."""
+    import soundfile as sf
+
+    from wama.common.utils.audio_decode import decode_window
+    cap = getattr(backend, 'max_audio_seconds', None)
+    if cap and cap < SMOKE_SPEECH_LONG_SECONDS:
+        return ''
+    begin, end, expected = _reference_window(reference, SMOKE_SPEECH_START, SMOKE_SPEECH_LONG_SECONDS)
+    audio, rate = decode_window(clip_path, 16000, begin, end - begin)
+    extract = folder / 'smoke_speech_long.wav'
+    sf.write(str(extract), audio, rate)
+    duration = len(audio) / float(rate)
+    result = backend.transcribe(audio_path=str(extract), language=language)
+    on = f'sur un extrait de {duration:.0f} s'
+    if not getattr(result, 'success', False):
+        return f"{on} : {getattr(result, 'error', None) or 'échec'}"
+    heard, spoken = len((result.text or '').split()), len(expected.split())
+    if heard < SMOKE_SPEECH_LONG_SHARE * spoken:
+        return (f'{on}, {heard} mots rendus pour {spoken} prononcés : la suite est perdue — une librairie qui '
+                'découpe rend un texte par morceau, les recoller tous')
+    last = max((s.end_time for s in result.segments or []), default=0.0)
+    if last < SMOKE_SPEECH_LONG_SHARE * duration:
+        return (f"{on}, le dernier segment finit à {last:.0f} s : les temps de la suite sont perdus — aligner "
+                'le texte de tous les morceaux')
+    return ''
 
 
 #: Longueur de l'extrait que l'essai de RESTAURATION AUDIO traite, et l'écart de durée toléré

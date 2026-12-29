@@ -1708,6 +1708,42 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
         self.assertLess(card.index('class Worker:'), (card + 'def main').index('def main'),
                         'what the package exports comes before the rest')
 
+    def test_the_library_is_read_where_the_model_will_run(self):
+        """2026-12-29 (Cohere): its class lives in the transformers of another environment; the role was
+        handed the API of its own, without that class, and pinned that version. And a library of hundreds
+        of models serves the folder of THIS one: the call that joins the pieces was never read."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from wama.common.models import Library
+        Library.objects.create(key='many-models', name='many', is_allowed=True, pip_spec='manymodels==1.0')
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'manymodels' / 'models' / 'my_asr'
+            folder.mkdir(parents=True)
+            (folder.parents[1] / '__init__.py').write_text('"""Many."""\n', encoding='utf-8')
+            (folder.parents[1] / 'tools.py').write_text('def unrelated(): ...\n', encoding='utf-8')
+            (folder / 'processing_my_asr.py').write_text(
+                'class P:\n    def decode(self, ids, pieces=None):\n        """Joins the pieces."""\n', encoding='utf-8')
+            (folder / 'modeling_my_asr.py').write_text(
+                'class Layer:\n    """No."""\n\n\nclass MyAsr:\n    def generate(self, x):\n        """Yes."""\n',
+                encoding='utf-8')
+            info = Path(tmp) / 'manymodels-9.0.dist-info'
+            info.mkdir()
+            (info / 'METADATA').write_text('Name: manymodels\nVersion: 9.0\n', encoding='utf-8')
+            (info / 'top_level.txt').write_text('manymodels\n', encoding='utf-8')
+            snapshot = Path(tmp) / 'snapshot'
+            snapshot.mkdir()
+            (snapshot / 'config.json').write_text('{"model_type": "my-asr", "architectures": ["MyAsr"]}', encoding='utf-8')
+            with mock.patch('wama.common.services.library_index.environment_paths', return_value=[tmp]):
+                there = self.role.pip_engine_material('many-models', 'm', 'other', snapshot)
+                whole = self.role.pip_engine_material('many-models', 'm', 'other')
+        self.assertIn("PIP_PACKAGES = ['manymodels==9.0']", there)
+        self.assertIn('Joins the pieces.', there)
+        self.assertIn('def generate(self, x)', there)
+        self.assertNotIn('class Layer', there)
+        self.assertNotIn('unrelated', there)
+        self.assertIn('unrelated', whole, 'without a named model, the library as before')
+
     def test_a_library_not_installed_yet_says_so_and_no_library_says_nothing(self):
         from wama.common.models import Library
         Library.objects.create(key='absent-engine', name='absent', is_allowed=True,
@@ -1759,7 +1795,10 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
                 mock.patch.object(role, 'model_material', return_value='SNAPSHOT'), \
                 mock.patch.object(role, 'vendor_material', return_value=''), \
                 mock.patch.object(role, 'pip_engine_material', return_value=''), \
+                mock.patch.object(bp, 'trial_environment', return_value=''), \
+                mock.patch('wama.common.utils.model_components.snapshot_dir', return_value=None), \
                 mock.patch.object(role, 'base_excerpt', return_value=''), \
+                mock.patch.object(role, 'contract_excerpt', return_value=''), \
                 mock.patch.object(role, '_read', return_value=''), \
                 mock.patch.object(role, 'resolve_model', return_value='m'), \
                 mock.patch.object(role, 'local_llm_guard', return_value=None), \
@@ -1885,6 +1924,24 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
         self.assertIn('    @property\n    @abstractmethod\n    def is_loaded(self) -> bool:', excerpt)
         self.assertIn('def unload(self) -> None:', excerpt)
         self.assertLess(len(excerpt), self.role.BASE_CHARS + 3000, 'the head stays bounded')
+
+    def test_every_task_contract_carries_its_abstract_methods_whole(self):
+        """The same cut, on the contract of the TASK (2026-12-29, Cohere): `transcribe` ended past it, the
+        role never read what the setting is called. Every contract, by its own declaration."""
+        import ast
+        from wama.common.services.backend_inventory import TASK_CONTRACTS
+        from wama.common.services.backend_proposals import backends_dir
+        cut = 0
+        for module, name in sorted({spec[:2] for spec in TASK_CONTRACTS.values()}):
+            text = (backends_dir() / f'{module}.py').read_text(encoding='utf-8')
+            excerpt = self.role.contract_excerpt((module, name))
+            whole = self.role.abstract_methods(text, name)
+            for method in ast.walk(ast.parse('class C:\n' + whole) if whole else ast.Module([], [])):
+                if isinstance(method, ast.FunctionDef):
+                    with self.subTest(contract=name, method=method.name):
+                        self.assertIn(ast.get_source_segment('class C:\n' + whole, method), excerpt)
+            cut += len(text) > self.role.CONTRACT_CHARS
+        self.assertTrue(cut, 'no contract is cut any more: this guard measures nothing')
 
     def test_a_loader_too_long_for_its_share_is_served_by_its_signature_doc_and_parameter_uses(self):
         """In the compact material the budget ran out before `_load_vae_model`, which joins `vae`

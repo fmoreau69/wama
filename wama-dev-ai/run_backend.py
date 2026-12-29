@@ -64,32 +64,51 @@ def _read(path: Path, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + '\n# … [tronqué]\n'
 
 
+def abstract_methods(text: str, class_name: str, beyond: int = 0) -> str:
+    """Les méthodes ABSTRAITES de `class_name` telles qu'ÉCRITES, décorateurs compris (`is_loaded` est
+    une `@property` abstraite : le perdre ferait écrire une méthode) ; `beyond` : celles-là seules qui
+    finissent après ce caractère — ce qu'un extrait coupé là ne montre pas en entier."""
+    import ast
+    cls = next((n for n in ast.parse(text).body
+                if isinstance(n, ast.ClassDef) and n.name == class_name), None)
+    lines = text.splitlines(keepends=True)
+    return '\n\n'.join(
+        ''.join(lines[n.decorator_list[0].lineno - 1:n.end_lineno]).rstrip('\n')
+        for n in (cls.body if cls else [])
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(getattr(d, 'id', getattr(d, 'attr', '')) == 'abstractmethod' for d in n.decorator_list)
+        and sum(map(len, lines[:n.end_lineno])) > beyond)
+
+
+def contract_excerpt(contract: tuple) -> str:
+    """Le module du CONTRAT de la tâche, coupé à `CONTRACT_CHARS`, PUIS ses méthodes abstraites que la
+    coupe laisse dehors. Mesuré le 2026-12-29 (Cohere) : celles de trois contrats (transcription, images,
+    OCR) finissaient après la coupe, et le rôle n'a jamais lu la consigne de `transcribe` — le défaut
+    que `base_excerpt` corrigeait pour le seul contrat commun."""
+    from wama.common.services.backend_proposals import backends_dir
+    path = backends_dir() / f'{contract[0]}.py'
+    head = _read(path, CONTRACT_CHARS)
+    text = _read(path, sys.maxsize)
+    left_out = abstract_methods(text, contract[1], beyond=CONTRACT_CHARS) if len(text) > CONTRACT_CHARS else ''
+    return head + ('\n    # ── Ses méthodes ABSTRAITES (signatures exactes, à implémenter) ──\n' + left_out
+                   if left_out else '')
+
+
 def base_excerpt() -> str:
     """La tête de la classe `BaseModelBackend` (les attributs déclaratifs — ENGINE,
     REQUIRED_PACKAGES… — et leur sens), PUIS ses méthodes abstraites, lues par l'AST : le contrat
     à implémenter. Mesuré le 2026-11-10 : elles commencent au 22 293ᵉ caractère de la classe, et
     l'extrait tronqué à 7 000 (3 500 en compact) ne les a jamais servies — trois modules d'ACE-Step
     ont écrit `load(...) -> None`, chargé tous les poids, et échoué à l'essai."""
-    import ast
-
     from wama.common.services.backend_proposals import backends_dir
     text = (backends_dir() / 'base.py').read_text(encoding='utf-8')
     start = text.find('class BaseModelBackend')
     if start < 0:
         return ''
     head = text[start:start + BASE_CHARS]
-    cls = next((n for n in ast.parse(text).body
-                if isinstance(n, ast.ClassDef) and n.name == 'BaseModelBackend'), None)
-    lines = text.splitlines()
-    # Chaque méthode abstraite telle qu'ÉCRITE, décorateurs compris (`is_loaded` est une
-    # `@property` abstraite : le perdre ferait écrire une méthode).
-    abstract = ['\n'.join(lines[n.decorator_list[0].lineno - 1:n.end_lineno])
-                for n in (cls.body if cls else [])
-                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and any(getattr(d, 'id', getattr(d, 'attr', '')) == 'abstractmethod'
-                        for d in n.decorator_list)]
     return (head + '\n    # … [tronqué]\n\n    # ── Les méthodes ABSTRAITES du contrat commun '
-            '(signatures exactes, à implémenter) ──\n' + '\n\n'.join(abstract))
+            '(signatures exactes, à implémenter) ──\n'
+            + abstract_methods(text, 'BaseModelBackend'))
 
 
 def task_engines(task: str) -> set:
@@ -248,7 +267,7 @@ def trial_advanced(met: set, after: dict) -> bool:
 RAISED_BY = re.compile(r'\(levé par ([A-Za-z_]\w*), ([\w.\-]+\.py):(\d+)\)')
 
 
-def raised_material(engine: str, error: str) -> str:
+def raised_material(engine: str, error: str, environment: str = '') -> str:
     """Le CODE de la fonction du moteur qui a levé l'erreur de l'essai, quand le verdict la nomme
     (« levé par decode_one_audio_mossformer2_se_48k, decode_batch.py:422 ») et qu'elle vit dans le
     code du moteur (clone ou paquet installé). Le rôle ne recevait que le nom : cinq reprises de
@@ -263,7 +282,7 @@ def raised_material(engine: str, error: str) -> str:
     # Le fichier que le verdict nomme, pas la première définition du nom : un moteur en définit
     # parfois plusieurs (clearvoice : `decode_one_audio_mossformer2_se_48k` dans `decode.py` ET
     # `decode_batch.py`, celle de l'erreur étant la seconde).
-    for root in engine_code_roots(engine):
+    for root in engine_code_roots(engine, environment):
         for path in sorted(Path(root).rglob(filename)):
             where = f'{path.relative_to(root).as_posix()}:{line}'
             code = key_source(root, name, where)
@@ -346,7 +365,7 @@ def documented_entries_material(root: Path, engine: str, documented: str, model:
     return parts
 
 
-def public_api(root: Path, budget: int) -> str:
+def public_api(root: Path, budget: int, only=()) -> str:
     """Ce qu'une librairie EXPOSE à qui doit l'APPELER : signature et docstring de chaque nom
     public — pour une classe, son constructeur et ses méthodes publiques. Lu par AST, sans
     l'importer, par le lecteur commun de la carte des briques en mode détail
@@ -357,7 +376,7 @@ def public_api(root: Path, budget: int) -> str:
     constantes avant les classes — leurs cartes sont courtes ; le reste suit tant que le budget le
     permet. Servis par ordre de nom de fichier, la ligne de commande et le diagnostic d'un paquet
     passaient avant la classe à appeler, et sa méthode de travail tombait hors budget (mesuré le
-    2026-12-03)."""
+    2026-12-03). `only` : ces noms-là seuls."""
     from wama.common.dev_docs import module_api, package_exports
 
     def card(item: dict) -> str:
@@ -408,13 +427,33 @@ def public_api(root: Path, budget: int) -> str:
     for path in files:
         if path.name.startswith('_'):
             continue
-        rest = [card(item) for item in apis[path]['items'] if (path, item['name']) not in served]
+        rest = [card(item) for item in apis[path]['items'] if (path, item['name']) not in served
+                and (not only or item['name'] in only)]
         if rest and not emit(f'--- {shown(path)} ---\n' + '\n'.join(rest)):
             break
     return '\n\n'.join(out)
 
 
-def pip_engine_material(engine: str, model: str = '') -> str:
+def model_api(root: Path, snapshot, budget: int) -> str:
+    """L'API du MODÈLE dans une librairie qui en porte des centaines (`transformers/models/<model_type>`,
+    le type que nomme son `config.json`) : son processeur, puis la classe que son snapshot nomme. '' sans
+    ce dossier. Servie entière, transformers épuisait le budget avant : le rôle n'a pas lu que
+    `decode(audio_chunk_index=…)` recolle les morceaux d'un long audio (Cohere, 2026-12-29)."""
+    try:
+        config = json.loads((Path(snapshot) / 'config.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return ''
+    kind = str(config.get('model_type') or '')
+    folder = root / 'models' / kind.replace('-', '_')
+    if not kind or not folder.is_dir():
+        return ''
+    named = tuple(config.get('architectures') or ())
+    parts = [public_api(path, budget // 2) for path in sorted(folder.glob('processing_*.py'))]
+    parts += [public_api(path, budget // 2, only=named) for path in sorted(folder.glob('modeling_*.py')) if named]
+    return '\n\n'.join(filter(None, parts))[:budget]
+
+
+def pip_engine_material(engine: str, model: str = '', environment: str = '', snapshot=None) -> str:
     """La recette d'un moteur installé PAR PIP (route library, canal pip) — le pendant de
     `vendor_material` : ce que WAMA MESURE de la librairie du moteur, pour que le rôle n'ait rien
     à deviner (2026-12-02, Voice Isolator : le backend validé déclarait le nom de la DISTRIBUTION
@@ -424,20 +463,29 @@ def pip_engine_material(engine: str, model: str = '') -> str:
     Dit : le nom sous lequel la distribution S'IMPORTE (`library_index.distribution_modules`, lu
     sur le paquet installé), l'usage que sa fiche publie, le code de tête de son paquet, et les
     fonctions qui téléchargent (`download_calls`, la lecture du contrôle de la route). Vide quand
-    le moteur n'a pas de librairie pip au registre (vendorisé : `vendor_material`)."""
+    le moteur n'a pas de librairie pip au registre (vendorisé : `vendor_material`).
+
+    `environment` : celui où le modèle TOURNERA ('' : ici) — c'est SA version qui se lit. Cohere
+    (2026-12-29) vit dans le transformers 5 d'un environnement à part ; le rôle recevait l'API du 4.57,
+    qui n'a pas sa classe, et l'épinglait."""
     import importlib.metadata as im
 
     from wama.common.models import Library
-    from wama.common.services.library_index import distribution_modules
+    from wama.common.services.library_index import distribution_modules, environment_distribution
     lib = Library.objects.filter(key=engine).first()
     spec = (getattr(lib, 'pip_spec', '') or '').strip()
     if lib is None or getattr(lib, 'vendor', None) or not spec:
         return ''
     dist = spec.partition('==')[0].split('[', 1)[0].strip()
-    modules = sorted(distribution_modules(dist))
+    modules = sorted(distribution_modules(dist, environment))
+    elsewhere = environment_distribution(dist, environment) if environment else None
+    if elsewhere is not None:
+        spec = f'{dist}=={elsewhere.version}'
     head = (f"===== LIBRAIRIE DU MOTEUR « {engine} » — À RESPECTER =====\n"
             f"Installée par pip (route library) : `{spec}`. Ce n'est PAS un moteur vendorisé : ni "
-            "`VENDORED`, ni `import_vendored`, ni `BACKEND_VENDOR_DIR`.\n")
+            "`VENDORED`, ni `import_vendored`, ni `BACKEND_VENDOR_DIR`.\n"
+            + (f"Le modèle tourne dans l'environnement « {environment} » : c'est SA version, lue ici.\n"
+               if elsewhere is not None else ''))
     if not modules:
         return (head + "Elle n'est PAS ENCORE installée dans ce venv : son nom d'import ne se "
                 "mesure pas. REQUIRED_PACKAGES = les noms que ton code IMPORTE (jamais le nom "
@@ -448,19 +496,19 @@ def pip_engine_material(engine: str, model: str = '') -> str:
              "Les poids sont DÉJÀ installés par la route WAMA : les charger depuis les chemins de "
              "`component_paths(clé)`, jamais par l'identifiant du dépôt (qui téléchargerait)."]
     try:
-        found = im.distribution(dist)
+        found = elsewhere or im.distribution(dist)
         usage = (found.metadata.get_payload() or found.metadata.get('Description') or '').strip()
     except Exception:
         found, usage = None, ''
     if usage:
         parts.append(f'===== USAGE PUBLIÉ PAR LA LIBRAIRIE (sa fiche) =====\n{usage[:VENDOR_CHARS // 2]}')
     from wama.common.services.backend_proposals import pip_engine_roots
-    for module, root in pip_engine_roots(engine).items():
+    for module, root in pip_engine_roots(engine, environment).items():
         # L'API PUBLIQUE, pas le début des fichiers (2026-12-03) : servi par tranches de fichier,
         # le rôle n'avait pas reçu le constructeur de la classe qu'il devait appeler (ligne 226
         # d'un fichier coupé à 2 600 caractères) — il a passé un DOSSIER là où elle veut le
         # fichier du point de contrôle.
-        card = public_api(root, VENDOR_CHARS)
+        card = model_api(root, snapshot, VENDOR_CHARS) or public_api(root, VENDOR_CHARS)
         if card:
             parts.append(f'===== API PUBLIQUE DE LA LIBRAIRIE `{module}` (signatures et '
                          f'docstrings, lues par AST) =====\n{card}')
@@ -676,7 +724,9 @@ def main():
     vendored = vendor_material(engine, row.hf_repo)
     if vendored:
         print(f'[backend] moteur VENDORISÉ : {len(vendored)} caractères de code/README du clone')
-    piped = pip_engine_material(engine, model_id)
+    from wama.common.utils.model_components import snapshot_dir
+    environment = bp.trial_environment('', module, args.catalog, contract)
+    piped = pip_engine_material(engine, model_id, environment, snapshot_dir(row) if not vendored else None)
     if piped:
         print(f'[backend] librairie pip du moteur : {len(piped)} caractères (nom d\'import, usage, code)')
     user_msg = '\n\n'.join([
@@ -690,7 +740,7 @@ def main():
         f"(from .{contract[0]} import {contract[1]})\nMÉTHODES À IMPLÉMENTER : "
         f"{sorted(bp.required_methods(contract))}",
         f"===== MANIFESTE DU MODÈLE =====\n{json.dumps(manifest.get('body'), ensure_ascii=False, indent=1)[:MANIFEST_CHARS]}",
-        f"===== CONTRAT : {contract[0]}.py =====\n{_read(bp.backends_dir() / f'{contract[0]}.py', CONTRACT_CHARS)}",
+        f"===== CONTRAT : {contract[0]}.py =====\n{contract_excerpt(contract)}",
         f"===== CONTRAT COMMUN (extrait de base.py) =====\n{base_excerpt()}",
         *[f"===== VOISIN : {p.name} =====\n{_read(p, NEIGHBOUR_CHARS)}" for p in near],
         f"===== SOURCES DU MODÈLE =====\n{material}",
@@ -768,7 +818,7 @@ def main():
                 break
             print(f"[backend] l'essai échoue : {attempt_smoke.get('error')} — "
                   f"reprise {turn + 1}/{TRIAL_REPRISES}")
-            raised = raised_material(engine, attempt_smoke.get('error') or '')
+            raised = raised_material(engine, attempt_smoke.get('error') or '', environment)
             if bp.WROTE_IN_FOLDER in (attempt_smoke.get('error') or ''):
                 raised = '\n\n'.join(filter(None, [raised, self_download_material(engine, model_id)]))
             second = reprise(attempt, "L'ESSAI RÉEL de WAMA (chargement, puis une exécution sur "

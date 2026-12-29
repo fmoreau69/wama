@@ -5897,7 +5897,10 @@ débruitage, génération de texte (une seule note de code).
    ✅ Environnement mis à jour le 2026-12-29 au soir (`INFRA_WSL_VS_WINDOWS`) ; la route a proposé seule le manifeste de Cohere. Relu
    contre la fiche : juste, sauf « texte de travail » en entrée facultative — il sert à caler un texte déjà écrit, un autre métier
    (`alignment`), et aurait ouvert sur chaque card du Transcriber une entrée que rien ne lit. Rôle précisé et relancé, la proposition n° 164
-   ne le porte plus. ⏳ Restent : sa validation, le backend, l'essai sur de vrais enregistrements.
+   ne le porte plus. À ne pas confondre avec la transcription attendue qu'on joint à une card (`reference_result`, le verbatim corrigé qui sert
+   à la noter) : un mécanisme de l'app, qu'aucun modèle ne déclare (`app_registry.app_result_ports`, rappel de Fabien) ; il reste entier.
+   ✅ Manifeste validé le 2026-12-29 à 19 h, la route écrit le backend. Dès qu'il est validé et servi, Cohere entre SEUL dans les évaluations de la
+   nuit : dix-neuf lots de transcription l'attendent, environ une demi-heure (`measures.missing_cells`). ⏳ Restent : le backend, l'essai sur de vrais enregistrements.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de

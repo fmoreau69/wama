@@ -8488,3 +8488,27 @@ forme des caractères ; une roue avait été prise pour un visage, laissée nett
 (3 voitures trouvées, la plus grande gardée), 106 480 faces, étanche, volume positif. Trop courte d'environ un tiers (boîte orientée ramenée à
 4,20 m : 2,74 × 1,90 m, la vraie 1,73 × 1,51) et penchée de 7° : la mesure à refaire sur chaque candidat. ⏳ La fonction neuve n'a pas été jouée
 par les workers en service (ils ne la connaissent qu'après une relance) : elle l'a été hors d'eux.
+
+## Session du 2026-12-29 — Cohere Transcribe 2.0 par la route : six trous du rôle `backend`, comblés dans la route
+
+Le premier backend proposé passait tous les contrôles et l'essai. Sa lecture en entier a trouvé ce que rien ne disait :
+- il offrait le **mode propre** et l'ignorait : il lisait `transcript_mode`, le nom de la librairie, quand WAMA passe `clean_mode`. Le contrat
+  de transcription dit maintenant quel réglage va avec quelle capacité (`READ_WHEN_DECLARED`), et le contrôle refuse une capacité
+  déclarée dont le réglage n'est jamais lu (`backend_proposals.declared_unread`) ;
+- le rôle n'avait **jamais lu la consigne** de `transcribe` : l'extrait du contrat est coupé à 9 000 caractères, avant elle, comme pour les
+  images et l'OCR. Les méthodes à écrire sont servies en entier après la coupe (`run_backend.contract_excerpt`) ;
+- il ne **bornait pas la durée**, « la librairie découpe elle-même » : vrai, mais elle donne tous les morceaux en un seul lot. Mesuré sur 26 min
+  (48 morceaux) : 9,2 Go en un lot et 19 s ; 4,9 Go par huit, environ 50 s ; 4,2 Go un par un, environ 290 s (extrapolé de 33 tours).
+  Rien ne s'accumule : 4,05 Go après chaque tour. La réponse est donc la borne commune (`max_audio_seconds`, découpe du
+  worker), pas une boucle ; son absence est une erreur quand `generate()` est appelé hors de toute boucle (`unbounded_generation`) ;
+- l'essai ne chargeait **qu'une fois**. Un worker garde le backend et rappelle `load()` à chaque card : recharger empile une copie du modèle
+  (FrWhisper et Kyutai, 2026-10-02, rappelé par Fabien). Tout essai rappelle `load()` et refuse un modèle remplacé (`_reload_refusal`) ;
+- la proposition suivante, sans erreur ni avertissement, **perdait tout après 35 s** : la librairie rend un texte par morceau, elle n'en gardait
+  que le premier, et l'essai ne jouait que 30 s. Il rejoue un extrait de 75 s et refuse un texte ou des temps qui s'arrêtent avant la
+  fin (`transcribed_long`) ; un moteur borné plus court n'est pas concerné, WAMA lui découpe l'audio ;
+- le rôle lisait la librairie du **mauvais environnement** : l'API de transformers 4.57, sans la classe de Cohere, et sa version à épingler. Il lit
+  celle de l'environnement où le modèle tournera (`trial_environment`, qui répondait toujours « ici » sans classe proposée), et, dans une
+  librairie de centaines de modèles, le dossier de CELUI-CI (`run_backend.model_api`) : c'est là qu'est écrit comment recoller les morceaux.
+
+⚠ La matière **compacte** retire l'usage publié par le modèle : relancé ainsi, avec un relais sur un autre modèle, le rôle a écrit un backend
+que l'essai a refusé quatre fois. Le script du skill `route-modele` la forçait ; elle se demande désormais (`--compact`).

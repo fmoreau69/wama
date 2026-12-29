@@ -2,7 +2,9 @@
 
     plan <clé>                          où en est le modèle : chaque étape et ce qui reste (lecture seule)
     role <rôle> <clé> <compte> [f:m]    lance le rôle (`model` ou `backend`) AU PREMIER PLAN pour ce
-                                        compte, en matière réduite pour `backend` ; `f:m` = un modèle
+                                        compte ; `--compact` réduit la matière de `backend` (un
+                                        fournisseur qui coupe les longues requêtes) mais en retire
+                                        l'usage publié par le modèle ; `f:m` = un modèle
                                         précis du niveau développement (`albert:gpt-oss-120b`), sinon
                                         le tirage du compte. La proposition attend ensuite « Valider ».
 
@@ -35,7 +37,7 @@ def show_plan(key: str) -> None:
     print('reste :', plan.get('remaining'))
 
 
-def run_role(role: str, key: str, login: str, wanted: str = '') -> int:
+def run_role(role: str, key: str, login: str, wanted: str = '', compact: bool = False) -> int:
     from django.contrib.auth import get_user_model
 
     from wama.common.services import dev_tools
@@ -55,7 +57,7 @@ def run_role(role: str, key: str, login: str, wanted: str = '') -> int:
         print('refusé :', e)
         return 2
     print('modèle du rôle :', chosen)
-    args = {'catalog': resolved['key'], **({'compact': True} if role == 'backend' else {})}
+    args = {'catalog': resolved['key'], **({'compact': True} if compact and role == 'backend' else {})}
     argv = dev_tools.role_command(role, args, chosen.get('provider') or '', chosen.get('model') or '')
     print('commande :', ' '.join(argv))
     done = subprocess.run(argv, env={**os.environ, ROLE_USER_ENV: str(user.pk)},
@@ -65,11 +67,13 @@ def run_role(role: str, key: str, login: str, wanted: str = '') -> int:
 
 
 if __name__ == '__main__':
+    compact = '--compact' in sys.argv
+    sys.argv = [arg for arg in sys.argv if arg != '--compact']
     if len(sys.argv) >= 3 and sys.argv[1] == 'plan':
         show_plan(sys.argv[2])
     elif len(sys.argv) >= 5 and sys.argv[1] == 'role' and sys.argv[2] in CATALOG_ROLES:
         sys.exit(run_role(sys.argv[2], sys.argv[3], sys.argv[4],
-                          sys.argv[5] if len(sys.argv) > 5 else ''))
+                          sys.argv[5] if len(sys.argv) > 5 else '', compact=compact))
     else:
         print(__doc__)
         sys.exit(2)
