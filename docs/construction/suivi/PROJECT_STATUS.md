@@ -568,4 +568,5 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - ⚠ **Pas relu à neuf** : les corrections du second relecteur (effacement RGPD déjà demandé, retour des fichiers, une transaction par card).
 - **Rouges d'avant, rejoués identiques sur l'arbre principal** : `tests_pipeline_provenance` ×2 (`fake_launch(warnings=)`, 404 contre 403),
   `EveryAppPipelineTest` (corpus d'imager et de converter), `NoDecisionReadsADjangoFlagTest` (`draw_snapshot.py:265`), `tests_limits` ×4,
-  `AccessKindTests` et `PreregisterTests` (un compte et une règle laissés dans la base de test), `OneFileOneOwnerTest`, `tests_tool_api_coverage` ×4.
+  `AccessKindTests` et `PreregisterTests` (un compte et une règle laissés dans la base de test), `OneFileOneOwnerTest`, `tests_tool_api_coverage` ×4,
+  `CurseurDeQualiteTest` (la jumelle locale `reader_01` a soldé son écart : à retirer de `SLIDER_GAPS`).
