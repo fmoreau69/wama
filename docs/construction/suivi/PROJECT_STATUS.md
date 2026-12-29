@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**105** décision(s) en attente.
+**106** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -136,7 +136,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:vitrine-instance-ou-site` — La présentation est-elle une page de l'instance (l'accueil des visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas…
   - `decision:vitrine-ouvrir-une-app` — « Ouvrir » une app depuis sa card : son onglet Direct (il faut un compte), ou l'app PUBLIÉE à sa propre adresse (WAMA_VOLETS §3-ter, dont…
   - `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la demande (Studio, « Recaler un flux par ses impulsions…
-  - `decision:recorder-logiciel-des-flux` — quel logiciel date les flux des postes, LSL ou RTMaps ? Le branchement du relais sur lui reste à écrire (quelques lignes : lire un…
+  - `decision:monteur-mode-direct` — le direct est-il un MODE du Monteur (« un seul Monteur, avec des modes », STUDIO_VISION), qui déclare live_sources comme le Recorder et…
+  - `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b)
   - `decision:bibliographer-connecteurs` — troisième famille de connecteurs
   - `decision:bibliographer-lecture-fine-des-pdf` — lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger)
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
@@ -562,7 +563,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   mourait en silence, une source rapide qui empêchait de mesurer l'horloge, un marqueur isolé mal placé. ⚠ La correction de la troisième n'est pas relue à neuf.
 - **Rouges antérieurs, sans ce travail aussi** : `tests_tool_api_coverage` ×2 (route `visitor_chat`, 95 ≠ 94) ; manifestes exportés de l'imager et du
   converter (`tests_process_pipeline`).
-- ⏳ Jamais essayé avec un vrai poste ; `decision:recorder-logiciel-des-flux`, `decision:recorder-derive-d-horloge` ; le Data Analyzer reste à construire ;
+- ⏳ Jamais essayé avec un vrai poste ; ✅ LSL et RTMaps, les deux (`1caf7b03f`) ; `decision:recorder-derive-d-horloge` ; le Data Analyzer reste à construire ;
   registre des appareils ; dossier distant ; juger `recorder_01` et le promouvoir.
 
 ## §PALIER — 2026-12-29, « BRIQUES UI : LE « + » DE L'EN-TÊTE, UN GROUPE PORTE UN NOM, LES MEMBRES D'UN PROJET » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 le portage des pages (session neuve, `WAMA_VOLETS §3-ter`)
@@ -653,3 +654,16 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - 🔚 **Session de portage** : lire `journal/2026-12.md`, « REVÉRIFICATION À NEUF, CARTOGRAPHIE DU PORTAGE », puis `WAMA_VOLETS §3-ter`, « CARTOGRAPHIE ». La
   clé de disposition par page y est la première marche. ⚠ La page de correction du Transcriber en largeur étroite n'a pas été regardée (aucune
   transcription au compte de test).
+
+## §PALIER — 2026-12-29 (après-midi), « LSL ET RTMAPS BRANCHÉS SUR LE RELAIS ; SYNCHRONISER DANS LA DURÉE, FILMER À PLUSIEURS CAMÉRAS » — ✅ commité (`1caf7b03f`), non poussé — rien à relancer — 🔚 un essai avec un vrai poste
+
+**Demande de Fabien** : *« les 2, LSL et RTMaps »* ; s'assurer que la synchronisation tient sans surcharger ; plusieurs caméras sur un boîtier Blackmagic avec un
+montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.8`.
+- ✅ **Deux branchements** à copier sur le poste à côté de `relay.py` : `wama_data/relay_rtmaps.py` et `wama_data/relay_lsl.py`. Les instants de la source ne sont
+  jamais touchés. 12 tests (57 dans `wama_data.tests_live`), 19 contre-épreuves, toutes rouges.
+- ⚠ **Aucun essai réel** : la licence RTMaps de cette machine est échue (Fabien regarde pour un runtime), `pylsl` n'est installé nulle part. RTMaps : joué dans
+  son vrai paquet Python, moteur simulé ; LSL : contre une doublure écrite d'après sa source. Pas de relecture à neuf de ces deux fichiers.
+- **Études, rien de construit** : tenir la synchronisation dans la durée (corriger le placement, jamais les instants) ; plusieurs caméras et régie en direct
+  (le direct écrit une liste de coupes, chaque caméra reste entière).
+- ⏳ `decision:recorder-derive-d-horloge`, `decision:monteur-mode-direct`, `decision:regie-boitier` ; donner le relais depuis « Formats de données » ; et ce que
+  laissait le palier du matin (vrai poste, registre des appareils, dossier distant, `.xdf`, Data Analyzer, juger `recorder_01`).
