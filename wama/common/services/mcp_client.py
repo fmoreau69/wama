@@ -151,6 +151,7 @@ def dev_tools_for(user) -> list:
         tools = [{'name': t.name,
                   'description': ' '.join((t.description or '').split()),
                   'args': list(((t.inputSchema or {}).get('properties') or {}).keys()),
+                  'read_only': bool(getattr(t.annotations, 'readOnlyHint', None)),
                   'sub_agent': bool((t.meta or {}).get(SUB_AGENT_META))}
                  for t in _run(user, action)]
         _unreachable.discard(user.pk)
@@ -193,7 +194,15 @@ def tools_block(tools: list, unreachable: bool = False) -> str:
 def call_dev_tool(user, name: str, arguments) -> dict:
     """Relaie UN appel d'outil de dev à la surface, et rend son résultat comme `execute_tool`
     (un dict ; une erreur porte `error`). Jamais d'exception : une surface qui tombe en cours
-    de tour devient un résultat d'outil lisible par le modèle."""
+    de tour devient un résultat d'outil lisible par le modèle.
+
+    Un outil qui AGIT (Claude Code, un rôle) transmet ce que le modèle lui écrit : un tour qui a lu un élément
+    protégé ne l'emploie pas librement (`protected_reading.kept_inside`)."""
+    if not any(tool['name'] == name and tool.get('read_only') for tool in dev_tools_for(user)):
+        from wama.common.services.protected_reading import kept_inside
+        if (answer := kept_inside(name)) is not None:
+            return answer
+
     async def action(session):
         return await session.call_tool(name, dict(arguments or {}))
 

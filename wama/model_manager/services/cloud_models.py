@@ -796,9 +796,12 @@ def served_card_capabilities(key: str, identity: dict) -> dict:
 
 def hosting_ceiling(user) -> str:
     """PLAFOND d'hébergement du profil (`UserProfile.cloud_hosting_max`), sur l'échelle
-    `external_sources.HOSTING_SCALE` — le défaut de l'échelle si le profil ne dit rien."""
+    `external_sources.HOSTING_SCALE` — le défaut de l'échelle si le profil ne dit rien. Ramené au
+    SOUVERAIN quand le travail en cours porte des données sensibles (`common/services/protection_context`,
+    décision de Fabien du 2026-12-28) : le plus strict du compte et de l'élément gagne."""
+    from wama.common.services.protection_context import capped
     value = getattr(getattr(user, 'profile', None), 'cloud_hosting_max', '')
-    return value if value in external_sources.HOSTING_SCALE else external_sources.HOSTING_CEILING_DEFAULT
+    return capped(value if value in external_sources.HOSTING_SCALE else external_sources.HOSTING_CEILING_DEFAULT)
 
 
 def data_reuse_accepted(user) -> bool:
@@ -817,7 +820,13 @@ def cloud_refusal(user, source: str = '') -> str:
 
     Domicile UNIQUE de la garde : l'appel LLM de l'assistant et `claude_code.demander` (outil
     `ask_claude_code`, fournisseur abonnement, geste `!code`) la lisent tous deux.
+
+    Avant eux, la PROTECTION de l'élément en cours (2026-12-29) : elle vaut pour tout le monde, le système
+    compris, et se dit par son nom — le profil n'y est pour rien.
     """
+    from wama.common.services import protection_context
+    if source and (protected := protection_context.refusal(source)):
+        return protected
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     if getattr(getattr(user, 'profile', None), 'cloud_policy', 'local_only') == 'local_only':
@@ -939,6 +948,9 @@ def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True
             source = key.split(':', 1)[0]
             if (source in free_only and key not in free) or (source in no_free and key in free):
                 keys.discard(key)
+    if automatic:
+        from wama.common.services.protection_context import drawable
+        keys = drawable(keys)                     # Claude ne lit rien de protégé sans qu'on le demande
     if automatic and keys and available_only:
         keys = drop_unavailable(user, keys, personal_sources=set(personal))
     return keys
@@ -1076,10 +1088,10 @@ def cloud_access(user, source: str, model_id: str = '') -> str:
     local », modèle nommé qu'AUCUNE clé de cet utilisateur n'ouvre, pas de clé posée.
     """
     from wama.accounts.api_keys import key_for
+    refusal = cloud_refusal(user, source)
+    if refusal:
+        raise CloudAccessRefused(refusal, 403)
     if user is not None and getattr(user, 'is_authenticated', False):
-        refusal = cloud_refusal(user, source)
-        if refusal:
-            raise CloudAccessRefused(refusal, 403)
         if model_id and f"{source}:{model_id}" not in allowed_cloud_keys(user, automatic=False):
             raise CloudAccessRefused(f"Le modèle « {model_id} » n'est pas ouvert par votre clé "
                                      f"{external_sources.get(source).label}.", 403)

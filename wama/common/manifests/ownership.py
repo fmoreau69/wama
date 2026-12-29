@@ -113,6 +113,9 @@ def promote_element(user, row):
     registry = promotion_family(row)
     if registry is None:
         raise ValueError("Cet élément ne devient pas système par une promotion.")
+    from wama.common.services.protection import told_of
+    if told := told_of([row]):               # un élément système est lu de tous, et n'a plus personne pour la lever
+        raise ValueError(f"{told[:1].upper()}{told[1:]} : son propriétaire lève d'abord sa protection.")
     key = getattr(row, registry.owner_key, None) if registry.owner_key else None
     manifest = None
     if registry.manifest_kind and key:

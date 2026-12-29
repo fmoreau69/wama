@@ -65,6 +65,14 @@ def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approv
     return mark
 
 
+def goes_outside(tool):
+    """Décorateur : cet outil envoie HORS DE WAMA ce que le modèle écrit (une recherche sur le web, une tâche
+    pour Claude Code). Un travail
+    qui a lu du protégé ne l'emploie pas librement (`services/protected_reading`)."""
+    tool.goes_outside = True
+    return tool
+
+
 @dataclass(frozen=True)
 class DeclaredTool:
     """Un outil apporté par un monde : `ref` (`module:fonction`, résolue à la construction du registre)

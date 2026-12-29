@@ -51,6 +51,16 @@ def _new_output(user_id: int, name: str) -> tuple:
     return out, rel
 
 
+def _source_file(image) -> str:
+    """L'image que la tâche ouvre — confinée à ce qu'une donnée peut désigner ; protégée, elle borne les modèles de
+    cette tâche (`services/protection_context`)."""
+    from wama.common.services.protection import level_of_path
+    from wama.common.services.protection_context import note
+    from wama.common.utils.media_paths import resolve_media_file
+    note(level=level_of_path(image), path=str(image))
+    return str(resolve_media_file(image)[0])
+
+
 def _owner_of(user_id: int):
     from django.contrib.auth import get_user_model
     return get_user_model().objects.filter(pk=user_id).first()
@@ -70,12 +80,11 @@ def cut_out_task(self, image, user_id: int, subject: str = '', model: str = 'aut
 
     from wama.common.utils.app_metadata import process_prompt_for
     from wama.common.utils.detections import cut_out
-    from wama.common.utils.media_paths import resolve_media_file
 
     subject = (subject or '').strip()
     if not subject:
         raise ValueError("dites quel objet découper (« la voiture blanche »)")
-    src = str(resolve_media_file(image)[0])
+    src = _source_file(image)
     owner = _owner_of(user_id)
     understood = process_prompt_for('studio', 'subject', subject, user=owner) or subject
     pixels = cv2.imread(src)
@@ -109,9 +118,8 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     """
     from wama.common.backends.image_to_3d_backend import MODEL_KEY, TASK
     from wama.common.backends.manager import run_contract
-    from wama.common.utils.media_paths import resolve_media_file
 
-    src = str(resolve_media_file(image)[0])         # confinement : une entrée vient d'une donnée
+    src = _source_file(image)
     be = _engine_of(self, TASK, model, _owner_of(user_id), default=MODEL_KEY)
     out, rel = _new_output(user_id, f"{(asset_name or '').strip() or os.path.splitext(os.path.basename(src))[0]}_3d.glb")
     try:

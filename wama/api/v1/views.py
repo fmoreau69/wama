@@ -71,7 +71,14 @@ class RunToolView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        result = execute_tool(tool_name, args, request.user)
+        # Un programme qui s'annonce par son JETON est hors de WAMA : ce qui est protégé ne lui est pas rendu.
+        # Lui répondre « oui » n'est pas l'accord d'une personne : lever une protection se fait dans WAMA.
+        from contextlib import nullcontext
+
+        from wama.common.services.protection_context import OUTSIDE, scope, without_a_person
+        by_token = request.auth is not None
+        with scope(reader=OUTSIDE if by_token else ''), without_a_person() if by_token else nullcontext():
+            result = execute_tool(tool_name, args, request.user)
 
         if result.get("error") == "forbidden":
             return Response(result, status=status.HTTP_403_FORBIDDEN)
@@ -131,13 +138,19 @@ class AssistantChatView(APIView):
             # paramètre que le chat web, 2026-11-28) : elle précise le tour, ne restreint rien.
             page=request.data.get("page"),
         )
-        if history is not None:
-            result = run_assistant_turn(request.user, message, history=history, **common)
-        else:
-            result = conversation_turn(request.user, message, surface='api',
-                                       thread_key=str(request.data.get("thread_key") or ''),
-                                   approval=str(request.data.get("approval") or '') or None,
-                                       **common)
+        from contextlib import nullcontext
+
+        from wama.common.services.protection_context import scope, surface_hosting, without_a_person
+        # Par un JETON, un « oui » est celui d'un programme : il ne lève, ne partage ni ne lit rien de protégé.
+        with without_a_person() if request.auth is not None else nullcontext():
+            if history is not None:
+                with scope(reader=surface_hosting('api')):
+                    result = run_assistant_turn(request.user, message, history=history, **common)
+            else:
+                result = conversation_turn(request.user, message, surface='api',
+                                           thread_key=str(request.data.get("thread_key") or ''),
+                                           approval=str(request.data.get("approval") or '') or None,
+                                           **common)
         # Les fins de tâche arrivées pendant le tour sont racontées par les surfaces qui ont un
         # fil à relever (web, canaux) ; un client de l'API suit ses éléments par leur statut.
         result.pop("job_notices", None)
@@ -242,6 +255,12 @@ class FileDownloadView(APIView):
         if erreur is not None:
             message, code = erreur
             return Response({"error": message}, status=code)
+
+        from wama.common.services.protection import LABELS, level_of_path
+        if request.auth is not None and (level := level_of_path(str(chemin))):
+            return Response({"error": f"Ce fichier est protégé (« {LABELS[level]} ») : il ne sort pas de WAMA. "
+                                      "Son propriétaire le télécharge depuis la page."},
+                            status=status.HTTP_403_FORBIDDEN)
 
         return FileResponse(open(chemin, "rb"), as_attachment=True, filename=chemin.name)
 

@@ -318,7 +318,13 @@ def engine_footer(resultat: dict) -> str:
 def _reply_with_outputs(body: str, tool_steps) -> Reply:
     """La réponse et les fichiers produits que portent ces étapes d'outils — UN geste pour la
     réponse à un message et pour la fin de tâche postée dans le fil (2026-10-06)."""
+    from wama.common.services.protection import level_of_path
     sendable, oversized = _produced_files({'tool_steps': tool_steps or []})
+    kept = [rel for rel in sendable if level_of_path(rel)]
+    if kept:
+        sendable = [rel for rel in sendable if rel not in kept]
+        body += (f"\n\n🔒 {len(kept)} fichier(s) d'un élément protégé : ils ne sortent pas de WAMA, "
+                 "récupérez-les dans la page.")
     if oversized:
         # Le DIRE plutôt que de laisser l'utilisateur devant une réponse « c'est terminé »
         # sans pièce jointe. Le texte part avec la réponse, donc il vaut pour TOUT canal.

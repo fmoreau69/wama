@@ -1273,6 +1273,14 @@ les cards reçues~~ — faux pour l'imager, corrigé pour le converter le 2026-1
 ⚠ Le premier montage du témoin (card sans lot, puis lot non partagé) donnait un faux rouge : la
 file du describer se construit à partir des LOTS.
 
+### La PROTECTION d'un élément (2026-12-29)
+
+Scénario **`common.card_protection`** (`ui_smoke_menus.py`, serveur jetable) : « Protection ▸ » du menu d'une card
+— la pastille paraît sans recharger la page, tient au rechargement, le volet droit la dit, « Aucune » la retire —,
+d'un lot (ses cards prennent sa pastille et leur menu dit d'où elle vient) et d'une discussion. Contre-épreuve
+`neutralize='chip'` : rouge. Le reste se garde sans navigateur, `tests_protection.py` : ce qui protège quoi, jusqu'où va un
+modèle, ce que lit chaque outil, ce qui sort. Domicile : `ROADMAP §16.4bis`.
+
 ### La COLLABORATION de bout en bout (2026-10-03)
 
 Scénario **`common.own_version_cycle`** (`ui_smoke_menus.py`, 2026-12-28), **19/19** en service pour l'étape 2, **26/26** sur serveur jetable avec

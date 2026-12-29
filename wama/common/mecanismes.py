@@ -1501,6 +1501,22 @@ MECHANISMS = (
                        'wama/common/services/version_compare.py',
                        'wama/common/utils/text_diff.py',
                        'wama/common/static/common/js/wama-card-versions.js')),
+    Mechanism('element_protection', "Protection d'un élément (« Verrouillée », « Données sensibles »)",
+              "UN réglage par élément, plus strict que celui du compte (`ROADMAP §16.4bis`, 2026-12-29). Verrouillé : ni "
+              "partage sans geste qui le nomme, ni sortie de WAMA, ni lecture par Claude sans accord ; sensible : en plus, "
+              "aucun modèle au-delà d'un hébergement souverain. Une marque par adresse (`ElementProtection`) ; ce qui VAUT "
+              "se calcule à la lecture (`protection.level_of`), depuis ce qui contient l'élément et ce dont il est tiré. "
+              "`protection_context` : un travail porte la protection de ce qu'il a lu et borne ses modèles ; "
+              "`protected_reading.guarded` : la porte des outils de l'assistant ; `protected_files` : la liste que lit le "
+              "crochet des sessions de développement. Une famille l'offre par `Registry.protection`.",
+              'wama/common/services/protection.py',
+              'docs/construction/suivi/ROADMAP.md §16.4bis',
+              ('wama/common/services/protection_context.py',
+               'wama/common/services/protected_reading.py',
+               'wama/common/services/protected_files.py',
+               'wama/common/utils/read_trace.py',
+               'wama/common/protection_views.py',
+               'wama/common/static/common/js/wama-protection.js')),
     Mechanism('item_sharing', "Partage d'un élément ou d'un lot (1ʳᵉ interface)",
               "LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5` "
               "disait « il n'existe AUCUNE interface de partage » (il fallait l'admin Django). "

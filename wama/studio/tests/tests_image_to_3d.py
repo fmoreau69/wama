@@ -85,7 +85,7 @@ class LeModeleEtSonMoteurTest(TestCase):
         self.assertIn('vendor:triposr (manage.py install_library triposr)', missing)
 
 
-class TheTaskHasItsContractTest(SimpleTestCase):
+class TheTaskHasItsContractTest(TestCase):
     """`image_to_3d_base` : ce que tout moteur photo → objet tient, lu sur les déclarations."""
 
     def test_every_engine_of_the_task_takes_the_other_views_or_says_no(self):
@@ -187,7 +187,7 @@ class TheObjectStandsTest(SimpleTestCase):
         self.assertTrue(torch.is_tensor(vertices))
 
 
-class TheObjectIsCutOutTest(SimpleTestCase):
+class TheObjectIsCutOutTest(TestCase):
     """`studio.cut_out` (2026-12-27) : the described object, alone, before « image → objet 3D »."""
 
     def _cut(self, masks, **given):

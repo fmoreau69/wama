@@ -23,6 +23,7 @@ CE QUI EST GARANTI
     dossier VIDE du serveur ;
   * un dépôt qui échoue (partage décroché, droits, disque plein) ne fait pas échouer le travail : la card
     reste réussie, son propriétaire est prévenu ;
+  * rien d'un élément PROTÉGÉ n'est déposé (`services/protection`), et son propriétaire est prévenu ;
   * rien n'est effacé chez l'utilisateur : supprimer la card laisse les copies, elles sont à l'utilisateur — une relance
     dont le résultat change de nom (autre modèle) laisse donc l'ancien à côté du nouveau.
 
@@ -197,6 +198,9 @@ def place(item) -> dict | None:
     _folder, source, mount = found
     virtual, app, files, marks, error = str(source.parent), item._meta.app_label, [], {}, ''
     try:
+        from wama.common.services.protection import LABELS, level_of
+        if level := level_of(item):
+            raise OSError(f'cet élément est protégé (« {LABELS[level]} ») : rien n\'en sort de WAMA')
         if not _reachable(source, mount, item.user):
             raise OSError(f'« {source.name} » n\'est plus joignable dans « {mount.name} »')
         folder = destination_of(item)[0]              # un remontage peut avoir changé son adresse

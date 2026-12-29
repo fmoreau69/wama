@@ -212,6 +212,7 @@ register(Registry(
     # Ses gestes (`services/user_functions`, 2026-12-08) : partagée par la MODALE commune, personne
     # comprise, retirée par son auteur ou un administrateur ; jamais promue (propriétaire obligatoire).
     gestures='wama.common.services.user_functions', share_modes=('read',),
+    protection=('locked',),
     doc='docs/construction/mondes/WAMA_DATA_FUNCTION_CARDS.md',
     description="Recharge les modules qui déclarent des `FunctionSpec`. Rend visibles les "
                 "fonctions ajoutées pendant que le serveur tourne, sans redémarrage.",
@@ -303,6 +304,7 @@ register(Registry(
     # projection d'un manifeste (le kind `pipeline` est celui des pipelines déclarés).
     provenance=MIXED, owner_model='studio.StudioPipeline', owner_key='name',
     gestures='wama.studio.services.user_pipelines', share_modes=('read',),
+    protection=('locked',),
     doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
     description="Les chaînes de traitement de WAMA, tous mondes confondus : celles que les apps "
                 "déclarent (système, ouvertes au Studio pour être vues) et celles qu'un compte "
@@ -330,6 +332,7 @@ register(Registry(
     # promue. Clé : son titre (`pk` tranche entre deux du même nom, `manage_registry_entry`).
     provenance=OWNED, owner_model='common.Conversation', owner_key='title',
     gestures='wama.common.services.user_discussions', share_modes=('read',),
+    protection=('locked', 'sensitive'),
     doc='docs/construction/suivi/ROADMAP.md',
     description="Vos discussions avec l'assistant, celles que le menu du chat reprend d'un lieu à "
                 "l'autre : les renommer, les supprimer, les reprendre, et les partager en lecture — "
@@ -353,6 +356,7 @@ register(Registry(
     url_name='common:binders', permission='auth', account_page=True,
     provenance=OWNED, owner_model='common.Binder', owner_key='name',
     gestures='wama.common.services.binder_sharing', share_modes=('read', 'fork', 'collaborate'),
+    protection=('locked', 'sensitive'),
     doc='docs/construction/exploitation/WAMA_COLLABORATION.md',
     description="Vos classeurs : ranger des cards, des lots et des éléments de toute famille — jeux de "
                 "données, fonctions, discussions — sans les déplacer. Un élément peut être dans plusieurs "
@@ -419,7 +423,7 @@ register(Registry(
     provenance=MIXED, owner_model='common.PromptSkill', owner_key='name',
     gestures='wama.common.services.user_skills',
     # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
-    share_modes=('read',),
+    share_modes=('read',), protection=('locked',),
     in_code=lambda name: name in _file_skill_names(), access_kind='skill',
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Les consignes données aux modèles, en cinq familles selon QUI les choisit : le "
@@ -462,7 +466,7 @@ register(Registry(
     provenance=MIXED, owner_model='common.Pronunciation', owner_key='term',
     gestures='wama.common.services.user_pronunciations',
     # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
-    share_modes=('read',),
+    share_modes=('read',), protection=('locked',),
     in_code=lambda term: _pronunciation_in_file(term),
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Comment la voix dit un terme : une orthographe à dire (tout moteur), ou des "
@@ -494,6 +498,7 @@ register(Registry(
     # commune, personne comprise (D1).
     provenance=MIXED, owner_model='media_library.PromptKeyword', owner_key='text',
     gestures='wama.media_library.keywords', share_modes=('read',),
+    protection=('locked',),
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Les mots-clés cliquables sous un champ-prompt (palette `WamaPromptChips`), "
                 "gardés VERBATIM à l'enrichissement. Le tronc commun est système ; un mot-clé "
@@ -698,7 +703,7 @@ register(Registry(
     provenance=MIXED, owner_model='common.Manifest', owner_key='key',
     gestures='wama.common.services.user_datasets',
     # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
-    share_modes=('read',),
+    share_modes=('read',), protection=('locked', 'sensitive'),
     doc='docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater',
     description="Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert "
                 "chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Les "
@@ -884,7 +889,7 @@ register(Registry(
     # toute une université. À une PERSONNE, il est PROPOSÉ et n'entre dans son rappel qu'après
     # son accord (« une notification avec acceptation »).
     share_modes=('read',), share_scopes=('private', 'unit', 'project'), share_main_unit_only=True,
-    share_needs_acceptance=True,
+    share_needs_acceptance=True, protection=('locked', 'sensitive'),
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Liste ce que CE compte a ajouté, lu en base à chaque affichage. L'entrée au RAG "
                 "est un geste explicite : rien ne s'y ajoute par balayage, donc rien à réconcilier.",
@@ -917,7 +922,7 @@ register(Registry(
     # rangée sous le droit des Registres, que l'instance garde à un rôle, elle renvoyait à
     # l'accueil 8 comptes actifs sur 18 — ceux-là mêmes à qui l'assistant donne son adresse.
     account_page=True,
-    provenance=OWNED, owner_model='common.MemoryItem',
+    provenance=OWNED, owner_model='common.MemoryItem', protection=('locked', 'sensitive'),
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque "
                 "affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` "

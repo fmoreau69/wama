@@ -255,6 +255,9 @@ def follow_deletions(model) -> None:
 
     from wama.common.utils.batch_common import batch_model_for
     lot = batch_model_for(model)
+    from wama.common.services.protection import follow_removals
+    for followed in filter(None, (model, lot)):
+        follow_removals(followed)
     post_delete.connect(_gone_without_its_gesture, sender=model, dispatch_uid=f'card_gone_{model._meta.label}')
     if lot is not None and hasattr(lot, 'forget_states'):
         post_delete.connect(_lot_gone_without_its_gesture, sender=lot, dispatch_uid=f'lot_gone_{lot._meta.label}')

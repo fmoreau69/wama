@@ -1038,7 +1038,9 @@ def card_llm_call(t, user=None, ctx=None) -> tuple:
     """`(clé, arguments)` du modèle de langage que la card désigne, POUR `user` (le compte de la
     card par défaut) — un seul chemin pour les process (`_post_llm`, dans son lancement) et les
     gestes de la page de correction (`views.suggest_speakers`). Clé vide : le funnel local décide."""
+    from wama.common.services.protection_context import note
     from wama.common.utils.llm_utils import card_llm_choice, llm_catalog_key
+    note(t)                                    # ce qui protège la card borne le modèle qui la lit
     user = user if user is not None else t.user
     _key, model, provider = card_llm_choice(t, app_id='transcriber', ctx=ctx, user=user,
                                             owner='Le Transcriber')
@@ -1562,6 +1564,8 @@ def live_write_task(self, transcript_id: int):
         t = Transcript.objects.get(pk=transcript_id)
     except Transcript.DoesNotExist:
         return {'ok': False, 'error': f'Transcript {transcript_id} introuvable'}
+    from wama.common.services.protection_context import note
+    note(t)                                    # ce qui la protège borne le modèle qui l'écoute
     channel = write_channel(t.pk)
     state = {'backend': None}
 

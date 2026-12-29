@@ -17,6 +17,8 @@ from django.db import models
 from django.db.models.functions import Lower
 from pgvector.django import VectorField
 
+from wama.common.utils.read_trace import loaded_rows, saved_rows
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Vocabulaire de STATUT des files d'items — domicile UNIQUE
@@ -460,7 +462,28 @@ class OrgUnit(models.Model):
         return [u.id for u in self.ancestors(include_self=True)]
 
 
-class Project(models.Model):
+class TracedRow(models.Model):
+    """Mixin ABSTRAIT de tout modèle qui peut porter une protection : ses lignes chargées et enregistrées
+    s'inscrivent au relevé ouvert, s'il y en a un (`utils/read_trace`)."""
+
+    class Meta:
+        abstract = True
+
+    @classmethod
+    def from_db(cls, *args, **kwargs):
+        row, rows = super().from_db(*args, **kwargs), loaded_rows.get()
+        if rows is not None:
+            rows.append(row)
+        return row
+
+    def save(self, *args, **kwargs):
+        born, rows = self._state.adding, saved_rows.get()
+        super().save(*args, **kwargs)
+        if rows is not None:
+            rows.append((self, born))
+
+
+class Project(TracedRow):
     """Projet de recherche = groupe de collaboration EXPLICITE qui peut TRAVERSER l'arbre
     org : org propriétaire (labo) MAIS membres pouvant venir d'autres orgs (partenaires :
     autre labo/institut/université). Le partage par unité (`OrgUnit`) ne couvre PAS un projet
@@ -653,7 +676,7 @@ class Notification(models.Model):
         return f'{self.recipient} · {self.kind} · {self.title}'
 
 
-class ScopedVisibility(models.Model):
+class ScopedVisibility(TracedRow):
     """Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
     - `unit` + `scope_org_unit` : partagé avec l'unité ET ses sous-unités (labo→équipes) ;
     - `project` + `scope_project` : partagé avec les MEMBRES d'un projet (peut TRAVERSER
@@ -672,7 +695,6 @@ class ScopedVisibility(models.Model):
 
     class Meta:
         abstract = True
-
 
 def owner_field_of(model) -> str:
     """Le champ qui nomme le PROPRIÉTAIRE d'un élément partageable : `user` pour un élément de travail
@@ -1419,7 +1441,7 @@ class Pronunciation(ScopedVisibility):
         return {k: v for k, v in (('spelling', self.spelling), ('phonemes', self.phonemes)) if v}
 
 
-class Manifest(models.Model):
+class Manifest(TracedRow):
     """Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
 
     Source AUTORITAIRE re-synchronisable. L'enveloppe (identité/monde/confidentialité) est en colonnes ;
@@ -2988,6 +3010,10 @@ class LineageLink(models.Model):
     RELATION_OUTPUT = 'output'
     #: La version d'une personne en mode « Modification » (`services/forks.py`, 2026-12-28).
     RELATION_FORK = 'fork'
+    #: Une discussion a LU cet élément : sa protection la suit (`services/protection.py`, 2026-12-29).
+    RELATION_READ = 'read'
+    #: Un souvenir tiré d'une discussion (`services/thread_proposals.py`).
+    RELATION_MEMORY = 'memory'
     RELATIONS = (
         (RELATION_RAG, 'Versé au RAG'),
         (RELATION_KEPT_TEXT, "Texte gardé au RAG au dépôt d'une card"),
@@ -3001,6 +3027,8 @@ class LineageLink(models.Model):
         (RELATION_EXTRACT, "Extrait d'une card"),
         (RELATION_OUTPUT, "Sortie d'une card ou d'une exécution du Studio"),
         (RELATION_FORK, "Version d'une personne, d'une card partagée en modification"),
+        (RELATION_READ, 'Lu dans une discussion'),
+        (RELATION_MEMORY, "Souvenir tiré d'une discussion"),
     )
 
     source_app = models.CharField(max_length=50, blank=True, default='')
@@ -3054,6 +3082,45 @@ class LineageLink(models.Model):
         derived = (f'{self.derived_object_type}#{self.derived_object_id}' if self.derived_object_id
                    else self.derived_path[:60])
         return f'{source.strip()} → {derived} ({self.relation})'
+
+
+class ElementProtection(models.Model):
+    """La PROTECTION posée sur un élément — `ROADMAP §16.4bis`, décisions de Fabien du 2026-12-28.
+
+    Deux niveaux : « Verrouillée » (ni partage, ni sortie de WAMA, ni lecture par Claude sans demande
+    explicite) et « Données sensibles » (tout cela, et aucun modèle au-delà d'un hébergement souverain).
+    UNE ligne par élément marqué, à l'adresse commune (`process_runs.address`), comme `LineageLink` ou
+    `BatchActivity` : une colonne sur `ScopedVisibility` aurait touché une trentaine de tables et laissé
+    dehors les projets, qui n'en héritent pas. Ce qui VAUT pour un élément ne se lit jamais ici : c'est
+    `services/protection.py` qui le calcule, avec ce qui le contient et ce dont il est tiré.
+
+    La ligne SURVIT à son élément : ce qui en a été tiré reste protégé."""
+
+    LOCKED, SENSITIVE = 'locked', 'sensitive'
+    LEVELS = [(LOCKED, 'Verrouillée'), (SENSITIVE, 'Données sensibles')]
+
+    app = models.CharField(max_length=50)
+    object_type = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=64)
+    #: Vide : l'élément n'est pas marqué lui-même, la ligne ne porte que ses levées.
+    level = models.CharField(max_length=16, choices=LEVELS, blank=True, default='')
+    #: Les protections HÉRITÉES que leur propriétaire a levées pour cet élément (un visage flouté n'est
+    #: plus une donnée sensible) : `{app:type:id de la source: niveau levé}`. Une source marquée PLUS haut
+    #: ensuite compte de nouveau.
+    lifted = models.JSONField(default=dict, blank=True)
+    set_by = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name='protections_set')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Protection d'un élément"
+        verbose_name_plural = 'Protections des éléments'
+        constraints = [models.UniqueConstraint(fields=['app', 'object_type', 'object_id'],
+                                               name='one_protection_per_element')]
+
+    def __str__(self):
+        return f'{self.app}:{self.object_type}#{self.object_id} · {self.level or "levée"}'
 
 
 def element_input_upload_to(instance, filename):

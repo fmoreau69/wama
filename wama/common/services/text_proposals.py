@@ -598,6 +598,8 @@ def run_request(surface_id: str, pk, field: str, instruction: str, start=None, e
     from wama.common.utils.card_context import card_context
     found = surface(*surface_id.split('.', 1))
     item = found.model_class().objects.get(pk=pk)
+    from wama.common.services.protection_context import note
+    note(item)
     try:
         fresh = propose(edited_value(found, item, field), instruction, start=start, end=end,
                         context=card_context(item),

@@ -133,6 +133,8 @@ def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = F
         if role == 'lead' and (known is None or known.role != 'lead'):
             asks.append(f"{said} pourra aussi en ajouter et en retirer des membres." if asks
                         else f"{said} pourra ajouter et retirer des membres de « {project.name} ».")
+        if known is None and (told := _protected(user, project)):
+            asks.insert(0, told)
         if asks and not agreed:
             raise ProjectRefused(' '.join(asks), status=409, confirm=True)
         new, changed = known is None, known is not None and known.role != role
@@ -151,6 +153,19 @@ def set_member(user, code: str, person: str, role: str = '', *, agreed: bool = F
     elif changed:
         _tell(someone, f"Votre rôle dans le projet « {project.name} » a changé", f"Vous y avez maintenant le rôle « {said} ».")
     return {'member': someone.username, 'name': name, 'role': role, 'added': new, 'changed': changed}
+
+
+def _protected(user, project) -> str:
+    """Ce qu'on dit d'un projet PROTÉGÉ avant d'y ajouter quelqu'un, '' s'il ne l'est pas : c'est le partager, donc
+    un geste de qui le protège, et d'une personne (`ROADMAP §16.4bis`)."""
+    from .protection import DECIDED_IN_WAMA, describe, told_of
+    from .protection_context import a_person_decides
+    told = told_of([project])
+    if told and not describe(project, user)['can_set']:
+        raise ProjectRefused('Ce projet est protégé : seul son propriétaire y ajoute quelqu\'un.', status=403)
+    if told and not a_person_decides():
+        raise ProjectRefused(DECIDED_IN_WAMA[:1].upper() + DECIDED_IN_WAMA[1:] + '.', status=403)
+    return told and told[:1].upper() + told[1:] + '.'
 
 
 def remove_member(user, code: str, person: str, *, agreed: bool = False) -> dict:

@@ -78,7 +78,7 @@ def _signed_in_refusal(user, action: str = 'Lecture') -> dict | None:
 # L'EFFET d'un outil (READ / WRITE / DESTROY) se déclare sur sa fonction. La marque vit dans un module
 # léger depuis le 2026-12-25 : un MONDE marque aussi ses outils, et il ne peut pas importer ce fichier.
 from wama.common.utils.tool_declarations import (  # noqa: E402
-    DESTROY, READ, TOOL_EFFECTS, WRITE, declared_tools, tool_effect,
+    DESTROY, READ, TOOL_EFFECTS, WRITE, declared_tools, goes_outside, tool_effect,
 )
 
 
@@ -754,6 +754,7 @@ def _bank_result_key(user, provider, provider_id) -> str:
     return f'media_bank_result:{user.pk}:{mark}'
 
 
+@goes_outside
 @tool_effect(READ)
 def search_media_banks(user, query: str = '', asset_type: str = '', provider: str = '',
                        page: int = 1) -> dict:
@@ -1583,6 +1584,7 @@ def _resolve_user_path(user, file_path: str):
     return src, None
 
 
+@goes_outside
 @tool_effect(WRITE)
 def fetch_url_to_my_files(user, url: str) -> dict:
     """
@@ -1815,6 +1817,17 @@ def pictures_shown(attached: list | None):
         _attached_pictures.reset(token)
 
 
+def _withhold_pictures():
+    """Le geste qui retire les images que l'appel en cours aura jointes."""
+    attached = _attached_pictures.get()
+    already = len(attached) if attached is not None else 0
+
+    def withhold():
+        if attached is not None:
+            del attached[already:]
+    return withhold
+
+
 def _vision_of(path: str, question: str = '') -> dict:
     """UNE image du disque regardée — celle de `look_at_image` et des faces d'aperçu regardées
     (`get_item_preview(look=true)`) : jointe pour un modèle qui voit (`pictures_shown`), sinon décrite par
@@ -1892,6 +1905,7 @@ def add_to_media_library(user, file_path: str, asset_type: str,
 # Web investigation tools (WAMA_LLM.md §Investigation web)
 # ===========================================================================
 
+@goes_outside
 @tool_effect(READ)
 def search_web(user, query: str, max_results: int = 5) -> dict:
     """
@@ -1923,6 +1937,7 @@ def search_web(user, query: str, max_results: int = 5) -> dict:
         return {'error': f'Recherche indisponible : {e}'}
 
 
+@goes_outside
 @tool_effect(READ)
 def read_web_page(user, url: str, max_chars: int = 8000) -> dict:
     """
@@ -1953,6 +1968,7 @@ PUBLICATION_ABSTRACT_CHARS = 600
 PUBLICATION_AUTHORS_SHOWN = 8
 
 
+@goes_outside
 @tool_effect(READ)
 def search_publications(user, query: str, max_results: int = 10, sources=None,
                         year_from: int = None, year_to: int = None) -> dict:
@@ -4930,6 +4946,7 @@ def charger_competence(user, domaine: str, question: str = '') -> dict:
 
 @tool_effect(READ, sub_agent=False,
              reason="synchrone jusqu'à 900 s, sur l'abonnement du titulaire")
+@goes_outside
 def ask_claude_code(user, task: str, write: bool = False, timeout: int = 300,
                     model: str = '') -> dict:
     """
@@ -9219,7 +9236,8 @@ def manage_project_member(user, project: str, person: str, role: str = '', remov
                           confirm: bool = False) -> dict:
     """
     Add someone to one of the user's projects, change their role, or take them out; a member can also leave
-    by naming themselves. Only the project's owner and its leads change others. A new member sees everything
+    by naming themselves. Only the project's owner and its leads change others; in a PROTECTED project, its owner
+    alone adds someone. A new member sees everything
     shared with the project, now and later. The person is notified. The members are in the `sheet` of the
     project's binder (read_binder).
 
@@ -9273,6 +9291,92 @@ def file_in_binder(user, binder_id: int, family: str, ids: list, nature: str = '
     return _binder_call(user, 'Action', lambda binders: (
         binders.unfile(user, binder_id, coords) if _truthy(remove)
         else binders.file(user, binder_id, coords, consent=_truthy(consent))))
+
+
+def _protected_target(user, family, key, nature):
+    """L'élément désigné, ou un refus (`protection.elements_of`)."""
+    from wama.common.services import protection
+    from wama.common.services.binders import BinderRefused
+    try:
+        found = protection.elements_of(user, [(family, nature or 'element', str(key))])
+    except BinderRefused as exc:
+        return None, {'error': str(exc)}
+    if not found:
+        return None, {'error': f"« {family} » {key} : élément introuvable, ou qui ne se protège pas."}
+    return next(iter(found.values())), None
+
+
+@tool_effect(READ)
+def read_item_protection(user, family: str, id: str, nature: str = 'element') -> dict:
+    """
+    Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
+    (« Verrouillée »): not shared, not sent out of WAMA, not read by Claude, unless the user explicitly agrees.
+    « sensitive » (« Données sensibles »): the same, and no model beyond a sovereign hosting, ever.
+
+    Args:
+        family: an app ('transcriber', 'enhancer.audio'...), a registry ('discussions', 'rag', 'memories',
+                'datasets', 'skills'...), 'media_library', 'binders' or 'projects'.
+        id:     its id in that family.
+        nature: 'element', or 'lot' for a batch of an app.
+
+    Returns:
+        {"level": '' | 'locked' | 'sensitive', "label", "means", "own": the level set on it, "from": [{"name",
+        "level", "holds"}] — what it comes from ; holds: it contains the element —, "offered", "can_set"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Protection"):
+        return refusal
+    from wama.common.services.protection import describe
+    item, refusal = _protected_target(user, family, id, nature)
+    return refusal or describe(item, user)
+
+
+def _lowers_protection(user, args) -> bool:
+    """Ce geste rendrait-il un élément MOINS protégé ? Alors il attend l'accord."""
+    from wama.common.services.protection import RANK, level_of
+    asked = RANK.get(str(args.get('level') or ''), 0)
+    if asked >= max(RANK.values()):
+        return False
+    ids = args.get('ids')
+    items = [_protected_target(user, args.get('family'), key, args.get('nature'))[0]
+             for key in (ids if isinstance(ids, (list, tuple)) else [ids])]
+    return any(item is not None and RANK[level_of(item)] > asked for item in items)
+
+
+@tool_effect(WRITE, approval='Lever ou abaisser une protection', when=lambda args, user: _lowers_protection(user, args))
+def set_item_protection(user, family: str, ids: list, level: str, nature: str = 'element') -> dict:
+    """
+    PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what
+    is later made from it, follows. Only when the user asks for it.
+
+    Args:
+        family: an app ('transcriber', 'enhancer.audio'...), a registry ('discussions', 'rag', 'memories',
+                'datasets', 'skills'...), 'media_library', 'binders' or 'projects'.
+        ids:    their ids in that family.
+        level:  'locked' (not shared, not sent out of WAMA, not read by Claude without the user's agreement),
+                'sensitive' (the same, and no model beyond a sovereign hosting), or '' to stop protecting.
+        nature: 'element', or 'lot' for batches of an app.
+
+    Returns:
+        {"level", "count"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Protection"):
+        return refusal
+    from django.db import transaction
+
+    from wama.common.services.protection import ProtectionRefused, set_level
+    items = []
+    for key in (ids if isinstance(ids, (list, tuple)) else [ids]):
+        item, refusal = _protected_target(user, family, key, nature)
+        if refusal:
+            return refusal
+        items.append(item)
+    try:
+        with transaction.atomic():
+            for item in items:
+                set_level(user, item, level or '')
+    except ProtectionRefused as exc:
+        return {'error': str(exc)}
+    return {'level': level or '', 'count': len(items)}
 
 
 def _binder_redoes(user, args) -> bool:
@@ -9546,9 +9650,33 @@ def list_my_notifications(user, unread_only: bool = False, limit: int = 20,
     # Les GESTES du panneau (accorder, refuser…) sont des boutons de l'interface : l'assistant
     # lit, il ne les présente pas comme des actions qu'il pourrait faire.
     rows = [{k: n[k] for k in ('id', 'kind', 'title', 'body', 'app', 'created_at', 'read',
-                               'open_url')} for n in listing['items']]
+                               'open_url')} for n in _readable_notifications(listing['items'])]
     return {'notifications': rows, 'unread': listing['unread'], 'total': listing['total'],
             'returned': len(rows)}
+
+
+def _readable_notifications(items) -> list:
+    """Une notification sur un élément PROTÉGÉ que ce modèle ne peut pas lire est dite sans le nommer, comme
+    dans un courriel (`notifications.outside_words`)."""
+    from wama.common.services.protection import any_marked, level_of, named_element
+    from wama.common.services.protection_context import may_read, note
+    if not items or not any_marked():
+        return items
+    from wama.common.models import Notification
+    from wama.common.utils.notifications import outside_words
+    rows = Notification.objects.in_bulk([item['id'] for item in items])
+    told = []
+    for item in items:
+        row = rows.get(item['id'])
+        about = named_element(row.app, row.object_type, row.object_id) if row is not None else None
+        if about is not None and level_of(about):
+            if may_read(level_of(about)):
+                note(about)
+            else:
+                title, body = outside_words(row, item['title'], item['body'])
+                item = {**item, 'title': title, 'body': body}
+        told.append(item)
+    return told
 
 
 @tool_effect(READ)
@@ -10178,6 +10306,8 @@ TOOL_REGISTRY = {
     'manage_my_binder': manage_my_binder,
     'manage_project_member': manage_project_member,
     'file_in_binder': file_in_binder,
+    'read_item_protection': read_item_protection,
+    'set_item_protection': set_item_protection,
     'filter_by_binder': filter_by_binder,
     'launch_binder': launch_binder,
     'read_discussion': read_discussion,
@@ -10452,6 +10582,8 @@ TOOL_APP_OVERRIDE = {
     'manage_my_binder':      None,
     'manage_project_member': None,
     'file_in_binder':        None,
+    'read_item_protection':  None,
+    'set_item_protection':   None,
     'filter_by_binder':      None,
     'launch_binder':         None,
     'read_discussion':       None,
@@ -12678,8 +12810,12 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
         if sig is not None and 'user' in sig.parameters:
             clean['user'] = user
         from wama.common.services.forks import explain, told
-        with told() as own_versions:
-            result = fn(**clean)
+        from wama.common.services.protected_reading import guarded
+        from wama.common.utils.read_trace import rows_saved
+        with told() as own_versions, rows_saved() as saved:
+            result = guarded(tool_name, clean, lambda: fn(**clean), changes=_changes_something(tool_name),
+                             outside=getattr(fn, 'goes_outside', False), withhold=_withhold_pictures())
+        _tie_written(tool_name, clean, result, saved, user)
         if isinstance(result, dict):
             result = {**result, **explain(own_versions, failed=bool(result.get('error')))}
         if ignored and isinstance(result, dict):
@@ -12691,6 +12827,32 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
     except Exception as e:
         logger.error(f'[tool_api] execute_tool({tool_name}) error: {e}', exc_info=True)
         return {'error': str(e)}
+
+
+#: En deçà, un argument est une valeur (un nom, un réglage), pas un texte que le modèle a rédigé.
+_WRITTEN_TEXT = 40
+
+
+def _tie_written(tool_name: str, args: dict, result, saved, user) -> None:
+    """Ce qu'un travail qui a lu du PROTÉGÉ écrit en est tiré, et la protection le suit (`protection.tie`) :
+    l'élément créé, et l'élément existant qui reçoit un TEXTE rédigé par le modèle — le contenu d'une discussion
+    sensible devenu une card, ou versé dans une card. Un contenant (lot, classeur, projet) n'est pas une donnée."""
+    from wama.common.services.protection_context import current
+    if not current():
+        return
+    from wama.common.models import LineageLink
+    from wama.common.services.protected_reading import _leaves
+    from wama.common.services.protection import holds_others, offered_levels, tie
+    from wama.common.utils.preview_registry import PreviewRegistry
+    wrote = any(len(text) >= _WRITTEN_TEXT and ' ' in text.strip() for text in _leaves(args))
+    targets = [row for row, born in saved if born or wrote]
+    if tool_role(tool_name) == 'add':
+        for surface, pk in items_of_step(tool_name, args, result):
+            model = PreviewRegistry.get_model(surface)
+            targets += model.objects.filter(pk=pk) if model is not None else ()
+    for row in {(type(row), row.pk): row for row in targets if row.pk is not None}.values():
+        if offered_levels(row) and not holds_others(row):
+            tie(row, LineageLink.RELATION_READ, user, gesture='protection.assistant')
 
 
 def _arrival(tool_name: str, args: dict):
@@ -12862,6 +13024,8 @@ ROUTE_TOOLS = {
     'common:api_binder_launch': 'launch_binder',              # both : `binder_launch`
     'common:api_binders_kinds': 'list_binder_kinds',
     'common:api_binders': 'list_my_binders',
+    'common:api_protection_read': 'read_item_protection',      # both : `protection.describe`
+    'common:api_protection_set': 'set_item_protection',        # both : `protection.set_level`
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',

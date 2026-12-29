@@ -269,6 +269,13 @@ le RENDU RÉEL, pas la structure du code.
   vivant et a servi les passes suivantes (avec le Python de SON démarrage) ; lancé par `( … &)`, il
   meurt avec la session `wsl.exe`. Avant d'en lancer un : `pgrep -af "python manage.py runserver"`,
   et après : le même, qui doit être vide — sinon la passe suivante mesure un AUTRE code.
+- 🔴 **Un serveur jetable sur une base À PART envoie ses tâches aux VRAIS workers** (vécu le 2026-12-29) : même broker, même
+  cache, autre base. Une conversion lancée par `common.binders` a été reçue par le worker en service, qui a cherché la card
+  dans SA base (« introuvable », sans effet ; un numéro existant aurait relancé la card de quelqu'un). ✅ Réglages d'essai
+  pour le serveur ET le scénario (`DJANGO_SETTINGS_MODULE`, dossier jetable en `PYTHONPATH`) : `CELERY_BROKER_URL =
+  'memory://'`, `CELERY_TASK_ALWAYS_EAGER = True`, un `KEY_PREFIX` propre dans `CACHES['default']`. ⚠ Un worktree n'a ni les
+  jumelles ni les avatars : `_test_session_key('<app>_01')` y rend le compte ORDINAIRE, donc deux comptes n'en font qu'un, et
+  les scénarios de partage attendent en vain ; et le fichier absent met des 404 en console.
 - 🔴 **8011 n'est PAS un port réservé : chaque session prend le SIEN, et n'arrête que le processus
   qu'ELLE a lancé** (vécu le 2026-11-02). Deux sessions suivaient cette recette en même temps sur
   `127.0.0.1:8011` : le lancement de la seconde échouait à se lier au port (sans bruit, sortie

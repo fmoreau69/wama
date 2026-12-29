@@ -202,6 +202,15 @@ def digest_entries(user, now=None) -> list:
     return [n for n in rows if email_mode(user, n.kind) == 'digest']
 
 
+def outside_words(note, title, body) -> tuple:
+    """`(titre, texte)` d'une notification telle qu'elle SORT de WAMA (courriel, canal) : le nom d'un élément
+    protégé et ce qu'on en dit restent dedans (`services/protection`)."""
+    from wama.common.services.protection import UNNAMED, level_of_named
+    if not level_of_named(note.app, note.object_type, note.object_id):
+        return title, body
+    return f"Une notification au sujet d'{UNNAMED}", "Elle se lit dans WAMA."
+
+
 def digest_text(user, entries) -> str:
     """Le corps du résumé : les notifications rangées par famille, chacune avec son lien."""
     from wama.common.services.navigation import absolute_url
@@ -214,7 +223,8 @@ def digest_text(user, entries) -> str:
         lines += ["", f"{family.label} :"]
         for n in mine:
             link = absolute_url(n.url) if n.url else ''
-            lines.append(f"  • {n.title}" + (f" — {link}" if link else ''))
+            title, _body = outside_words(n, n.title, '')
+            lines.append(f"  • {title}" + (f" — {link}" if link else ''))
     lines += ["", "Ces notifications restent dans WAMA (cloche de l'en-tête). Votre profil règle ce "
               "résumé ; « Seuils et limites », ce qu'y met chaque famille.", "", "— WAMA"]
     return "\n".join(lines)
@@ -336,8 +346,10 @@ def _mail_now(rows, kind, title, body) -> None:
         return
     for row in rows:
         try:
-            if (email_mode(row.recipient, kind) == 'now'
-                    and notify_user(row.recipient, f"[WAMA] {title}", body or title) and row.pk):
+            if email_mode(row.recipient, kind) != 'now':
+                continue
+            said, text = outside_words(row, title, body)
+            if notify_user(row.recipient, f"[WAMA] {said}", text or said) and row.pk:
                 Notification.objects.filter(pk=row.pk).update(emailed_at=timezone.now())
         except Exception as e:  # pragma: no cover — un e-mail perdu n'efface pas la notification
             logger.warning("notification %s : e-mail non envoyé (%s)", kind, e)
@@ -443,6 +455,12 @@ def _job_url(item, app_id=''):
     return instance_page(item) or family_queue_url(app_id, type(item))
 
 
+def _mailed_words(item, item_name, success, detail) -> tuple:
+    """`(nom, succès, détail)` pour l'e-mail d'une fin : un élément protégé n'y est pas nommé."""
+    from wama.common.services.protection import UNNAMED, level_of
+    return (UNNAMED, success, '') if level_of(item) else (item_name, success, detail)
+
+
 def notify_job_collaborators(item, app_label, item_name, success, detail='', app_id=''):
     """La fin d'un traitement, aussi pour ceux qui COLLABORENT sur l'élément (E3, décision de
     Fabien 2026-10-03 : *« la relance reste celle de la card, la fin est notifiée aux deux »*). Le
@@ -454,7 +472,8 @@ def notify_job_collaborators(item, app_label, item_name, success, detail='', app
         if not people:
             return 0
         # L'e-mail d'abord : la notification de qui l'a reçu naît marquée (`emailed`).
-        mailed = {p.pk for p in people if notify_job(p, app_label, item_name, success, detail=detail)}
+        words = _mailed_words(item, item_name, success, detail)
+        mailed = {p.pk for p in people if notify_job(p, app_label, *words)}
         for emailed in (True, False):
             group = [p for p in people if (p.pk in mailed) is emailed]
             if group:
@@ -483,7 +502,7 @@ def notify_job_end(item, app_id, app_label, item_name, success, detail='', *, us
     """
     try:
         user = user or getattr(item, 'user', None)
-        mailed = notify_job(user, app_label, item_name, success, detail=detail)
+        mailed = notify_job(user, app_label, *_mailed_words(item, item_name, success, detail))
         profile = getattr(user, 'profile', None)
         if profile is not None and profile.wants_in_app_notification(success):
             notify_in_app([user], 'job_done' if success else 'job_failed',

@@ -874,6 +874,126 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
     return _bilan(verdicts)
 
 
+def check_card_protection(neutralize: str = ''):
+    """« Protection ▸ » du menu « … » (2026-12-29, `ROADMAP §16.4bis`). (ok, detail)
+
+    Une card : « Données sensibles » posé, la pastille paraît sans recharger la page, le niveau est coché, un
+    rechargement le garde, le volet droit le dit ; « Aucune » la retire. Un LOT : ses cards prennent sa pastille et leur
+    menu dit d'où elle vient. Une DISCUSSION : le bouton de sa tuile. `neutralize` ('chip' : la page ne peint
+    plus) : la contre-épreuve, qui doit échouer."""
+    import re
+
+    from playwright.sync_api import sync_playwright
+    from wama.common.models import Conversation, ElementProtection
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.converter.models import ConversionBatch, ConversionJob
+
+    token, uid = _test_session_key('converter'), _test_account_id('converter')
+    if not (token and uid):
+        raise SkipScenario('aucun compte de test disponible')
+    job, output = _sortie_converter(uid, 'wama_temoin_protection.png')
+    lot = ConversionBatch.objects.create(user_id=uid, total=2)
+    parts = [ConversionJob.objects.create(user_id=uid, input_filename=f'temoin_protection_{n}.png', batch=lot)
+             for n in (1, 2)]
+    talk = Conversation.objects.create(user_id=uid, surface='web', thread_key='wama-smoke-protection',
+                                       title='Témoin de la protection')
+    card = f'.wama-card[data-id="{job.id}"]:not(.is-batch)'
+    chip = ' .wama-protection-chip'
+    before, verdicts = _session_keys(), []
+
+    def shown(page, selector, wanted):
+        """La pastille de `selector` devient `wanted` ('' : aucune) dans le délai d'un geste."""
+        try:
+            page.wait_for_function("""([sel, wanted]) => {
+                const found = document.querySelector(sel);
+                return ((found && found.dataset.level) || '') === wanted; }""", arg=[selector, wanted], timeout=8000)
+            return True
+        except Exception:                                      # le délai passé : l'écart est le verdict
+            return False
+
+    def submenu(page):
+        page.hover('.wama-card-menu:not(.wama-cm-sous) .wama-cm-item:has-text("Protection")')
+        page.wait_for_selector('.wama-cm-sous .wama-cm-item:has-text("Aucune")', timeout=8000)
+        return page.evaluate("() => document.querySelector('.wama-cm-sous').innerText")
+
+    def choose(page, label):
+        with page.expect_response(lambda r: '/protection/set/' in r.url, timeout=10000) as answer:
+            page.click(f'.wama-card-menu .wama-cm-item:has-text("{label}")')
+        page.keyboard.press('Escape')
+        return answer.value.ok
+
+    try:
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, token)
+            try:
+                if neutralize == 'chip':
+                    def swap(route, _request=None):
+                        route.fulfill(body=route.fetch().text().replace("if (!state) return;", "return;"),
+                                      content_type='application/javascript')
+                    page.route(re.compile(r'wama-protection\.js(\?|$)'), swap)
+                resp = page.goto(BASE_URL + PAGE, wait_until='networkidle', timeout=60000)
+                missing = _exiger_la_page(page, resp, PAGE)
+                if missing:
+                    return missing
+                page.wait_for_selector(card, timeout=20000)
+                page.click(card, button='right')
+                text = submenu(page)
+                verdicts.append(('Verrouillée' in text and 'Données sensibles' in text, 'les deux niveaux sont offerts'))
+                verdicts.append((choose(page, 'Données sensibles'), 'le niveau est posé'))
+                verdicts.append((shown(page, card + chip, 'sensitive'), 'la pastille paraît sans recharger la page'))
+                page.reload(wait_until='networkidle')
+                verdicts.append((shown(page, card + chip, 'sensitive'), 'elle est là après un rechargement'))
+                page.click(card, position={'x': 6, 'y': 6})                  # le bord : le centre est l'aperçu
+                page.wait_for_selector('.wama-detail-protection', timeout=8000)
+                verdicts.append(('Données sensibles' in page.inner_text('.wama-detail-protection'), 'le volet droit le dit'))
+                page.click(card, button='right')
+                submenu(page)
+                held = page.evaluate("""() => [...document.querySelectorAll('.wama-cm-sous .wama-cm-item')]
+                    .filter(b => b.querySelector('.wama-cm-coche')).map(b => b.textContent.trim())""")
+                verdicts.append((held == ['Données sensibles'], f'le niveau en vigueur est coché ({held})'))
+                verdicts.append((choose(page, 'Aucune') and shown(page, card + chip, ''), '« Aucune » la retire'))
+
+                page.locator(f'.batch-group[data-batch-id="{lot.id}"] .wama-card.is-batch').first.click(
+                    button='right', position={'x': 6, 'y': 6})
+                submenu(page)
+                verdicts.append((choose(page, 'Verrouillée'), 'un lot se verrouille'))
+                part = f'.wama-card[data-id="{parts[0].id}"]:not(.is-batch)'
+                verdicts.append((shown(page, part + chip, 'locked'), 'ses cards prennent sa pastille'))
+                page.evaluate("""(sel) => { const c = document.querySelector(sel), b = c.getBoundingClientRect();
+                    c.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true,
+                        clientX: Math.max(5, b.left + 5), clientY: Math.max(5, b.top + 5)})); }""", part)
+                verdicts.append(('se lève là' in submenu(page), 'le menu d\'une card du lot dit d\'où elle vient'))
+                page.keyboard.press('Escape')
+
+                path = '/common/discussions/'
+                resp = page.goto(BASE_URL + path, wait_until='networkidle', timeout=60000)
+                missing = _exiger_la_page(page, resp, path)
+                if missing:
+                    return missing
+                button = f'[data-protection="discussions"][data-pk="{talk.pk}"]'
+                page.click(button)
+                page.wait_for_selector('.wama-card-menu .wama-cm-item:has-text("Verrouillée")', timeout=8000)
+                choose(page, 'Verrouillée')
+                page.wait_for_function("(sel) => document.querySelector(sel).textContent.includes('Verrouillée')",
+                                       arg=button, timeout=8000)
+                verdicts.append((True, 'une discussion se protège depuis sa tuile'))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+        kept = set(ElementProtection.objects.exclude(level='').filter(
+            object_id__in=[str(job.pk), str(lot.pk), str(talk.pk)], set_by_id=uid).values_list('object_id', 'level'))
+        verdicts.append((kept == {(str(lot.pk), 'locked'), (str(talk.pk), 'locked')}, f'en base : {sorted(kept)}'))
+    finally:
+        _drop_new_sessions(before)
+        ElementProtection.objects.filter(
+            object_id__in=[str(row.pk) for row in (job, lot, talk, *parts)], set_by_id=uid).delete()
+        ConversionJob.objects.filter(pk__in=[job.pk, *(row.pk for row in parts)]).delete()
+        ConversionBatch.objects.filter(pk=lot.pk).delete()
+        talk.delete()
+        output.unlink(missing_ok=True)
+    return _bilan(verdicts)
+
+
 def _cycle_mediatheque(page, carte, attendus=None):
     """Le CYCLE du sous-menu « Ajouter à la médiathèque… » d'une card : + → rangé → ✓ → retrait.
     Partagé par le scénario C (converter, rôles) et F (transcriber, formats — 2026-09-18) : le
@@ -4299,6 +4419,10 @@ def register_menu_scenarios():
              description="Menu « … » d'une card réussie : les gestes de version sous UNE entrée "
                          "« Versions » (garder, garder et relancer)",
              run=lambda ctx: check_card_menu_versions(), timeout_s=240)
+    register(id='common.card_protection', app='common', stage='ui',
+             description="« Protection » du menu « … » : une card, un lot et ses cards, une discussion — pastille, "
+                         "volet droit, retrait",
+             run=lambda ctx: check_card_protection(), timeout_s=240)
     register(id='media_library.card_menu_late_binding', app='media_library', stage='ui',
              description='Menu « … » d\'une card LATE-BINDING (transcriber) : les FORMATS du ⬇ '
                          'en médiathèque, rendu → ✓ → retrait',

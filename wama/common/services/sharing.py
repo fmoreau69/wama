@@ -591,13 +591,30 @@ CONSENT_STATEMENT = (
 )
 
 
-class ConsentRequired(RefusDePartage):
-    """Le partage d'un élément personnel attend le consentement de celui qui partage."""
+#: Partager un élément PROTÉGÉ reste possible, par un geste qui NOMME le verrou (Fabien, 2026-12-28 : « non
+#: partageable sauf geste explicite ») — jamais par ricochet : un classeur ne l'emporte pas (`binder_sharing`).
+PROTECTION_STATEMENT = (
+    "{told}. Je le partage malgré tout, avec les seules personnes de ce partage. Sa protection vaut aussi chez "
+    "elles, et je peux retirer ce partage à tout moment."
+)
 
-    def __init__(self, subject: str):
+
+def share_statement(subject: str, told: str = '') -> str:
+    """Le texte à valider avant de partager : le verrou nommé, puis ce que l'élément porte d'une personne."""
+    return ' '.join(filter(None, [
+        PROTECTION_STATEMENT.format(told=told[:1].upper() + told[1:]) if told else '',
+        CONSENT_STATEMENT.format(subject=subject) if subject else '']))
+
+
+class ConsentRequired(RefusDePartage):
+    """Le partage d'un élément personnel, ou protégé, attend l'accord de celui qui partage. `told` : ce qu'on
+    dit de sa protection (`protection.told_of`)."""
+
+    def __init__(self, subject: str, told: str = ''):
         self.subject = subject
-        self.statement = CONSENT_STATEMENT.format(subject=subject)
-        super().__init__(f"consentement requis : cet élément contient {subject}")
+        self.statement = share_statement(subject, told)
+        super().__init__(f"{told} : « Partager… » vous le fait confirmer" if told
+                         else f"consentement requis : cet élément contient {subject}")
 
 
 def consent_subject(element) -> str:
@@ -610,16 +627,25 @@ def consent_subject(element) -> str:
         return ''
 
 
-def _consent_gate(subjects, visibility, consent: bool) -> str:
-    """Le sujet qui exige un consentement pour cette portée, ou '' ; lève s'il manque."""
+def _consent_gate(subjects, visibility, consent: bool, objects=(), user=None) -> tuple:
+    """`(sujet, ce qu'on dit de la protection)` — ce qui exige un accord pour cette portée, '' sinon ; lève s'il
+    manque. `objects` : ce que ce partage donne à voir, l'élément visé en tête."""
+    from wama.common.services.protection import DECIDED_IN_WAMA, held_by_another, told_of
+    from wama.common.services.protection_context import a_person_decides
     subject = next((s for s in subjects if s), '')
-    if subject and visibility != ScopedVisibility.VIS_PRIVATE and not consent:
-        raise ConsentRequired(subject)
-    return subject
+    opens = visibility != ScopedVisibility.VIS_PRIVATE
+    if opens and (reason := held_by_another(user, objects)):
+        raise RefusDePartage(reason)
+    told = told_of(objects) if opens else ''
+    if told and not a_person_decides():
+        raise RefusDePartage(DECIDED_IN_WAMA)
+    if (subject or told) and opens and not consent:
+        raise ConsentRequired(subject, told)
+    return subject, told
 
 
-def _record_consent(user, element, visibility, unite, projet, subject):
-    """Une ligne par geste sur un élément personnel : partage consenti ou retrait."""
+def _record_consent(user, element, visibility, unite, projet, subject, told=''):
+    """Une ligne par geste sur un élément personnel, ou protégé (`told`) : partage consenti ou retrait."""
     from wama.common.models import ShareConsent
     withdrawal = visibility == ScopedVisibility.VIS_PRIVATE
     ShareConsent.objects.create(
@@ -627,7 +653,7 @@ def _record_consent(user, element, visibility, unite, projet, subject):
         user=user if getattr(user, 'pk', None) else None,
         username=getattr(user, 'username', '') or '',
         visibility=visibility, scope_org_unit_id=unite, scope_project_id=projet,
-        subject=subject, statement='' if withdrawal else CONSENT_STATEMENT.format(subject=subject))
+        subject=subject or told, statement='' if withdrawal else share_statement(subject, told))
 
 
 def portees_offrables(user) -> list:
@@ -707,10 +733,14 @@ def _poser(objet, visibility, unite, projet, user=None, through=None, by_hand=Tr
     """Pose la portée et sa mémoire datée ; rend ce que le contenu en a suivi (`follow_content`).
     `through` : le classeur par lequel elle est donnée — c'est lui qui fait suivre, pas l'élément.
     `by_hand` faux : un lot qui suit ses cards (`card_transfer.align_lot`), pas un retrait voulu."""
-    from wama.common.models import scope_values
-    objet.visibility = visibility
+    from wama.common.models import Project, scope_values
+    from wama.common.services.protection import keep_on_leaving
     # Des clés sur une ligne `ScopedVisibility`, des codes sur un manifeste (`models.scope_values`).
-    for name, value in scope_values(type(objet), unite, projet).items():
+    values = scope_values(type(objet), unite, projet)
+    if objet.visibility != visibility or getattr(objet, 'scope_project', None) != values.get('scope_project'):
+        keep_on_leaving([objet], Project)                 # quitter un projet protégé ne lève rien
+    objet.visibility = visibility
+    for name, value in values.items():
         setattr(objet, name, value)
     objet.save(update_fields=['visibility', 'scope_org_unit', 'scope_project'])
     _record_scope_share(user, objet, visibility, unite, projet, through, by_hand)
@@ -846,7 +876,8 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
     unite, projet = _verifier_cible(user, visibility, org_unit_id, project_id)
     _keep_transmitted_scope(element, visibility, unite, projet)
     _accepts_scope(user, element, visibility, unite)
-    subject = _consent_gate([consent_subject(element), *content_subjects(element)], visibility, consent)
+    subject, told = _consent_gate([consent_subject(element), *content_subjects(element)], visibility, consent,
+                                  [element], user)
     newly_in_project = _newly_in_project(element, visibility, projet)
     from wama.common.services.card_transfer import lots_kept_true
     lot = batch_of(element)
@@ -855,8 +886,8 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
         followed = _poser(element, visibility, unite, projet, user)
         if lot_touche:
             _poser(lot, visibility, unite, projet, user)
-    if subject:
-        _record_consent(user, element, visibility, unite, projet, subject)
+    if subject or told:
+        _record_consent(user, element, visibility, unite, projet, subject, told)
     if newly_in_project:
         _notify_project_members(user, element, projet)
 
@@ -883,9 +914,12 @@ def moderate_scope(admin, element, visibility, org_unit_id=None, project_id=None
         aujourd'hui (un souvenir ne porte pas de personne). Une famille qui en déclarerait devra
         passer par `partager`, ou les recevoir ici."""
     from wama.accounts.permissions import is_admin_tier
+    from wama.common.services.protection import told_of
     if not is_admin_tier(admin):
         raise RefusDePartage("seul un administrateur arbitre la portée d'un élément")
     _offered_scope(element, visibility)
+    if visibility != ScopedVisibility.VIS_PRIVATE and (told := told_of([element])):
+        raise RefusDePartage(f"{told} : seul son propriétaire peut le partager")
     unite, projet = _verifier_cible(admin, visibility, org_unit_id, project_id, covering=False)
     _poser(element, visibility, unite, projet, admin)
     return {'visibility': visibility, 'libelle': PORTEES[visibility],
@@ -920,9 +954,12 @@ def partager_lot(user, lot, modele_element, visibility,
     # Le consentement se demande AVANT d'écrire quoi que ce soit : un lot à moitié partagé parce
     # qu'un élément personnel a refusé en cours de route serait un partage à trous.
     subjects = {e.pk: consent_subject(e) for e in elements}
-    _consent_gate([consent_subject(lot), *subjects.values()], visibility, consent)
+    _subject, told = _consent_gate([consent_subject(lot), *subjects.values()], visibility, consent,
+                                   [lot, *elements], user)
     newly_in_project = _newly_in_project(lot, visibility, projet)
     _poser(lot, visibility, unite, projet, user)
+    if told:
+        _record_consent(user, lot, visibility, unite, projet, '', told)
 
     touches, non_partageables = 0, 0
     for element in elements:
@@ -1030,12 +1067,14 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
 
     objects = _person_objects(target, element_model, nature)
     subjects = {o.pk: consent_subject(o) for o in objects if o._meta.model is element_model}
-    _consent_gate([consent_subject(target), *subjects.values(), *content_subjects(target)],
-                  PERSON_SCOPE, consent)
+    _subject, told = _consent_gate([consent_subject(target), *subjects.values(), *content_subjects(target)],
+                                   PERSON_SCOPE, consent, objects, user)
     now = timezone.now()
     if until is not None and until <= now:
         raise RefusDePartage("l'échéance d'un partage est une date à venir")
     family = instance_registry(target)
+    if told:
+        _record_consent(user, target, PERSON_SCOPE, None, None, '', told)
     if family is not None and getattr(family, 'share_needs_acceptance', False):
         return _offer_to_person(user, target, recipient, mode, surface, family, until=until)
     changed = None                      # le mode d'avant, quand un partage en vigueur change de mode
@@ -1472,7 +1511,9 @@ def etat(element) -> dict:
     une personne, le texte de consentement que la modale fera valider AVANT d'envoyer (prévenir
     d'abord, plutôt que refuser puis expliquer). `persons` : à qui il est partagé en personne."""
     from wama.common.models import scope_ids
+    from wama.common.services.protection import told_of
     subject = consent_subject(element) or next(iter(content_subjects(element)), '')
+    told = told_of([element])
     since = scope_since(element)
     unit_id, project_id = scope_ids(element)
     return {
@@ -1480,8 +1521,8 @@ def etat(element) -> dict:
         'scope_since': since.isoformat() if since else None,
         'org_unit_id': unit_id,
         'project_id': project_id,
-        'consent': ({'subject': subject, 'statement': CONSENT_STATEMENT.format(subject=subject)}
-                    if subject else None),
+        'consent': ({'subject': subject, 'statement': share_statement(subject, told)}
+                    if subject or told else None),
         'persons': [{**p, 'since': p['since'].isoformat() if p['since'] else None}
                     for p in persons_of(element)],
     }

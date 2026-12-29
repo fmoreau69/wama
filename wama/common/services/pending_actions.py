@@ -192,11 +192,14 @@ def summary_of(tool: str, args: dict, gesture: str = '', found: dict = None, sho
 
 
 def hold(user, tool: str, args: dict, *, turn: str | None, relay: str = 'registry',
-         gesture: str = '', found: dict = None) -> dict:
+         gesture: str = '', found: dict = None, reads: bool = False) -> dict:
     """GARDE l'action au brouillon du tour, sans l'exécuter, et rend ce que le modèle lit. `relay` :
     'registry' (la porte `execute_tool`), 'dev' (la surface de développement) ou 'external' (un
-    programme tiers, `mcp_external` : l'appel est montré en entier, ou refusé s'il est trop long)."""
+    programme tiers, `mcp_external` : l'appel est montré en entier, ou refusé s'il est trop long). `reads` :
+    l'accord demandé est celui de LIRE un élément verrouillé (`protected_reading`)."""
     from django.core.cache import cache
+
+    from wama.common.services import protection_context
 
     summary = summary_of(tool, args, gesture, found, show=_whole if relay == 'external' else None)
     if relay == 'external' and len(summary) > WHOLE_CHARS:
@@ -204,7 +207,8 @@ def hold(user, tool: str, args: dict, *, turn: str | None, relay: str = 'registr
                          f"caractères, {WHOLE_CHARS} au plus). Rien n'a été fait : découpe-le."}
     if not _known(user) or not turn or turn == NO_TURN:
         return {'error': NOBODY_TO_ASK.format(what=summary)}
-    action = {'tool': tool, 'args': dict(args or {}), 'relay': relay, 'summary': summary}
+    action = {'tool': tool, 'args': dict(args or {}), 'relay': relay, 'summary': summary,
+              'reader': protection_context.reader(), 'reads': reads}
     for slot in range(MAX_ACTIONS):
         if cache.get(_draft_key(user, turn, slot)) == action:
             break                                   # le même appel refait dans le tour : une action
@@ -250,9 +254,9 @@ def gate(user, tool: str, args, run, *, turn: str | None, relay: str = 'registry
     result = run(args)
     if isinstance(result, dict) and result.get('awaiting_confirmation'):
         found = {k: v for k, v in result.items()
-                 if k not in ('error', 'awaiting_confirmation', 'gesture')}
+                 if k not in ('error', 'awaiting_confirmation', 'gesture', 'reads_protected')}
         return hold(user, tool, args, turn=turn, relay=relay, gesture=result.get('gesture') or '',
-                    found=found)
+                    found=found, reads=bool(result.get('reads_protected')))
     return result
 
 
@@ -426,6 +430,17 @@ def run_group(user, group: dict) -> list:
 
 
 def _run(user, action: dict) -> dict:
+    """Son résultat ira au modèle qui l'a demandée : ce que celui-ci peut en lire vaut encore ici, et l'accord
+    donné pour LIRE un élément verrouillé ne vaut que pour cette lecture."""
+    from contextlib import nullcontext
+
+    from wama.common.services import protection_context
+    with (protection_context.reading_as(action.get('reader') or ''),
+          protection_context.agreed() if action.get('reads') else nullcontext()):
+        return _executed(user, action)
+
+
+def _executed(user, action: dict) -> dict:
     from wama.common.services import tool_trace
 
     tool, args = action['tool'], dict(action['args'])

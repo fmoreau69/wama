@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**308 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**309 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -163,7 +163,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (31) :
+- **API publique** (32) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `pass_note(item) -> dict` — La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
@@ -189,6 +189,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
   - `reconcile_orphaned_running(instances, *, snapshot=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', to_status: str='FA…` — Réconcilie une liste d'items RUNNING dont la tâche Celery est TERMINÉE (is_task_dead)
   - `reconcile_queue_of(work_model, user, wait: bool=False) -> None` — La réconciliation des éléments RUNNING orphelins de la file de `user` — ce que la page
   - `run_child(cmd, *, cwd=None, env=None, timeout=None, heartbeat=None, poll_s: float=CHILD_POLL_S)` — Lance un SOUS-PROCESSUS de calcul (moteur vendorisé : MuseTalk, CodeFormer) que l'arrêt de
+  - `dies_with_us() -> dict` — Les arguments de `subprocess.run` d'un programme que le noyau tue avec le processus qui l'attend
   - `start_ticks(pid) -> int | None` — L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
   - `process_identity(pid) -> str | None` — Ce qui distingue CE processus de tout autre qui porterait un jour son numéro : l'espace de pid où
   - `is_task_on_dead_process(task_id: str, hostname: str, born: str='') -> bool` — PREUVE POSITIVE de mort (2026-09-24) : la tâche a démarré (`STARTED`) sur le worker
@@ -410,7 +411,7 @@ Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège, le pose au s
 - **Module** : La MISE EN ÉTAT d'un objet 3D — un geste commun et déterministe (`ROADMAP §17ter.1`, le socle).
 - **API publique** (3) :
   - `class Object3dError(ValueError)` — L'objet ne peut pas être mis en état ; le message se montre tel quel.
-  - `prepare_object(input_path, output_path, output_format: str='', *, unit: str='', max_faces: int=0, ground: bool=False, close: bool=False, collision: bool=False,…` — Met `input_path` en état et l'écrit dans `output_path`.
+  - `prepare_object(input_path, output_path, output_format: str='', *, unit: str='', max_faces: int=0, ground: bool=False, close: bool=False, collision: bool=False,…` — Met `input_path` en état et l'écrit dans `output_path`. Une archive (`ARCHIVE`) est lue avec les images
   - `said_of(facts: dict) -> str` — Ce que la mise en état a fait, en une phrase pour la console de l'élément.
 
 ### Modèle installé par la route au moment du besoin
@@ -537,7 +538,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (19) :
+- **API publique** (20) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
@@ -556,6 +557,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
   - `oom_room_gb(error) -> float` — La place (Go) qu'un calcul a demandée en vain, lue de son erreur « out of memory » ; 0 sinon.
   - `card_refusal(task) -> str` — Ce que la carte répondait encore à la tâche hors squelette qui l'attendait (`wait_for_the_card`), ou
   - `wait_for_the_card(task, model_key, extra_gb: float=0.0) -> None` — HORS squelette, la place d'un modèle que CE worker va charger (un passage de banc,
+  - `class TurnToGive` — L'échéance d'un passage de banc (2026-12-29) : le moment où il s'arrête, entre deux éléments
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
 ### Tests nocturnes
@@ -957,7 +959,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (95) :
+- **API publique** (96) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -1020,7 +1022,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `pip_spec_error(spec: str)` — Motif de refus d'un spécificateur pip, ou None s'il passe les verrous syntaxiques.
   - `pip_constraint_errors(constraints) -> list` — Motifs de refus des contraintes pip — mêmes verrous qu'un spécificateur.
   - `pip_install_packages(packages, timeout: int=1800, no_deps: bool=False, constraints=None, environment: str='', origin=None, reinstall: bool=False, build_isolati…` — Installe des paquets pip dans l'ENVIRONNEMENT `environment` (celui de référence par défaut —
-  - `run_pip_install(python, pkgs, *, no_deps: bool=False, constraints=None, timeout: int=1800, options=()) -> dict` — LE `pip install` de la route, avec le Python `python` : `{ok, written, error}`. Les verrous
+  - `run_pip_install(python, pkgs, *, no_deps: bool=False, constraints=None, timeout: int=1800, options=(), bound: bool=False) -> dict` — LE `pip install` de la route, avec le Python `python` : `{ok, written, error}`. Les verrous
   - `simuler_installation(spec, timeout: int=300, constraints=None, no_deps: bool=False, environment: str='', floors=None, origin=None, reinstall: bool=False, build…` — Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
   - `release_defines(dist: str, version: str, names, timeout: int=900) -> dict | None` — `{classe: bool}` — la roue PUBLIÉE de `dist==version` DÉFINIT-elle chacune des classes `names`
   - `archive_modules(archive) -> frozenset` — Les modules de TÊTE qu'une archive publiée installerait : une roue, par son `top_level.txt`,
@@ -1034,6 +1036,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `environment_needs(environment: str) -> list` — Les distributions qui DOIVENT fonctionner dans `environment` parce que des MODÈLES y
   - `settle_environment_stack(specs, needed=(), environment: str='') -> dict` — La PILE d'un environnement : tout ce que sa construction écrira, MESURÉ — jamais deviné
   - `environment_answer(spec: str, reference_simulation: dict) -> dict` — L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
+  - `stack_distance(stack: dict) -> tuple` — La DISTANCE d'un environnement construit aux exigences d'une librairie, d'après sa pile mesurée
   - `shadowed_brought(first: dict, brings: list, environment: str) -> dict | None` — Les paquets que la librairie APPORTE (`brings`, la ligne « Would install ») dont TOUS les
   - `settle_brought_first(spec: str, first: dict, brings: list, environment: str, said: str, shadowed: dict | None=None) -> dict` — La librairie APPORTE des paquets neufs ET en déplacerait d'installés : garder les installés,
   - `settle_library_constraints(spec: str, environment: str='') -> dict` — Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
@@ -1158,7 +1161,7 @@ La version que PyPI publie (`library_index.published_release`, la lecture que le
 
 - **Domicile** : `wama/model_manager/services/library_updates.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : MISES À JOUR DES LIBRAIRIES — la version que PyPI publie, SIMULÉE dans chaque environnement où la librairie se déclare, puis PROPOSÉE à un administrateur (multi-venv, étape 4 — accord de Fabien du 2026-12-08 : « ligne mise à jour » de la supervision, « Appliquer » écrit la version au registre et au corpus puis installe par la route).
-- **API publique** (18) :
+- **API publique** (19) :
   - `applicable(mark: dict) -> bool` — « Mettre à jour » s'offre-t-il ? — la règle de `decide`, lue par la supervision et la fiche.
   - `state_label(mark: dict) -> str` — Le mot de `UPDATE_STATE_LABELS` d'une marque ; le socle se dit simulé, quel que soit son verdict.
   - `mark_note(mark: dict) -> str` — Ce que dit une marque de mise à jour, à la supervision comme sur la fiche : son verdict, et
@@ -1174,6 +1177,7 @@ La version que PyPI publie (`library_index.published_release`, la lecture que le
   - `unignored(info: dict, marks: dict) -> dict` — `marks` moins celles qu'un administrateur a IGNORÉES dans `info` (relu sous verrou) : une
   - `pending() -> list` — `[(librairie, environnement, marque)]` des mises à jour relevées.
   - `settle_target(lib, environment: str='') -> tuple` — `(environnement, refus)` de « Chercher les contraintes » sur `lib` : la mise à jour relevée dans
+  - `settle_elsewhere(lib, environment: str) -> str` — Pourquoi les contraintes de `lib` ne se cherchent pas dans `environment` ('' : elles s'y cherchent).
   - `settle(key: str, environment: str='', user=None, now=None) -> dict` — « CHERCHER LES CONTRAINTES (librarian) » d'une mise à jour qui déplacerait des paquets : la
   - `updated_manifest(lib, environment: str, mark: dict) -> dict | None` — Le manifeste de `lib` à la version de `mark` dans `environment` — celui du corpus, sinon son
   - `decide(value: str, accept: bool, user=None, now=None) -> dict` — MET À JOUR (`accept`) ou IGNORE la version proposée, `value` = `<librairie>@<environnement>`.
@@ -1316,7 +1320,7 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (29) :
+- **API publique** (37) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
   - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
@@ -1328,11 +1332,14 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
   - `environment_service_port(environment: str) -> int` — Le port du service de `environment` : le port de base plus son rang déclaré. ValueError
   - `environment_platform(environment: str) -> str` — `windows` pour un venv à la disposition Windows, `linux` sinon (le défaut d'un venv à
   - `environment_python(environment: str) -> Path` — Le Python d'un environnement déclaré (`<venv>/bin/python`, `<venv>/Scripts/python.exe` pour
+  - `update_interrupted(environment: str) -> bool` — `environment` porte la marque d'une mise à jour. Que personne n'y écrive, elle a été tuée.
+  - `half_written(environment: str) -> bool` — La marque dit que l'écriture a COMMENCÉ (des versions à remettre) : aucun service n'y repart. Une
+  - `interrupted_updates() -> list` — Les environnements qui portent la marque d'une mise à jour, en cours ou tuée.
   - `environment_built(environment: str) -> bool` — Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
   - `environment_site_packages(environment: str)` — Le dossier `site-packages` de l'environnement, où se lisent ses distributions installées
   - `process_environment() -> str` — L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun).
   - `executing_environments() -> list` — Les environnements où un modèle peut S'EXÉCUTER, dans l'ordre où la dérivation les essaie
-  - `run_in_environment(environment: str, code: str, args=(), timeout: int=900)` — Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
+  - `run_in_environment(environment: str, code: str, args=(), timeout: int=900, overlay: str='')` — Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
   - `environment_action_refusal(environment: str) -> str` — Pourquoi la route ne peut pas AGIR dans `environment` depuis ce processus — y lancer pip,
   - `add_environment(name: str, folder: str='') -> bool` — AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
   - `services_at_start() -> list` — Ceux qui démarrent avec WAMA : la section des scripts `start_wama`, héritée de leur environnement.
@@ -1345,7 +1352,12 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
   - `beat_is_silent() -> bool` — Le planning n'envoie plus rien. Sans son signe (jamais posé), on ne conclut rien.
   - `processes_overview() -> list` — Les workers (un par un, et tous d'un geste), la passerelle et les serveurs MCP, le serveur
   - `control_process(key: str, action: str) -> tuple` — Dépose l'ordre de relancer un worker, le serveur web ou WAMA entier → (accepté ?, message).
-  - `control_service(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
+  - `control_service(service: str, action: str) -> tuple` — L'ordre `start`, `stop` ou `restart` d'une PERSONNE (ou d'un appelant) → (accepté ?, message à
+  - `place_order(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
+  - `service_asked(service: str) -> bool` — Ce service tourne, ou quelqu'un l'attend — et aucun administrateur ne l'a arrêté.
+  - `service_state(service: str) -> dict` — L'état où `service_at_rest` rendra ce service : `{held, asked}` ({} sans service).
+  - `start_again(service: str, say=None) -> None` — Relance un service que la route avait arrêté. « restart », pas « start » : un arrêt trop lent répond
+  - `service_at_rest(service: str, say=None, before=None)` — Le service ARRÊTÉ le temps d'un bloc, puis relancé — pour écrire dans le venv qu'il exécute
 
 ### Services — squelette serveur et appel client COMMUNS
 
@@ -1560,9 +1572,10 @@ Middleware : telecharge/supprime/relance lus de resolver_match — zéro ligne p
 
 - **Domicile** : `wama/common/middleware.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7bis](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Captation GÉNÉRIQUE des gestes utilisateur vers `RunOutcome`. Doc : `WAMA_MEMORY.md §7bis`.
-- **API publique** (6) :
+- **API publique** (7) :
   - `app_of(match) -> str` — L'app d'une route résolue, sous le nom que connaissent les registres (`DetailRegistry`).
   - `class RequestMemoMiddleware` — Une page qui se LIT ne pose pas deux fois la même question à la base (`utils/request_memo`,
+  - `class ProtectionScopeMiddleware` — Ce qu'une requête lit de PROTÉGÉ borne les modèles qu'elle appelle, elle et elle seule
   - `class SecureCookiesOnHttpsMiddleware` — Tout cookie émis pour une requête venue en https ne repartira qu'en https.
   - `class SettingsRefusedMiddleware` — Des réglages que le schéma ne peut pas appliquer (`param_schema.SettingsRefused`) : 400, avec
   - `class OwnVersionMiddleware` — Un geste sur une card partagée en mode « Modification » va à la version de la personne (`services/forks.py`,
@@ -2130,7 +2143,7 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
 
 - **Domicile** : `wama/common/services/sharing.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : PARTAGE d'un élément de file — la première INTERFACE du mécanisme de visibilité.
-- **API publique** (44) :
+- **API publique** (45) :
   - `share_mode(key: str) -> dict` — La déclaration d'un mode (`SHARE_MODES`), ou celle de la lecture si la clé est inconnue.
   - `instance_registries() -> dict` — `{surface: registre}` des familles qui se partagent par la modale sans être des cards :
   - `instance_models() -> dict` — `{surface: modèle}` des familles d'`instance_registries`.
@@ -2154,7 +2167,8 @@ LE GESTE qui manquait au mécanisme de visibilité : `PROFILES_PERMISSIONS §7.5
   - `share_scope(user, element, scope: str, consent: bool=False) -> dict` — Pose la portée `scope` (forme de `scope_choices`) par `partager`.
   - `catalogue_owned_rows()` — Les familles du CATALOGUE dont une ligne a un auteur (`owner`) : `[(registre, modèle)]`,
   - `class RefusDePartage(Exception)` — Refus MOTIVÉ : le motif est destiné à l'utilisateur, pas au journal.
-  - `class ConsentRequired(RefusDePartage)` — Le partage d'un élément personnel attend le consentement de celui qui partage.
+  - `share_statement(subject: str, told: str='') -> str` — Le texte à valider avant de partager : le verrou nommé, puis ce que l'élément porte d'une personne.
+  - `class ConsentRequired(RefusDePartage)` — Le partage d'un élément personnel, ou protégé, attend l'accord de celui qui partage. `told` : ce qu'on
   - `consent_subject(element) -> str` — Ce que l'élément porte d'une personne (« la voix d'une personne »), ou '' — DÉCLARÉ par
   - `portees_offrables(user) -> list` — Ce que CET utilisateur peut offrir, avec les cibles réelles de chaque portée.
   - `scope_since(obj)` — Depuis quand `obj` est partagé à sa portée COURANTE, ou None (privé, ou partagé avant que
@@ -2225,6 +2239,40 @@ Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple 
   - `run_request(surface_id: str, pk, field: str, instruction: str, start=None, end=None) -> int` — Le corps de la tâche : lit la valeur éditée telle qu'ENREGISTRÉE, demande, range les
   - `forget(item) -> int` — Une card supprimée emporte ses propositions : elles citent son contenu.
 
+### Protection d'un élément (« Verrouillée », « Données sensibles »)
+
+UN réglage par élément, plus strict que celui du compte (`ROADMAP §16.4bis`, 2026-12-29). Verrouillé : ni partage sans geste qui le nomme, ni sortie de WAMA, ni lecture par Claude sans accord ; sensible : en plus, aucun modèle au-delà d'un hébergement souverain. Une marque par adresse (`ElementProtection`) ; ce qui VAUT se calcule à la lecture (`protection.level_of`), depuis ce qui contient l'élément et ce dont il est tiré. `protection_context` : un travail porte la protection de ce qu'il a lu et borne ses modèles ; `protected_reading.guarded` : la porte des outils de l'assistant ; `protected_files` : la liste que lit le crochet des sessions de développement. Une famille l'offre par `Registry.protection`.
+
+- **Domicile** : `wama/common/services/protection.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.4bis](../construction/suivi/ROADMAP.md)
+- **Module** : La PROTECTION d'un élément — ce qui vaut pour lui, d'où que cela vienne (`ROADMAP §16.4bis`).
+- **API publique** (26) :
+  - `class ProtectionRefused(Exception)` — Un geste que la protection n'admet pas — le message est la phrase à montrer.
+  - `offered_levels(obj) -> tuple` — Les niveaux que `obj` (une ligne, ou un modèle) peut porter ; vide : il ne se protège pas.
+  - `any_marked() -> bool` — Une protection est-elle posée quelque part dans WAMA ? Sans elle, rien d'autre n'est à lire.
+  - `strictest(levels) -> str`
+  - `levels_of(items) -> dict` — `{pk (texte): niveau}` des éléments PROTÉGÉS parmi `items` (d'un même modèle) — un nombre de
+  - `level_of(item) -> str` — Le niveau qui VAUT pour `item` : '' , `locked` ou `sensitive`.
+  - `strictest_of(items) -> str` — Le niveau le plus strict parmi des éléments de tous modèles.
+  - `protected_elements(items) -> list` — `[(élément, niveau)]` — ceux de `items`, de tous modèles, qu'une protection couvre.
+  - `level_of_path(path) -> str` — Le niveau d'un FICHIER de `media/` : celui de l'élément qui le porte, ou dont il est sorti. La card d'un
+  - `levels_of_paths(paths, chunk=500) -> dict` — `{chemin: niveau}` des fichiers protégés de `paths`, par ce dont ils sont tirés.
+  - `named_element(app, object_type, object_id)` — L'élément désigné comme une notification le fait (app, nom de classe, clé), ou None.
+  - `level_of_named(app, object_type, object_id) -> str`
+  - `holds_others(obj) -> bool` — `obj` est un CONTENANT (un lot, un classeur, un projet), pas une donnée.
+  - `elements_of(user, coords) -> dict` — `{(famille, nature, clé): objet}` — ce que le compte VOIT parmi ces coordonnées et qui se protège : les
+  - `told_of(objects) -> str` — Ce qu'on DIT de la protection d'un ensemble qu'on va partager ou céder (le premier est ce que le geste
+  - `held_by_another(user, objects) -> str` — Pourquoi `user` ne peut ni partager ni céder ces éléments, ou '' : l'un d'eux est TIRÉ d'un élément
+  - `held_back(objects, through) -> set` — Les clés `(label, pk)` de ceux de `objects` qu'un partage de `through` (un classeur) ne peut pas EMPORTER :
+  - `describe(item, user) -> dict` — Ce que la page, le volet et l'assistant DISENT de la protection de `item`, pour `user` :
+  - `set_level(user, item, level: str) -> dict` — Pose `level` sur `item` ('' : ne plus le protéger) et rend `describe`. Son propriétaire seul.
+  - `tie(derived, relation, user=None, gesture='') -> int` — `derived` a été fait de ce que le travail en cours a lu de protégé : des liens de filiation le disent, et
+  - `keep_on_leaving(items, *holders) -> int` — Ces éléments vont QUITTER un contenant ou disparaître : la protection qu'ils en tenaient se pose sur
+  - `keep_replaced(derived, paths) -> None` — `derived` change d'entrée : ce qu'elle a DÉJÀ rendu vient encore de celle d'avant. Une card sans résultat
+  - `copy_lifts(source, copy) -> None` — La copie d'un élément libéré d'une protection héritée l'est aussi : c'est la même donnée.
+  - `forget_the_dead() -> int` — Retire les marques des éléments DISPARUS dont rien n'est tiré : sans elles, une file sans protection
+  - `follow_removals(model) -> None` — Les éléments de `model` laissent leur protection en partant. Modèle par modèle, jamais sans `sender` : un
+  - `connect_signals()` — Les projets et les familles de registre, une fois tous les modèles chargés.
+
 ### Provenance d'une entrée (source ⟷ copie de travail)
 
 D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée par le code — la SOURCE de vérité (médiathèque, temp, montage, URL) reste où elle est, l'ENTRÉE d'une card est une copie de travail jetable — mais rien ne reliait les deux. Quatre gestes en dépendaient, tous demandés et tous impossibles : la DÉDUP par provenance (mesuré le 11/09 : chaîner describer → imager → enhancer par « Envoyer vers » produit TROIS copies des mêmes octets), le retour app → médiathèque sans re-copie, savoir qu'une source a BOUGÉ au lieu de le découvrir au lancement, et surtout l'INDEX INVERSE — « qui référence ce fichier ? », la question que le gestionnaire de fichiers doit poser AVANT de supprimer. C'est lui qui lève la seule objection restée debout contre le pointage : on ne bloque pas la suppression, on la rend INFORMÉE (la card survit, l'utilisateur sait que sa source a disparu). ⚠ PAS de `GenericForeignKey` malgré la lettre de la décision du 07/09 : `RunOutcome` avait déjà tranché l'inverse avec sa raison écrite, on suit SA convention (`app`+`object_type`+`object_id`, plus `field` — un élément peut avoir plusieurs entrées). ⚠ ÉCRITE PAR LES BRIQUES SEULES : `copy_into_app_input` enregistre quand on lui donne l'élément, `record_import` est sa moitié pour le motif « copier PUIS créer ». Aucune app n'écrit sa provenance. ⭐ CÂBLÉE le 2026-09-22 (elle ne l'était qu'à UN site sur onze) : le répartiteur « Envoyer vers » enregistre pour tous les importeurs et leurs jumelles (`record_origin`, qui retrouve les cards par le chemin de leur copie), `ensure_local_input` pour une URL, les deux lots `-i` qui copient une ligne serveur ; nouveau `kind` `app` — « Envoyer vers » part aussi de l'entrée ou de la sortie d'une autre card. Depuis le 2026-12-15, un fichier du sas venu d'une ADRESSE la garde (`kind` `url`, écrit par `download_to_user`) et la card qui le désigne en hérite (`designated_origin`)
@@ -2260,13 +2308,14 @@ L'index des cards qui DÉSIGNENT un chemin, et les deux gestes qui le tiennent �
 
 - **Domicile** : `wama/common/utils/file_references.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : QUI DÉSIGNE CE FICHIER ? — l'index des cards qui utilisent un chemin, et les deux gestes qui le tiennent à jour quand le fichier bouge ou disparaît.
-- **API publique** (15) :
+- **API publique** (16) :
   - `file_field_models()` — `[(modèle, [FileField…])]` pour tout le dépôt — UNE énumération, plusieurs lecteurs
   - `path_list_fields()` — (modèle, champ) portant une LISTE de chemins (JSON) hors `FileField` — lus dans la
   - `relative_to_media(path) -> str` — Chemin relatif à MEDIA_ROOT (la forme que `owns_file` compare) ; '' s'il est HORS de
   - `listed_paths(instance) -> list` — `[(champ, chemin relatif à MEDIA_ROOT)]` pour chaque entrée des listes de chemins DÉCLARÉES
   - `card_files(instance) -> list` — `[(champ, chemin relatif à MEDIA_ROOT)]` de TOUT ce que la card porte : ses champs fichier
   - `referenced_paths(*, lists: bool=True, excluded=EXCLUDED_MODELS, detail: bool=False) -> dict` — `{chemin relatif → 'app.Modèle.champ #pk'}` de TOUT ce que la base désigne : les champs
+  - `every_reference(*, lists: bool=True, excluded=EXCLUDED_MODELS)` — `(chemin relatif, 'app.Modèle', champ, pk)` pour CHAQUE porteur de chaque fichier que la base désigne.
   - `relocated_list(value, mapping) -> list` — La liste `value` dont chaque entrée désignant un chemin de `mapping` (relatif → nouveau
   - `direct_references(path, *, folder=False) -> list` — Les cards dont un `FileField` — ou une entrée d'une liste de chemins déclarée — porte ce
   - `is_referenced_elsewhere(path, *, label='', pk=None, field='') -> bool` — Une AUTRE ligne, DE N'IMPORTE QUEL MODÈLE, désigne-t-elle ce fichier ?
@@ -3213,7 +3262,7 @@ Les environnements où un modèle PEUT s'exécuter (`executing_environments` : l
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (29) :
+- **API publique** (37) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
   - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
@@ -3225,11 +3274,14 @@ Les environnements où un modèle PEUT s'exécuter (`executing_environments` : l
   - `environment_service_port(environment: str) -> int` — Le port du service de `environment` : le port de base plus son rang déclaré. ValueError
   - `environment_platform(environment: str) -> str` — `windows` pour un venv à la disposition Windows, `linux` sinon (le défaut d'un venv à
   - `environment_python(environment: str) -> Path` — Le Python d'un environnement déclaré (`<venv>/bin/python`, `<venv>/Scripts/python.exe` pour
+  - `update_interrupted(environment: str) -> bool` — `environment` porte la marque d'une mise à jour. Que personne n'y écrive, elle a été tuée.
+  - `half_written(environment: str) -> bool` — La marque dit que l'écriture a COMMENCÉ (des versions à remettre) : aucun service n'y repart. Une
+  - `interrupted_updates() -> list` — Les environnements qui portent la marque d'une mise à jour, en cours ou tuée.
   - `environment_built(environment: str) -> bool` — Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
   - `environment_site_packages(environment: str)` — Le dossier `site-packages` de l'environnement, où se lisent ses distributions installées
   - `process_environment() -> str` — L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun).
   - `executing_environments() -> list` — Les environnements où un modèle peut S'EXÉCUTER, dans l'ordre où la dérivation les essaie
-  - `run_in_environment(environment: str, code: str, args=(), timeout: int=900)` — Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
+  - `run_in_environment(environment: str, code: str, args=(), timeout: int=900, overlay: str='')` — Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
   - `environment_action_refusal(environment: str) -> str` — Pourquoi la route ne peut pas AGIR dans `environment` depuis ce processus — y lancer pip,
   - `add_environment(name: str, folder: str='') -> bool` — AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
   - `services_at_start() -> list` — Ceux qui démarrent avec WAMA : la section des scripts `start_wama`, héritée de leur environnement.
@@ -3242,7 +3294,12 @@ Les environnements où un modèle PEUT s'exécuter (`executing_environments` : l
   - `beat_is_silent() -> bool` — Le planning n'envoie plus rien. Sans son signe (jamais posé), on ne conclut rien.
   - `processes_overview() -> list` — Les workers (un par un, et tous d'un geste), la passerelle et les serveurs MCP, le serveur
   - `control_process(key: str, action: str) -> tuple` — Dépose l'ordre de relancer un worker, le serveur web ou WAMA entier → (accepté ?, message).
-  - `control_service(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
+  - `control_service(service: str, action: str) -> tuple` — L'ordre `start`, `stop` ou `restart` d'une PERSONNE (ou d'un appelant) → (accepté ?, message à
+  - `place_order(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
+  - `service_asked(service: str) -> bool` — Ce service tourne, ou quelqu'un l'attend — et aucun administrateur ne l'a arrêté.
+  - `service_state(service: str) -> dict` — L'état où `service_at_rest` rendra ce service : `{held, asked}` ({} sans service).
+  - `start_again(service: str, say=None) -> None` — Relance un service que la route avait arrêté. « restart », pas « start » : un arrêt trop lent répond
+  - `service_at_rest(service: str, say=None, before=None)` — Le service ARRÊTÉ le temps d'un bloc, puis relancé — pour écrire dans le venv qu'il exécute
 
 ### Fichiers des composants DÉCLARÉS
 
@@ -3299,7 +3356,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (243) :
+- **API publique** (245) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3500,6 +3557,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
+  - `read_item_protection(user, family: str, id: str, nature: str='element') -> dict` — Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
+  - `set_item_protection(user, family: str, ids: list, level: str, nature: str='element') -> dict` — PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what
   - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
@@ -3708,10 +3767,13 @@ Le cycle sandbox → vérifié → promu (WAMA_MANIFEST_ARCHITECTURE §4) reçoi
 
 - **Domicile** : `wama/common/manifests/proposals.py` · **doc** : [docs/construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md](../construction/architecture/WAMA_MANIFEST_ARCHITECTURE.md)
 - **Module** : PROPOSITIONS de manifestes — le geste de validation qui manquait entre un rôle LLM et l'ingest.
-- **API publique** (8) :
+- **API publique** (11) :
   - `fill_empty(current, proposed, path='')` — Superpose `proposed` sur `current` en ne comblant que les VIDES — récursif sur les dicts.
   - `propose(manifest: dict, *, origin: str='', user=None)` — Dépose un manifeste PROPOSÉ au magasin, en bac à sable. Rien n'est projeté.
   - `announce(kind: str, key: str, origin: str='', *, item=None) -> int` — Prévient les ADMINISTRATEURS qu'une proposition attend leur décision (2026-11-13, Fabien :
+  - `stack_origin(origin: str, key: str) -> str` — L'origine d'une librairie proposée À CÔTÉ d'une autre (`key`), pour la pile d'un environnement.
+  - `drop_stale_stack(key: str, kept) -> list` — Retire de la file les propositions de la pile de `key` qu'une nouvelle mesure ne porte plus
+  - `propose_stack(manifests, origin: str) -> tuple` — Dépose une librairie et la pile mesurée qui vient avec elle (`manifests`, la librairie d'abord), et
   - `pending(kind: str=None)` — Promotions DEMANDÉES et non tranchées, plus récentes d'abord — pas tout ce qui est privé.
   - `judge(manifest: dict) -> list` — Ce que « Valider » refuserait de ce manifeste s'il était proposé MAINTENANT — la même
   - `plan(obj) -> dict` — Ce que `apply()` FERAIT — sans rien écrire. `write_back` est le dry-run du kind.
@@ -4062,7 +4124,7 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
 
 - **Domicile** : `wama/common/utils/notifications.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Notifications utilisateur (email) — brique commune, métadonnée/préférence-driven.
-- **API publique** (19) :
+- **API publique** (20) :
   - `notify_emails(recipients, subject, body, html=None)` — Envoie un email à une liste d'ADRESSES (pas forcément des Users) — ex. modérateurs.
   - `notify_user(user, subject, body, html=None)` — Envoie un email à l'utilisateur si une adresse est disponible. Fail-safe (jamais d'exception).
   - `class NotificationFamily` — Une FAMILLE de notifications : ce qu'elle regroupe (ses types, `Notification.kind`) et le
@@ -4071,6 +4133,7 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
   - `email_mode(user, kind: str) -> str` — Comment `user` reçoit par e-mail une notification de type `kind` : `'now'` (aussitôt),
   - `wants_email(user, kind: str) -> bool` — `user` reçoit-il AUSSITÔT par e-mail une notification de type `kind` ? (`email_mode`)
   - `digest_entries(user, now=None) -> list` — Les notifications qui entrent dans le résumé du jour de `user` (les plus anciennes d'abord).
+  - `outside_words(note, title, body) -> tuple` — `(titre, texte)` d'une notification telle qu'elle SORT de WAMA (courriel, canal) : le nom d'un élément
   - `digest_text(user, entries) -> str` — Le corps du résumé : les notifications rangées par famille, chacune avec son lien.
   - `send_daily_digests(now=None, *, force=False) -> dict` — Envoie le résumé du jour à chaque personne qui en a un — une fois par jour, au premier passage
   - `notification_sound(notification, user) -> str` — Le son d'une notification pour cet utilisateur : `'done'`, `'failed'`, ou `''` (muette —
@@ -4089,7 +4152,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (68) :
+- **API publique** (70) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -4100,7 +4163,8 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class QueueOrderMixin(models.Model)` — Position MANUELLE de l'entrée dans la file (CARD_DESIGN §3bis — manipulation directe).
   - `class BatchMixin` — Sémantique + cycle de fichiers communs aux modèles Batch (tout est batch ; unitaire = card unique).
   - `class OrgUnit(models.Model)` — Unité organisationnelle = nœud de l'arbre institut/université → département →
-  - `class Project(models.Model)` — Projet de recherche = groupe de collaboration EXPLICITE qui peut TRAVERSER l'arbre
+  - `class TracedRow(models.Model)` — Mixin ABSTRAIT de tout modèle qui peut porter une protection : ses lignes chargées et enregistrées
+  - `class Project(TracedRow)` — Projet de recherche = groupe de collaboration EXPLICITE qui peut TRAVERSER l'arbre
   - `class ProjectMembership(models.Model)` — Adhésion d'un utilisateur à un projet, avec son rôle et son org (traçabilité
   - `user_projects(user)` — Ids des projets dont l'utilisateur est membre (tous rôles).
   - `user_scope_org_ids(user)` — Ensemble des OrgUnit ids « couvrant » l'utilisateur : ses unités de rattachement
@@ -4108,7 +4172,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ElementPreference(models.Model)` — ABONNEMENT d'un utilisateur à un élément de catalogue (app, modèle, fonction, skill…).
   - `class UserAppSetting(models.Model)` — RÉGLAGE GLOBAL d'un utilisateur pour une app — DURABLE (brique `utils/user_settings.py`).
   - `class Notification(models.Model)` — Notification DANS WAMA — la brique de `WAMA_COLLABORATION.md §2.3` : destinataire, type
-  - `class ScopedVisibility(models.Model)` — Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
+  - `class ScopedVisibility(TracedRow)` — Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
   - `owner_field_of(model) -> str` — Le champ qui nomme le PROPRIÉTAIRE d'un élément partageable : `user` pour un élément de travail
   - `owner_id_of(obj)` — L'identifiant du propriétaire de `obj` (`owner_field_of`), None pour un élément système.
   - `scoped_visible_q(user, owner_field='user', model=None)` — `Q` filtrant les objets ScopedVisibility visibles pour `user` : les siens + les
@@ -4132,7 +4196,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class BinderEntry(models.Model)` — L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
   - `class Pronunciation(ScopedVisibility)` — Comment la VOIX dit un terme — une entrée du lexique de prononciation qui a un AUTEUR
-  - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
+  - `class Manifest(TracedRow)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
   - `class Library(models.Model)` — Registre des librairies externes — **NÉ de la projection** du manifeste `library`.
   - `class RunOutcome(models.Model)` — Journal des FAITS observés sur un résultat produit — préalable de toute auto-amélioration
   - `class ItemRevision(models.Model)` — Une RÉVISION d'un élément : la trace de l'état que lui a donné un résultat produit — marche 8a
@@ -4156,6 +4220,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
   - `class LineageLink(models.Model)` — La FILIATION : « ceci est issu de cela », écrit au geste qui le produit (`ROUTE §10.7.17`,
+  - `class ElementProtection(models.Model)` — La PROTECTION posée sur un élément — `ROADMAP §16.4bis`, décisions de Fabien du 2026-12-28.
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
   - `class ElementInput(models.Model)` — La VALEUR d'un port d'entrée d'une card, quand aucune colonne ne la garde — la table commune
 
@@ -4308,14 +4373,16 @@ Bouton « Ajouter à la file » de la card d'entrée : consigne + réglages du v
 
 ### Assemblage de pistes prises ensemble (process commun)
 
-Les fichiers qu'une card porte côte à côte deviennent UN fichier, sans réencodage, dans le conteneur le plus simple qui les porte : le média lui-même pour une source, une vidéo avec son pour une image et un son, un Matroska aux pistes NOMMÉES au-delà. Une app le reçoit en le nommant dans son pipeline (`codegen/pipeline_decl.COMMON_PROCESSES`) : la glu s'écrit seule
+Les fichiers qu'une card porte côte à côte deviennent UN fichier, sans réencodage, dans le conteneur le plus simple qui les porte : le média lui-même pour une source, une vidéo avec son pour une image et un son, un Matroska aux pistes NOMMÉES au-delà. Une app le reçoit en le nommant dans son pipeline (`codegen/pipeline_decl.COMMON_PROCESSES`) : la glu s'écrit seule. Chaque source est posée à son heure de départ quand toutes la disent. Des DONNÉES parmi elles : le monde qui sait les lire écrit son format (`register_data_assembly` : le `.wdat`, vidéos liées)
 
 - **Domicile** : `wama/common/services/assembly_process.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Le process « Assemblage » d'une card — commun à toute app dont la card GARDE plusieurs fichiers pris ensemble (2026-12-28, le Recorder d'abord ; `ROADMAP §32.8`) : ses pistes deviennent UN fichier.
-- **API publique** (4) :
+- **API publique** (6) :
+  - `register_data_assembly(*, nature: str, extension: str, write) -> None` — Un monde déclare ce qu'une card qui porte des fichiers de `nature` (`app_registry.MEDIA_CATEGORIES`)
   - `container_for(tracks) -> str` — L'extension du résultat pour `tracks` = `[(nature 'v'|'a', codec)]`, toutes sources confondues.
   - `track_name(name) -> str` — Le nom d'une piste, tel que la personne a nommé sa source : le fichier sans son rang ni son
-  - `assemble(sources, target) -> None` — Écrit dans `target` les pistes de `sources` = `[(chemin, nom de la piste, pistes)]`, sans réencoder.
+  - `delays(starts) -> list` — De combien chaque source commence après la première — des zéros dès qu'un départ manque.
+  - `assemble(sources, target, late=()) -> None` — Écrit dans `target` les pistes de `sources` = `[(chemin, nom de la piste, pistes)]`, sans réencoder.
   - `assembly_step(output: str='output_file')` — La GLU du process au contrat du squelette : les fichiers que la card a reçus, dans leur ordre, en un
 
 ### Axe de temps partagé (transport commun)
@@ -4716,15 +4783,17 @@ Registre d'adaptateurs par modèle : la preview des cards vient du commun, pas d
 
 ### Prise de sources en direct (caméras, écran, micros)
 
-Une app DÉCLARE les sources qu'elle enregistre (`live_sources` d'`APP_CATALOG`, des sortes de `live_takes.KINDS`) et sa card d'entrée les offre, sans une ligne chez elle : sources ajoutées, nommées, vues avant la prise (`wama-live-sources.js`), enregistrées ensemble, un fichier par source. Rien n'attend la fin pour être à l'abri (`wama-live-take.js`) : un morceau par seconde, gardé sur le poste (OPFS) ET envoyé dans l'ordre ; le réseau tombe, l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous `FREE_MIN` de disque libre. Un appareil de mesure sera une sorte de plus
+Une app DÉCLARE les sources qu'elle enregistre (`live_sources` d'`APP_CATALOG`, des sortes de `live_takes.KINDS`) et sa card d'entrée les offre, sans une ligne chez elle : sources ajoutées, nommées, vues avant la prise (`wama-live-sources.js`), enregistrées ensemble, un fichier par source. Rien n'attend la fin pour être à l'abri (`wama-live-take.js`) : un morceau par seconde, gardé sur le poste (OPFS) ET envoyé dans l'ordre ; le réseau tombe, l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous `FREE_MIN` de disque libre. Un POSTE d'acquisition envoie de même, par son jeton (`/api/v1/takes/`, `wama_data/relay.py`) ; un monde déclare la sorte de source qu'il sait lire (`register_kind`). Chaque réponse donne l'heure de WAMA, l'axe commun : le départ d'une source est dans le nom de son fichier (`began_at`)
 
 - **Domicile** : `wama/common/services/live_takes.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Une PRISE en direct écrite sur le serveur PENDANT qu'elle a lieu, par petits paquets (2026-12-28, Fabien : « la méthode habituelle des buffers avec écriture par paquets », « l'acquisition doit être locale sur le pc distant + streaming vers WAMA pour être sûr de ne rien perdre » ; `ROADMAP §32.8`).
-- **API publique** (7) :
+- **API publique** (9) :
   - `class TakeRefused(ValueError)` — Un refus que la personne peut lire ; `expected` : la taille où le prochain paquet doit s'écrire.
-  - `shown_name(path) -> str` — Le nom d'un fichier tel qu'une card le montre : celui d'une prise sans le rang qui l'ordonne au dossier
+  - `register_kind(key: str, *, label: str, icon: str, extensions) -> None` — Une sorte de source de plus, déclarée par le monde qui sait la lire. Idempotent.
+  - `shown_name(path) -> str` — Le nom d'un fichier tel qu'une card le montre : celui d'une prise sans le rang ni le départ que porte son
+  - `began_at(path)` — L'heure de WAMA (secondes) où cette source a commencé, ou None : un fichier venu d'ailleurs, une prise
   - `open_take(user, sources) -> dict` — Une prise de plus : `sources` = `[{kind, label, extension}]`, dans l'ordre de la personne. Rend
-  - `write_packet(user, token, rank, offset: int, data: bytes) -> int` — Écrit un paquet à sa place et rend la taille du fichier.
+  - `write_packet(user, token, rank, offset: int, data: bytes, began: float | None=None) -> int` — Écrit un paquet à sa place et rend la taille du fichier. `began` : l'heure de WAMA où la source a commencé,
   - `finish_take(user, token, partial: bool=False) -> dict` — La prise est complète : ses fichiers, prêts à être désignés sur le port d'une card. Une source qui n'a rien
   - `discard_take(user, token) -> None` — La personne renonce à cette prise. Un fichier qu'une card utilise reste où il est.
   - `takes_of(user) -> list` — Les prises gardées qu'aucune card n'a encore prises — une page fermée en plein enregistrement se retrouve
@@ -5331,7 +5400,7 @@ Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24
   - `filing_registry(key)` — Le registre partageable `key`, ou None (une file).
   - `filing_family(key) -> FilingFamily | None` — La famille classable `key` — une surface de file, ou un registre partageable ; None sinon.
   - `resolve(user, coords) -> dict` — `{(famille, nature, clé): objet}` — ce que le compte VOIT parmi ces coordonnées. Une famille
-  - `file(user, pk, coords, *, consent: bool=False) -> dict` — CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur
+  - `file(user, pk, coords, *, consent: bool=False) -> dict` — CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur étant
   - `file_beside(user, surface, original, lot, own) -> list` — La version d'une personne (`forks.take`) entre dans SES classeurs qui tiennent l'originale, ou son lot :
   - `unfile(user, pk, coords) -> dict` — RETIRER ces éléments du classeur — le lien part, et ce que le classeur en donnait à voir :
   - `filed_in(user, coords) -> dict` — `{(famille, nature, clé): [classeurs]}` — où ces éléments sont DÉJÀ classés, par le compte.
@@ -6438,7 +6507,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (68) :
+- **API publique** (70) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -6449,7 +6518,8 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class QueueOrderMixin(models.Model)` — Position MANUELLE de l'entrée dans la file (CARD_DESIGN §3bis — manipulation directe).
   - `class BatchMixin` — Sémantique + cycle de fichiers communs aux modèles Batch (tout est batch ; unitaire = card unique).
   - `class OrgUnit(models.Model)` — Unité organisationnelle = nœud de l'arbre institut/université → département →
-  - `class Project(models.Model)` — Projet de recherche = groupe de collaboration EXPLICITE qui peut TRAVERSER l'arbre
+  - `class TracedRow(models.Model)` — Mixin ABSTRAIT de tout modèle qui peut porter une protection : ses lignes chargées et enregistrées
+  - `class Project(TracedRow)` — Projet de recherche = groupe de collaboration EXPLICITE qui peut TRAVERSER l'arbre
   - `class ProjectMembership(models.Model)` — Adhésion d'un utilisateur à un projet, avec son rôle et son org (traçabilité
   - `user_projects(user)` — Ids des projets dont l'utilisateur est membre (tous rôles).
   - `user_scope_org_ids(user)` — Ensemble des OrgUnit ids « couvrant » l'utilisateur : ses unités de rattachement
@@ -6457,7 +6527,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ElementPreference(models.Model)` — ABONNEMENT d'un utilisateur à un élément de catalogue (app, modèle, fonction, skill…).
   - `class UserAppSetting(models.Model)` — RÉGLAGE GLOBAL d'un utilisateur pour une app — DURABLE (brique `utils/user_settings.py`).
   - `class Notification(models.Model)` — Notification DANS WAMA — la brique de `WAMA_COLLABORATION.md §2.3` : destinataire, type
-  - `class ScopedVisibility(models.Model)` — Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
+  - `class ScopedVisibility(TracedRow)` — Mixin ABSTRAIT : visibilité par scope (privé / PROJET / unité org / public).
   - `owner_field_of(model) -> str` — Le champ qui nomme le PROPRIÉTAIRE d'un élément partageable : `user` pour un élément de travail
   - `owner_id_of(obj)` — L'identifiant du propriétaire de `obj` (`owner_field_of`), None pour un élément système.
   - `scoped_visible_q(user, owner_field='user', model=None)` — `Q` filtrant les objets ScopedVisibility visibles pour `user` : les siens + les
@@ -6481,7 +6551,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class BinderEntry(models.Model)` — L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
   - `class Pronunciation(ScopedVisibility)` — Comment la VOIX dit un terme — une entrée du lexique de prononciation qui a un AUTEUR
-  - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
+  - `class Manifest(TracedRow)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
   - `class Library(models.Model)` — Registre des librairies externes — **NÉ de la projection** du manifeste `library`.
   - `class RunOutcome(models.Model)` — Journal des FAITS observés sur un résultat produit — préalable de toute auto-amélioration
   - `class ItemRevision(models.Model)` — Une RÉVISION d'un élément : la trace de l'état que lui a donné un résultat produit — marche 8a
@@ -6505,6 +6575,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ConversationTurn(models.Model)` — Un tour de conversation — ce que l'utilisateur a dit, ou ce que l'assistant a répondu.
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
   - `class LineageLink(models.Model)` — La FILIATION : « ceci est issu de cela », écrit au geste qui le produit (`ROUTE §10.7.17`,
+  - `class ElementProtection(models.Model)` — La PROTECTION posée sur un élément — `ROADMAP §16.4bis`, décisions de Fabien du 2026-12-28.
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
   - `class ElementInput(models.Model)` — La VALEUR d'un port d'entrée d'une card, quand aucune colonne ne la garde — la table commune
 
@@ -6561,13 +6632,16 @@ Passerelle générique (token+session) sur TOOL_REGISTRY : lister/exécuter, gat
 
 - **Domicile** : `wama/api/v1/views.py`
 - **Module** : WAMA REST API v1 — Views
-- **API publique** (6) :
+- **API publique** (9) :
   - `class ListToolsView(APIView)` — GET /api/v1/tools/
   - `class RunToolView(APIView)` — POST /api/v1/tools/run/
   - `class AssistantChatView(APIView)` — POST /api/v1/assistant/chat/
   - `class AssistantModelView(APIView)` — GET /api/v1/assistant/model/ → {"model": "<clé ou auto>"}
   - `class FileUploadView(APIView)` — POST /api/v1/files/upload/ (multipart : champ `file`)
   - `class FileDownloadView(APIView)` — GET /api/v1/files/download/?path=<chemin relatif à MEDIA_ROOT>
+  - `takes(request)`
+  - `take_packet(request, take, rank)`
+  - `take_finish(request, take)`
 
 ### Runner générique du studio
 
@@ -6597,7 +6671,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (243) :
+- **API publique** (245) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6798,6 +6872,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `manage_my_binder(user, action: str, binder_id: int=0, name: str='', parent_id: int=0, tone: str='', kind: str='', subject: str='', consent: bool=False) -> dict` — Create, rename, recolour, move, give a kind to or delete one of the user's binders. Deleting a binder
   - `manage_project_member(user, project: str, person: str, role: str='', remove: bool=False, confirm: bool=False) -> dict` — Add someone to one of the user's projects, change their role, or take them out; a member can also leave
   - `file_in_binder(user, binder_id: int, family: str, ids: list, nature: str='element', remove: bool=False, consent: bool=False) -> dict` — File elements in one of the user's binders, or take them out. Nothing is moved, copied or deleted: only
+  - `read_item_protection(user, family: str, id: str, nature: str='element') -> dict` — Read the PROTECTION of an element (« Protection » in its menu): its level, and where it comes from. « locked »
+  - `set_item_protection(user, family: str, ids: list, level: str, nature: str='element') -> dict` — PROTECT elements of the user, or stop protecting them. Only their owner can. What an element contains, and what
   - `launch_binder(user, binder_id: int, scope: str='') -> dict` — Start the user's cards a binder contains, its sub-binders included, whatever their apps: a filed card
   - `filter_by_binder(user, binder_id: int=0, app: str='', show_all: bool=False) -> dict` — Show only what a binder contains (its sub-binders included) in the user's queues. It narrows the
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,

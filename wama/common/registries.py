@@ -241,6 +241,10 @@ class Registry:
     #: Un partage à une PERSONNE est PROPOSÉ et attend son acceptation (`ObjectGrant` `offered`,
     #: notification avec « Accepter / Refuser ») au lieu de valoir tout de suite (2026-12-01).
     share_needs_acceptance: bool = False
+    #: Les niveaux de PROTECTION qu'un élément de cette famille peut porter (`services/protection.py`,
+    #: `ROADMAP §16.4bis`) : les deux pour ce qui porte des données, le verrou seul pour un savoir-faire ;
+    #: vide : la famille ne se protège pas.
+    protection: Tuple[str, ...] = ()
     doc: str = ''
     description: str = ''
 
@@ -297,6 +301,9 @@ def register(r: Registry) -> Registry:
     if r.gestures and not r.owner_key:
         raise ValueError(f"'{r.key}' : `gestures` agit sur les lignes nommées par `owner_key` ; "
                          f"sans elle, aucune ligne ne se désignerait")
+    if r.protection and (r.provenance not in CARRIED or not set(r.protection) <= {'locked', 'sensitive'}):
+        raise ValueError(f"'{r.key}' : `protection` (`locked`, `sensitive`) vaut pour une famille "
+                         f"portée — c'est la ligne d'un auteur qui se protège")
     # Une famille PORTÉE (à auteurs, ou mixte : ses lignes d'auteur se partagent, ses éléments
     # système n'ont personne pour les partager) — D1 du 2026-12-07, `WAMA_COLLABORATION §4.8`.
     if ((r.share_modes or r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance)

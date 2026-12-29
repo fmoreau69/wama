@@ -699,6 +699,10 @@ def unified_detail(request, app_name: str, pk: int):
 
     try:
         detail = entry['adapter'](shown)
+        from wama.common.services.protection import describe
+        held = describe(instance, viewer)
+        if held['level']:
+            detail = {**detail, 'protection': {k: held[k] for k in ('level', 'label', 'means', 'from')}}
         versions = version_panel(app_name, instance, viewer)
         if versions:
             detail = {**detail, 'versions': {**versions, 'shown': request.GET.get('version') or ''}}

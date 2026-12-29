@@ -40,6 +40,8 @@ from django.conf import settings
 
 from wama.common.services import tool_trace
 from wama.common.services.mcp_external import one_session_per_turn
+from wama.common.services.protection_context import (
+    SENSITIVE, bearers, hosting_of, keeps_reader, note, read_by, reader, said_on_a_surface, surface_hosting)
 
 logger = logging.getLogger(__name__)
 
@@ -3446,8 +3448,14 @@ def _marked_running(turn):
     return wrapped
 
 
+#: Ce que lit l'utilisateur sur un canal, quand la discussion porte des données sensibles.
+PROTECTED_ELSEWHERE = ("🔒 Cette discussion est protégée dans WAMA : elle ne se poursuit pas ailleurs. Reprenez-la dans "
+                       "WAMA, ou ouvrez-en une nouvelle ici.")
+
+
 @_marked_running
 @one_session_per_turn
+@said_on_a_surface
 def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: str = '',
                          provider: str = None, model: str = None,
                          domain: str = None, on_event=None, page: str = None,
@@ -3536,6 +3544,13 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
                 domain = program_competences(loaded.program)[0].key
     except Exception:
         logger.exception("[ai_chat] store de conversation indisponible — tour sans historique")
+
+    # Une discussion PROTÉGÉE borne le tour (`services/protection_context`) ; des données sensibles ne se
+    # disent pas hors de WAMA : sur un canal, la discussion se poursuit dans la page. Verrouillée, elle reste
+    # où elle est née ; ouverte dans la page, elle n'en sort pas vers un canal.
+    if fil is not None and (held := note(fil)) and surface_hosting(surface) and (
+            held == SENSITIVE or not surface_hosting(fil.surface)):
+        return {'success': True, 'tool_steps': [], 'response': PROTECTED_ELSEWHERE}
 
     # MESURE ET ANNONCE DE L'ATTENTE (2026-10-04, idée de Fabien : un décompte tiré du temps
     # moyen par modèle, par l'ETA commune). Le moteur dit quel modèle il a retenu ; on
@@ -3662,6 +3677,11 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
 
     if fil is not None:
         try:
+            if bearers():
+                # Ce que le tour a lu de protégé, la discussion le porte désormais — écrit AVANT l'échange.
+                from wama.common.models import LineageLink
+                from wama.common.services.protection import tie
+                tie(fil, LineageLink.RELATION_READ, user, gesture='protection.assistant')
             if 'error' in resultat:
                 # Un tour en ÉCHEC entre aussi au fil (2026-10-12, fil Discord #43) : sans lui, la
                 # question disparaissait avec les outils déjà joués, et le tour suivant répondait
@@ -3706,6 +3726,7 @@ def _sub_agent_dev_tools(user) -> list:
 
 
 @one_session_per_turn
+@keeps_reader
 def run_assistant_turn(user, message: str, provider: str = None,
                        model: str = None, history: list = None,
                        domain: str = None, surface: str = 'web', on_event=None,
@@ -3811,6 +3832,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # ailleurs (`_twin_target`, 2026-12-23) — un autre modèle lui est proposé (`_failover_target`).
     drawn = _turn_is_drawn(user, provider, model)
     provider, llm_model = resolve_turn_model(user, provider, model, domain=domain)
+    # Qui lit ce tour : son modèle, et l'endroit où il est dit — ce qu'ils ne peuvent pas lire ne leur est pas
+    # montré (`services/protected_reading`).
+    said_to = reader()
+    read_by(said_to, hosting_of(_provider_source(provider)))
 
     # ⚠ GARDE DE L'ABONNEMENT — posée ICI, et pas dans la vue de chat. `run_assistant_turn`
     # est le passage OBLIGÉ des TROIS surfaces (web `views.ai_chat`, `/api/v1/assistant/`,
@@ -4039,6 +4064,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         reason, new_provider, new_model = relay
         relays.append(f"{_provider_source(provider)} : {reason}")
         provider, llm_model = new_provider, new_model
+        read_by(said_to, hosting_of(_provider_source(provider)))
         local = provider in _LOCAL_PROVIDERS
         sees = _takes_pictures(user, provider, llm_model)
         for sent in messages if not sees else ():

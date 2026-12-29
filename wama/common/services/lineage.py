@@ -77,8 +77,12 @@ def replace_sources(derived, relation, wanted, *, user=None, card_of=None) -> No
     if derived is None or derived.pk is None:
         return
     paths = {str(path)[:PATH_MAX]: gesture for path, gesture in wanted if path}
-    current = LineageLink.objects.filter(**_side('derived', derived), relation=relation)
-    current.exclude(source_path__in=list(paths)).delete()
+    # Un lien SANS chemin ne vient pas d'une trace : il garde la protection d'une source disparue (`protection`).
+    current = LineageLink.objects.filter(**_side('derived', derived), relation=relation).exclude(source_path='')
+    gone = current.exclude(source_path__in=list(paths))
+    from wama.common.services.protection import keep_replaced
+    keep_replaced(derived, list(gone.values_list('source_path', flat=True)))
+    gone.delete()
     held = set(current.values_list('source_path', flat=True))
     for path, gesture in paths.items():
         if path not in held:
@@ -120,6 +124,8 @@ def card_born(card, source, *, relation='', user=None) -> None:
     if parent is None or parent.pk != source.pk:
         record(card, relation=relation or LineageLink.RELATION_COPY, source=source,
                gesture='card.duplicate', user=user)
+    from wama.common.services.protection import copy_lifts
+    copy_lifts(source, card)
 
 
 #: Les relations d'une card DÉCOUPÉE d'une autre : sa partie, sa variation, son extrait (`_cut_relation`).
@@ -453,8 +459,11 @@ def _forget_document(sender, instance, **kwargs):
 
 def _forget_released(sender, instance, **kwargs):
     from wama.common.models import LineageLink
-    LineageLink.objects.filter(derived_path=_norm(instance.path),
-                               relation=LineageLink.RELATION_RELEASED).delete()
+    from wama.common.services.protection import levels_of_paths
+    path = _norm(instance.path)
+    if levels_of_paths([path]):           # seul ce lien dit encore de quel élément protégé vient le fichier repris
+        return
+    LineageLink.objects.filter(derived_path=path, relation=LineageLink.RELATION_RELEASED).delete()
 
 
 def connect_signals():

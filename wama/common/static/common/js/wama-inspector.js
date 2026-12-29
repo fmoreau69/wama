@@ -382,6 +382,13 @@
     // la moindre erreur. Piège mesuré au moment de brancher la déclaration unique.
     if (st) head += '<span class="badge ' + stCls + '">' + escapeHtml(stLbl) + '</span>';
     if (d.created_at) head += '<small class="text-body-secondary"><i class="fas fa-calendar-alt"></i> ' + escapeHtml(d.created_at) + '</small>';
+    // La PROTECTION en vigueur, et d'où elle vient (`services/protection.describe`) ; elle se règle au menu.
+    if (d.protection) {
+      const from = d.protection.from.map(function (s) { return s.name; }).join(', ');
+      head += ' <small class="wama-detail-protection" title="' + escapeHtml(d.protection.label + ' : ' + d.protection.means) + '"><i class="fas '
+        + (d.protection.level === 'sensitive' ? 'fa-user-shield' : 'fa-lock') + '"></i> ' + escapeHtml(d.protection.label)
+        + (from ? ' (vient de ' + escapeHtml(from) + ')' : '') + '</small>';
+    }
     if (d.processing_time_display) head += '<small class="text-body-secondary" title="Temps de traitement"><i class="fas fa-stopwatch"></i> ' + escapeHtml(d.processing_time_display) + '</small>';
     head += '<button type="button" class="btn btn-sm btn-link text-body-secondary p-0 ms-auto wama-info-deselect" title="Fermer la sélection"><i class="fas fa-xmark"></i></button>';
     head += '</div>';

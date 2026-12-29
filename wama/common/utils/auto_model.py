@@ -654,6 +654,15 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     """
     if requested and not is_auto(requested):
         return requested
+    # Ce qui PROTÈGE l'élément borne le tirage, comme le profil (`services/protection_context`, 2026-12-29).
+    from wama.common.services.protection_context import scope
+    with scope(item):
+        return _draw_choice(requested, app_id=app_id, spec=spec, fallback=fallback, item=item, user=user,
+                            ctx=ctx, field=field, **overrides)
+
+
+def _draw_choice(requested, *, app_id, spec, fallback, item, user, ctx, field, **overrides):
+    """Le tirage de `resolve_model_choice`, dans la portée de l'élément."""
     if spec is not None:
         domain = dict(spec)
     else:

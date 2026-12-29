@@ -1006,6 +1006,10 @@ def call_tool(user, name: str, arguments, approved: bool = False, pictures: list
     tool = _find(name)
     if tool is None:
         return {'error': f"Outil externe inconnu ou serveur injoignable : {name}"}
+    if external_sources.get(tool['source']).scope != external_sources.LOCAL:
+        from wama.common.services.protected_reading import kept_inside
+        if (answer := kept_inside(name)) is not None:
+            return answer
     reasons = [] if approved else approval_reasons(user, name, arguments)
     if reasons:
         return {'error': f"{name} : cette action demande l'accord de l'utilisateur ({'; '.join(reasons)})."}

@@ -989,6 +989,10 @@ def llm_chat(
         return None, "litellm not installed (pip install litellm)"
 
     from wama.common import external_sources
+    from wama.common.services import protection_context
+    # La dernière porte, pour un appel qui n'est pas passé par `cloud_access` (sans compte).
+    if protected := protection_context.refusal(provider):
+        return None, protected
     declared = declared_llm_source(provider)
     if declared is None:
         return None, (f"fournisseur « {provider} » non déclaré dans WAMA : un fournisseur distant "

@@ -83,6 +83,19 @@ class RequestMemoMiddleware:
             return self.get_response(request)
 
 
+class ProtectionScopeMiddleware:
+    """Ce qu'une requête lit de PROTÉGÉ borne les modèles qu'elle appelle, elle et elle seule
+    (`services/protection_context`, 2026-12-29)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from .services.protection_context import scope
+        with scope():
+            return self.get_response(request)
+
+
 class SecureCookiesOnHttpsMiddleware:
     """Tout cookie émis pour une requête venue en https ne repartira qu'en https.
 

@@ -158,10 +158,14 @@ def call(user, name: str, arguments, turn: str = None) -> dict:
         # Les arguments d'un client MCP sont écrits par un modèle : un argument inconnu est refusé
         # pour une écriture, dit pour une lecture (`tool_api._ignored_arguments_answer`).
         return execute_tool(name, args, user, model_call=True)
-    if turn:
-        from wama.common.services.pending_actions import gate
-        return gate(user, name, dict(arguments or {}), run, turn=turn)
-    return run(dict(arguments or {}))
+    # Le modèle de ce client est au-dehors : ce qui est protégé ne se lit ici que sur l'accord donné dans WAMA.
+    from wama.common.services.protection_context import OUTSIDE, scope, without_a_person
+    with scope(reader=OUTSIDE):
+        if turn:
+            from wama.common.services.pending_actions import gate
+            return gate(user, name, dict(arguments or {}), run, turn=turn)
+        with without_a_person():
+            return run(dict(arguments or {}))
 
 
 def _toolset(surface: str) -> tuple:

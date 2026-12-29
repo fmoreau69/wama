@@ -59,6 +59,11 @@ architecture · collaboration wama-dev-ai · modèles imager actifs.
   qui écrit, transforme ou agrège passe ;
 - `block_composite_oneliner.py` — règle ci-dessous.
 
+Un quatrième, depuis le 2026-12-29, sur tout outil qui ouvre un fichier (`Read`, `Grep`, `Glob`, `Edit`…, `Bash`,
+`PowerShell`) : `protected_files.py` — un fichier de `media/` marqué « Données sensibles » dans WAMA est REFUSÉ, un
+fichier verrouillé ou un dossier qui en contient demande l'accord (`ROADMAP §16.4bis`). Un refus ne se contourne pas
+par un autre chemin : c'est la décision du propriétaire de la donnée.
+
 ---
 
 ## 🔴 RÈGLE OBLIGATOIRE : UNE COMMANDE COMMENCE PAR UN EXÉCUTABLE (sinon : encapsuler)

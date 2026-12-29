@@ -222,6 +222,8 @@ def set_kind(user, pk, kind, subject: str = '', *, new_name: str = '') -> Binder
 
 def take_out(row) -> tuple:
     """Sortir le classeur de l'arbre : `(celui qui le contenait, ceux qu'il contient)`."""
+    from .protection import keep_on_leaving
+    keep_on_leaving([row], Binder)                       # sortir d'un classeur protégé ne lève rien
     links = BinderEntry.objects.filter(family=BINDERS, element_id=str(row.pk))
     holder = links.values_list('binder_id', flat=True).first()
     links.delete()
@@ -238,11 +240,13 @@ def put_in(holder, pks) -> None:
 def move(user, pk, parent=None, *, consent: bool = False) -> Binder:
     """Ranger le classeur dans `parent`, ou à la racine : il quitte celui qui le contenait. Jamais dans
     lui-même ni dans un de ceux qu'il contient. Son contenu suit les partages de ce qui le contient : la ligne
-    rendue porte `still_shared`, chez qui un partage d'avant reste (`binder_sharing.left`)."""
+    rendue porte `still_shared`, chez qui un partage d'avant reste (`binder_sharing.left`), et `not_shared`,
+    combien d'éléments protégés n'ont pas suivi."""
     from django.db import transaction
 
     from . import binder_sharing
     row = binder_of(user, pk)
+    row.not_shared = 0
     holder = binder_of(user, parent) if parent else None
     with transaction.atomic():
         # Sous VERROU des classeurs du compte : deux déplacements croisés au même instant (A dans B, B
@@ -256,7 +260,7 @@ def move(user, pk, parent=None, *, consent: bool = False) -> Binder:
         take_out(row)
         if holder is not None:
             put_in(holder.pk, [row.pk])
-            binder_sharing.filed(holder, rows=[row])
+            row.not_shared = binder_sharing.filed(holder, rows=[row])
         row.still_shared = binder_sharing.left(before)
     return row
 
@@ -375,9 +379,9 @@ def resolve(user, coords) -> dict:
 
 
 def file(user, pk, coords, *, consent: bool = False) -> dict:
-    """CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur
-    étant partagé ('' sinon). Un élément que le compte ne voit pas est refusé, et rien n'est classé ; un
-    classeur se range par `move`. `consent` : le consentement validé, pour un élément qui porte une personne."""
+    """CLASSER ces éléments : `{added, already, shared}` — `shared` : qui les voit désormais, le classeur étant
+    partagé ('' sinon) — et `not_shared` quand des éléments PROTÉGÉS n'ont pas suivi ce partage : combien. Un
+    élément que le compte ne voit pas est refusé, et rien n'est classé ; un classeur se range par `move`. `consent` : le consentement validé, pour un élément qui porte une personne."""
     from django.db import transaction
 
     from . import binder_sharing
@@ -391,7 +395,7 @@ def file(user, pk, coords, *, consent: bool = False) -> dict:
     if any(c not in seen for c in coords):
         raise BinderRefused("Élément introuvable, ou qui ne se classe pas.", status=404)
     binder_sharing.gate(user, binder, coords, consent=consent)
-    added = []
+    added, not_shared = [], 0
     with transaction.atomic():
         for family, nature, element_id in dict.fromkeys(coords):
             _row, born = BinderEntry.objects.get_or_create(
@@ -399,9 +403,10 @@ def file(user, pk, coords, *, consent: bool = False) -> dict:
             if born:
                 added.append((family, nature, element_id))
         if added:
-            binder_sharing.filed(binder, added)
+            not_shared = binder_sharing.filed(binder, added)
     return {'added': len(added), 'already': len(set(coords)) - len(added),
-            'shared': binder_sharing.audiences([binder]).get(binder.pk, '')}
+            'shared': binder_sharing.audiences([binder]).get(binder.pk, ''),
+            **({'not_shared': not_shared} if not_shared else {})}
 
 
 def file_beside(user, surface, original, lot, own) -> list:
@@ -428,7 +433,9 @@ def unfile(user, pk, coords) -> dict:
     binder, groups = binder_of(user, pk), _by_family(coords)
     if any(family == BINDERS for family, _nature in groups):
         raise BinderRefused("Un classeur se déplace, il ne se retire pas comme un élément.")
+    from .protection import keep_on_leaving
     with transaction.atomic():
+        keep_on_leaving(resolve(user, coords).values(), binder)      # la protection de CE classeur reste sur eux
         removed = sum(binder.entries.filter(family=family, nature=nature, element_id__in=ids).delete()[0]
                       for (family, nature), ids in groups.items())
         remaining = binder_sharing.left(binder_sharing.sharing_binders(binder)) if removed else []

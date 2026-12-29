@@ -63,6 +63,9 @@
                 say('Partage gardé, en partage direct, avec ' + done.still_shared.join(', ')
                     + ' : retirez-le par « Partager… » de l\'élément.', 'info');
             }
+            if (done.not_shared) {
+                say(done.not_shared + ' élément(s) protégé(s) : classé(s) ici, sans être partagé(s) avec le classeur.', 'info');
+            }
             return done;
         }, function (error) {
             if (error.confirm && !payload.agreed) {
@@ -419,6 +422,8 @@
         entries.push({ icone: 'fas fa-tag', libelle: 'Type', sous: [{ chargement: true }],
                        videLibelle: 'Types indisponibles', charger: function () { return kindLines(binder); } });
         if (targets.length) entries.push({ icone: 'fas fa-folder-tree', libelle: 'Ranger dans…', sous: targets });
+        // Un classeur protège ce qu'il contient.
+        if (global.WamaProtection) entries.push(WamaProtection.entry([['binders', 'element', String(binder.pk)]]));
         entries.push({ separateur: true },
             { icone: 'fas fa-trash', libelle: 'Supprimer le classeur…', danger: true,
               agir: function () { remove(binder); } });

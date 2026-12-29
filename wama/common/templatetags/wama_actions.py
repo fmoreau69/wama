@@ -250,6 +250,8 @@ def queue_dnd_attrs(app, domain=None):
         # « Classer dans… », la pastille et le filtre des classeurs (2026-12-24) : la route commune, au
         # nom de la FILE — pour toute surface de cards, sans déclaration d'app.
         ('data-binders-url', _binders_url(app, domain)),
+        # « Protection ▸ » et sa pastille (2026-12-29) : la route commune, pour toute surface de cards.
+        ('data-card-protection-url', _binders_url(app, domain) and reverse('common:api_protection_set')),
     ]
     # « Programmer… » (calendrier, étape 3 — ROUTE §10.6 point 13) : seulement si la file a un
     # OUTIL de lancement dans `tool_api` — c'est lui que le distributeur appellera (dérivation

@@ -192,6 +192,50 @@ def _parse_filter(model, text: str) -> dict:
     return kwargs
 
 
+#: Combien de clés on suit d'une ligne à l'élément dont elle dépend (un mot → son segment → son transcript).
+MAX_KEYS_AWAY = 4
+
+
+def _addressed(row, side, named_element):
+    """L'élément qu'une ligne désigne par son adresse : `app` + nature, ou « app.Nature » d'un seul tenant."""
+    kind = str(getattr(row, f'{side}object_type') or '')
+    app, _dot, kind = kind.rpartition('.') if '.' in kind else (getattr(row, f'{side}app', ''), '', kind)
+    return named_element(app, kind, getattr(row, f'{side}object_id'))
+
+
+def _readable_rows(model, qs):
+    """`qs` sans les lignes d'un élément PROTÉGÉ que le modèle qui lit ne peut pas lire, ni celles qui en
+    dépendent (les messages d'une discussion, les mots d'un segment d'un transcript) ou qui le nomment par son
+    adresse (une notification) — `ROADMAP §16.4bis`. Ce qui est lu borne la suite du tour. Les colonnes rendues
+    sont des `.values()` : la porte commune des outils (`protected_reading`) n'y voit aucun élément."""
+    from wama.common.services.protection import any_marked, named_element, offered_levels
+    from wama.common.services.protection_context import admit
+    if not any_marked():
+        return qs
+    window = list(model._default_manager.filter(pk__in=list(qs.values_list('pk', flat=True)[:MAX_ROWS])))
+    closed = set()
+    names = {field.name for field in model._meta.concrete_fields}
+    holders = [(row.pk, found) for row in window for side in ('', 'source_', 'derived_')
+               if {f'{side}object_type', f'{side}object_id'} <= names
+               and (found := _addressed(row, side, named_element)) is not None]
+    behind = [(row.pk, row) for row in window]
+    for _depth in range(MAX_KEYS_AWAY):
+        holders += [(pk, row) for pk, row in behind if offered_levels(type(row))]
+        reached = []
+        for kind in {type(row) for _pk, row in behind}:
+            mine = [(pk, row) for pk, row in behind if type(row) is kind]
+            for field in kind._meta.concrete_fields:
+                if field.is_relation and field.related_model and field.related_model._meta.label != 'auth.User':
+                    wanted = {getattr(row, field.attname) for _pk, row in mine} - {None}
+                    held = field.related_model._base_manager.in_bulk(wanted) if wanted else {}
+                    reached += [(pk, held[getattr(row, field.attname)]) for pk, row in mine
+                                if getattr(row, field.attname) in held]
+        behind = list({(pk, type(row), row.pk): (pk, row) for pk, row in reached}.values())
+    readable = {id(item) for item in admit([item for _pk, item in holders])}
+    closed.update(pk for pk, item in holders if id(item) not in readable)
+    return qs.exclude(pk__in=closed).filter(pk__in=[row.pk for row in window])
+
+
 @tool_effect(READ)
 @admin_only
 def dev_db_query(user, table: str, filter: str = '', fields: str = '', limit: int = 20,
@@ -221,7 +265,7 @@ def dev_db_query(user, table: str, filter: str = '', fields: str = '', limit: in
             raise DevToolError(f"tri refusé : {order_by!r}")
         qs = qs.order_by(order_by)
     rows = [{k: _cell(v) for k, v in row.items()}
-            for row in qs.values(*shown)[:_clamp(limit, 1, MAX_ROWS, 20)]]
+            for row in _readable_rows(model, qs).values(*shown)[:_clamp(limit, 1, MAX_ROWS, 20)]]
     return {'table': table, 'count': len(rows), 'rows': rows}
 
 

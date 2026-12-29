@@ -65,6 +65,11 @@ def comprehend_files(paths, *, language: str = 'en', console=None, timeout: int 
         paths = [paths]
     if reading not in READINGS:
         reading = 'content'
+    # Un document joint apporte sa propre protection : le modèle qui le lira en tient compte.
+    from wama.common.services.protection import level_of_path
+    from wama.common.services.protection_context import note
+    for path in paths:
+        note(level=level_of_path(path))
     per_file, total = _BUDGETS[reading]
 
     parts: list[str] = []

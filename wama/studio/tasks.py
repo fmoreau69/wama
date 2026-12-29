@@ -365,6 +365,15 @@ def _consolidate_lot_cards(run, elements):
                                   f"regroupées en lot — {exc}", level='warning')
 
 
+def _note_drawn_file(path, inputs, key, user) -> None:
+    """Le fichier qu'une fonction a tiré de ceux qu'elle a reçus : la filiation le dit, et une protection les suit."""
+    from wama.common.models import LineageLink
+    from wama.common.services import lineage
+    for source in {str(value) for value in (inputs or {}).values() if value and isinstance(value, str)}:
+        lineage.record(None, relation=LineageLink.RELATION_OUTPUT, path=source, derived_path=path,
+                       gesture=f'studio.{key}', user=user)
+
+
 def _note_card(run, app, item_id, user) -> None:
     """La card que ce run vient de créer dit d'où elle vient (la FILIATION, `ROUTE §10.7.17` marche ③) :
     le run le savait seul, dans l'état de ses nœuds. Ne fait jamais échouer le run."""
@@ -604,6 +613,7 @@ def _execute_run(run, task_id, notify=True):
                                  and _os.path.isfile(_os.path.join(_settings.MEDIA_ROOT, res)))
                     if est_media:
                         outputs[nid] = {'type': otype, 'value': res}
+                        _note_drawn_file(res, fichiers, key, user)
                     else:
                         outputs[nid] = {'type': otype, 'value': str(res)[:2000], 'is_text': True}
                     _save_state(nid, status=JOB_SUCCESS, progress=100, output=str(res)[:2000])

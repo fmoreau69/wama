@@ -841,6 +841,8 @@ def leave_batch(element):
     lot = batch_of(element)
     if lot is None:
         return None
+    from wama.common.services.protection import keep_on_leaving
+    keep_on_leaving([element], type(lot))                     # sortir d'un lot protégé ne lève rien
     if getattr(element, 'batch_id', None) == lot.pk:          # FK DIRECTE
         element.batch = None
         element.save(update_fields=['batch'])

@@ -122,7 +122,9 @@ def enrich_prompt_at_ingest_task(app_label, model_name, pk):
     if getattr(obj, 'status', 'PENDING') not in ('PENDING', '', None):
         return {'enriched': [], 'reason': f"statut {getattr(obj, 'status', '?')}"}
 
-    done = enrich_instance_prompts(app_label, obj, user=getattr(obj, 'user', None))
+    from wama.common.services.protection_context import scope
+    with scope(obj):
+        done = enrich_instance_prompts(app_label, obj, user=getattr(obj, 'user', None))
     return {'enriched': done}
 
 
@@ -166,6 +168,19 @@ def place_outputs_task(app_label, model_name, pk):
                            f"résultats restent dans WAMA, au téléchargement de la card.",
                       app=app_label, item=item)
     return done
+
+
+@shared_task(name='common.write_protected_files')
+def write_protected_files_task():
+    """Récrit la liste des fichiers protégés que lit le crochet des sessions de développement
+    (`services/protected_files.py`). Lecture de la base, aucune card touchée."""
+    from django.core.cache import cache
+
+    from wama.common.services.protected_files import write_list
+    from wama.common.services.protection import READING_LIST_ASKED, forget_the_dead
+    cache.delete(READING_LIST_ASKED)              # une protection posée d'ici la fin en demande une autre
+    forget_the_dead()
+    return write_list()
 
 
 @shared_task(name='common.copy_connected_inputs')

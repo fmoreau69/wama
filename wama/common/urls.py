@@ -14,6 +14,7 @@ from . import surface_views
 from . import version_views
 from . import history_views
 from . import binder_views
+from . import protection_views
 from . import take_views
 from . import mcp_views
 from . import oauth_views
@@ -75,6 +76,9 @@ urlpatterns = [
     path('binders/', binder_views.binders_page, name='binders'),
     path('binders/<int:pk>/', binder_views.binders_page, name='binder'),
     path('api/binders/', binder_views.state, name='api_binders'),
+    # La PROTECTION d'un élément (`ROADMAP §16.4bis`) — jumelles de `read_item_protection` et `set_item_protection`.
+    path('api/protection/read/', protection_views.read, name='api_protection_read'),
+    path('api/protection/set/', protection_views.write, name='api_protection_set'),
     path('api/binders/kinds/', binder_views.kinds, name='api_binders_kinds'),
     path('api/binders/filed/', binder_views.filed, name='api_binders_filed'),
     path('api/binders/act/', binder_views.act, name='api_binders_act'),

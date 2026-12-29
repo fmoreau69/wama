@@ -551,6 +551,9 @@ def request_promotion(user, row) -> ObjectGrant:
         raise AccessRequestRefused("cet élément est déjà système")
     if row.owner_id != getattr(user, 'pk', None):
         raise AccessRequestRefused("seul son auteur demande sa promotion")
+    from wama.common.services.protection import told_of
+    if told := told_of([row]):
+        raise AccessRequestRefused(f"{told} : levez sa protection avant de le proposer à tous")
     existing = pending_promotion(row)
     if existing is not None:
         return existing

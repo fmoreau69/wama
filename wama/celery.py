@@ -191,6 +191,9 @@ from celery.signals import task_postrun, task_prerun  # noqa: E402
 
 @task_prerun.connect
 def _wama_step_started(task=None, **_kwargs):
+    # Ce que CETTE tâche lira de protégé borne ses modèles ; celle d'avant ne déteint pas.
+    from wama.common.services import protection_context
+    protection_context.open_task(eager=bool(getattr(task.request, 'is_eager', False)))
     try:
         from wama.common.services.beat_chain import step_started
         step_started(task.request)
@@ -200,6 +203,8 @@ def _wama_step_started(task=None, **_kwargs):
 
 @task_postrun.connect
 def _wama_step_ended(task=None, state=None, retval=None, **_kwargs):
+    from wama.common.services import protection_context
+    protection_context.close_task()
     try:
         from wama.common.services.beat_chain import step_ended
         step_ended(task.request, state, retval)

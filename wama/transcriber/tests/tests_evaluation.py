@@ -505,13 +505,23 @@ class TranscriberEvaluationTest(TestCase):
             platform_ref='huggingface:org/aligneur', capabilities={'task': 'alignment', 'languages': list(languages)},
             composition={'runtime': {'engine': 'transformers'}})
 
+    def _queued_by(self, act):
+        """The TASKS a gesture puts in a queue once its transaction is saved. What it does on the spot (the
+        versions of the card that follow, 2026-12-28) is not one."""
+        from unittest.mock import patch
+        queued = []
+        with patch('celery.app.task.Task.apply_async', autospec=True,
+                   side_effect=lambda task, *args, **options: queued.append(task.name)), \
+                self.captureOnCommitCallbacks(execute=True):
+            act()
+        return queued
+
     def _anchored_import(self):
         card = self._whisper_card()
         card.language = 'fr'
         card.save()
         imported = self._transcript('', status='PENDING', audio=self.AUDIO, segments_json=None)
-        with self.captureOnCommitCallbacks() as scheduled:
-            self._import(imported, self.SONAL.encode(), 'export_sonal.txt')
+        scheduled = self._queued_by(lambda: self._import(imported, self.SONAL.encode(), 'export_sonal.txt'))
         imported.refresh_from_db()
         return imported, scheduled
 
@@ -576,9 +586,7 @@ class TranscriberEvaluationTest(TestCase):
 
     def test_a_timed_import_schedules_nothing(self):
         item = self._transcript(text='', status='PENDING')
-        with self.captureOnCommitCallbacks() as scheduled:
-            self._import(item, SRT_REFERENCE.encode(), 'autre.srt')
-        self.assertEqual([], scheduled)
+        self.assertEqual([], self._queued_by(lambda: self._import(item, SRT_REFERENCE.encode(), 'autre.srt')))
 
     def test_only_estimated_words_are_realigned_by_the_catalogue_aligner(self):
         self._aligner_in_catalogue()

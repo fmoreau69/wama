@@ -42,13 +42,24 @@ TRANSFER_STATEMENT = (
 )
 
 
-class TransferConsentRequired(RefusDePartage):
-    """Le transfert d'un élément personnel attend le consentement de celui qui le cède."""
+#: Céder un élément PROTÉGÉ : le verrou est nommé, et il part avec lui (`services/protection`, 2026-12-28).
+TRANSFER_PROTECTION = (
+    "{told}. Sa protection le suit chez {recipient}, qui en devient propriétaire.")
 
-    def __init__(self, subject: str, recipient: str):
+
+def _transfer_statement(subject: str, recipient: str, told: str = '') -> str:
+    return ' '.join(filter(None, [
+        TRANSFER_PROTECTION.format(told=told[:1].upper() + told[1:], recipient=recipient) if told else '',
+        TRANSFER_STATEMENT.format(subject=subject, recipient=recipient) if subject else '']))
+
+
+class TransferConsentRequired(RefusDePartage):
+    """Le transfert d'un élément personnel, ou protégé, attend l'accord de celui qui le cède."""
+
+    def __init__(self, subject: str, recipient: str, told: str = ''):
         self.subject = subject
-        self.statement = TRANSFER_STATEMENT.format(subject=subject, recipient=recipient)
-        super().__init__(f"consentement requis : cet élément contient {subject}")
+        self.statement = _transfer_statement(subject, recipient, told)
+        super().__init__(told or f"consentement requis : cet élément contient {subject}")
 
 
 def find_recipient(text: str, user):
@@ -285,21 +296,36 @@ def _bring_inputs_back(elements) -> None:
 
 
 def _consent(user, objects, recipient, consent: bool):
-    """Les sujets à consentir (une card qui porte une personne) ; lève s'il manque l'accord."""
-    subjects = [(o, consent_subject(o)) for o in objects]
-    subjects = [(o, s) for o, s in subjects if s]
-    if subjects and not consent:
-        raise TransferConsentRequired(subjects[0][1], recipient.username)
-    return subjects
+    """`[(élément, sujet, ce qu'on dit de sa protection)]` à consentir (une card qui porte une personne, un
+    élément protégé) ; lève s'il manque l'accord."""
+    from wama.common.services.protection import DECIDED_IN_WAMA, held_by_another, told_of
+    from wama.common.services.protection_context import a_person_decides
+    if reason := held_by_another(user, objects):
+        raise RefusDePartage(reason)
+    subjects = [(o, s, '') for o in objects if (s := consent_subject(o))]
+    told = told_of(objects)
+    if told and not a_person_decides():
+        raise RefusDePartage(DECIDED_IN_WAMA)
+    if (subjects or told) and not consent:
+        raise TransferConsentRequired(subjects[0][1] if subjects else '', recipient.username, told)
+    return subjects + ([(objects[0], '', told)] if told else [])
+
+
+def _keep_protection(objects) -> None:
+    """Ce qui change de mains quitte les classeurs et les projets de celui qui cède : la protection qu'il en
+    tenait reste sur lui."""
+    from wama.common.models import Binder, Project
+    from wama.common.services.protection import keep_on_leaving
+    keep_on_leaving(objects, Binder, Project)
 
 
 def _record_consents(user, subjects, recipient):
     from wama.common.models import ShareConsent
-    for obj, subject in subjects:
+    for obj, subject, told in subjects:
         ShareConsent.objects.create(
             object_type=obj._meta.label, object_id=obj.pk, user=user, username=user.username,
-            visibility='transfer', subject=subject,
-            statement=TRANSFER_STATEMENT.format(subject=subject, recipient=recipient.username))
+            visibility='transfer', subject=subject or told,
+            statement=_transfer_statement(subject, recipient.username, told))
 
 
 def _label(obj) -> str:
@@ -339,6 +365,7 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
     kept = left_text(left_to(user, [element]))           # lu AVANT que la card change de mains
     with transaction.atomic():
         _bring_inputs_back([element])
+        _keep_protection([element])
         cut_families([element], recipient)
         lot = leave_lot(element, user)
         handed = _hand_over_files([element], recipient)
@@ -381,6 +408,7 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
     kept = left_text(left_to(user, objects))
     with transaction.atomic():
         _bring_inputs_back(elements)
+        _keep_protection(objects)
         cut_families(objects, recipient)
         handed = _hand_over_files(objects, recipient)
         for obj in objects:
@@ -684,7 +712,8 @@ def lots_follow(cards, owner=None):
     lots qu'elles quittent et ceux qui les reçoivent disent ensuite ce que disent leurs cards (`align_lot`),
     chacune gardant le droit de collaborer qu'elle avait (`carry_rights`). D'un bloc : un geste qui
     échoue ne laisse ni droit déplacé, ni lot mal dit."""
-    from wama.common.utils.batch_common import batch_of, prefetch_batches
+    from wama.common.services.protection import keep_on_leaving
+    from wama.common.utils.batch_common import batch_model_for, batch_of, prefetch_batches
     cards = list(cards)
     if not cards:
         yield
@@ -697,6 +726,7 @@ def lots_follow(cards, owner=None):
         return {lot.pk: lot for lot in map(batch_of, rows) if lot is not None}
     with transaction.atomic():
         before = lots_now()
+        keep_on_leaving(cards, batch_model_for(model))      # la protection du lot quitté reste sur la card
         carry_rights(before.values(), model)
         _requests_follow(before.values(), model)
         yield

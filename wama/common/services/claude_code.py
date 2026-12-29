@@ -283,11 +283,11 @@ def prepare(prompt: str, *, outils=OUTILS_LECTURE, ecriture: bool = False, user=
         return {'error': f"Modèle « {model} » non déclaré pour l'abonnement Claude Code "
                          f"(déclarés : {', '.join(declared_model_ids())})."}
     oauth_token = None
+    from wama.model_manager.services.cloud_models import cloud_refusal
+    refus = cloud_refusal(user, SUBSCRIPTION_SOURCE)
+    if refus:
+        return {'error': refus}
     if user is not None and getattr(user, 'is_authenticated', False):
-        from wama.model_manager.services.cloud_models import cloud_refusal
-        refus = cloud_refusal(user, SUBSCRIPTION_SOURCE)
-        if refus:
-            return {'error': refus}
         from wama.accounts.api_keys import key_for, key_shape_error
         oauth_token = key_for(user, SUBSCRIPTION_SOURCE)
         if not oauth_token:

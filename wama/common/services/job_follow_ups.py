@@ -34,6 +34,11 @@ def notice_text(note) -> str:
     """Le texte d'une fin de tâche : son titre (« … terminé » / « … a échoué ») et son détail — et,
     pour un échec, sa CLASSE et le geste qu'elle propose (2026-12-10, `ROUTE §10.8.5`) : le même
     classement que l'état des lieux (`process_supervision.failure_advice`), sur toutes les surfaces."""
+    from wama.common.services.protection import UNNAMED, level_of_named
+    if level_of_named(note.app, note.object_type, note.object_id):
+        # Ce texte entre au fil, qu'un modèle relira, et part sur un canal : ni le nom ni le détail.
+        return f"✅ {UNNAMED} : traitement terminé" if note.kind == 'job_done' else \
+            f"⚠ {UNNAMED} : le traitement a échoué, sa cause se lit sur la card"
     lines = [f"{'✅' if note.kind == 'job_done' else '⚠'} {note.title}"]
     if note.body:
         lines.append(note.body)
@@ -376,6 +381,13 @@ def notices_of_turn(user, steps, since) -> list:
     return ids
 
 
+def _for_the_thread():
+    """L'état d'une tâche s'enregistre au fil SANS qu'on sache quel modèle le relira : ce qui est protégé n'y
+    est pas montré (`protected_reading`)."""
+    from wama.common.services.protection_context import OUTSIDE, reading_as
+    return reading_as(OUTSIDE)
+
+
 def tell(note, surface: str, compose):
     """Raconte UNE fin de tâche dans son fil d'origine sur cette surface, une seule fois :
     `(conversation, response, step, address)`, ou None (pas lancée d'un fil, ou déjà racontée).
@@ -410,7 +422,8 @@ def tell(note, surface: str, compose):
             return outcome and (*outcome, address_of(turn))
         if already_told(conversation, note):
             return None
-        step = status_step(note, note.recipient)
+        with _for_the_thread():
+            step = status_step(note, note.recipient)
         response = compose(note)
         record(conversation, note, response, step, place=turn.place)
     return conversation, response, step, address_of(turn)
@@ -433,8 +446,9 @@ def _tell_batch(conversation, note, batch, turn):
     from wama.common.services.tool_trace import step as trace_step
     args = {'app': family, 'batch_id': batch_id}
     started = time.monotonic()
-    step = trace_step(BATCH_END_TOOL, args, execute_tool(BATCH_END_TOOL, args, note.recipient),
-                      started=started, automatic=True)
+    with _for_the_thread():
+        step = trace_step(BATCH_END_TOOL, args, execute_tool(BATCH_END_TOOL, args, note.recipient),
+                          started=started, automatic=True)
     response = batch_end_text(state, step)
     record(conversation, note, response, step, title=title, place=turn.place)
     return conversation, response, step

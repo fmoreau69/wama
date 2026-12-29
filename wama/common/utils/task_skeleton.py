@@ -2043,7 +2043,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.error(f"[{app_id}] item #{item_id} introuvable")
         return
 
-    from wama.common.services import batch_plan
+    from wama.common.services import batch_plan, protection_context
+    protection_context.note(item)              # ce qui la protège borne tout modèle de cette tâche
     from wama.common.services.process_pipeline import LAUNCH_KEY
     from wama.common.utils.process_control import (end_passes, hold_between_passes, keeps_upstreams,
                                                    launch_settings_of, passes_of,

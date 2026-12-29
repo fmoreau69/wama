@@ -469,7 +469,8 @@
      * modale de partage affiche.
      */
     function entreesPourElement(co, nom) {
-        return [entreePartager(co, nom)].filter(Boolean).concat(entreesGarder(co));
+        return [entreePartager(co, nom)].filter(Boolean).concat(entreesGarder(co),
+            global.WamaProtection ? [WamaProtection.entry([[co.surface, co.nature || 'element', String(co.pk)]])] : []);
     }
 
     /**
@@ -1327,6 +1328,11 @@
         if (d.bindersUrl && global.WamaBinders) {
             var toFile = global.WamaBinders.coordsOf(estLot ? [card] : cibles);
             if (toFile.length) entrees.push(global.WamaBinders.entry(toFile));
+        }
+        // PROTECTION ▸ (`ROADMAP §16.4bis`) — la card, la sélection, ou le LOT ; une entrée reçue dit la sienne.
+        if (d.cardProtectionUrl && global.WamaProtection) {
+            var toProtect = global.WamaBinders.coordsOf(estLot ? [card] : cibles);
+            if (toProtect.length) entrees.push(global.WamaProtection.entry(toProtect));
         }
 
         // PROGRAMMER — le lancement à une autre heure (calendrier, étape 3 — ROUTE §10.6 point 13 ;

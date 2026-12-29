@@ -393,6 +393,7 @@ def glue_handler(payload: dict, job) -> dict:
     from django.apps import apps
     from django.db import close_old_connections
 
+    from wama.common.services import protection_context
     from wama.common.services.resource_governor import release_cached_vram
     from wama.common.services.service_jobs import JobCancelled
     from wama.common.utils import model_loads
@@ -407,8 +408,9 @@ def glue_handler(payload: dict, job) -> dict:
             pk=payload['item_id'])
         set_console_domain(payload['app_id'], item)
         ctx = _context(payload, item, job)
-        # Chaque chargement vécu pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`).
-        with model_loads.window(count_load):
+        # Chaque chargement vécu pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`) ; ce
+        # qui protège la card borne ses modèles ici aussi (un autre processus : la portée ne traverse pas).
+        with protection_context.scope(item), model_loads.window(count_load):
             result = _import(payload['glue'])(item, ctx) or {}
     except LaunchSuperseded:
         raise JobCancelled() from None

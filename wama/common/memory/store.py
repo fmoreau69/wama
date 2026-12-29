@@ -137,6 +137,7 @@ def remember(content, *, kind, provenance, user=None, subject='', source_app='',
     existant = MemoryItem.objects.filter(content_hash=h, user=user, subject=subject,
                                          valid_to__isnull=True).first()
     if existant is not None:
+        _tie_to_what_was_read(existant)
         return existant
 
     # None si `embed=False` (aucun appel GPU) OU si l'embedder est indisponible : les deux sont
@@ -168,6 +169,7 @@ def remember(content, *, kind, provenance, user=None, subject='', source_app='',
     except Exception:
         logger.exception('[memory] écriture impossible')
         return None
+    _tie_to_what_was_read(item)
     if item.approved_at is None:
         announce_review(item)
     return item
@@ -288,7 +290,40 @@ def recall(query, *, user, kinds=None, subject=None, k=8, include_rag=True,
 
     listes = [('vecteur', cand_vect[:CANDIDATS_PAR_RANKER]),
               ('lexical', cand_lex[:CANDIDATS_PAR_RANKER])]
-    return _rrf_fusion(listes)[:k]
+    return _readable(_rrf_fusion(listes), k)
+
+
+def _tie_to_what_was_read(item) -> None:
+    """Un souvenir écrit pendant un travail qui a lu du PROTÉGÉ en est tiré : la protection le suit."""
+    from wama.common.models import LineageLink
+    from wama.common.services.protection import tie
+    from wama.common.services.protection_context import bearers
+    if bearers():
+        tie(item, LineageLink.RELATION_MEMORY, item.user, gesture='protection.memory')
+
+
+def _readable(hits, k) -> list:
+    """Les `k` premiers que le modèle qui rappelle peut lire : un souvenir ou un document PROTÉGÉ ne va pas à
+    un modèle au-delà du souverain, et borne sinon la suite du travail (`services/protection_context`)."""
+    from django.db.models import Q
+
+    from wama.common.models import RagDocument
+    from wama.common.services.protection_context import admit
+    chunks = [h.obj for h in hits if h.source not in ('memory', 'docs')]
+    where = Q(pk__in=[])
+    for owner in {c.user_id for c in chunks}:
+        where |= Q(user_id=owner, source_id__in={c.source_id for c in chunks if c.user_id == owner})
+    documents = {(d.user_id, d.source_id): d for d in RagDocument.objects.filter(where)} if chunks else {}
+    kept = []
+    for start in range(0, len(hits), k or 1):
+        batch = hits[start:start + k]
+        carriers = {id(h): h.obj if h.source == 'memory' else documents.get((h.obj.user_id, h.obj.source_id))
+                    for h in batch if h.source != 'docs'}
+        readable = {id(c) for c in admit(c for c in carriers.values() if c is not None)}
+        kept += [h for h in batch if carriers.get(id(h)) is None or id(carriers[id(h)]) in readable]
+        if len(kept) >= k:
+            break
+    return kept[:k]
 
 
 def _visible_memory(user, *, kinds=None, subject=None):

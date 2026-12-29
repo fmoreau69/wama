@@ -606,6 +606,8 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # Une page qui se lit ne repose pas deux fois la même question à la base (2026-12-25).
     'wama.common.middleware.RequestMemoMiddleware',
+    # Ce qu'une requête lit de protégé borne les modèles qu'elle appelle (`ROADMAP §16.4bis`, 2026-12-29).
+    'wama.common.middleware.ProtectionScopeMiddleware',
     # Permissions d'app (défense en profondeur) — après auth/messages (request.user requis).
     'wama.accounts.middleware.AppAccessMiddleware',
     # Une démonstration rejouée (`?demo=`, 2026-12-27) : sa file, et aucune écriture partie d'elle.
@@ -1027,6 +1029,13 @@ if ENABLE_CELERY:
             'task': 'model_manager.refresh_ollama_residency',
             'schedule': 600.0,
             'options': {'queue': 'default'},  # HTTP vers l'hôte, jamais la queue GPU
+        },
+        # Fichiers des éléments PROTÉGÉS (2026-12-29, `ROADMAP §16.4bis`) : la liste que confronte le crochet de
+        # lecture des sessions de développement. Une seule requête tant que rien n'est protégé.
+        'write-protected-files': {
+            'task': 'common.write_protected_files',
+            'schedule': 600.0,
+            'options': {'queue': 'default'},
         },
         # Empreintes VRAM MESURÉES au chargement → catalogue (`extra_info['vram_measured']`,
         # 2026-09-14). Lecture Redis + écriture ORM, aucun modèle chargé.

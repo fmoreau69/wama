@@ -1381,8 +1381,12 @@ def call(user, name: str, arguments) -> dict:
     from wama.tool_api import decode_structured_args
     clean = {k: v for k, v in decode_structured_args(fn, dict(arguments or {})).items()
              if k in params and k != 'user'}
+    # Qui lit la réponse n'est pas connu d'ici (un client externe, l'assistant d'un autre processus) : ce qui
+    # est protégé ne s'y montre jamais (`services/protection_context`).
+    from wama.common.services.protection_context import OUTSIDE, scope
     try:
-        return fn(user, **clean)
+        with scope(reader=OUTSIDE):
+            return fn(user, **clean)
     except DevToolError as e:
         return {'error': str(e)}
     except TypeError as e:

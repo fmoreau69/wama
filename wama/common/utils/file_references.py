@@ -157,12 +157,14 @@ def referenced_paths(*, lists: bool = True, excluded=EXCLUDED_MODELS, detail: bo
     `detail=True` rend `(label, champ, pk)` au lieu du libellé. Un modèle illisible (table d'une
     jumelle) est sauté. Lecteurs (2026-10-28) : l'audit `check_media_integrity` (champs fichier
     seuls, aucun modèle exclu — sa mesure d'origine) et le tirage BORNÉ de
-    `restore_backup --known-only` (ce que la base connaît encore)."""
-    refs = {}
+    `restore_backup --known-only` (ce que la base connaît encore). Un seul porteur par fichier : qui les veut
+    tous lit `every_reference`."""
+    return {path: (label, name, pk) if detail else f'{label}.{name} #{pk}'
+            for path, label, name, pk in every_reference(lists=lists, excluded=excluded)}
 
-    def note(path, model, name, pk):
-        refs[path] = ((model._meta.label, name, pk) if detail
-                      else f'{model._meta.label}.{name} #{pk}')
+
+def every_reference(*, lists: bool = True, excluded=EXCLUDED_MODELS):
+    """`(chemin relatif, 'app.Modèle', champ, pk)` pour CHAQUE porteur de chaque fichier que la base désigne."""
     for model, fields in file_field_models():
         if model._meta.label in excluded:
             continue
@@ -171,7 +173,7 @@ def referenced_paths(*, lists: bool = True, excluded=EXCLUDED_MODELS, detail: bo
         for pk, *values in rows:
             for name, value in zip(names, values):
                 if value:
-                    note(_normalized(value), model, name, pk)
+                    yield _normalized(value), model._meta.label, name, pk
     if lists:
         for model, name in path_list_fields():
             if model._meta.label in excluded:
@@ -181,8 +183,7 @@ def referenced_paths(*, lists: bool = True, excluded=EXCLUDED_MODELS, detail: bo
                 for entry in value if isinstance(value, list) else ():
                     rel = _entry_rel(entry)
                     if rel:
-                        note(rel, model, name, pk)
-    return refs
+                        yield rel, model._meta.label, name, pk
 
 
 def _entry_path(entry) -> str:

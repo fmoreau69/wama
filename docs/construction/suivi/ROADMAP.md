@@ -4636,7 +4636,7 @@ quand même trahirait celui de l'utilisateur.
   la repasser (les pseudonymes y restent) ; un moteur d'app qui envoie de l'AUDIO à un fournisseur
   (`backends/manager.py`, `authorize(cloud_access…)`) n'est pas couvert — ni texte, ni porte.
 
-**⏳ La PROTECTION d'un élément — idée de Fabien, 2026-12-28 (intention, rien de construit).** *« Pouvoir marquer une card
+**✅ La PROTECTION d'un élément — idée de Fabien, 2026-12-28, construite le 2026-12-29** (bloc « Construit » ci-dessous). *« Pouvoir marquer une card
 comme portant des données sensibles ou privées pour imposer ni lecture ni modification par un modèle non souverain, ni sortie
 vers l'extérieur, que Claude soit interdit aussi de la lire sauf demande explicite, ni partage […] un sous-menu déroulant
 « Protection » […] ça surchargerait individuellement le comportement d'une card, sans que l'utilisateur n'ait besoin de
@@ -4657,7 +4657,7 @@ manifestes, etc ? »*
 - **Où elle se vérifie** : l'admission d'un modèle distant, la porte `privacy/gate`, le partage, les sorties, les outils de
   l'assistant et du serveur MCP. ⚠ Une session de développement lit le DISQUE sans passer par ces portes : il y faut aussi un
   hook de lecture.
-- ✅ **Décidé par Fabien le 2026-12-28** (les trois questions posées le jour même ; la construction reste ⏳) :
+- ✅ **Décidé par Fabien le 2026-12-28** (les trois questions posées le jour même) :
   - **Jusqu'où** : les hébergements SOUVERAINS, dans ce que les réglages du compte permettent déjà ; pas de niveau « sur cette
     machine seulement » — les serveurs souverains évitent de surcharger WAMA et ne réutilisent rien. Ce que la protection
     garantit : une donnée sensible ne sort jamais du souverain, et n'est lue ni par Claude ni par un autre modèle qui
@@ -4668,6 +4668,53 @@ manifestes, etc ? »*
   - **« Verrouillée » = non partageable, sauf geste explicite** *(réponse proposée à sa question)* : le partage reste possible
     au seul propriétaire, par un geste qui nomme le verrou et demande confirmation ; jamais par ricochet — un classeur ou un
     projet partagé ne l'emporte pas.
+- ✅ **Construit le 2026-12-29** (`common/services/protection.py`, `protection_context.py`, `protected_reading.py`,
+  `protected_files.py`). Ce que le plan ne disait pas, et pourquoi :
+  - **Le domicile est UNE table par adresse, `ElementProtection`, et non une colonne de `ScopedVisibility`** (proposé plus
+    haut). Une colonne ajoutait un champ à une trentaine de tables que le code en service lit pendant la migration, et
+    laissait dehors les projets, qui n'en héritent pas. Chaque registre déclare ce qu'il offre (`Registry.protection`) ;
+    cards, lots, médias et projets prennent les deux niveaux.
+  - **Rien n'est recopié : le niveau se CALCULE à la lecture**, depuis l'élément, ce qui le contient (lot, classeurs, projet)
+    et ce dont il est tiré (`LineageLink`, relations `read` et `memory` comprises). Une protection posée ou levée vaut donc
+    aussitôt partout ; un élément supprimé garde sa marque pour ce qu'on en a tiré. Un contenant se quitte sans rien
+    lever (`keep_on_leaving`). Sans aucune marque dans WAMA, tout cela coûte une requête.
+  - **Un FICHIER est à la card chez qui il est rangé** (celle dont il est le résultat, sinon la plus ancienne qui le porte) et
+    aux médias qui le portent : une card de plus sur ce fichier en est tirée, même sans lien de filiation. La copie que
+    se protège un destinataire ne ferme pas l'original à son propriétaire.
+  - **Une levée vaut pour un élément tiré d'un autre, jusqu'au niveau levé** : l'original marqué plus haut ensuite
+    compte de nouveau. Et la COPIE de la card verrouillée d'un autre ne se partage ni ne se cède (`held_by_another`) :
+    seul le propriétaire de l'original en décide.
+  - **Un travail porte la protection de ce qu'il a LU** (`protection_context`) : tâche, requête, tour de l'assistant. Elle
+    borne le tirage du modèle, l'appel distant, la recherche web, un programme tiers, Claude Code et les outils de
+    développement qui agissent, et ce que le tour écrit (`tool_api._tie_written`).
+  - **« Verrouillée » ne borne pas le TRAITEMENT** : les modèles que le compte permet restent offerts ; seul le choix
+    automatique ne donne jamais l'élément à Claude. Choisir Claude soi-même pour une discussion verrouillée est la demande
+    explicite que la décision prévoit. Une discussion verrouillée née dans la page ne se poursuit pas sur Discord.
+  - **Les outils de l'assistant ont UNE porte** (`execute_tool` → `protected_reading.guarded`), qui sert aussi le serveur MCP
+    et l'API à jeton : listé, l'élément est remplacé par une ligne qui le dit ; demandé nommément, il est refusé
+    (sensible) ou soumis à l'accord de l'utilisateur (verrou). La surface de développement, elle, ne montre jamais rien de
+    protégé : elle ne sait pas quel modèle la lit.
+  - **Lever, partager, céder ou lire un élément protégé demande une PERSONNE** : le « oui » d'un programme (client MCP
+    extérieur, jeton d'API, chat de l'API compris) ne vaut pas accord (`protection_context.without_a_person`).
+  - **Une session de développement** : `.claude/hooks/protected_files.py` confronte chaque lecture de `media/` à une liste
+    d'empreintes que WAMA récrit à chaque réglage et toutes les dix minutes. Il refuse un fichier sensible, demande pour un
+    verrou, pour un dossier qui en contient, et quand la liste manque.
+  - **Ajouter un membre à un projet protégé, c'est le partager** (`services/projects.py`) : qui le protège seul, et la demande
+    d'accord nomme le verrou. Un élément verrouillé que son propriétaire a partagé avec un projet y est vu des membres à venir.
+  - **Coût mesuré le 2026-12-29** (200 cards) : deux requêtes de plus pour la file entière dès qu'une marque existe quelque
+    part, trois par élément supprimé (sur trente-deux).
+  - **Limites connues** : le crochet ne voit ni un programme qui construit ses chemins lui-même, ni une requête SQL directe,
+    et une session ouverte avant lui ne le charge pas ; une valeur CALCULÉE par un outil (un compte, une moyenne) ne cite
+    personne ; un journal technique peut porter un nom de fichier ; un projet n'a pas de page, il se protège par
+    l'assistant ; un manifeste exporté d'un élément verrouillé est une sortie, pas un porteur de niveau ; le classeur
+    protégé d'un AUTRE, visible du propriétaire de la card, la protège aussi (les personnes s'entendent) ; une card qui
+    partageait le fichier d'une card de la MÊME app, puis change d'entrée après un résultat, ne garde rien de l'ancienne.
+  - ⏳ `decision:protection-compte-parti` — la copie d'un élément protégé dont le compte a été SUPPRIMÉ garde sa protection
+    et personne ne peut la lever. Laissé ainsi, le côté sûr ; la rendre à un administrateur est l'autre voie.
+  - ⏳ `decision:son-distant-pseudonymise` — trouvé en route, à côté de la Protection : le réglage du compte qui remplace les
+    données personnelles avant un envoi distant ne vaut que pour du TEXTE. Un moteur distant qui reçoit du SON (transcription, voix) l'envoie tel quel
+    (`backends/base.py`, `sends_as_is`, lu par le seul moteur d'OCR distant). « Données sensibles » le couvre, puisqu'elle
+    borne l'hébergement ; le réglage du compte, seul, non. Refuser le moteur distant à ce compte, ou le lui dire ?
 
 ### Transcriber — exports + archétype d'export (2026-06-19)
 - **Bugs export corrigés** : DOCX (`HttpResponse` non importé dans `views.py`), PDF (curseur `multi_cell` qui dérive → `new_x="LMARGIN"` ; texte FR), diarisation rendue conditionnellement (labels si `speaker_id`, sinon timecode seul).

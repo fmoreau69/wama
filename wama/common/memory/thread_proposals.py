@@ -213,12 +213,18 @@ def propose(conversation, *, until=None, chat=None) -> list:
     """Les souvenirs PROPOSÉS pour la séance de `conversation` qui finit à `until` (défaut : la
     dernière) — `MemoryItem` écrits non approuvés (souvent aucun). `chat(user, messages) -> (texte,
     erreur)` : le modèle du compte par défaut."""
-    from wama.common.memory.store import remember
-    from wama.common.models import MemoryItem
-
     user = conversation.user
     if not enabled_for(user):
         return []
+    # Une discussion protégée borne le modèle qui la relit, et ses souvenirs en gardent la protection.
+    from wama.common.services.protection_context import scope
+    with scope(conversation):
+        return _propose(conversation, user, until, chat)
+
+
+def _propose(conversation, user, until, chat) -> list:
+    from wama.common.memory.store import remember
+    from wama.common.models import MemoryItem
     turns = session_turns(conversation, until)
     if not any(t.role == 'user' and (t.content or '').strip() for t in turns):
         return []

@@ -2588,6 +2588,7 @@
   // ⚠ Jusqu'au 2026-09-23 cette ligne justifiait le filtre autrement : « les voix du volet
   // restent rendues SERVEUR, les remplacer casserait le clonage ». C'était la phrase du
   // schéma synthesizer, recopiée — elle est fausse depuis que ce volet génère son champ.
+  let _regulated = null;                      // la card dont la ⚙ se construit
   function _bindOptionSources(container, schema, ctx, only, values) {
     (schema || []).forEach(function (p) {
       if (only && !only(p)) return;
@@ -2698,8 +2699,17 @@
         });
         return q;
       };
+      // L'élément réglé est-il PROTÉGÉ (`wama-protection.js`) ? Son niveau part avec la requête d'un select qui
+      // propose des distants : le serveur grise ceux qu'il ferme, et prévoit sous la même borne.
+      var regulated = _regulated;
+      var protectionQuery = function () {
+        var level = p.options_cloud && global.WamaProtection && WamaProtection.levelOf(regulated);
+        return level ? 'protection=' + level : '';
+      };
       var urlWithIntent = function () {
         var u = baseUrl + modeQuery();
+        var held = protectionQuery();
+        if (held) u += (u.indexOf('?') >= 0 ? '&' : '?') + held;
         var nq = needsQuery();
         if (nq) u += (u.indexOf('?') >= 0 ? '&' : '?') + nq;
         return u + (intentEl && intentEl.value
@@ -2844,6 +2854,14 @@
           if (isGesture(e)) tellMode();
         });
         root.addEventListener('wama:user-edit', function (e) { if (isMode(e.target)) tellMode(); });
+      }
+      // Le VOLET règle la card choisie : une card protégée après une qui ne l'est pas (ou l'inverse) redemande
+      // la liste. La protection changée pendant qu'on regarde, de même.
+      if (p.options_cloud && ctx === 'panel') {
+        var laid = protectionQuery();
+        var follow = function () { if (protectionQuery() !== laid) { laid = protectionQuery(); load(urlWithIntent()); } };
+        document.addEventListener('wama:card-activate', function (e) { regulated = e.target; follow(); });
+        document.addEventListener('wama:protection-read', follow);
       }
       // Un modèle vient d'être INSTALLÉ (`wama-model-install.js`) : la liste se redemande, sa
       // sélection gardée — sans quoi elle le dirait encore « à télécharger ».
@@ -4618,12 +4636,16 @@
     }
 
     function build(data) {
+      _regulated = cfg.id == null ? null : document.querySelector(cfg.context === 'batch'
+        ? '.batch-group[data-batch-id="' + String(cfg.id) + '"] .wama-card.is-batch'
+        : '.wama-card[data-id="' + String(cfg.id) + '"]:not(.is-batch)');
       const res = renderSettingsModal({
         id: cfg.id, title: cfg.title, titleIcon: cfg.titleIcon,
         schema: cfg.schema || [], groups: cfg.groups || [],
         values: data || {}, formClass: cfg.formClass, context: cfg.context,
         optionsResolver: cfg.optionsResolver, processFocus: cfg.processFocus,
       });
+      _regulated = null;
       const modal = res.modal, host = res.host;
       let shown = null;                    // les réglages d'une card de la file : seuls ceux qu'on change partent
       modal.dataset.wamaItemId = cfg.id;

@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**99** décision(s) en attente.
+**103** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -115,6 +115,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:reclassement-distant` — Confier le RECLASSEMENT des passages retrouvés à un modèle distant, ou le garder local
   - `decision:abonnement-claude-conservation` — DÉCISION : l'abonnement Claude est déclaré hébergé third_party (« sans conservation »). Ce sont les conditions d'un abonnement GRAND PUBLIC…
   - `decision:retouche-video` — Retouche vidéo dans l'Imager : le contrat (D-c) et le choix du moteur (D-d)
+  - `decision:protection-compte-parti` — la copie d'un élément protégé dont le compte a été SUPPRIMÉ garde sa protection et personne ne peut la lever. Laissé ainsi, le côté sûr ;…
+  - `decision:son-distant-pseudonymise` — trouvé en route, à côté de la Protection : le réglage du compte qui remplace les données personnelles avant un envoi distant ne vaut que…
   - `decision:filtre-par-forme` — FILTRE PAR FORME — idée de Fabien (2026-12-04), rien de construit, « on verra plus tard » : choisir des objets par leur forme (rond,…
   - `decision:seuil-sous-inverser` — Le seuil sous « Inverser », à trancher par Fabien (vu en service le 2026-12-05) : un seuil bas est prudent quand on floute ce qu'on trouve,…
   - `decision:etalonnage-au-floutage` — ③ L'APPLICATION change ce qui est flouté : elle exige la PROVENANCE de chaque boîte (le modèle qui l'a vue, aujourd'hui absente d'une…
@@ -481,7 +483,7 @@ Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATI
   entre dans la prise ; dossier distant des enregistrements. (`.wdat` et page des formats : faits le 29/12, `75e337fe5`.)
 - 🔴 Relancer WAMA (gunicorn, workers), puis juger `recorder_01` et le promouvoir.
 
-## §PALIER — 2026-12-28 (soir), « MODE MODIFICATION, ÉTAPE 3 : CONSULTER, COMPARER, REPRENDRE » — ✅ commité, non poussé — 🔴 relancer WAMA (web + workers, aucune migration) — 🔚 jouer `common.own_version_cycle` en service
+## §PALIER — 2026-12-28 (soir), « MODE MODIFICATION, ÉTAPE 3 : CONSULTER, COMPARER, REPRENDRE » — ✅ commité (`9d88aa4e6`), relancé, joué en service le 2026-12-29 (26/26 et 23/23)
 
 **Fait** : au volet d'une card partagée en « Modification », « Versions des autres » : on les regarde, on les compare à la sienne ;
 le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règles et limites : `WAMA_COLLABORATION §3bis.4`.
@@ -578,3 +580,19 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   `test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur`, `TrackLanesTest.test_the_view_offers…`, `test_no_decision_reads_a_django_flag`
   (`draw_snapshot.py:265`), `test_the_platform_section_keeps_its_pages` (« Formats de données »), `EveryCreatorTakesAnAddressTest` (avatarizer),
   budget des routes sans outil (94 mesurées, budget 95).
+
+## §PALIER — 2026-12-29 (matin), « LA PROTECTION D'UN ÉLÉMENT : VERROUILLÉE, DONNÉES SENSIBLES » — ✅ commité, non poussé, migration `common/0089` appliquée — 🔴 relancer WAMA (web, workers, beat, Discord, MCP) — 🔚 jouer `common.card_protection` en service
+
+- ✅ **En service** : `common.own_version_cycle` 26/26 et `common.person_share_cycle` 23/23, l'étape 3 du mode « Modification » est donc jouée.
+- ✅ **La Protection** (décisions de Fabien du 2026-12-28 ; règles, choix et limites : `ROADMAP §16.4bis`, « Construit ») : sous-menu « Protection » au clic
+  droit d'une card, d'un lot, d'un classeur, d'une ligne de registre ; pastille ; volet ; deux outils de l'assistant (`read_item_protection`,
+  `set_item_protection`). Une table par adresse, un niveau calculé à la lecture, qui suit la donnée. Un crochet de lecture pour les sessions de développement.
+- ✅ **Deux rouges laissés par `9d88aa4e6`**, relevés par une autre session : les deux tests d'import du Transcriber exigeaient « aucun rappel d'enregistrement »
+  au lieu de « aucune tâche mise en file » ; ils mesurent maintenant les tâches.
+- ⚠ **Le serveur d'essai envoyait ses tâches aux vrais workers** (broker partagé, base à part) : une conversion « introuvable », quatre messages inconnus, aucun
+  effet. Recette corrigée dans `/smoke`.
+- **Preuves** : 105 tests, 45 contre-épreuves rouges ; `common.card_protection` 13/13 sur serveur jetable, et les scénarios voisins (classeurs 24/24, partage 23/23,
+  versions 26/26, discussions 16/16, menu 9/9) ; tirages de modèles avant/après : 7 350 comparés, aucun ne change. Suite en vingt-cinq paquets, chaque rouge
+  rejoué sur le code d'origine. Trois relectures à neuf ; ⚠ les corrections de la troisième, et la porte des membres d'un projet, ne sont pas relues à neuf.
+- **Rouge à d'autres, vu sans la Protection aussi** : `common.panel_layout` 32/33 sur serveur d'essai (hauteur de la section de l'avatar).
+- ⏳ `decision:protection-compte-parti`, `decision:son-distant-pseudonymise` (`ROADMAP §16.4bis`).

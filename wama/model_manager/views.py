@@ -15,6 +15,7 @@ from .services.format_converter import FormatConverter
 from .services.memory_monitor import WAMAMemoryMonitor
 from .services.memory_diagnostics import MemoryDiagnostics
 from .services.memory_cleaner import WAMAMemoryCleaner, get_memory_cleaner
+from wama.common.services.protection_context import note, scoped
 from wama.common.services.system_monitor import SystemMonitor
 from wama.common.utils.format_policy import preferred_format
 from wama.common.utils.volet import volet
@@ -1257,6 +1258,7 @@ def _groups_by_origin(groups: list, info: list) -> list:
 
 @login_required
 @require_GET
+@scoped
 def api_model_options(request):
     """
     OPTIONS d'un select de modèle, tirées du CATALOGUE — source `catalog` de `WamaParams`.
@@ -1307,6 +1309,13 @@ def api_model_options(request):
     cloud_keys = cloud_keys_for(opening, request.user, automatic=False) if opening else None
     if opening and cloud_keys is None:
         cloud_keys = []                 # ouvert, mais rien d'ouvert à ce compte
+    # `protection=<niveau>` : le select règle un élément PROTÉGÉ (`common/services/protection`). Les distants qu'il
+    # ferme restent affichés, grisés avec leur raison ; la prévision tire ensuite sous la même borne.
+    from wama.common.services.protection import RANK
+    held, closed = request.GET.get('protection') or '', set()
+    if held in RANK and held:
+        note(level=held)
+        closed = set(cloud_keys or ()) - set(cloud_keys_for(opening, request.user, automatic=False) or ())
     mode_filter = {}
     if request.GET.get('mode'):
         from wama.common.utils.app_modes import mode_model_filter
@@ -1349,6 +1358,10 @@ def api_model_options(request):
         if raison:
             options.append({'value': mid, 'label': f"{libelle} — backend absent",
                             'disabled': True, 'title': raison})
+        elif mid in closed or d.get('model_key') in closed:
+            options.append({'value': mid, 'label': f"{libelle} — hébergement non souverain", 'disabled': True,
+                            'title': "Cet élément porte des données marquées « Données sensibles » : aucun modèle "
+                                     "au-delà d'un hébergement souverain ne les traite."})
         elif d.get('defect'):
             # Un défaut MESURÉ et validé (`model_quality.declared_defect`, 2026-10-28) : même
             # grisage, SA raison — le libellé court au select, l'explication au survol.

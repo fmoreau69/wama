@@ -118,7 +118,7 @@ def act(request):
                                            new_name=data.get('new_name') or '').pk}
         elif action == 'move':
             row = binders.move(user, pk, data.get('parent'), consent=consent)
-            done = {'pk': row.pk, 'still_shared': row.still_shared}
+            done = {'pk': row.pk, 'still_shared': row.still_shared, 'not_shared': row.not_shared}
         elif action == 'delete':
             done = binders.delete(user, pk)
         elif action == 'file':

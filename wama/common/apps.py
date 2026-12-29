@@ -33,6 +33,9 @@ class CommonConfig(AppConfig):
         # Un document du RAG qui part emporte ses liens de filiation (`services/lineage.py`).
         from wama.common.services.lineage import connect_signals as connect_lineage_signals
         connect_lineage_signals()
+        # Un élément protégé qui disparaît laisse sa protection à ce qu'il contenait (`services/protection.py`).
+        from wama.common.services.protection import connect_signals as connect_protection_signals
+        connect_protection_signals()
 
         # INVENTAIRE DES MOTEURS, dérivé des déclarations `ENGINE` des backends (2026-09-04).
         # ⚠ Pourquoi c'est nécessaire, mesuré : `known_engines()` n'agrégeait que les 2
