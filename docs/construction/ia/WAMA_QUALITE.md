@@ -5900,7 +5900,9 @@ débruitage, génération de texte (une seule note de code).
    ne le porte plus. À ne pas confondre avec la transcription attendue qu'on joint à une card (`reference_result`, le verbatim corrigé qui sert
    à la noter) : un mécanisme de l'app, qu'aucun modèle ne déclare (`app_registry.app_result_ports`, rappel de Fabien) ; il reste entier.
    ✅ Manifeste validé le 2026-12-29 à 19 h, la route écrit le backend. Dès qu'il est validé et servi, Cohere entre SEUL dans les évaluations de la
-   nuit : dix-neuf lots de transcription l'attendent, environ une demi-heure (`measures.missing_cells`). ⏳ Restent : le backend, l'essai sur de vrais enregistrements.
+   nuit : dix-neuf lots de transcription l'attendent, environ une demi-heure (`measures.missing_cells`). ✅ Backend proposé à 20 h 17, relu en entier et joué tel quel sur la carte : 5 min en 5 à
+   13 s (5,2 Go), 26 min en 13 s (9,3 Go), 4,05 Go tenus après chaque passage, temps des mots jusqu'à la dernière seconde. ⚠ La langue indiquée
+   compte : un enregistrement anglais annoncé en français commence en français. ⏳ Restent : sa validation, puis l'essai par le Transcriber.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de
