@@ -3390,6 +3390,10 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     Limites relevées : une part recoupée garde l'orateur du segment de 30 s, même si un autre parle ; un
 >     passage reste long quand aucune version n'y change de segment (39 s sur le témoin) ; la ponctuation
 >     de deux versions peut se heurter (« de l'est. de l'État. »).
+>     ✅ **Les deux corrections rejouées en service le 2026-12-29** (même extrait, mêmes moteurs) : la fusion
+>     de la card du 28/12, pivot Qwen3-ASR en un bloc de 75 s, rend 6 segments au lieu d'un ; une card neuve
+>     rend 7 passages (pivot Canary, déjà découpé : rien à recouper) et ses propositions nomment les modèles.
+>     La file GPU ne s'est pas arrêtée ce jour-là : l'arrêt ci-dessous n'est pas reproduit.
 >     ⏳ **La file GPU s'est arrêtée pendant l'essai** (28/12, de 14:33 à la relance de 14:55) : mesuré à
 >     14:50, 22,6 Go pris, environ 10 Go de modèles déclarés, aucune tâche en cours, et chaque card
 >     redemandait sa place toutes les 45 s. Cause PROBABLE, non prouvée : le worker garde le cache CUDA
