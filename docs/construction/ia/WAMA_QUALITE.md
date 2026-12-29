@@ -5874,6 +5874,14 @@ débruitage, génération de texte (une seule note de code).
    (17 Go demandés, 11,0 libres) alors que WAMA n'en déclarait que 0,5 : 19 moteurs sur 45 vidaient le cache de la carte AVANT que leurs
    cycles soient ramassés, et le worker gardait des poids déchargés (Parakeet : 2,4 Go sur 4,7, mesuré ; 0 après correction). ✅ Rendu au
    contrat commun, après tout déchargement (`backends/base._wrap_unload`) ; sert à la relance des workers.
+   ✅ **La vraie transcription, faite le 2026-12-29** (VibeVoice-ASR, 301 s d'audio, versions neuves lues par-dessus l'environnement) : elle a
+   d'abord échoué, transformers 5.27 allant chercher du code sur le Hub à chaque chargement (`USE_HUB_KERNELS`, `INFRA_WSL_VS_WINDOWS`).
+   Interrupteur posé, 5.22.2 et 5.27.1 rendent le MÊME texte à tirage égal, quatre tirages sur quatre. Les onze propositions
+   sont remplacées par les sept de « transformers » (n° 116, 119, 120, 123 à 126), en attente de Fabien.
+   ⚠ **VibeVoice-ASR varie d'un passage à l'autre, dans les deux versions** : il ajoute un bruit aléatoire à son écoute, comme le modèle
+   d'origine. Même fichier, quatre tirages : 7,1 %, 8,5 %, 9,2 % et **30,1 %** d'erreurs (190 mots perdus). Une seule mesure ne le note donc
+   pas, et une card peut perdre un passage sans le dire. ⏳ À mesurer après la mise à jour : 5.27 sait transcrire SANS ce bruit
+   (`get_audio_features(sample=False)`) ; comparer sur les huit enregistrements avant d'en faire le réglage du moteur.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de

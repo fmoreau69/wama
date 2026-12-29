@@ -624,15 +624,15 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - ⏳ Le manifeste `apps/transcriber.json` reste périmé : `decision:transcriber-manifeste-translategemma`, déclarée dans `WAMA_QUALITE`.
 - **Cohere Transcribe 2** : confié par Fabien à une autre session.
 
-## §PALIER — 2026-12-29 (15:24), « UN MODÈLE DÉCHARGÉ REND TOUTE SA PLACE — service d'un environnement » — ✅ commité — 🔚 relancer les workers, puis la vraie transcription VibeVoice
+## §PALIER — 2026-12-29 (15:24), « UN MODÈLE DÉCHARGÉ REND TOUTE SA PLACE — service d'un environnement » — ✅ commité — 🔚 « Valider » les sept propositions de « transformers », puis suivre la route de Cohere
 
 - ✅ `a4a462783` : tout déchargement rend sa place (`backends/base._wrap_unload` ; 19 moteurs sur 45 la gardaient, Parakeet 2,4 Go mesurés) ;
   « Tous les workers » renouvelle aussi le service d'un environnement à part, au repos (`service_renew`, `INFRA_WSL_VS_WINDOWS`).
 - ✅ Fabien, le 29/12 : d'accord pour remplacer par la route les onze propositions « transformers_2 » par les sept de « transformers »,
   sous réserve de la transcription ; rien n'est validé.
-- 🔚 La transcription VibeVoice avec les versions neuves a manqué de place (17 Go demandés, 11,0 libres). Après une relance ENTIÈRE de WAMA (la
-  surveillance ne relit son script qu'à son démarrage) : la rejouer, comparer à la mesure 6647, puis reproposer Cohere (rôle `librarian`,
-  `dist` transformers, `version` 5.27.1, `apart`).
+- ✅ La transcription VibeVoice avec les versions neuves (2026-12-29, 16:50) : même texte qu'aujourd'hui à tirage égal, 4 sur 4, une fois coupé
+  le code que transformers 5.27 tirait du Hub (`b5de4e2cb`). Les sept propositions ont remplacé les onze ; `WAMA_QUALITE §10.14`, point 8.
+- 🔚 Fabien valide les sept ; la route de Cohere, menée à son nom, installe puis propose le manifeste et le backend, à valider aussi.
 - Rouges d'autres sessions vus au passage : `tests_identifier_language` (`_declare`, `wama_data/relay_lsl.py`, non commité) et
   `tests_manifest_library.EveryImportedLibraryIsSeededTest` (`pylsl`, `relay`, `rtmaps` sans manifeste).
 
