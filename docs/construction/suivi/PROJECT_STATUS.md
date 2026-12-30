@@ -82,7 +82,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-repli-des-ancres` — Fabien : cocher ou non abeam_front_fallback sur 4da52df3. ⚠ Le tracking relit sa propre sortie (revu le 2026-12-26 : une relance sans autre…
   - `decision:cam-deux-bascules-de-calibration` — Fabien : cocher aussi marking_pitch sur 4da52df3
   - `decision:cam-peremption-amont-plus-recent` — Fabien : marquer périmée une passe dont un amont déclaré a été recalculé après elle (sur 4da52df3 : « Cap visuel »)
-  - `decision:cam-plan-de-sol-et-passe-profondeur` — Fabien : que cette passe garde le plan en service quand la bascule est cochée
+  - `decision:cam-relief-du-sol` — Fabien : écrire la bascule (éteinte par défaut) ? Il faut une brique de terrain dans wama_data/functions/geo/, une passe qui range le…
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
 - **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
   - `decision:duree-max-d-une-ecoute-decoupee` — chaque passage FINI doit-il reculer la durée max d'une étape ? Elle vaut 400 % de la durée prévue, 15 min au moins (règle de Fabien,…
@@ -239,7 +239,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
 - ✅ **`manage.py cam_flag_campaign`** : 51 essais en mémoire, base en lecture seule, verdict par intervalle. Aucune combinaison ne bat celle qui est cochée.
 - **Preuves** : rejeu de l'originale = résultats en base ; 19 contre-épreuves rouges ; pas de relecture à neuf. Résultats et limites :
   `CAM_ANALYZER_CHAINE_TRAITEMENT`, « La campagne du 2026-12-29 ».
-- ⏳ `decision:cam-plan-de-sol-et-passe-profondeur` ; une seule session mesurée, aucune position vraie de véhicule.
+- ✅ La passe « Calculs profondeur » garde le plan de sol (décidé et écrit le 2026-12-30, `d9f9b8f03`). ⚠ Une seule session mesurée, aucune position vraie de véhicule.
 
 ## §PALIER — 2026-12-29 (écrit le 28, posé WAMA arrêté), « LA COMPARAISON DES VERSIONS GUIDE LA CORRECTION » (Transcriber) — ✅ commité (`dc3903f6d`), non poussé — 🔚 après la relance : Fabien juge la page de correction sur une vraie meilleure version
 
@@ -512,7 +512,7 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
   vidéos anonymisées et ses tableaux ; les règles de la campagne corrigées, et un témoin joué. **Aucune des 51 décisions ne change.** Les deux rapports sont régénérés.
 - **Preuves** : 514 tests du Cam Analyzer verts, 14 contre-épreuves rouges, base rejouée à l'identique. Gardes transverses : 4 erreurs dans `tests_media_tests_hygiene`, étrangères
   (un compte `wama_nightly_test` resté dans la base de test partagée depuis le 27/12). ⚠ Rien vérifié au navigateur ; les corrections ne sont pas relues à neuf.
-- ⏳ Restes et leviers non essayés (positions vraies, relief du sol, apparence…) : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Relecture à neuf du 2026-12-30 ».
+- ⏳ Restes : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Relecture à neuf du 2026-12-30 » ; leviers essayés le soir même (palier du 2026-12-30, soir).
 
 ## §PALIER — 2026-12-30 (nuit), « PORTAGE DES PAGES EN BRIQUES UI, ÉTAPE ① » — ✅ commité, non poussé, sans migration, sans effet visible — 🔴 relancer WAMA (web + workers) — 🔚 étape ② : la grille d'un catalogue en pièce commune sur les autres pages, puis la marque (`WAMA_VOLETS §3-ter`, « CARTOGRAPHIE »)
 
@@ -641,3 +641,16 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
     `tests_page_cost.GroupedAccessDecisionTest` (trois), `tests_touch`, `tests_manifest_losses` (converter), `tests_codegen_lot`,
     `tests_preview_navigation.TimeZoneScenarioTest` ;
   - ⏳ `docs/dev/briques.md` et cinq autres blocs générés sont périmés par le travail en cours d'autres sessions.
+
+## §PALIER — 2026-12-30 (soir), « CAM ANALYZER : LE PLAN DE SOL GARDÉ, QUATRE LEVIERS ESSAYÉS SUR LA COPIE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 Fabien : `decision:cam-relief-du-sol`
+
+- ✅ **« Calculs profondeur » garde le plan de sol** quand ⚑ `stable_ground_calib` est cochée (`d9f9b8f03`). Tant que WAMA n'est pas relancé : ni
+  « Calculs profondeur », ni « ▶ Calculs », ni « Tout relancer » sur ces sessions. La passe n'a pas été rejouée sur une session réelle.
+- ✅ **Profils d'analyse 6 et 7 supprimés** (copies sans session ; sauvegarde relue dans `backups/db/`). Les profils 2 et 3, réglages nommés à la main, sont gardés
+  en attendant la réponse de Fabien.
+- ✅ **Quatre leviers essayés en mémoire sur `bb74ef6f`**, rien d'écrit : le relief du sol gagne (hors chaussée 11,50 → 9,62 %), avec un indicateur contraire
+  sur les garés ; la couleur en veto dégrade les relais ; les dimensions ne distinguent pas deux véhicules d'une caméra à l'autre ; pondérer
+  par la distance ne change rien. Détail et limites : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Les leviers sans bascule ».
+- ⏳ **Vu en route** : la caméra de référence qui règle l'inclinaison des autres change pour peu de chose, et tout bouge avec elle (même endroit, levier 2).
+- **Preuves** : 152 tests du périmètre et trois contre-épreuves rouges pour le plan de sol ; essai neutre identique à la référence, quatre témoins négatifs pour les
+  leviers. Pas de relecture à neuf.
