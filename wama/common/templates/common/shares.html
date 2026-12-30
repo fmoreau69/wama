@@ -100,8 +100,8 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
       </div>
       {% comment %}Ce que les AUTRES y ont modifié (2026-12-27) : le dernier geste ; tout est au volet, dans l'historique.{% endcomment %}
       {% if s.changes %}<div class="wama-cat-meta" data-others-changes title="{{ s.changes.count }} modification{{ s.changes.count|pluralize }} faite{{ s.changes.count|pluralize }} par d'autres : le détail est dans l'historique, au volet"><i class="fas fa-pen" aria-hidden="true"></i> modifié par <b>{{ s.changes.by }}</b> le {{ s.changes.at|date:'d/m à H:i' }}{% if s.changes.on %} sur « {{ s.changes.on }} »{% endif %} · {{ s.changes.said }}{% if s.changes.count > 1 %} · {{ s.changes.count }} modifications{% endif %}</div>{% endif %}
-      {# La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
-         le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage). #}
+      {% comment %}La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
+         le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage).{% endcomment %}
       <div class="wama-cat-actions btn-group-actions">
         {% if s.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ s.url }}">{% if s.nature == 'catalogue' or s.page %}Ouvrir la page{% else %}Ouvrir l'app{% endif %}</a>{% endif %}
         {% if s.direction == 'Partagé par moi' and s.nature != 'app' %}

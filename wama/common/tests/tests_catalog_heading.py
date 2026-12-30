@@ -5,6 +5,7 @@ variants for the same page (« Licences » in the menu, « Catalogue des licence
 « — » in the tab). The header now reads them from the declaration (`page_heading` →
 `app_registry.account_page_of`)."""
 import re
+from html import unescape
 from pathlib import Path
 
 from django.conf import settings
@@ -77,7 +78,7 @@ class EveryCatalogPageShowsItsMenuEntryTest(TestCase):
                 response = self.client.get(reverse(page['url_name']))
                 if response.status_code != 200:
                     continue
-                html = response.content.decode('utf-8', 'replace')
+                html = unescape(response.content.decode('utf-8', 'replace'))
                 if 'wama-cat-header' not in html:
                     continue                    # a page without the catalog header
                 checked += 1
