@@ -1,5 +1,4 @@
-{% extends 'base.html' %}
-{% load wama_catalog %}
+{% extends 'common/catalog_page.html' %}
 
 {% comment %}
 PARTAGES — WAMA_COLLABORATION §5.3 (2026-10-03) : « ce que j'ai partagé — avec qui, quel droit,
@@ -8,10 +7,8 @@ droit ». Un partage doit pouvoir être CONSTATÉ. Données : `sharing.shares_ov
 
 ALIGNÉE le 2026-10-20 sur les autres pages du compte et des registres (Fabien : « faire
 converger, sans rien réinventer ») — aucune pièce n'est propre à cette page :
-- l'en-tête du menu (`_catalog_header.html`), la grille de tuiles et ses compteurs (`wama-catalog`) ;
-- la barre COMMUNE (`_filter_bar.html`, mode client) : recherche, facettes dérivées des tuiles
-  (`data-f-*`), tri déclaré (`sort_options` → `data-s-*`). Le SENS du partage y est une facette :
-  les deux onglets d'avant sont devenus deux valeurs d'un même filtre ;
+- la page commune des listes (`common/catalog_page.html`) : en-tête, compteurs, présentation, barre, grille ; le SENS du
+  partage est une facette, les deux onglets d'avant en sont deux valeurs ;
 - le volet de l'inspecteur commun : la tuile d'un ÉLÉMENT porte le crochet de sa card
   (`data-preview-url`), donc son aperçu et son détail sont ceux de la file ; toute tuile reçoit la
   fiche dérivée de ses facettes (`_inspector_registre.html`, `data-wama-inspecte`).
@@ -21,39 +18,20 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
 (`api_catalogue_unshare`). Un LOT n'a pas d'aperçu commun hors de sa file : sa fiche, et l'app.
 {% endcomment %}
 
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block right_panel_media_hint %}Cliquez un partage<br>pour son aperçu{% endblock %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les pastilles de partage. */
-  .share-pill { display: inline-block; font-size: .72rem; padding: 0 .45rem; border-radius: 999px;
-                background: rgba(var(--wama-collab-mid-rgb), .18); border: 1px solid rgba(var(--wama-collab-rgb), .45);
-                color: var(--wama-collab-text); margin: 0 .25rem .2rem 0; }
-</style>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ shared|length }}</b> partagé{{ shared|length|pluralize }} par moi</span>
+    <span class="wama-cat-stat"><b>{{ received|length }}</b> partagé{{ received|length|pluralize }} avec moi</span>
+    {% if incoming %}<span class="wama-cat-stat"><b>{{ incoming|length }}</b> en attente de votre réponse</span>{% endif %}
+    {% if outgoing %}<span class="wama-cat-stat"><b>{{ outgoing|length }}</b> en attente d'une réponse</span>{% endif %}
 {% endblock %}
 
-{% block right_panel_media_hint %}Cliquez un partage<br>pour son aperçu{% endblock %}
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail du partage{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-  {% include 'common/_catalog_header.html' %}
-
-  <div class="wama-cat-hero">
-    <p class="mb-0">Ce que vous partagez, avec qui, et ce qu'on vous partage. Retirer un partage ou
+{% block catalog_intro %}
+    <p>Ce que vous partagez, avec qui, et ce qu'on vous partage. Retirer un partage ou
       un droit prend effet tout de suite ; un traitement déjà lancé va à son terme.</p>
-  </div>
-
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat"><b>{{ shared|length }}</b> partagé{{ shared|length|pluralize }} par moi</div>
-    <div class="wama-cat-stat"><b>{{ received|length }}</b> partagé{{ received|length|pluralize }} avec moi</div>
-    {% if incoming %}<div class="wama-cat-stat"><b>{{ incoming|length }}</b> en attente de votre réponse</div>{% endif %}
-    {% if outgoing %}<div class="wama-cat-stat"><b>{{ outgoing|length }}</b> en attente d'une réponse</div>{% endif %}
-  </div>
-
-  {% if incoming or outgoing %}
-  <div class="wama-cat-hero" style="border-left-color:var(--wama-cat-alert);">
+    {% if incoming or outgoing %}
+    <div class="wama-cat-notice">
     {% for r in incoming %}
     <div class="d-flex justify-content-between align-items-center gap-2 mb-1" data-incoming="{{ r.id }}">
       <span><b>{{ r.who }}</b> {{ r.verb|default:"demande" }} : {{ r.level }} — « {{ r.label }} » ({{ r.app }})</span>
@@ -63,13 +41,13 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
     {% for r in outgoing %}
     <div class="small">{{ r.mine|default:"Votre demande" }} : {{ r.level }} — « {{ r.label }} » ({{ r.app }}) · <a href="{% if r.url %}{{ r.url }}{% else %}/common/requests/{{ r.id }}/{% endif %}">voir</a></div>
     {% endfor %}
-  </div>
-  {% endif %}
+    </div>
+    {% endif %}
+{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' translate='0' sort_options=sort_options sort_value='since:desc' placeholder='Rechercher un partage (nom, app, personne…)' %}
+{% block grid_attributes %} id="sharesGrid" data-unshare-catalogue-url="{% url 'common:api_catalogue_unshare' %}"{% endblock %}
 
-  <div {% include 'common/_catalog_grid.html' with id='sharesGrid' min=320 inspecte=True classe='mt-3' %}
-       data-unshare-catalogue-url="{% url 'common:api_catalogue_unshare' %}">
+{% block catalog_tiles %}
     {% for s in items %}
     <div class="wama-cat-card" data-id="{{ s.label }}" data-shared-entry="{{ s.surface }}:{{ s.nature }}:{{ s.pk }}"
          data-f-sens="{{ s.direction }}" data-f-app="{{ s.app_label }}"
@@ -77,20 +55,20 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
          data-f-partage="{{ s.scope|default:'Personnes' }}"
          {% if s.owner %}data-f-auteur="{{ s.owner }}"{% endif %}
          {% if s.mode %}data-f-mode="{{ s.mode.label }}"{% endif %}
-         data-s-since="{{ s.scope_since|date:'U'|default:'0' }}" data-s-label="{{ s.label }}" data-s-app="{{ s.app_label }}"
+         data-s-since="{{ s.scope_since|date:'U'|default:'0' }}" data-s-app="{{ s.app_label }}"
          {% if s.preview_url %}data-preview-url="{{ s.preview_url }}"{% endif %}>
       <h4>{{ s.label }} <span class="wama-cat-badge">{{ s.app_label }}</span></h4>
       <div class="wama-cat-meta">
-        {% if s.owner %}de <b>{{ s.owner }}</b>{% if s.shared_by %} · transmis par {{ s.shared_by }}{% endif %} · <span class="share-pill">{{ s.mode.icon }} {{ s.mode.label }}</span>{% endif %}
-        {% if s.scope %}<span class="share-pill">{{ s.scope }} · {{ scope_mode.icon }} {{ scope_mode.label }}{% if s.scope_since %} · depuis le {{ s.scope_since|date:'d/m/Y' }}{% endif %}</span>{% endif %}
+        {% if s.owner %}de <b>{{ s.owner }}</b>{% if s.shared_by %} · transmis par {{ s.shared_by }}{% endif %} · <span class="wama-cat-chip tone-purple">{{ s.mode.icon }} {{ s.mode.label }}</span>{% endif %}
+        {% if s.scope %}<span class="wama-cat-chip tone-purple">{{ s.scope }} · {{ scope_mode.icon }} {{ scope_mode.label }}{% if s.scope_since %} · depuis le {{ s.scope_since|date:'d/m/Y' }}{% endif %}</span>{% endif %}
         {% comment %}Retirer un partage en vigueur se DEMANDE à qui l'a reçu, partage transmis compris
            (2026-12-23) ; une proposition sans réponse se retire aussitôt.{% endcomment %}
-        {% for p in s.persons %}<span class="share-pill" data-person="{{ p.grant }}" title="Depuis le {{ p.since|date:'d/m/Y H:i' }}">{{ p.mode.icon }} {{ p.name }} · {{ p.mode.label }}{% if p.pending %} · en attente de sa réponse{% else %} · depuis le {{ p.since|date:'d/m/Y' }}{% endif %}{% if p.until %} · jusqu'au {{ p.until|date:'d/m/Y' }}{% endif %}
+        {% for p in s.persons %}<span class="wama-cat-chip tone-purple" data-person="{{ p.grant }}" title="Depuis le {{ p.since|date:'d/m/Y H:i' }}">{{ p.mode.icon }} {{ p.name }} · {{ p.mode.label }}{% if p.pending %} · en attente de sa réponse{% else %} · depuis le {{ p.since|date:'d/m/Y' }}{% endif %}{% if p.until %} · jusqu'au {{ p.until|date:'d/m/Y' }}{% endif %}
           {% if p.unshare_pending %}<span data-unshare-pending> · retrait demandé <button type="button" class="btn btn-link btn-sm p-0 ms-1" style="font-size:.72rem;"
                   data-cancel-grant="{{ p.grant }}" data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"
                   title="Reprendre la demande de retrait faite à {{ p.name }} : le partage reste en place">annuler</button></span>{% else %}<button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
                   data-revoke="{{ p.grant }}" data-surface="{{ s.surface }}" data-nature="{{ s.nature }}" data-pk="{{ s.pk }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="{% if p.pending %}Retirer la proposition faite à {{ p.name }}{% else %}Demander à {{ p.name }} d'accepter le retrait de ce partage{% endif %}">retirer</button>{% endif %}</span>{% endfor %}
-        {% if s.pending.label %}<span class="share-pill" data-pending-state>⏳ {{ s.pending.label }}</span>{% endif %}
+        {% if s.pending.label %}<span class="wama-cat-chip tone-purple" data-pending-state>⏳ {{ s.pending.label }}</span>{% endif %}
         {% comment %}« ANNULER LA DEMANDE » (2026-12-23, décision de Fabien) : l'auteur reprend une demande de retrait
            qui attend — pour tous, ou au niveau.{% endcomment %}
         {% if s.pending.cancellable and s.direction == 'Partagé par moi' %}<button type="button" class="btn btn-sm btn-outline-secondary py-0 ms-1" data-cancel-request
@@ -126,11 +104,12 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
       </div>
     </div>
     {% empty %}
-    <p class="text-body-secondary">Rien n'est partagé, ni par vous ni avec vous, pour le moment.</p>
+    <div class="wama-cat-empty">Rien n'est partagé, ni par vous ni avec vous, pour le moment.</div>
     {% endfor %}
-  </div>
-</div>
+{% endblock %}
 
+{% block javascript %}
+{{ block.super }}
 <script>
 (function () {
   const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';

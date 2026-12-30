@@ -134,10 +134,11 @@ class ThePageTest(TestCase):
         self.assertIn('id="inspectorRegistreDetail"', html)
         self.assertIn('data-wama-inspecte=".wama-cat-card"', centre)
         for piece in ('data-wama-filter-bar', 'data-cible-vivante="1"', 'data-f-role="sort"',
-                      'data-f-facette="nature"', 'data-f-groupe'):
+                      'data-f-facette="nature"'):
             self.assertIn(piece, centre)
         for nature in operations.NATURES.values():
             self.assertIn(nature, centre)
+        self.assertEqual(1, centre.count('class="wama-cat-grid"'), 'one list: the nature is a facet, not a section')
         self.assertIn(f'data-f-nature="{operations.NATURES["operation"]}"', centre)
         self.assertIn(f'data-nature="{operations.NATURES["job"]}"', centre)
         self.assertIn(f'data-api="{reverse("model_manager:api_services")}"', html)
@@ -276,7 +277,7 @@ class ScriptsRenderPureListsTest(SimpleTestCase):
         self.assertIn('disabled', self.v8.eval(f'WamaProcesses._render({rows}, false)'),
                       'no watchdog, no order')
 
-    def test_the_jobs_say_their_state_and_an_empty_list_says_so(self):
+    def test_the_jobs_say_their_state_and_an_empty_list_draws_nothing(self):
         jobs = json.dumps([operations.job_row(
             {'id': '20261114-101010-abcdef', 'tool': 'operation:check_docs', 'status': 'running',
              'user': 'ada'}, 'operation:')])
@@ -289,4 +290,4 @@ class ScriptsRenderPureListsTest(SimpleTestCase):
                       'data-f-etat="En cours"', 'data-s-since="20261114-101010-abcdef"'):
             self.assertIn(piece, html)
         self.assertIn('data-job="20261114-101010-abcdef"', html)
-        self.assertIn('Aucune opération lancée', self.v8.eval('WamaOperations._renderJobs([])'))
+        self.assertEqual('', self.v8.eval('WamaOperations._renderJobs([])'), 'no launched operation, no tile: the grid holds the rest')

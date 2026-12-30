@@ -611,9 +611,9 @@ def register_ui_scenarios():
             # La page des langues (2026-12-25) : au moins une fiche RENDUE — le catalogue des
             # modèles en déclare toujours ; sa barre (filtre, tri, recherche) est la brique commune
             # que les scénarios des autres listes exercent déjà.
-            ('languages', 'common:languages_catalog', '#languagesGrid .wama-cat-card'),
+            ('languages', 'common:languages_catalog', '.wama-cat-grid .wama-cat-card'),
             # Les registres à la page commune (`services/registry_pages.PAGES`, 2026-12-30).
-            *((key, f'common:{key}_catalog', '#registryEntriesGrid .wama-cat-card') for key in REGISTRY_PAGES)):
+            *((key, f'common:{key}_catalog', '.wama-cat-grid .wama-cat-card') for key in REGISTRY_PAGES)):
         register(
             id=f"common.{key}.ui", app='common', stage="ui",
             description=f"Page {key} : HTTP 200, zéro erreur console JS, contenu rendu",

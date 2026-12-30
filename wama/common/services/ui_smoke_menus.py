@@ -4113,7 +4113,7 @@ def _binder_sharing_verdicts(p, page, box, recipient, recipient_token) -> list:
         nav, theirs, errors = _ouvrir(p, recipient_token)
         try:
             theirs.goto(f'{BASE_URL}/common/binders/', wait_until='load', timeout=60000)
-            listed = theirs.locator(f'[data-binders-received] .wama-cat-card:has-text("{box.name}")').count()
+            listed = theirs.locator(f'[data-binder-received].wama-cat-card:has-text("{box.name}")').count()
             theirs.goto(f'{BASE_URL}/common/binders/{box.pk}/', wait_until='load', timeout=60000)
             return (listed, theirs.locator('#bdPage [data-element]').count(),
                     theirs.locator('#bdPage [data-binder-act]').count(), _console(errors))

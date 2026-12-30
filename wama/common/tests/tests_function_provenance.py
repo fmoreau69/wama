@@ -93,14 +93,13 @@ class ACodeFunctionFollowsTheAppThatCarriesItTest(_TwinAndAccounts):
         self.assertNotIn('owner', self.spec.to_dict())
 
     def test_the_studio_palette_and_the_catalogue_page_list_the_same_code_functions(self):
-        import json
         for user, sees in ((self.dev, True), (self.other, False)):
             self.client.force_login(user)
             nodes = self.client.get(reverse('studio:api_nodes')).json()['nodes']
             self.assertEqual(sees, f'function:{TWIN_FUNCTION}' in nodes, user)
             self.assertIn(f'function:{SYSTEM_FUNCTION}', nodes)
             page = self.client.get(reverse('model_manager:functions_catalog'))
-            listed = {f['key'] for f in json.loads(page.context['functions_json'])}
+            listed = {row['id'] for row in page.context['rows']}
             self.assertEqual(sees, TWIN_FUNCTION in listed, user)
             self.assertIn(SYSTEM_FUNCTION, listed)
 
@@ -142,24 +141,21 @@ class AUserFunctionFollowsItsRowTest(_TwinAndAccounts):
             self.assertEqual(sees, accessible(user, 'function', USER_FUNCTION), user)
 
     def test_the_catalogue_page_lists_it_by_account(self):
-        import json
         for user, sees in ((self.creator, True), (self.admin, True), (self.other, False)):
             self.client.force_login(user)
             page = self.client.get(reverse('model_manager:functions_catalog'))
-            listed = {f['key'] for f in json.loads(page.context['functions_json'])}
+            listed = {row['id'] for row in page.context['rows']}
             self.assertEqual(sees, USER_FUNCTION in listed, user)
 
     def test_the_catalogue_page_carries_its_gestures_as_the_server_allows_them(self):
         """Its author SHARES it by the common modal and removes it ; an administrator removes it ;
         nobody makes it system (its owner is mandatory) — the fragment of the common gestures
-        template, rendered by the server for a page the browser draws (2026-12-08)."""
-        import json
+        template, on the tile of the function (2026-12-08)."""
         for user, shares, removes in ((self.creator, True, True), (self.admin, False, True)):
             self.client.force_login(user)
             page = self.client.get(reverse('model_manager:functions_catalog'))
-            row = next(f for f in json.loads(page.context['functions_json'])
-                       if f['key'] == USER_FUNCTION)
-            html = row['gestures_html']
+            tile = page.content.decode().split(f'data-id="{USER_FUNCTION}"', 1)[1]
+            html = tile.split('class="wama-cat-card', 1)[0]
             self.assertEqual(shares, 'data-wama-share="functions"' in html, user)
             self.assertEqual(removes, 'data-owned-gesture="delete"' in html, user)
             self.assertNotIn('data-owned-gesture="promote"', html)

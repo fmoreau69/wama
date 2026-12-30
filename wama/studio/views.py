@@ -38,7 +38,7 @@ def pipelines_catalog(request):
     (`_owned_row_gestures.html`, `registry_gestures`). « Ouvrir au Studio » passe la valeur du
     sélecteur de la barre du Studio (`?pipeline=`), qui ouvre le même document."""
     from wama.common.manifests.builtin.pipeline import registered_pipeline_keys
-    from wama.common.manifests.ownership import PROVENANCE_GROUPS
+    from wama.common.manifests.ownership import PROVENANCE_GROUPS, provenance_counts, provenance_facet
     from wama.common.utils.volet import volet
     from wama.common.app_registry import app_identity, world_label
     from .services.user_pipelines import as_dict, visible_pipelines
@@ -54,12 +54,9 @@ def pipelines_catalog(request):
                          'open': f'declared:{key}'})
     return render(request, 'studio/pipelines.html', {
         'saved': saved, 'declared': sorted(declared, key=lambda d: d['name'].lower()),
-        'counts': {key: sum(1 for row in saved if row['group'] == label)
-                   for key, label in PROVENANCE_GROUPS.items()},
+        'counts': provenance_counts(saved),
         'system_group': PROVENANCE_GROUPS['system'],   # un pipeline déclaré est système
-        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
-                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
-                                for k in ('mine', 'shared', 'system')}}],
+        'facets': [provenance_facet([*(row['group'] for row in saved), *([PROVENANCE_GROUPS['system']] if declared else ())])],
         'placeholder': 'Rechercher (nom, app, monde…)', 'volet': volet(medias=False, actions=False)})
 
 

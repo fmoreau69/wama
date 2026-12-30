@@ -50,12 +50,15 @@ class ModelManagerConfig(AppConfig):
         # surface, sans redire sa route. `access='account'` : les trois vues sont `login_required`
         # (la politique `registries` et la fermeture au visiteur se lisent du chemin).
         from wama.common.app_registry import register_account_page
+        from wama.common.utils.volet import CATALOG_BRICKS
         register_account_page('functions', section='workshop', label='Fonctions',
                               icon='fa-project-diagram', tone='info', access='account',
-                              url_name='model_manager:functions_catalog', order=10)
+                              url_name='model_manager:functions_catalog', order=10,
+                              centre=CATALOG_BRICKS)
         register_account_page('libraries', section='wama', label='Librairies', icon='fa-book',
                               tone='warning', access='account',
-                              url_name='model_manager:libraries_catalog', order=30)
+                              url_name='model_manager:libraries_catalog', order=30,
+                              centre=CATALOG_BRICKS)
         register_account_page('models', section='wama', label='Models', icon='fa-microchip',
                               tone='info', access='account', surface='model_manager', order=50)
         # La scène 3D du registre des modèles (brique commune des constellations, 2026-10-21).

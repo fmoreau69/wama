@@ -24,6 +24,7 @@ class AccountsConfig(AppConfig):
         # Ses pages du menu du compte (2026-10-14) : le menu en est GÉNÉRÉ et l'assistant y
         # emmène. `access` = le décorateur de la vue (`login_required`, `admin_required`).
         from wama.common.app_registry import register_account_page
+        from wama.common.utils.volet import CATALOG_BRICKS
         register_account_page('profile', section='mine', label='Mon profil', icon='fa-user-edit',
                               tone='primary', access='account', url_name='accounts:profile',
                               order=70,
@@ -31,7 +32,7 @@ class AccountsConfig(AppConfig):
                                           "usage des modèles distants, jeton d'API, rattachement.")
         register_account_page('connections', section='mine', label='Mes connexions', icon='fa-plug',
                               tone='info', access='account', url_name='accounts:connections',
-                              order=65, adds=('folder', 'service'),
+                              order=65, adds=('folder', 'service'), centre=CATALOG_BRICKS,
                               description="Les services reliés à WAMA : clés d'API, dossiers "
                                           "distants, canaux de discussion.")
         from .connections import key_rows, register_family

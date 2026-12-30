@@ -21,6 +21,9 @@
  * proposé. Le garder fait de la copie SA version de l'élément ; en choisir un autre, un élément neuf.
  * Le lien à la source vit dans `copied_from`, côté serveur, jamais dans le nom. La page poste
  * ensuite sa copie avec `as_name`.
+ *
+ * `registryPage` (2026-12-30) : les gestes propres d'une page qui LISTE un registre à auteur — créer, enregistrer,
+ * copier une ligne reçue, « Personnaliser » un élément système. Les skills et les prononciations les écrivaient chacune.
  */
 (function (global) {
     'use strict';
@@ -31,14 +34,16 @@
 
     function say(msg, tone) { app.toast(msg, tone); }
 
-    /** Poste le geste ; rend la réponse du serveur ({success} ou {error}). */
-    function perform(url, action, pk) {
+    function post(url, payload) {
         return app.csrfFetch(url, app.csrfToken(), {
             method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: action, pk: Number(pk) })
+            body: JSON.stringify(payload)
         }).then(function (r) { return r.json().catch(function () { return { error: 'réponse illisible' }; }); });
     }
+
+    /** Poste le geste ; rend la réponse du serveur ({success} ou {error}). */
+    function perform(url, action, pk) { return post(url, { action: action, pk: Number(pk) }); }
 
     /** La modale de copie : rend le nom choisi, ou null si l'on renonce. */
     function copyName(proposal) {
@@ -71,5 +76,42 @@
         });
     });
 
-    global.WamaOwnedGestures = { perform: perform, copyName: copyName };
+    /**
+     * Les gestes propres d'une page de registre à auteur, à l'adresse `api` : `create(form)` rend les champs du
+     * formulaire `form`, `update(card)` ceux qu'une tuile modifie, `source(card)` ce qui désigne un élément système à
+     * personnaliser. Une tuile porte `data-pk` (ligne d'un compte) et `data-name` ; un bouton `data-action` : `update`,
+     * `copy`, `customize`. La page se recharge après le geste.
+     */
+    function registryPage(options) {
+        var grid = document.querySelector('.wama-cat-grid');
+        if (!options.api || !grid) { return; }
+        function send(payload) {
+            return post(options.api, payload).then(function (res) {
+                if (res && res.success) { global.location.reload(); return; }
+                say((res && res.error) || 'Échec', 'danger');
+            })['catch'](function (e) { say('Échec : ' + e, 'danger'); });
+        }
+        function copy(card, designated) {
+            copyName(card.dataset.name).then(function (name) {
+                if (name !== null) { send(Object.assign({ action: 'copy' }, designated, { as_name: name })); }
+            });
+        }
+        if (options.form) {
+            options.form.addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                send(Object.assign({ action: 'create' }, options.create(options.form)));
+            });
+        }
+        grid.addEventListener('click', function (ev) {
+            var b = ev.target.closest('button[data-action]');
+            if (!b) { return; }
+            ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
+            var card = b.closest('.wama-cat-card'), pk = Number(card.dataset.pk);
+            if (b.dataset.action === 'update') { send(Object.assign({ action: 'update', pk: pk }, options.update(card))); }
+            if (b.dataset.action === 'copy') { copy(card, { pk: pk }); }
+            if (b.dataset.action === 'customize') { copy(card, options.source(card)); }
+        });
+    }
+
+    global.WamaOwnedGestures = { perform: perform, copyName: copyName, registryPage: registryPage };
 })(window);

@@ -13,7 +13,9 @@ vue passe `entries_context(…)`.
 
 Une ligne : `id`, `name`, `facets` {clé: valeur ou liste} ; et, quand elle les a, `code`, `icon`, `native` (son nom
 propre), `url` (son titre y mène), `badges` [(texte, teinte, infobulle)], `text`, `lines` [(titre, [(étiquette, note,
-teinte)])], `notes` [(texte, `quiet` | `warn` | `error`)], `meta`, `link` (adresse, libellé, icône), `search` (ce que la
+teinte)])], `notes` [(texte, `quiet` | `warn` | `error`)], `meta`, `link` (adresse, libellé, icône), `owned` (la ligne
+d'un compte et ses droits, `ownership.provenance_of` : ses gestes sont ceux de toute ligne à auteur) ou `filed` (la clé d'un
+élément du code, qui se classe) — du registre que la vue nomme (`owned_registry`) —, `search` (ce que la
 recherche lit de plus), `sorts` {clé: valeur}. Rien n'y est stocké : tout se lit à l'affichage, pour le compte
 qui regarde — les outils d'une app qui lui est fermée, une app du bac à sable qu'il n'ouvre pas, le modèle privé d'un
 autre n'y paraissent pas ; un détail technique (un chemin, une exception) ne se dit qu'à un administrateur."""

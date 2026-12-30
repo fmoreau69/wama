@@ -1,80 +1,30 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/registry_entries.html' %}
 {% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}wama_data{% endblock %}
-
 {% comment %}
-  Les entrées et sorties du monde Data (2026-12-29) : UNE page pour les trois registres `data_readers`,
-  `data_containers` et `data_export_formats`, une fiche par type de fichier (`wama_data/formats.py`).
-  Charte, barre (facettes, tri, recherche) et inspecteur communs ; un bouton d'actualisation par registre,
-  comme la page des registres : chacun se recharge à part.
+  Les entrées et sorties du monde Data (2026-12-29) : UNE page pour les trois registres `data_readers`, `data_containers` et
+  `data_export_formats`, une ligne par type de fichier (`wama_data/views.formats`). Un bouton d'actualisation par registre,
+  parmi les compteurs : chacun se recharge à part.
 {% endcomment %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les spécificités. */
-  .df-ready { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
-  .df-todo  { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
-  .df-row     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
-  .df-row > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
-</style>
+{% block console_app_name %}wama_data{% endblock %}
+
+{% block catalog_stats %}
+    {% for r in registries %}<span class="wama-cat-stat"><b>{{ r.count }}</b> {{ r.label }} {% refresh_button r.key %}</span>{% endfor %}
 {% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail du format{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-
-  {% include 'common/_catalog_header.html' %}
-
-  <div class="wama-cat-stats">
-    {% for r in registries %}<span class="wama-cat-stat"><b>{{ r.count }}</b> {{ r.label }} {% refresh_button r.key %}</span>{% endfor %}
-  </div>
-
-  <div class="wama-cat-hero">
+{% block catalog_intro %}
     <h3>Ce que WAMA lit et écrit de vos données</h3>
     <p>Une <b>base</b> garde tous les flux d'un enregistrement, leurs unités et le lien vers ses vidéos&nbsp;; WAMA la
        branche sans la recopier. Un <b>fichier plat</b> est une table&nbsp;: il s'importe, ou il s'exporte.</p>
     <p>Rien ne se saisit ici&nbsp;: un format apparaît dès que son lecteur ou son écrivain est ajouté à WAMA.</p>
-  </div>
-
-  <div class="wama-cat-hero" id="dataRelayKits">
-    <h3>Envoyer à WAMA ce qu'un poste d'acquisition enregistre</h3>
-    <p>À extraire sur ce poste, dans un même dossier. Il garde tout sur son disque et l'envoie au fil de l'eau. L'archive porte déjà
-       l'adresse de WAMA, <code>{{ address }}</code>, et une clé qui ne sait qu'envoyer des prises en votre nom. Ce que fait le poste se
-       suit dans l'onglet «&nbsp;En direct&nbsp;», où sa clé se retire.</p>
-    {% for key, kit in kits.items %}
-    <div class="df-row"><form method="post" action="{% url 'wama_data:relay_kit' key %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-info me-2"><i class="fas fa-download me-1"></i>{{ kit.label }}</button></form>
-      {{ kit.description }}{% if kit.page %} <a href="{{ kit.page }}" target="_blank" rel="noopener">Site du logiciel</a>{% endif %}</div>
-    {% endfor %}
-  </div>
-
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='name:asc' placeholder='Rechercher (extension, logiciel, usage…)' %}
-
-  <div {% include 'common/_catalog_grid.html' with id='dataFormatsGrid' min=320 inspecte=True %}>
-    {% for r in rows %}
-    <div class="wama-cat-card" data-id="{{ r.extension }}" data-f-usage="{{ r.uses|join:' · ' }}"
-         data-f-nature="{{ r.nature }}" data-f-etat="{{ r.state }}"
-         data-s-name="{{ r.extension }}" data-s-uses="{{ r.uses|length }}"
-         data-f-text="{{ r.extension }} {{ r.nature }} {{ r.uses|join:' ' }} {{ r.reader.format }} {{ r.reader.description }} {{ r.container.description }} {{ r.export.description }}">
-      <h4>{{ r.extension }}
-        <span class="wama-cat-badge {% if r.state == 'En service' %}df-ready{% else %}df-todo{% endif %}">{{ r.state }}</span>
-      </h4>
-      <div class="wama-cat-desc">{{ r.description }}</div>
-      <div class="df-row"><b>Lecture</b>
-        {% if not r.reader %}non{% elif r.reader.database %}branché sans copie{% else %}importé{% endif %}{% if r.reader.traced_by_window %}, tracé sans tout relire{% endif %}{% if r.reader.counted %}, contenu relevé en tâche de fond{% endif %}
-      </div>
-      <div class="df-row"><b>Écriture</b>
-        {% if r.container %}base complète{% endif %}{% if r.container and r.export %}, {% endif %}{% if r.export %}{% if r.export.writable %}table exportée{% else %}export prévu, pas encore écrit{% endif %}{% endif %}{% if not r.container and not r.export %}non{% endif %}
-      </div>
-      <div class="wama-cat-meta">{{ r.nature }} · {{ r.uses|join:' · ' }}</div>
+    <div class="wama-cat-notice" id="dataRelayKits">
+      <h3>Envoyer à WAMA ce qu'un poste d'acquisition enregistre</h3>
+      <p>À extraire sur ce poste, dans un même dossier. Il garde tout sur son disque et l'envoie au fil de l'eau. L'archive porte déjà
+          l'adresse de WAMA, <code>{{ address }}</code>, et une clé qui ne sait qu'envoyer des prises en votre nom. Ce que fait le poste se
+          suit dans l'onglet «&nbsp;En direct&nbsp;», où sa clé se retire.</p>
+      {% for key, kit in kits.items %}
+      <div class="wama-cat-line mt-1"><form method="post" action="{% url 'wama_data:relay_kit' key %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-outline-info me-2"><i class="fas fa-download me-1"></i>{{ kit.label }}</button></form>
+        {{ kit.description }}{% if kit.page %} <a href="{{ kit.page }}" target="_blank" rel="noopener">Site du logiciel</a>{% endif %}</div>
+      {% endfor %}
     </div>
-    {% empty %}
-    <p class="text-body-secondary">Aucun format déclaré.</p>
-    {% endfor %}
-  </div>
-
-</div>
 {% endblock %}

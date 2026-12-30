@@ -1,5 +1,5 @@
 /**
- * Section « Supervision » — brique COMMUNE (`common/_supervision.html`, 2026-12-02).
+ * Les décisions en attente — brique COMMUNE (`common/_supervision.html`, 2026-12-02), des tuiles de la grille qui les porte.
  *
  * Les lignes sont rendues par le serveur depuis le registre déclaratif (`common/supervision.py`).
  * Ce script ne connaît aucune nature : il poste `kind`, `id` et `accept` à l'adresse que le bloc
@@ -28,12 +28,6 @@
             ? '. Étape suivante : ' + data.next_step + ' → ' + data.human_gesture : '')
             + (data.note ? ' — ' + data.note : ''), unproven ? 'warning' : 'success');
           card.remove();
-          if (!host.querySelector('.wama-cat-card')) {
-            var empty = document.createElement('p');
-            empty.className = 'text-body-secondary mb-0';
-            empty.textContent = "Rien n'attend votre décision.";
-            host.appendChild(empty);
-          }
         } else {
           app.toast(data.reason || 'Décision impossible', 'error');
           buttons.forEach(function (b) { b.disabled = false; });

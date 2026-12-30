@@ -421,7 +421,7 @@ class PageAndCallersTest(_Accounts):
         us.create(self.author, FRESH, 'MINE ON THE PAGE')
         self.client.force_login(self.author)
         page = self.client.get(reverse('common:skills_catalog'))
-        self.assertContains(page, 'id="skMine"')
+        self.assertContains(page, 'data-addition-form="skill"')
         self.assertContains(page, 'MINE ON THE PAGE')
         api = reverse('common:skills_manage')
         made = self.client.post(api, json.dumps({'action': 'create', 'name': 'zzprov-other',

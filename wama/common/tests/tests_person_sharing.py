@@ -1169,7 +1169,7 @@ class LevelManagersAndUnshareTest(TestCase):
         ObjectGrant.objects.filter(level=ObjectGrant.LEVEL_UNSHARE).delete()
         request_removal_of_element(self.job)
         page = self.client.get(reverse('common:shares'))
-        self.assertContains(page, '<span class="share-pill" data-pending-state>')
+        self.assertContains(page, '<span class="wama-cat-chip tone-purple" data-pending-state>')
         self.assertContains(page, 'Retrait pour tous en attente')
         self.assertNotContains(page, 'Supprimer pour tous…', msg_prefix='not offered twice')
 

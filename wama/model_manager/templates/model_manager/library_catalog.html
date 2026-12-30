@@ -1,28 +1,14 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}model_manager{% endblock %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` (2026-09-01) — restent les spécificités. */
-  .lc-ok    { background: var(--wama-tone-green); color: var(--wama-tone-green-text-bright); }
-  .lc-warn  { background: var(--wama-tone-ochre-warm); color: var(--wama-tone-ochre-text); }
-  .lc-off   { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .lc-drift { background: rgba(var(--wama-cat-alert-rgb), .18); color: var(--wama-cat-alert); }
-  .lc-meta { font-size: .74rem; color: var(--wama-cat-meta); font-family: monospace; }
-  .wama-cat-card a { color: var(--wama-cat-link); text-decoration: none; }
-</style>
-{% endblock %}
+{% block console_app_name %}model_manager{% endblock %}
 
 {% comment %}Volet droit = la FICHE de la librairie cliquée et ses GESTES (2026-11-08, `WAMA_VOLETS §2`
 point 2 : « la fiche des modèles, plus des actions »). La fiche n'est plus dérivée de la tuile : la
 vue sert les champs du registre (`library-details`), `WamaDetails` les rend d'après le schéma de
 `library-catalog.js` — la forme de la fiche d'un modèle. Les gestes (simuler, installer, retirer)
 sont ceux de `manage.py install_library` / `uninstall_library`, par `request_library_action`.{% endcomment %}
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Fiche de la librairie{% endblock %}
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
 {% block right_panel_settings %}
 {% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-cubes text-info' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
 <div id="inspectorActions">
@@ -44,36 +30,30 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
 </div>
 {% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap">
-  {% include 'common/_catalog_header.html' with registre='libraries' %}
-  <p class="text-secondary small mb-3">
-    Registre <code>Library</code> — alimenté par la <b>projection des manifestes</b>
-    (<code>write_back_library</code>), jamais édité à la main. L'installation mesurée ici est
-    celle de l'environnement courant ; <b>allowlist</b> (autorisation d'installer) = décision
-    humaine — la demande d'installation d'un administrateur —, jamais projetée depuis un manifeste.
-  </p>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ stats.total }}</b> librairies déclarées</span>
+    <span class="wama-cat-stat"><b>{{ stats.installed }}</b> installées (environnement de référence)</span>
+    <span class="wama-cat-stat"><b>{{ stats.allowed }}</b> en allowlist</span>
+    <span class="wama-cat-stat"><b>{{ stats.drift }}</b> en dérive de version</span>
+    <span class="wama-cat-stat"><b>{{ stats.updates }}</b> avec une mise à jour proposée</span>
+{% endblock %}
 
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat"><b>{{ stats.total }}</b> librairies déclarées</div>
-    <div class="wama-cat-stat"><b>{{ stats.installed }}</b> installées (environnement de référence)</div>
-    <div class="wama-cat-stat"><b>{{ stats.allowed }}</b> en allowlist</div>
-    <div class="wama-cat-stat"><b>{{ stats.drift }}</b> en dérive de version</div>
-    <div class="wama-cat-stat"><b>{{ stats.updates }}</b> avec une mise à jour proposée</div>
-  </div>
+{% block catalog_intro %}
+    <p>
+      Registre <code>Library</code> — alimenté par la <b>projection des manifestes</b>
+      (<code>write_back_library</code>), jamais édité à la main. L'installation mesurée ici est
+      celle de l'environnement courant ; <b>allowlist</b> (autorisation d'installer) = décision
+      humaine — la demande d'installation d'un administrateur —, jamais projetée depuis un manifeste.
+    </p>
+{% endblock %}
 
-  {% comment %}Barre de filtrage COMMUNE, mode client. Cette page n'en avait AUCUNE : ajout net.
-  Les facettes se DÉRIVENT du DOM — rien à déclarer, et aucune option ne peut lister un état
-  absent de la page.{% endcomment %}
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Rechercher une librairie…' %}
-
-  {% if rows %}
-  {% url 'model_manager:api_library_action' as library_action_url %}
-  {% url 'model_manager:api_library_action_state' as library_state_url %}
-  <div {% include 'common/_catalog_grid.html' with min=320 %} data-library-catalog
-       data-action-url="{{ library_action_url }}" data-state-url="{{ library_state_url }}"
+{% block grid_container %}{% include 'common/_catalog_grid.html' %}{% endblock %}
+{% block grid_attributes %} data-library-catalog
+       data-action-url="{% url 'model_manager:api_library_action' %}" data-state-url="{% url 'model_manager:api_library_action_state' %}"
        {% if can_install_libraries %}data-decide-url="{% url 'common:api_supervision_decide' %}"{% endif %}
-       data-can-plan="{{ can_plan_libraries|yesno:'1,0' }}" data-can-install="{{ can_install_libraries|yesno:'1,0' }}">
+       data-can-plan="{{ can_plan_libraries|yesno:'1,0' }}" data-can-install="{{ can_install_libraries|yesno:'1,0' }}"{% endblock %}
+
+{% block catalog_tiles %}
     {% for r in rows %}
     {% comment %}Contrat de la barre : `data-f-<facette>` + `data-f-text`. L'état d'installation
     et l'allowlist sont les deux questions qu'on se pose sur cette page — ce sont donc les
@@ -88,29 +68,29 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
          data-f-text="{{ r.lib.key|lower }} {{ r.lib.summary|lower }} {{ r.lib.license|lower }}">
       <h3>
         {{ r.lib.key }}
-        {% if r.live_version %}<span class="wama-cat-badge lc-ok">installée {{ r.live_version }}</span>
-        {% else %}<span class="wama-cat-badge lc-off">absente ici</span>{% endif %}
+        {% if r.live_version %}<span class="wama-cat-badge tone-green">installée {{ r.live_version }}</span>
+        {% else %}<span class="wama-cat-badge">absente ici</span>{% endif %}
         {% comment %}Les AUTRES environnements (multi-venv, 2026-12-06) : chacun nommé, jamais
         confondu avec celui de référence.{% endcomment %}
-        {% for name, version in r.others.items %}<span class="wama-cat-badge lc-off">{{ name }} : {{ version }}</span>{% endfor %}
-        {% if r.drift %}<span class="wama-cat-badge lc-drift">dérive vs {{ r.lib.pip_spec }}</span>{% endif %}
+        {% for name, version in r.others.items %}<span class="wama-cat-badge">{{ name }} : {{ version }}</span>{% endfor %}
+        {% if r.drift %}<span class="wama-cat-badge tone-red">dérive vs {{ r.lib.pip_spec }}</span>{% endif %}
         {% comment %}Les MISES À JOUR relevées (`library_updates`, 2026-12-09) : la version proposée et ce
         qu'elle est ; la fiche du volet les décide.{% endcomment %}
-        {% for u in r.updates %}<span class="wama-cat-badge {% if u.can_accept %}lc-ok{% else %}lc-warn{% endif %}"
+        {% for u in r.updates %}<span class="wama-cat-badge tone-{% if u.can_accept %}green{% else %}ochre{% endif %}"
           title="{{ u.note }}">{{ u.environment }} : → {{ u.to }} ({{ u.state }})</span>{% endfor %}
-        {% if r.lib.is_allowed %}<span class="wama-cat-badge lc-ok">allowlist</span>
-        {% else %}<span class="wama-cat-badge lc-warn">install non autorisée</span>{% endif %}
-        {% if r.lib.vendor %}<span class="wama-cat-badge lc-off">vendorisée</span>{% endif %}
-        {% if r.role %}<span class="wama-cat-badge lc-off">{{ r.role }} · {{ r.world }}</span>{% endif %}
+        {% if r.lib.is_allowed %}<span class="wama-cat-badge tone-green">allowlist</span>
+        {% else %}<span class="wama-cat-badge tone-ochre">install non autorisée</span>{% endif %}
+        {% if r.lib.vendor %}<span class="wama-cat-badge">vendorisée</span>{% endif %}
+        {% if r.role %}<span class="wama-cat-badge">{{ r.role }} · {{ r.world }}</span>{% endif %}
       </h3>
       {% if r.lib.summary %}<div class="wama-cat-desc">{{ r.lib.summary }}</div>{% endif %}
-      <div class="lc-meta">
+      <div class="wama-cat-meta">
         {{ r.lib.pip_spec|default:r.lib.version }}
         {% if r.lib.requires_python %} · python {{ r.lib.requires_python }}{% endif %}
         {% if r.lib.license %} · {{ r.lib.license }}{% endif %}
       </div>
       {% if r.lib.repository %}
-      <div class="lc-meta"><a href="{{ r.lib.repository }}" target="_blank" rel="noopener">{{ r.lib.repository }}</a></div>
+      <div class="wama-cat-meta"><a href="{{ r.lib.repository }}" target="_blank" rel="noopener">{{ r.lib.repository }}</a></div>
       {% endif %}
       {% if r.lib.dependencies %}
       <div class="wama-cat-chips">
@@ -119,20 +99,18 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
       {% endif %}
     </div>
     {% endfor %}
-  </div>
-  {% else %}
-  <div class="wama-cat-empty">
-    Aucune librairie au registre — semer le corpus :
-    <code>python manage.py library_candidates</code> puis ingest des manifestes
-    <code>manifests/libraries/*.json</code>.
-  </div>
-  {% endif %}
-</div>
-{{ library_details|json_script:"library-details" }}
+    {% if not rows %}
+    <div class="wama-cat-empty">
+      Aucune librairie au registre — semer le corpus :
+      <code>python manage.py library_candidates</code> puis ingest des manifestes
+      <code>manifests/libraries/*.json</code>.
+    </div>
+    {% endif %}
 {% endblock %}
+
+{% block page_data %}{{ library_details|json_script:"library-details" }}{% endblock %}
 
 {% block javascript %}
 {{ block.super }}
-{# wama-inspector.js + wama-inspector-autofill.js : GLOBAUX (base.html) — ne pas les ré-inclure (R7). #}
 <script src="{% static_v 'model_manager/js/library-catalog.js' %}"></script>
 {% endblock %}

@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% comment %}La revue d'un compte supprimé, quand il n'y a rien à décider : elle est finie, ou elle n'est pas à ce compte.{% endcomment %}
+
+{% block title %}Revue d'un compte — WAMA{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+  {% include 'common/_catalog_header.html' with titre="Revue d'un compte supprimé" icone='fa-box-archive' %}
+  <div class="wama-cat-hero"><p>{{ over }}</p></div>
+</div>
+{% endblock %}

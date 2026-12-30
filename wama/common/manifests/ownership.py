@@ -174,6 +174,21 @@ def provenance_group(row, user) -> str:
     return PROVENANCE_GROUPS['mine' if owner_id == getattr(user, 'pk', None) else 'shared']
 
 
+def provenance_facet(groups) -> dict:
+    """La facette « Provenance » d'une page de registre à auteur, dans l'ordre de la confiance : les siens, ceux qu'on
+    partage, ceux du système. `groups` : les libellés (`group`) que portent les tuiles — un choix qu'aucune ne porte
+    viderait la liste."""
+    groups = set(groups)
+    return {'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
+            'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
+                        for k in ('mine', 'shared', 'system') if PROVENANCE_GROUPS[k] in groups}}
+
+
+def provenance_counts(rows) -> dict:
+    """Combien de `rows` de chaque provenance, par sa clé (`counts.mine`)."""
+    return {key: sum(1 for row in rows if row['group'] == label) for key, label in PROVENANCE_GROUPS.items()}
+
+
 def provenance_of(row, user) -> dict:
     """Ce qu'une ligne portée (`owner` vide = système) dit d'elle à `user`, comme partout dans
     WAMA — « Système », « à moi », « partagé par X » —, sa portée (`sharing.scope_value`,

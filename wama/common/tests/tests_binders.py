@@ -1236,7 +1236,7 @@ class BinderSharingTest(TestCase):
         page = self.client.get(reverse('common:binder', args=[box.pk]))
         self.assertContains(page, 'data-binder-received')
         self.assertNotContains(page, 'data-binder-act="delete"')
-        self.assertContains(self.client.get(reverse('common:binders')), 'data-binders-received')
+        self.assertContains(self.client.get(reverse('common:binders')), 'data-binder-received')
         self.assertEqual([box.pk], [b['id'] for b in tool_api.list_my_binders(self.other)['received']])
         self.assertEqual(str(card.pk), tool_api.read_binder(self.other, box.pk)['groups'][0]['items'][0]['element_id'])
         # The mode follows : who collaborates on the binder collaborates on its cards.

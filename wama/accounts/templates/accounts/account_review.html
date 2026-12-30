@@ -1,65 +1,56 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
 
 {% comment %}
 LA REVUE d'un compte supprimé (2026-12-30, demande de Fabien : « une page de revue des éléments sous forme de liste de
 cards à garder ou rejeter, sur le modèle de ce que l'on fait déjà »). Données et décisions : `accounts/closure_review`.
 
-Aucune pièce n'est propre à cette page : l'ossature de « Mes partages » (en-tête, tuiles, compteurs, barre de filtre
-commune), et le volet de l'inspecteur commun — la tuile d'une card porte le crochet de sa card (`data-preview-url`), donc
+La page commune des listes (`common/catalog_page.html`). Elle n'est au menu de personne : son titre est le compte examiné,
+et ses deux décisions d'ensemble lui sont propres (elles portent sur ce que la barre laisse affiché). La tuile d'une card porte le crochet de sa card (`data-preview-url`), donc
 son aperçu et son détail sont ceux de la file. Le geste passe par `WamaApp.ask`, la portée offerte est celle de la
 fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/account-review.js`.
 {% endcomment %}
 
-{% block title %}{% if over %}Revue d'un compte{% else %}Compte de {{ account.username }} à examiner{% endif %} — WAMA{% endblock %}
+{% block title %}Compte de {{ account.username }} à examiner — WAMA{% endblock %}
 
 {% block right_panel_media_hint %}Cliquez un élément<br>pour son aperçu{% endblock %}
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap">
-{% if over %}
-  {% include 'common/_catalog_header.html' with titre="Revue d'un compte supprimé" icone='fa-box-archive' %}
-  <div class="wama-cat-hero"><p class="mb-0">{{ over }}</p></div>
-{% else %}
-  {% with "Compte de "|add:account.username|add:" à examiner" as heading_text %}
-  {% include 'common/_catalog_header.html' with titre=heading_text icone='fa-box-archive' %}
-  {% endwith %}
+{% block catalog_header %}{% with "Compte de "|add:account.username|add:" à examiner" as heading_text %}{% include 'common/_catalog_header.html' with titre=heading_text icone='fa-box-archive' %}{% endwith %}{% endblock %}
 
-  <div class="wama-cat-hero">
-    <p class="mb-0">Ce compte est supprimé. Voici ce qu'il laisse : pour chaque élément, gardez-le (il devient le vôtre, et vous
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b data-count>{{ count }}</b> à décider</span>
+    {% if reserved %}<span class="wama-cat-stat" title="Protégés, ou encore partagés"><b>{{ reserved }}</b> réservé{{ reserved|pluralize }} à un administrateur</span>{% endif %}
+    {% if waiting %}<span class="wama-cat-stat" title="Partagés : ceux qui les ont reçus sont invités à les reprendre"><b>{{ waiting }}</b> en attente d'une réponse</span>{% endif %}
+{% endblock %}
+
+{% block catalog_intro %}
+    <p>Ce compte est supprimé. Voici ce qu'il laisse : pour chaque élément, gardez-le (il devient le vôtre, et vous
       choisissez qui le verra) ou rejetez-le (il est effacé). Rien ne bouge avant votre décision ; quand tout est décidé, le compte
       disparaît avec les fichiers restés dans son espace. Ce qu'il avait partagé est d'abord proposé à ceux qui l'ont reçu. Partent
       avec lui sans être montrés : ses réglages, ses échanges par l'API ou dans un salon, et la simple trace de ses traitements.</p>
-  </div>
+    {% if count > tiles|length %}<p>Les {{ tiles|length }} premiers éléments sur {{ count }}, et le filtre ne porte que sur eux : les suivants viennent quand ceux-ci sont décidés.</p>{% endif %}
+{% endblock %}
 
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat"><b data-count>{{ count }}</b> à décider</div>
-    {% if reserved %}<div class="wama-cat-stat" title="Protégés, ou encore partagés"><b>{{ reserved }}</b> réservé{{ reserved|pluralize }} à un administrateur</div>{% endif %}
-    {% if waiting %}<div class="wama-cat-stat" title="Partagés : ceux qui les ont reçus sont invités à les reprendre"><b>{{ waiting }}</b> en attente d'une réponse</div>{% endif %}
-  </div>
-
-  {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' translate='0' sort_options=sort_options sort_value='since:desc' placeholder='Rechercher un élément (nom, famille…)' %}
-
+{% block page_brick %}
   {% if tiles %}
-  <div class="d-flex gap-2 mt-2" data-review-bulk title="Sauf ce qui est protégé ou encore partagé : cela se décide à part">
+  <div class="d-flex gap-2 mb-2" data-review-bulk title="Sauf ce qui est protégé ou encore partagé : cela se décide à part">
     <button type="button" class="btn btn-sm btn-outline-success" data-bulk="keep"><i class="fas fa-check me-1"></i>Garder tout ce qui est affiché…</button>
     <button type="button" class="btn btn-sm btn-outline-danger" data-bulk="reject"><i class="fas fa-trash me-1"></i>Rejeter tout ce qui est affiché…</button>
   </div>
   {% endif %}
-  <div class="alert alert-warning small py-2 mt-2 mb-0 d-none" data-review-refused role="alert">
+  <div class="alert alert-warning small py-2 mb-2 d-none" data-review-refused role="alert">
     <div data-review-reasons style="white-space:pre-line;"></div>
     <button type="button" class="btn btn-sm btn-outline-emphasis py-0 mt-1" data-review-reload>Relire la liste</button>
   </div>
+{% endblock %}
 
-  <div {% include 'common/_catalog_grid.html' with id='reviewGrid' min=320 inspecte=True classe='mt-3' %}
-       data-decide-url="{% url 'accounts:account-review-decide' account.pk %}" data-at-once="{{ at_once }}">
+{% block grid_attributes %} id="reviewGrid" data-decide-url="{% url 'accounts:account-review-decide' account.pk %}" data-at-once="{{ at_once }}"{% endblock %}
+
+{% block catalog_tiles %}
     {% for t in tiles %}
     <div class="wama-cat-card" data-id="{{ t.label }}" data-review-key="{{ t.key }}"
          data-f-famille="{{ t.family }}" data-f-nature="{{ t.nature }}"
-         data-s-since="{{ t.date|date:'U'|default:'0' }}" data-s-label="{{ t.label }}" data-s-family="{{ t.family }}"
+         data-s-since="{{ t.date|date:'U'|default:'0' }}" data-s-family="{{ t.family }}"
          {% if t.shared %}data-shared="1"{% endif %} {% if t.protected %}data-protected="1"{% endif %}
          {% if t.cannot_keep %}data-cannot-keep="{{ t.cannot_keep }}"{% endif %}
          {% if t.cannot_reject %}data-cannot-reject="{{ t.cannot_reject }}"{% endif %}
@@ -82,9 +73,9 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
         {% endfor %}
       </details>
       {% endif %}
-      {% if t.note %}<div class="small text-body-secondary">{{ t.note }}</div>{% endif %}
-      {% if t.cannot_keep %}<div class="small text-body-secondary">{{ t.cannot_keep }}</div>{% endif %}
-      {% if t.cannot_reject %}<div class="small text-body-secondary">{{ t.cannot_reject }}</div>{% endif %}
+      {% if t.note %}<div class="wama-cat-quiet">{{ t.note }}</div>{% endif %}
+      {% if t.cannot_keep %}<div class="wama-cat-quiet">{{ t.cannot_keep }}</div>{% endif %}
+      {% if t.cannot_reject %}<div class="wama-cat-quiet">{{ t.cannot_reject }}</div>{% endif %}
       <div class="wama-cat-actions btn-group-actions">
         {% if t.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ t.url }}" aria-label="Lire {{ t.label }}">Lire</a>{% endif %}
         {% if not t.cannot_keep %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-decide="keep" aria-label="Garder {{ t.label }}">Garder…</button>{% endif %}
@@ -92,16 +83,13 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
       </div>
     </div>
     {% empty %}
-    <p class="text-body-secondary">Plus rien à décider ici{% if reserved %} pour vous : le reste revient à un administrateur{% endif %}.</p>
+    <div class="wama-cat-empty">Plus rien à décider ici{% if reserved %} pour vous : le reste revient à un administrateur{% endif %}.</div>
     {% endfor %}
-  </div>
-  {% if count > tiles|length %}<p class="text-body-secondary small mt-2">Les {{ tiles|length }} premiers éléments sur {{ count }}, et le filtre ne porte que sur eux : les suivants viennent quand ceux-ci sont décidés.</p>{% endif %}
-  {{ scopes|json_script:'reviewScopes' }}
-{% endif %}
-</div>
 {% endblock %}
+
+{% block page_data %}{{ scopes|json_script:'reviewScopes' }}{% endblock %}
 
 {% block javascript %}
 {{ block.super }}
-{% if not over %}<script src="{% static_v 'accounts/js/account-review.js' %}"></script>{% endif %}
+<script src="{% static_v 'accounts/js/account-review.js' %}"></script>
 {% endblock %}

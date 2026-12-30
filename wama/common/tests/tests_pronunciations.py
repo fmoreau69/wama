@@ -190,7 +190,7 @@ class RegistryPageAndListeningTest(_Accounts):
         up.create(self.author, 'ENA_CASA', 'fr', spelling='MINE ON THE PAGE')
         self.client.force_login(self.author)
         page = self.client.get(reverse('common:pronunciations_catalog'))
-        self.assertContains(page, 'id="prMine"')
+        self.assertContains(page, 'data-addition-form="pronunciation"')
         self.assertContains(page, 'MINE ON THE PAGE')
         self.assertContains(page, 'GitHub')
         self.assertContains(page, 'data-registry="pronunciations"')

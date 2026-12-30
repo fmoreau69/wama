@@ -38,7 +38,7 @@ def formats(request):
     """La page des formats de données (2026-12-29, `ROADMAP §32.8`) : les trois registres du monde Data sur une
     page. Sans décorateur, comme toute page de registre : c'est le middleware qui la garde (`registries`)."""
     from wama.common.registries import REGISTRIES, synchronize
-    from wama.common.services.journal import TRIS
+    from wama.common.services.registry_pages import entries_context
     from wama.common.utils.volet import volet
 
     from .formats import DATABASE, EXPORT, FLAT, IN_SERVICE, READ, TO_WRITE, WRITE, entries
@@ -46,17 +46,29 @@ def formats(request):
     shown = (('data_readers', 'lecteurs'), ('data_containers', 'bases écrites'), ('data_export_formats', "formats d'export"))
     for key, _label in shown:
         synchronize(key)                       # avant de lire : le bouton d'un autre processus a pu recharger
-    rows = list(entries().values())
+
+    def told(r):
+        """Ce que WAMA fait du format, à la lecture et à l'écriture, en mots."""
+        reader, container, export = r['reader'], r['container'], r['export']
+        reading = ['non'] if not reader else ['branché sans copie' if reader['database'] else 'importé'] + [
+            word for key, word in (('traced_by_window', 'tracé sans tout relire'), ('counted', 'contenu relevé en tâche de fond')) if reader.get(key)]
+        writing = ['base complète'] * bool(container) + (
+            ['table exportée' if export['writable'] else 'export prévu, pas encore écrit'] if export else [])
+        return [('Lecture', [(word, '') for word in reading]), ('Écriture', [(word, '') for word in writing or ['non']])]
+    rows = [{'id': r['extension'], 'name': r['extension'], 'text': r['description'], 'lines': told(r),
+             'badges': [(r['state'], 'green' if r['state'] == IN_SERVICE else 'ochre')], 'meta': f"{r['nature']} · {' · '.join(r['uses'])}",
+             'search': ' '.join(filter(None, (r['reader'] and r['reader'].get('format'), *(
+                 r[part] and r[part].get('description') for part in ('reader', 'container', 'export'))))),
+             'facets': {'usage': r['uses'], 'nature': r['nature'], 'etat': r['state']}, 'sorts': {'uses': len(r['uses'])}}
+            for r in entries().values()]
     return render(request, 'wama_data/formats.html', {
-        'rows': rows, 'volet': volet(medias=False, actions=False), 'kits': KITS,
+        **entries_context(rows, facets=(
+            ('usage', 'Sert à', 'Tout', (READ, WRITE, EXPORT)), ('nature', 'Nature', 'Toutes', (DATABASE, FLAT)),
+            ('etat', 'État', 'Tous', (IN_SERVICE, TO_WRITE))),
+            sorts=(('uses:desc', "Le plus d'usages"),), placeholder='Rechercher (extension, logiciel, usage…)'),
+        'volet': volet(medias=False, actions=False), 'kits': KITS,
         'address': request.build_absolute_uri('/').rstrip('/'),
         'registries': [{'key': key, 'label': label, 'count': REGISTRIES[key].count()} for key, label in shown],
-        'facets': [
-            {'cle': 'usage', 'label': 'Sert à', 'tous': 'Tout', 'options': {u: u for u in (READ, WRITE, EXPORT)}},
-            {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes', 'options': {n: n for n in (DATABASE, FLAT)}},
-            {'cle': 'etat', 'label': 'État', 'tous': 'Tous', 'options': {s: s for s in (IN_SERVICE, TO_WRITE)}},
-        ],
-        'sort_options': [('name:asc', TRIS['name']), ('uses:desc', "Le plus d'usages")],
     })
 
 

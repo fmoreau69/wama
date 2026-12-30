@@ -21,13 +21,12 @@
 
   /** Les tâches — rendu PUR (liste → HTML), exécuté tel quel par les tests. */
   function renderJobs(jobs, nature) {
-    if (!jobs || !jobs.length) return '<p class="text-body-secondary">Aucune opération lancée.</p>';
-    return jobs.map(function (job, index) {
+    return (jobs || []).map(function (job, index) {
       var state = job.state_label || job.status || '?';
       var name = job.label || String(job.tool || '');
       return '<div class="wama-cat-card ops-job" data-job="' + esc(job.id) + '" data-id="' + esc(job.id) + '"'
         + ' data-f-nature="' + esc(nature || '') + '" data-f-etat="' + esc(state) + '"'
-        + ' data-s-order="' + (index + 1) + '" data-s-label="' + esc(name) + '" data-s-since="' + esc(job.id) + '"'
+        + ' data-s-order="' + (2001 + index) + '" data-s-since="' + esc(job.id) + '"'
         + ' tabindex="0" role="button" aria-label="Voir le journal de ' + esc(name) + '">'
         + '<h4>' + esc(name) + ' <span class="badge ' + (TONES[job.tone] || 'bg-secondary') + '">'
         + esc(state) + '</span></h4>'
@@ -37,11 +36,11 @@
   }
 
   function start() {
-    var root = document.getElementById('wamaOperations');
-    var host = document.getElementById('wamaOperationJobs');
-    if (!root || !host) return;
+    // Les tâches lancées sont des tuiles de la grille qui porte les opérations (2026-12-30).
+    var root = document.getElementById('wamaOperations'), host = root;
+    if (!root) return;
     var runApi = root.dataset.runApi, jobsApi = root.dataset.jobsApi;
-    var timer = null, open = {}, shown = null;
+    var timer = null, open = {}, shown = null, refused = '';
 
     /** La liste vient d'être re-rendue : la barre commune ré-applique filtre et tri. */
     function refreshBars() {
@@ -55,13 +54,14 @@
         .then(function (r) { return r.json(); })
         .then(function (data) {
           if (data.error) {
-            host.innerHTML = '<p class="text-body-secondary">' + esc(data.error) + '</p>';
+            if (data.error !== refused) { refused = data.error; global.WamaApp.toast(data.error, 'error'); }
             timer = setTimeout(load, IDLE_MS);
             return;
           }
           var html = renderJobs(data.jobs, host.dataset.nature);
           if (html !== shown) {
-            host.innerHTML = html; shown = html;
+            host.querySelectorAll('[data-job]').forEach(function (tile) { tile.remove(); });
+            host.insertAdjacentHTML('beforeend', html); shown = html;
             Object.keys(open).forEach(showLog);
             refreshBars();
           }

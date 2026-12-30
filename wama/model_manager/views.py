@@ -2255,36 +2255,40 @@ def function_catalog(request):
     Ce que le compte voit (`ROADMAP §29` étape 4) : une fonction du code suit l'accès de l'app qui
     la porte (`accessible_specs`, la règle de la palette du Studio — la page listait les process
     des jumelles à tous) ; une fonction d'utilisateur passe le filtre des catalogues."""
-    import json as _json
     from wama.common.catalog.function_catalog import FUNCTION_CATALOG, accessible_specs, load_all
-    load_all()
-    funcs = [spec.to_dict() for spec in accessible_specs(request.user, FUNCTION_CATALOG.values())]
-    # + fonctions UTILISATEUR (BDD) que ce compte voit : les siennes, sa portée, les publiques — avec
-    # leur provenance et leurs gestes (`services/user_functions`, 2026-12-08), rendus par le gabarit
-    # COMMUN des lignes d'auteur, comme sur les autres registres à auteur : la page est dessinée par
-    # le navigateur, le fragment lui arrive tout fait.
-    from django.template.loader import render_to_string
-
+    from wama.common.services.registry_pages import entries_context
     from wama.common.services.user_functions import as_dict, visible_functions
-    for uf in visible_functions(request.user):
-        row = as_dict(uf, request.user)
-        row['gestures_html'] = render_to_string('common/_owned_row_gestures.html', {
-            'row': row, 'registry': 'functions', 'delete_confirm': 'Supprimer cette fonction ?'})
-        funcs.append(row)
-    funcs = sorted(funcs, key=lambda f: (f['binding'] != 'pure', f.get('app', ''), f['name']))
-    stats = {
-        'total': len(funcs),
-        'pure': sum(1 for f in funcs if f['binding'] == 'pure'),
-        'app': sum(1 for f in funcs if f['binding'] == 'app'),
-        'categories': sorted({f['category'] for f in funcs}),
-        'projects': sorted({p for f in funcs for p in (f.get('projects') or [])}),
-        'apps': sorted({f['app'] for f in funcs if f['app']}),
-    }
+    load_all()
+    # + fonctions UTILISATEUR (BDD) que ce compte voit : les siennes, sa portée, les publiques — avec leur provenance et
+    # leurs gestes (`services/user_functions`, 2026-12-08), ceux de toute ligne à auteur.
+    funcs = ([spec.to_dict() for spec in accessible_specs(request.user, FUNCTION_CATALOG.values())]
+             + [as_dict(uf, request.user) for uf in visible_functions(request.user)])
+    pure = {True: 'Pure', False: 'Liée à une app'}
+
+    def ports(declared):
+        return [(p['data_type'], 'facultatif' if p.get('optional') else '') for p in declared or ()]
+    rows = []
+    for f in funcs:
+        alone, owned = f['binding'] == 'pure', f if f.get('pk') else None
+        rows.append({
+            'id': f['key'], 'name': f['name'], 'text': f['description'], 'owned': owned, 'filed': f['key'], 'search': ' '.join(f.get('tags') or ()),
+            'badges': [(pure[alone] if alone else f"app · {f['app']}", 'green' if alone else 'grey'), (f['category'], 'accent')]
+                      + ([(label, 'purple') for label in (f['provenance'], f['scope_label']) if label] if owned else []),
+            'lines': [('Reçoit', ports(f.get('inputs'))), ('Rend', ports(f.get('outputs'))),
+                      ('Projets', [(p, '') for p in f.get('projects') or ()]), ('Mots-clés', [(t, '') for t in f.get('tags') or ()])],
+            'facets': {'liaison': pure[alone], 'categorie': f['category'], 'projet': f.get('projects') or [], 'app': f.get('app') or ''},
+            'sorts': {'category': f['category'], 'app': f.get('app') or ''}})
     # Volet = le détail de la fonction cliquée (inspecteur de registre, 2026-11-07) ; il ne portait
     # que 3 cadres vides jusque-là (WAMA_VOLETS §2) — on ne rouvre que ce qu'on remplit.
-    return render(request, 'model_manager/function_catalog.html',
-                  {'functions_json': _json.dumps(funcs), 'stats': stats,
-                   'volet': volet(medias=False, actions=False)})
+    return render(request, 'model_manager/function_catalog.html', {
+        **entries_context(rows, facets=(('liaison', 'Liaison', 'Toutes'), ('categorie', 'Catégorie', 'Toutes'),
+                                        ('projet', 'Projet', 'Tous'), ('app', 'App', 'Toutes')),
+                          sorts=(('category:asc', 'Catégorie'), ('app:asc', 'App')),
+                          placeholder='Rechercher (nom, description, mot-clé…)'),
+        'owned_registry': 'functions', 'delete_confirm': 'Supprimer cette fonction ?',
+        'stats': {'pure': sum(1 for f in funcs if f['binding'] == 'pure'), 'app': sum(1 for f in funcs if f['binding'] == 'app'),
+                  'categories': len({f['category'] for f in funcs}), 'projects': len({p for f in funcs for p in f.get('projects') or ()})},
+        'volet': volet(medias=False, actions=False)})
 
 
 @login_required
@@ -2416,7 +2420,7 @@ def library_catalog(request):
     # registre (décision de Fabien, 2026-11-07) — par les comptes qui lisent la file.
     can_plan = is_admin_or_dev(request.user)
     return render(request, 'model_manager/library_catalog.html',
-                  {'rows': rows, 'stats': stats, 'facets': facettes,
+                  {'rows': rows, 'stats': stats, 'facets': facettes, 'placeholder': 'Rechercher une librairie…',
                    'library_details': details,
                    'volet': volet(medias=False, actions=can_plan),
                    'can_read_proposals': can_plan,

@@ -1,61 +1,29 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
 
 {% comment %}
-  Page du registre `datasets` (2026-12-04) — charte commune des catalogues (bandeau, encart, cartes
-  filtrables, détail au clic dans le volet). Aucune donnée propre : les fiches viennent des manifestes
-  (`services/datasets.cards`), la présence sur le partage du dernier contrôle nocturne.
-  Registre MIXTE (2026-12-05) : les jeux d'un compte sont sur la même liste, avec leur provenance ;
-  leurs gestes sont ceux des autres registres à auteur (`_owned_row_gestures.html`), le serveur dit
-  lesquels sont permis.
+  Page du registre `datasets` (2026-12-04). Aucune donnée propre : les fiches viennent des manifestes
+  (`services/datasets.cards`), la présence sur le partage du dernier contrôle nocturne. Registre MIXTE (2026-12-05) : les
+  jeux d'un compte sont sur la même liste, avec leur provenance ; leurs gestes sont ceux des autres registres à auteur
+  (`_owned_row_gestures.html`), le serveur dit lesquels sont permis.
+  `data-f-*` = les facettes déclarées par la vue, en libellés ; « · » sépare plusieurs valeurs.
 {% endcomment %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
-<style>
-  /* Squelette et couleurs des licences : `wama-catalog.css`. Restent les usages et les limites. */
-  .ds-use     { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .ds-person  { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
-  .ds-splits  { font-size: .78rem; color: var(--wama-cat-open); }
-  .ds-path    { font-size: .74rem; color: var(--wama-cat-path); word-break: break-all; }
-  .ds-issue   { font-size: .76rem; color: var(--wama-cat-gold); }
-  .ds-missing { font-size: .76rem; color: var(--wama-cat-missing); }
-  .ds-account { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .ds-pending { font-size: .68rem; color: var(--wama-kind-procedural); border: 1px solid var(--wama-kind-procedural-border);
-                border-radius: 999px; padding: .05rem .45rem; white-space: nowrap; }
-  .ds-deposit { border: 1px solid var(--wama-kind-procedural-border); border-radius: .5rem;
-                padding: .8rem 1rem; margin: 1rem 0; }
-  .ds-deposit h4 { font-size: .9rem; color: var(--wama-kind-procedural); margin-bottom: .4rem; }
-  .ds-deposit p { font-size: .8rem; color: var(--wama-cat-hero-text); line-height: 1.4; }
-  .ds-deposit textarea { font-family: var(--bs-font-monospace); font-size: .78rem; }
-</style>
-{% endblock %}
+{% block page_attributes %} id="dsPage"{% if datasets_api %} data-api="{{ datasets_api }}"{% endif %}{% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap" id="dsPage"{% if datasets_api %} data-api="{{ datasets_api }}"{% endif %}>
-
-  {% include 'common/_catalog_header.html' with registre='datasets' %}
-
-  <div class="wama-cat-stats">
+{% block catalog_stats %}
     <span class="wama-cat-stat"><b>{{ stats.total }}</b> jeux</span>
     <span class="wama-cat-stat"><b>{{ stats.on_share }}</b> sur le partage du labo</span>
     <span class="wama-cat-stat"><b>{{ stats.personal }}</b> avec des personnes identifiables</span>
     <span class="wama-cat-stat"><b>{{ stats.unlicensed }}</b> à licence non établie</span>
-    {% if stats.missing %}<span class="wama-cat-stat ds-missing"><b>{{ stats.missing }}</b> absents du partage</span>{% endif %}
-    {% if stats.unlisted %}<span class="wama-cat-stat ds-missing"><b>{{ stats.unlisted }}</b> dossiers rangés sans fiche</span>{% endif %}
+    {% if stats.missing %}<span class="wama-cat-stat tone-ochre"><b>{{ stats.missing }}</b> absents du partage</span>{% endif %}
+    {% if stats.unlisted %}<span class="wama-cat-stat tone-ochre"><b>{{ stats.unlisted }}</b> dossiers rangés sans fiche</span>{% endif %}
     <span class="wama-cat-stat">
       {% if measured_at %}partage vérifié le {{ measured_at|date:'d/m/Y H:i' }}{% else %}partage pas encore vérifié{% endif %}
     </span>
-  </div>
+{% endblock %}
 
-  <div class="wama-cat-hero">
+{% block catalog_intro %}
     <h3>Les jeux de données que WAMA connaît</h3>
     <p>Jeux d'expérimentation, d'entraînement et d'évaluation, au même endroit. WAMA les <b>désigne</b> et
        n'en stocke rien : ils restent sur le partage du labo ou dans leur dépôt public.</p>
@@ -64,12 +32,12 @@
     <p>Un découpage d'<b>évaluation</b> ne sert jamais à entraîner. Quand un modèle a vu un jeu à
        l'entraînement, son score sur ce jeu ne dit pas ce qu'il vaut sur des données nouvelles&nbsp;: la
        fiche nomme ces modèles.</p>
-  </div>
+{% endblock %}
 
-  {% if datasets_api %}
-  <details class="ds-deposit" id="dsDeposit" data-addition-form="dataset">
-    <summary><i class="fas fa-file-circle-plus me-1"></i> Déposer le manifeste d'un jeu</summary>
-    <p class="mt-2 mb-2">
+{% block addition_attributes %} id="dsDeposit" data-addition-form="dataset"{% endblock %}
+{% block addition_title %}Déposer le manifeste d'un jeu{% endblock %}
+{% block catalog_addition %}
+    <p>
       Un jeu à vous est un manifeste <code>dataset</code> : ce qu'il contient, sa licence, et
       l'<b>emplacement</b> de ses données. WAMA ne copie pas les données. Le jeu naît
       <b>privé</b> et n'entre pas dans le dépôt de WAMA. Vous pouvez le partager à votre unité, à un
@@ -79,18 +47,15 @@
       <a href="{% url 'common:shares' %}">Mes partages</a>.
     </p>
     <form id="dsNew">
-      <textarea name="manifest" class="form-control" rows="6" required
+      <textarea name="manifest" class="form-control wama-cat-code" rows="6" required
                 placeholder='{"key": "mon-jeu", "name": "Mon jeu", "body": {"source": {"type": "share", "ref": "…", "license": "…"}, "subjects": ["…"]}}'></textarea>
       <button type="submit" class="btn btn-sm btn-primary mt-2"><i class="fas fa-plus me-1"></i>Déposer</button>
     </form>
-  </details>
-  {% endif %}
+{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, sujet, classe, tâche…)' %}
+{% block grid_attributes %} id="datasetsGrid"{% endblock %}
 
-  {% comment %}`data-f-*` = les facettes déclarées par la vue, en libellés ; « · » sépare plusieurs valeurs.
-  Le volet les affiche telles quelles, avec le titre, la description et le texte de `.wama-cat-meta`.{% endcomment %}
-  <div {% include 'common/_catalog_grid.html' with id='datasetsGrid' min=340 inspecte=True %}>
+{% block catalog_tiles %}
     {% for d in cards %}
     <div class="wama-cat-card" data-id="{{ d.key }}"
          data-f-usage="{{ d.uses_label|join:' · ' }}" data-f-sujet="{{ d.subjects_label|join:' · ' }}"
@@ -100,16 +65,16 @@
          data-f-source="{{ d.state_label }}" data-f-personnes="{{ d.personal_data_label }}"
          data-f-provenance="{{ d.provenance_facet }}"{% if d.account %} data-pk="{{ d.account.pk }}"{% endif %}>
       <h4>{{ d.name }}
-        {% for use in d.uses_label %}<span class="wama-cat-badge ds-use">{{ use }}</span>{% endfor %}
+        {% for use in d.uses_label %}<span class="wama-cat-badge tone-blue">{{ use }}</span>{% endfor %}
         <span class="wama-cat-badge li-r{{ d.q.rang }}" title="{{ d.license }}">{{ d.q.famille }}</span>
-        {% if d.personal_data == 'identifiable' %}<span class="wama-cat-badge ds-person">personnes identifiables</span>{% endif %}
-        {% if d.account %}<span class="wama-cat-badge ds-account">{{ d.account.provenance }}</span>
-          {% if d.account.scope_label %}<span class="wama-cat-badge ds-account">{{ d.account.scope_label }}</span>{% endif %}
-          {% if d.account.promotion_pending %}<span class="ds-pending" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}{% endif %}
+        {% if d.personal_data == 'identifiable' %}<span class="wama-cat-badge tone-ochre">personnes identifiables</span>{% endif %}
+        {% if d.account %}<span class="wama-cat-badge">{{ d.account.provenance }}</span>
+          {% if d.account.scope_label %}<span class="wama-cat-badge">{{ d.account.scope_label }}</span>{% endif %}
+          {% if d.account.promotion_pending %}<span class="wama-cat-badge" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}{% endif %}
       </h4>
       {% if d.description %}<div class="wama-cat-desc">{{ d.description }}</div>{% endif %}
       <div class="wama-cat-meta">
-        {% if d.splits %}<div class="ds-splits">découpages&nbsp;: {% for s in d.splits %}{{ s.name }}{% if s.count is not None %}&nbsp;({{ s.count }}){% endif %}{% if s.description %}, {{ s.description }}{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}. </div>{% endif %}
+        {% if d.splits %}<div class="wama-cat-quiet">découpages&nbsp;: {% for s in d.splits %}{{ s.name }}{% if s.count is not None %}&nbsp;({{ s.count }}){% endif %}{% if s.description %}, {{ s.description }}{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}. </div>{% endif %}
         {% if d.license == 'unknown' %}licence non établie{% else %}licence <code>{{ d.license }}</code>{% endif %}{% if d.license_inherited %} (héritée de ses sources){% endif %}{% if d.license_origin %} — {{ d.license_origin }}{% endif %}
         {% if d.tasks %}<br>tâches&nbsp;: {% for t in d.tasks %}{{ t.label }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% if d.natures_label %}<br>signaux&nbsp;: {{ d.natures_label|join:', ' }}{% endif %}
@@ -118,12 +83,12 @@
         {% if d.files %}<br>{{ d.files }} fichiers, {{ d.bytes|filesizeformat }}{% endif %}
         {% if d.derived_from %}<br>fait de&nbsp;: {% for l in d.derived_from %}{{ l.name }}{% if l.evidence %} ({% if l.count %}{{ l.count }}, {% endif %}{{ l.evidence }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
         {% if d.derivatives %}<br>repris dans&nbsp;: {% for l in d.derivatives %}{{ l.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
-        {% for l in d.overlaps %}<div class="ds-issue"><i class="fas fa-clone me-1"></i> {% if l.itself %}{{ l.photos }} photo{{ l.photos|pluralize }} dans plusieurs découpages{% elif l.theirs %}contient {{ l.photos }} photo{{ l.photos|pluralize }} de {{ l.name }}{% else %}{{ l.photos }} photo{{ l.photos|pluralize }} aussi dans {{ l.name }}{% endif %} ({% for part, n in l.parts.items %}{{ part }}&nbsp;: {{ n }}{% if not forloop.last %}, {% endif %}{% endfor %}) </div>{% endfor %}
+        {% for l in d.overlaps %}<div class="wama-cat-warn"><i class="fas fa-clone me-1"></i> {% if l.itself %}{{ l.photos }} photo{{ l.photos|pluralize }} dans plusieurs découpages{% elif l.theirs %}contient {{ l.photos }} photo{{ l.photos|pluralize }} de {{ l.name }}{% else %}{{ l.photos }} photo{{ l.photos|pluralize }} aussi dans {{ l.name }}{% endif %} ({% for part, n in l.parts.items %}{{ part }}&nbsp;: {{ n }}{% if not forloop.last %}, {% endif %}{% endfor %}) </div>{% endfor %}
         {% if d.benchmarks %}<br>bancs de mesure&nbsp;: {{ d.benchmarks|join:', ' }}{% endif %}
         {% if d.trained_models %}<br>vu à l'entraînement par&nbsp;: {% for m in d.trained_models %}<span title="{{ m.evidence }}">{{ m.model }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}
-        {% for issue in d.issues %}<div class="ds-issue"><i class="fas fa-triangle-exclamation me-1"></i> {{ issue }} </div>{% endfor %}
-        {% if d.present is False %}<div class="ds-missing">absent du partage au dernier contrôle </div>{% endif %}
-        {% if d.location %}<div class="ds-path">emplacement&nbsp;: <code>{{ d.location }}</code></div>{% endif %}
+        {% for issue in d.issues %}<div class="wama-cat-warn"><i class="fas fa-triangle-exclamation me-1"></i> {{ issue }} </div>{% endfor %}
+        {% if d.present is False %}<div class="wama-cat-error">absent du partage au dernier contrôle </div>{% endif %}
+        {% if d.location %}<div class="wama-cat-quiet text-break">emplacement&nbsp;: <code>{{ d.location }}</code></div>{% endif %}
       </div>
       {% if d.origin or d.account and datasets_api or user.is_authenticated %}<div class="wama-cat-actions btn-group-actions">
         {% if d.origin %}<a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a>{% endif %}
@@ -131,8 +96,7 @@
       </div>{% endif %}
     </div>
     {% endfor %}
-  </div>
-</div>
+    {% if not cards %}<div class="wama-cat-empty">Aucun jeu de données déclaré.</div>{% endif %}
 {% endblock %}
 
 {% block javascript %}

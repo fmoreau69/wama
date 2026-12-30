@@ -15,7 +15,7 @@
 
 {% block catalog_tiles %}
     {% for r in rows %}
-    <div class="wama-cat-card" data-id="{{ r.id }}"{% for facet, value in r.data %} data-f-{{ facet }}="{{ value }}"{% endfor %}
+    <div class="wama-cat-card" data-id="{{ r.id }}"{% if r.owned %} data-pk="{{ r.owned.pk }}"{% endif %}{% for facet, value in r.data %} data-f-{{ facet }}="{{ value }}"{% endfor %}
          data-s-name="{{ r.name }}"{% for sort, value in r.order %} data-s-{{ sort }}="{{ value }}"{% endfor %}
          data-f-text="{{ r.index }}">
       <h4>{% if r.url %}<a href="{{ r.url }}">{{ r.name }}</a>{% else %}<span>{% if r.icon %}<i class="{{ r.icon }} me-1"></i>{% endif %}{{ r.name }}</span>{% endif %}
@@ -31,7 +31,10 @@
       {% endfor %}
       {% for n in r.notes %}<div class="{{ n.cls }}">{{ n.text }}</div>{% endfor %}
       {% if r.meta %}<div class="wama-cat-meta">{{ r.meta }}</div>{% endif %}
-      {% if r.link %}<div class="wama-cat-actions"><a class="wama-cat-open" href="{{ r.link.0 }}"{% if r.link.3 %} target="_blank" rel="noopener"{% endif %}><i class="{{ r.link.2 }} me-1"></i>{{ r.link.1 }}</a></div>{% endif %}
+      {% if r.link or r.owned or r.filed %}<div class="wama-cat-actions btn-group-actions">
+        {% if r.link %}<a class="wama-cat-open" href="{{ r.link.0 }}"{% if r.link.3 %} target="_blank" rel="noopener"{% endif %}><i class="{{ r.link.2 }} me-1"></i>{{ r.link.1 }}</a>{% endif %}
+        {% if r.owned %}{% include 'common/_owned_row_gestures.html' with row=r.owned registry=owned_registry %}{% elif r.filed %}{% include 'common/_filing_button.html' with registry=owned_registry filed=r.filed %}{% endif %}
+      </div>{% endif %}
     </div>
     {% empty %}
     <div class="wama-cat-empty">Rien à montrer.</div>

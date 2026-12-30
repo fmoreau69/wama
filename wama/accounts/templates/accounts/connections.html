@@ -1,59 +1,51 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
 
 {% comment %}
   « MES CONNEXIONS » (2026-12-24, demande de Fabien) : une card par service auquel le compte relie WAMA
   — clés d'API, dossiers distants, canaux de discussion. Les lignes viennent d'`accounts/connections.py`
   (une famille se déclare par l'app qui la porte) ; la page ne connaît aucune famille : elle offre les
-  GESTES que la ligne porte (`gesture`), chacun par la route qui existait déjà. Même ossature que « Sources
-  externes », qui reste la vue de l'INSTANCE.
+  GESTES que la ligne porte (`gesture`), chacun par la route qui existait déjà. « Sources externes » reste la vue
+  de l'INSTANCE.
+
+  Une chose lui est propre, et pourquoi (2026-12-30) : sa fiche au volet n'est pas dérivée de la tuile — c'est là que la
+  connexion se règle (clé, dossier, code d'appariement), comme pour une source externe.
 {% endcomment %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
-<style>
-  .xc-connected { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
-  .xc-provided  { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .xc-available { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
-</style>
+{% block catalog_stats %}
+    {% for state, label, count in counts %}<span class="wama-cat-stat" data-state-count="{{ state }}"><b>{{ count }}</b> {{ label|lower }}</span>{% endfor %}
 {% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap">
-  {% include 'common/_catalog_header.html' %}
-
-  <div class="wama-cat-hero">
-    <p class="mb-0">Les services que vous reliez à WAMA. Vos clés et vos mots de passe sont chiffrés et ne
+{% block catalog_intro %}
+    <p>Les services que vous reliez à WAMA. Vos clés et vos mots de passe sont chiffrés et ne
       sont jamais réaffichés ; vous seul voyez cette page.</p>
-  </div>
+    {% if not secret_storage_available %}
+    <div class="wama-cat-notice">
+      <i class="fas fa-triangle-exclamation me-1"></i>
+      Enregistrement des clés indisponible : <code>DJANGO_SECRET_KEY</code> n'est pas définie sur ce serveur.
+    </div>
+    {% endif %}
+    {% for label in unread %}
+    <div class="wama-cat-notice" data-unread-family>« {{ label }} » : lecture impossible pour le moment.</div>
+    {% endfor %}
+{% endblock %}
 
-  {% if not secret_storage_available %}
-  <div class="alert alert-warning small py-2">
-    <i class="fas fa-triangle-exclamation me-1"></i>
-    Enregistrement des clés indisponible : <code>DJANGO_SECRET_KEY</code> n'est pas définie sur ce serveur.
-  </div>
-  {% endif %}
-  {% for label in unread %}
-  <div class="alert alert-warning small py-2" data-unread-family>« {{ label }} » : lecture impossible pour le moment.</div>
-  {% endfor %}
+{% block grid_container %}{% include 'common/_catalog_grid.html' %} id="connectionsGrid" data-addition-form="service"{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='state:asc' placeholder='Rechercher (service, usage, compte…)' %}
-
-  <div {% include 'common/_catalog_grid.html' with id='connectionsGrid' min=300 classe='mt-3' %} data-addition-form="service">
+{% block catalog_tiles %}
     {% for r in rows %}
     <div class="wama-cat-card" data-id="{{ r.id }}" data-f-famille="{{ r.family }}" data-f-type="{{ r.kind }}"
-         data-f-etat="{{ r.state }}" data-s-state="{{ r.rank }}" data-s-label="{{ r.label }}"
+         data-f-etat="{{ r.state }}" data-s-state="{{ r.rank }}"
          data-s-since="{{ r.since|date:'U' }}">
       <h4><i class="{{ r.icon }} me-1"></i>{{ r.label }}
-        <span class="wama-cat-badge xc-{{ r.state }}" data-state-badge>{{ r.state_label }}</span></h4>
+        <span class="wama-cat-badge tone-{% if r.state == 'connected' %}green{% elif r.state == 'provided' %}blue{% else %}purple{% endif %}" data-state-badge>{{ r.state_label }}</span></h4>
       <div class="wama-cat-desc">{{ r.description }}</div>
       <div class="wama-cat-meta">{{ r.kind }}{% for fact in r.facts %} · {{ fact.0 }} : {{ fact.1 }}{% endfor %}</div>
     </div>
     {% endfor %}
-  </div>
-</div>
+{% endblock %}
+
+{% block page_data %}
 {{ rows|json_script:"connections-data" }}
 {{ states|json_script:"connections-states" }}
 {% endblock %}
@@ -84,6 +76,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const esc = WamaApp.escapeHtml;
   const STATES = JSON.parse(document.getElementById('connections-states').textContent);
   const RANKS = Object.keys(STATES);
+  const TONES = {connected: 'tone-green', provided: 'tone-blue', available: 'tone-purple'};
   const byId = {};
   JSON.parse(document.getElementById('connections-data').textContent).forEach(function (r) { byId[r.id] = r; });
   const params = new URLSearchParams(window.location.search);
@@ -148,7 +141,7 @@ document.addEventListener('DOMContentLoaded', function () {
   function show(r) {
     current = r;
     host.innerHTML = WamaDetails.renderSections(r, [
-      { badges: function () { return ['<span class="badge bg-secondary">' + esc(r.kind) + '</span>', '<span class="badge xc-' + r.state + '">' + esc(r.state_label) + '</span>']; } },
+      { badges: function () { return ['<span class="badge bg-secondary">' + esc(r.kind) + '</span>', '<span class="wama-cat-badge ' + TONES[r.state] + '">' + esc(r.state_label) + '</span>']; } },
       { description: 'description' },
       { section: 'Détail', rows: r.facts.map(function (f) { return { k: f[0], get: function () { return f[1]; } }; })
           .concat([{ k: 'Depuis', get: function () { return r.since ? new Date(r.since).toLocaleDateString('fr-FR') : ''; } }]) },
@@ -172,10 +165,14 @@ document.addEventListener('DOMContentLoaded', function () {
         r.state_label = STATES[r.state];
         r.since = key ? new Date().toISOString() : null;
         const card = cardOf(r), badge = card.querySelector('[data-state-badge]');
-        badge.className = 'wama-cat-badge xc-' + r.state;
+        badge.className = 'wama-cat-badge ' + TONES[r.state];
         badge.textContent = r.state_label;
         card.dataset.fEtat = r.state;
         card.dataset.sState = RANKS.indexOf(r.state);
+        RANKS.forEach(function (state) {
+          document.querySelector('[data-state-count="' + state + '"] b').textContent =
+            Object.values(byId).filter(function (row) { return row.state === state; }).length;
+        });
         show(r);
         const said = WamaKeyField.savedMessage(data, key);
         message(said[0], said[1]);

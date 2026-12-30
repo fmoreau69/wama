@@ -20,7 +20,8 @@ HEADER = "common/_catalog_header.html"
 #: The pages that READ one element, outside the menu, named by that element (« an explicit title still
 #: wins for a page outside the menu ») : a document (2026-10-16), a discussion (2026-12-23), the output
 #: of a role (2026-12-03, declared here on 2026-12-26), what a deleted account leaves (2026-12-30).
-READ_PAGES = ('doc_read.html', 'discussion_read.html', 'role_output.html', 'account_review.html')
+READ_PAGES = ('doc_read.html', 'discussion_read.html', 'role_output.html', 'account_review.html',
+              'account_review_over.html')
 
 
 def _templates_with_the_header():
@@ -28,7 +29,8 @@ def _templates_with_the_header():
     for path in [*ROOT.glob('wama/**/templates/**/*.html'), *ROOT.glob('wama_*/**/templates/**/*.html')]:
         text = path.read_text(encoding='utf-8', errors='replace')
         calls = re.findall(r"\{% include '" + re.escape(HEADER) + r"'([^%]*)%\}", text)
-        if calls:
+        # The pages of lists take the header from their common template (2026-12-30) : no call of their own.
+        if calls or "{% extends 'common/catalog_page.html' %}" in text or "{% extends 'common/registry_entries.html' %}" in text:
             found[path.relative_to(ROOT).as_posix()] = calls
     return found
 

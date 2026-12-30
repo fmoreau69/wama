@@ -67,6 +67,7 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
 .wama-cat-desc { font-size: .8rem; color: var(--wama-cat-desc); line-height: 1.4; }
 .wama-cat-meta { font-size: .74rem; color: var(--wama-cat-meta); }
 .wama-cat-meta code { color: var(--wama-cat-code); }
+.wama-cat-meta .wama-cat-chip { display: inline-block; margin: 0 4px 2px 0; }
 
 .wama-cat-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .wama-cat-chip { font-size: .74rem; padding: 1px 8px; border-radius: 10px; overflow-wrap: anywhere;
@@ -81,6 +82,8 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
 .wama-cat-line { font-size: .8rem; color: var(--wama-cat-path); }
 .wama-cat-line > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
 .wama-cat-line .wama-cat-chip { display: inline-block; margin: 2px 4px 2px 0; }
+.wama-cat-line ul { margin: 4px 0 0; padding-left: 18px; }
+.wama-cat-line code { color: var(--wama-cat-code); }
 .wama-cat-quiet { color: var(--wama-cat-quiet); font-size: .78rem; }
 .wama-cat-ok    { color: var(--wama-cat-ok); font-size: .78rem; }
 .wama-cat-warn  { color: var(--wama-cat-missing); font-size: .78rem; }
@@ -102,6 +105,13 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
 .wama-cat-notice { border-left: 3px solid var(--wama-cat-missing); border-radius: 6px; margin-top: 10px; padding: 8px 12px;
                    background: rgba(var(--wama-overlay-rgb), .04); font-size: .82rem; }
 .wama-cat-notice > :last-child { margin-bottom: 0; }
+
+/* Le TEXTE entier d'un élément, replié dans sa tuile (une consigne) ; ce qu'on y saisit est à chasse fixe. */
+.wama-cat-text summary { cursor: pointer; font-size: .74rem; color: var(--wama-cat-quiet); }
+.wama-cat-text pre { white-space: pre-wrap; font-size: .74rem; color: var(--wama-tone-grey-text); margin: 6px 0 0;
+                     background: rgba(var(--wama-shadow-rgb), .25); border-radius: 6px; padding: 8px 10px;
+                     max-height: 320px; overflow: auto; }
+.wama-cat-code, .wama-cat-code:focus { font-family: var(--bs-font-monospace); font-size: .78rem; }
 
 /* Dans la grille, ce qui n'est pas une tuile en prend toute la largeur : un titre de période, une pagination. */
 .wama-cat-grid > .wama-cat-wide { grid-column: 1 / -1; }

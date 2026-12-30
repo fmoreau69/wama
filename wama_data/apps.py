@@ -54,9 +54,10 @@ class WamaDataConfig(AppConfig):
         try:
             # La page des trois registres ci-dessus (2026-12-29) : c'est le monde qui déclare la sienne.
             from wama.common.app_registry import register_account_page
+            from wama.common.utils.volet import CATALOG_BRICKS
             register_account_page(
                 'data_formats', section='wama', label='Formats de données', icon='fa-file-waveform',
-                tone='success', access='public', url_name='wama_data:formats_catalog', order=71,
+                tone='success', access='public', url_name='wama_data:formats_catalog', order=71, centre=CATALOG_BRICKS,
                 description="Les fichiers de données que WAMA lit, écrit et exporte (.wdat, .trip, .rec, .csv…)")
         except Exception:
             log.warning('wama_data page des formats non déclarée', exc_info=True)

@@ -1,183 +1,20 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load wama_catalog %}
-{% load wama_json %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% extends 'common/registry_entries.html' %}
+{% comment %}
+  Le catalogue des FONCTIONS de traitement (`model_manager/views.function_catalog`) : celles du code et celles des comptes,
+  une ligne chacune. La page dessinait ses tuiles et sa barre dans le navigateur jusqu'au 2026-12-30.
+{% endcomment %}
+
 {% block console_app_name %}model_manager{% endblock %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` (2026-09-01) — restent les spécificités
-     (fc-bar comprise : mécanisme de filtrage PROPRE à cette page, cf. le commentaire plus bas). */
-  .fc-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  .fc-bar input, .fc-bar select { background: var(--wama-surface-modal); color: var(--wama-cat-field-text);
-             border: 1px solid rgba(var(--wama-overlay-rgb), .12); border-radius: 6px; padding: 5px 9px; font-size: .85rem; }
-  .fc-pure { background: var(--wama-tone-green); color: var(--wama-tone-green-text-bright); }
-  .fc-app  { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .fc-cat  { background: rgba(var(--wama-cat-accent-rgb), .15); color: var(--wama-cat-amber); }
-  .fc-io { font-size: .74rem; color: var(--wama-cat-meta); font-family: monospace; }
-  .fc-io .arrow { color: var(--wama-cat-accent-text); }
-  .fc-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
-  .fc-proj { background: rgba(var(--wama-cat-link-rgb), .15); color: var(--wama-cat-link); }
-  .fc-vis-private { background: rgba(var(--wama-cat-alert-rgb), .18); color: var(--wama-cat-alert); }
-</style>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b data-refresh-count="functions">{{ rows|length }}</b> fonctions</span>
+    <span class="wama-cat-stat"><b>{{ stats.pure }}</b> pures</span>
+    <span class="wama-cat-stat"><b>{{ stats.app }}</b> liées à une app</span>
+    <span class="wama-cat-stat"><b>{{ stats.categories }}</b> catégories</span>
+    <span class="wama-cat-stat"><b>{{ stats.projects }}</b> projets</span>
 {% endblock %}
 
-{% comment %}Volet droit = détail de la fonction cliquée, par l'inspecteur de registre COMMUN
-(fiche dérivée des facettes `data-f-*` que porte la card) — rouvert le 2026-11-07 pour ce qu'il
-remplit (`WAMA_VOLETS §2`).{% endcomment %}
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-  {% include 'common/_catalog_header.html' with registre='functions' %}
-  <p class="text-secondary small mb-3">Tous les traitements WAMA déclarés par leurs capacités
-     (entrées/sorties typées). <b>Pures</b> = chaînables ; <b>app</b> = couplées à une app (cataloguées).</p>
-
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat"><b data-refresh-count="functions">{{ stats.total }}</b> fonctions</div>
-    <div class="wama-cat-stat"><b>{{ stats.pure }}</b> pures</div>
-    <div class="wama-cat-stat"><b>{{ stats.app }}</b> app-bound</div>
-    <div class="wama-cat-stat"><b>{{ stats.categories|length }}</b> catégories</div>
-    <div class="wama-cat-stat"><b>{{ stats.projects|length }}</b> projets</div>
-  </div>
-
-  {% comment %}APPARENCE de la barre commune (`.wama-filter-bar`, CSS global), mais MÉCANISME
-  d'origine conservé — et c'est délibéré.
-
-  Cette page ne masque pas des éléments du DOM : elle filtre un TABLEAU JS (`DATA`) et RE-GÉNÈRE
-  la grille (`grid.innerHTML`). Elle a en plus une facette multivaluée (`projects` est une liste)
-  et un tri. La brique `wama-filter-bar.js` montre/masque des nœuds existants : la brancher ici
-  imposerait de rendre les cards côté serveur, donc de réécrire le rendu de la page — hors de
-  proportion avec une harmonisation de barre, et risqué pour zéro gain fonctionnel.
-
-  Ce qui est mutualisé ici est donc l'APPARENCE et le geste (mêmes classes, mêmes selects
-  sombres, filtrage en direct, compteur). ⚠ Pas de `data-wama-filter-bar` : la brique ne doit
-  PAS s'auto-monter dessus, sinon deux mécanismes se disputeraient les mêmes contrôles.
-  Corrige au passage mon cadrage de R21, qui comptait cette page comme une 3ᵉ implémentation du
-  même mécanisme : c'en est un autre, qui lui ressemble.{% endcomment %}
-  <div class="wama-filter-bar fc-bar">
-    <div class="row align-items-center g-3">
-      <div class="col-auto">
-        <div class="input-group input-group-sm wama-filter-search">
-          <span class="input-group-text bg-body border-secondary">
-            <i class="fas fa-search text-muted"></i>
-          </span>
-          <input type="text" id="fcSearch" class="form-control bg-body border-secondary text-body-emphasis"
-                 placeholder="Rechercher (nom, description, tag)…">
-        </div>
-      </div>
-      <div class="col-auto">
-        <select id="fcBinding" class="form-select form-select-sm filter-select d-inline-block w-auto">
-          <option value="">Tout binding</option>
-          <option value="pure">Pures</option><option value="app">App-bound</option></select>
-      </div>
-      <div class="col-auto">
-        <select id="fcCategory" class="form-select form-select-sm filter-select d-inline-block w-auto">
-          <option value="">Toute catégorie</option>
-          {% for c in stats.categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
-      </div>
-      <div class="col-auto">
-        <select id="fcProject" class="form-select form-select-sm filter-select d-inline-block w-auto">
-          <option value="">Tout projet</option>
-          {% for p in stats.projects %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
-      </div>
-      <div class="col-auto">
-        <select id="fcApp" class="form-select form-select-sm filter-select d-inline-block w-auto">
-          <option value="">Toute app</option>
-          {% for a in stats.apps %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select>
-      </div>
-      <div class="col-auto">
-        <select id="fcSort" class="form-select form-select-sm filter-select d-inline-block w-auto">
-          <option value="name">Tri : nom</option>
-          <option value="category">Tri : catégorie</option>
-          <option value="app">Tri : app</option>
-          <option value="binding">Tri : binding</option></select>
-      </div>
-      <div class="col-auto ms-auto">
-        <span class="wama-filter-count" id="fcCount"></span>
-      </div>
-    </div>
-  </div>
-
-  <div {% include 'common/_catalog_grid.html' with id='fcGrid' min=300 inspecte=True %}></div>
-  <div class="wama-cat-empty" id="fcEmpty" style="display:none;">Aucune fonction ne correspond aux filtres.</div>
-</div>
-
-<script id="fcData" type="application/json">{{ functions_json|script_json }}</script>
-<script>
-(function () {
-  const DATA = JSON.parse(document.getElementById('fcData').textContent || '[]');
-  const grid = document.getElementById('fcGrid'), empty = document.getElementById('fcEmpty');
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c =>
-    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const ports = arr => (arr || []).map(p => p.data_type + (p.optional ? '?' : '')).join(', ') || '∅';
-
-  function card(f) {
-    const bind = f.binding === 'pure'
-      ? '<span class="wama-cat-badge fc-pure">pure</span>'
-      : '<span class="wama-cat-badge fc-app">app · ' + esc(f.app) + '</span>';
-    const projs = (f.projects || []).map(p => '<span class="wama-cat-chip fc-proj">' + esc(p) + '</span>').join('');
-    const tags = (f.tags || []).map(t => '<span class="wama-cat-chip">' + esc(t) + '</span>').join('');
-    const vis = f.visibility && f.visibility !== 'public'
-      ? '<span class="wama-cat-chip fc-vis-private">' + esc(f.visibility) + '</span>' : '';
-    // Une fonction d'UTILISATEUR (`pk`) dit sa provenance et porte ses gestes — le fragment du
-    // gabarit COMMUN des lignes d'auteur, rendu par le serveur (`gestures_html`) : la page ne décide
-    // d'aucun droit.
-    const prov = f.pk ? '<span class="wama-cat-chip">' + esc(f.provenance) + '</span>' : '';
-    // Une fonction du CODE n'a pas de ligne : elle se classe par sa clé (`_filing_button.html`).
-    const acts = '<div class="wama-cat-actions btn-group-actions">' + (f.pk ? f.gestures_html || ''
-      : '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-file="functions" data-pk="'
-        + esc(f.key) + '" title="Ranger dans vos classeurs, sans le déplacer">Classer dans…</button>') + '</div>';
-    // `data-id` + facettes `data-f-*` : le contrat de l'inspecteur de registre (la fiche du volet
-    // se DÉRIVE de ce que la card porte, `wama-inspector.js` § INSPECTEUR DE REGISTRE). La clé de
-    // facette EST le libellé affiché (`_libelleDeCle`) : en français, comme `data-f-installee` des
-    // librairies — un libellé déclaré relèvera de la brique schéma-driven (WAMA_VOLETS §2).
-    const facets = [['binding', f.binding], ['categorie', f.category], ['app', f.app],
-                    ['entrees', ports(f.inputs)], ['sorties', ports(f.outputs)],
-                    ['projets', (f.projects || []).join(', ')], ['visibilite', f.visibility]]
-      .filter(kv => kv[1]).map(kv => ' data-f-' + kv[0] + '="' + esc(kv[1]) + '"').join('');
-    return '<div class="wama-cat-card" data-id="' + esc(f.key) + '"' + facets
-      + (f.pk ? ' data-pk="' + esc(f.pk) + '"' : '') + '>'
-      + '<h3>' + esc(f.name) + bind + '</h3>'
-      + '<div><span class="wama-cat-badge fc-cat">' + esc(f.category) + '</span></div>'
-      + '<div class="wama-cat-desc">' + esc(f.description) + '</div>'
-      + '<div class="fc-io">' + ports(f.inputs) + ' <span class="arrow">→</span> ' + ports(f.outputs) + '</div>'
-      + '<div class="fc-meta">' + prov + projs + vis + tags + '</div>'
-      + acts
-      + '</div>';
-  }
-
-  // Le moteur commun (`WamaSearch`) : sa règle, et la traduction du mot tapé.
-  // Ce script s'exécute avant les briques de `base.html` : la recherche se monte à la première frappe.
-  let asked = null;
-  function render() {
-    const typed = document.getElementById('fcSearch').value;
-    if (typed && !asked) asked = WamaSearch.session({ onTerms: () => render() });
-    if (asked) asked.set(typed);
-    const fb = document.getElementById('fcBinding').value;
-    const fc = document.getElementById('fcCategory').value;
-    const fp = document.getElementById('fcProject').value;
-    const fa = document.getElementById('fcApp').value;
-    const sort = document.getElementById('fcSort').value;
-    let list = DATA.filter(f => {
-      if (fb && f.binding !== fb) return false;
-      if (fc && f.category !== fc) return false;
-      if (fa && f.app !== fa) return false;
-      if (fp && !(f.projects || []).includes(fp)) return false;
-      return !asked || asked.answers([f.name, f.description, ...(f.tags || []), f.key].join(' '));
-    });
-    list.sort((a, b) => String(a[sort]).localeCompare(String(b[sort]))
-                        || a.name.localeCompare(b.name));
-    grid.innerHTML = list.map(card).join('');
-    empty.style.display = list.length ? 'none' : 'block';
-    document.getElementById('fcCount').textContent = [list.length + ' / ' + DATA.length, asked && asked.said()].filter(Boolean).join(' · ');
-  }
-
-  ['fcSearch', 'fcBinding', 'fcCategory', 'fcProject', 'fcApp', 'fcSort'].forEach(id =>
-    document.getElementById(id).addEventListener('input', render));
-  render();
-})();
-</script>
+{% block catalog_intro %}
+    <p>Tous les traitements de WAMA, déclarés par ce qu'ils reçoivent et ce qu'ils rendent. Une fonction <b>pure</b> se
+      chaîne à une autre ; une fonction <b>liée à une app</b> travaille sur les cards de cette app.</p>
 {% endblock %}

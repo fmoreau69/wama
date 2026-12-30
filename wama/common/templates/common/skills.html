@@ -1,81 +1,29 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
+{% extends 'common/catalog_page.html' %}
+{% load wama_static %}
 
 {% comment %}
-  Vue DÉRIVÉE des fichiers `common/prompt_skills/*.md`, de `PROMPT_TARGETS` et de `DOMAINES` :
-  aucune donnée propre, donc aucune divergence possible. Déposer un `.md` l'y fait apparaître.
+  Vue DÉRIVÉE des fichiers `common/prompt_skills/*.md`, de `PROMPT_TARGETS` et de `DOMAINES`, et des skills que le compte
+  voit (`common.PromptSkill`, `ROADMAP §29`) : aucune donnée propre. Déposer un `.md` l'y fait apparaître.
 
-  Même charte que les catalogues existants (licences / registres / librairies) : bandeau de
-  stats, barre de filtrage COMMUNE, puis cartes — l'homogénéité est un objectif de design.
-
-  ⚠ Ce que la page montre EN PREMIER est le CONSOMMATEUR, pas le contenu. Un skill que rien ne
-  résout ne lève aucune erreur : le LLM reçoit simplement une consigne générique. C'est
-  exactement « ce qui ne plante pas ne se signale pas » — d'où l'alerte explicite.
+  ⚠ Ce que la page montre EN PREMIER est le CONSOMMATEUR, pas le contenu. Un skill que rien ne résout ne lève aucune
+  erreur : le LLM reçoit simplement une consigne générique — d'où l'alerte explicite.
 {% endcomment %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` (2026-09-01) — restent les spécificités. */
-  .wama-cat-card h4 code { color: var(--wama-cat-gold-strong); font-size: .95rem; }
-  .sk-resume { font-size: .8rem; color: var(--wama-cat-hero-text); line-height: 1.4; }
+{% block page_attributes %} id="skPage"{% if skills_api %} data-api="{{ skills_api }}"{% endif %}{% endblock %}
 
-  .sk-enrichissement { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .sk-style          { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
-  .sk-role           { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
-  .sk-repli          { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-
-  .sk-conso { font-size: .74rem; color: var(--wama-cat-consumer); margin-top: auto; padding-top: 6px;
-              border-top: 1px solid rgba(var(--wama-overlay-rgb), .07); }
-  .sk-conso ul { margin: 4px 0 0; padding-left: 18px; }
-  .sk-conso code { color: var(--wama-cat-code); }
-  .sk-orphelin { color: var(--wama-cat-missing); }
-
-  .sk-texte { margin-top: 4px; }
-  .sk-texte summary { cursor: pointer; font-size: .74rem; color: var(--wama-cat-quiet); }
-  .sk-texte pre { white-space: pre-wrap; font-size: .74rem; color: var(--wama-tone-grey-text); margin: 6px 0 0;
-                  background: rgba(var(--wama-shadow-rgb), .25); border-radius: 6px; padding: 8px 10px;
-                  max-height: 320px; overflow: auto; }
-
-  .sk-manque { background: rgba(var(--wama-cat-accent-rgb), .08); border: 1px solid rgba(var(--wama-cat-accent-rgb), .25);
-               border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: .8rem;
-               color: var(--wama-tone-brown-text); }
-  .sk-manque ul { margin: 6px 0 0; padding-left: 18px; }
-  /* Mécanisme de sélection + nature de gabarit — ajoutés le 2026-09-09 avec les 2 familles. */
-  .sk-selection { font-size: .68rem; color: var(--wama-night-scope); border: 1px solid var(--wama-night-scope-border);
-                  border-radius: 999px; padding: .05rem .45rem; white-space: nowrap; }
-  .sk-gabarit { font-size: .68rem; color: var(--wama-kind-episodic); border: 1px solid var(--wama-kind-episodic-border);
-                border-radius: 999px; padding: .05rem .45rem; white-space: nowrap; }
-  .sk-paire { font-size: .68rem; color: var(--wama-kind-procedural); border: 1px solid var(--wama-kind-procedural-border);
-              border-radius: 999px; padding: .05rem .45rem; white-space: nowrap; }
-  .sk-decl { background: rgba(var(--wama-kind-semantic-rgb), .06); border: 1px solid rgba(var(--wama-kind-semantic-rgb), .22);
-             border-radius: .5rem; padding: .8rem 1rem; margin: 1rem 0; }
-  .sk-decl h4 { font-size: .9rem; color: var(--wama-kind-semantic); margin-bottom: .5rem; }
-  .sk-decl ul { margin: 0; padding-left: 18px; font-size: .82rem; color: var(--wama-cat-hero-text); }
-  .sk-decl em { color: var(--wama-night-scope); }
-  /* Les skills d'un COMPTE (`common.PromptSkill`, ROADMAP §29, 2026-10-20). */
-  .sk-mine { border: 1px solid var(--wama-kind-procedural-border);
-             border-radius: .5rem; padding: .8rem 1rem; margin: 1rem 0; }
-  .sk-mine h4 { font-size: .9rem; color: var(--wama-kind-procedural); margin-bottom: .4rem; }
-  .sk-compte { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .sk-mine textarea { font-family: var(--bs-font-monospace); font-size: .76rem; }
-</style>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ cat.total }}</b> consigne{{ cat.total|pluralize }}, toutes familles</span>
+    <span class="wama-cat-stat"><b>{{ cat.total_prompt }}</b> skill{{ cat.total_prompt|pluralize }} de prompt</span>
+    {% for cle, n in cat.par_famille.items %}
+    <span class="wama-cat-stat"><b>{{ n }}</b> {{ cle }}</span>
+    {% endfor %}
+    {% if cat.orphelins %}
+    <span class="wama-cat-stat"><b>{{ cat.orphelins }}</b> sans consommateur</span>
+    {% endif %}
+    {% if skills_account %}<span class="wama-cat-stat"><b>{{ skills_account|length }}</b> de compte</span>{% endif %}
 {% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-
-  {% comment %}Le bouton du registre `skills` (REDECLARATION : « actualiser » vide le cache de
-  lecture, un `.md` modifié à chaud est repris sans redémarrage) vivait en PIED de page —
-  remonté dans l'en-tête commun, comme partout.{% endcomment %}
-  {% include 'common/_catalog_header.html' with registre='skills' %}
-
-  <div class="wama-cat-hero">
+{% block catalog_intro %}
     <h3>Les consignes données aux modèles de langage</h3>
     <p>
       Un skill est un fichier de consignes envoyé au LLM comme prompt système. Il est
@@ -97,7 +45,7 @@
       Dans les familles choisies par le code, ne pas confondre l'<em>enrichissement</em> (qui
       transforme un prompt dans l'app, au lancement de la tâche) et le <em>rôle</em> (qui définit
       une posture et ne transforme rien) : appliquer l'un pour l'autre coûte une passe LLM pour
-      rien. Les <em>rôles wama-dev-ai</em> marqués <span class="sk-gabarit">gabarit</span> sont
+      rien. Les <em>rôles wama-dev-ai</em> marqués <b>gabarit</b> sont
       des patrons à substitution (<code>.format()</code>) — ce ne sont pas des consignes prêtes
       à l'emploi, et c'est ce qui interdit de les porter au format des skills de développement.
     </p>
@@ -106,243 +54,168 @@
       <strong>qui consomme quoi</strong>. Un skill que rien ne résout est un fichier inerte — et
       il ne provoque aucune erreur, d'où son signalement ici.
     </p>
-  </div>
-
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat"><b>{{ cat.total }}</b> consigne{{ cat.total|pluralize }}, toutes familles</div>
-    <div class="wama-cat-stat"><b>{{ cat.total_prompt }}</b> skill{{ cat.total_prompt|pluralize }} de prompt</div>
-    {% for cle, n in cat.par_famille.items %}
-    <div class="wama-cat-stat"><b>{{ n }}</b> {{ cle }}</div>
-    {% endfor %}
-    {% if cat.orphelins %}
-    <div class="wama-cat-stat"><b>{{ cat.orphelins }}</b> sans consommateur</div>
-    {% endif %}
-  </div>
-
-  {% comment %}
-    Les DÉCLARATIONS de prompt (registre `prompts`, 14ᵉ). Elles n'apparaissaient qu'en creux,
-    comme « consommateurs » d'un skill : une app qui n'en résout aucun était donc invisible.
-    `synthesizer` déclare une liste VIDE À DESSEIN (§16.6 — un texte TTS ne se traduit jamais,
-    on prononce ce que l'utilisateur a écrit) ; ne pas la montrer laisse lire un oubli là où il
-    y a une décision.
-  {% endcomment %}
-  {% comment %}
-    Un `prompt:` qui ne résout pas : le skill s'active quand même, l'agent lit son séquençage,
-    et la MÉTHODE qu'il est censé appliquer n'existe pas. Muet partout ailleurs.
-  {% endcomment %}
-  {% if cat.liens_casses %}
-  <div class="sk-manque">
-    <i class="fas fa-link-slash me-1"></i>
-    <strong>{{ cat.liens_casses|length }} lien méthode↔séquençage cassé</strong> — le skill
-    déclare une consigne de rôle qui n'existe pas. Il s'activera sans sa méthode.
-    <ul>
-      {% for l in cat.liens_casses %}
-      <li><code>/{{ l.skill }}</code> déclare <code>prompt: {{ l.prompt }}</code> —
-          aucun <code>{{ l.prompt }}.txt</code></li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
-  {% comment %}
-    Les skills d'un COMPTE (`common.PromptSkill`, `ROADMAP §29`, décision de Fabien du
-    2026-10-20) : les siens, ceux qu'on lui partage, les systèmes promus — par le filtre des
-    catalogues. Absent tant que la vue ne passe pas `skills_api` (un serveur non rechargé rend
-    la page d'avant, sans erreur). Gestes : `services/user_skills`.
-  {% endcomment %}
-  {% if skills_api %}
-  <div class="sk-mine" id="skMine" data-api="{{ skills_api }}">
-    <h4><i class="fas fa-user-pen me-1"></i> Mes skills, et ceux qu'on me partage</h4>
-    <p class="sk-resume mb-2">
+    {% if skills_api %}
+    <p>
       Un skill à vous porte le <strong>nom</strong> d'un skill de prompt (<code>imager-image</code>,
-      <code>composer</code>, <code>default-generative</code>…) : pour vous seul, il passe devant le
-      skill système du même nom. Il naît <strong>privé</strong> ; partagé, il se <em>copie</em>, il
-      ne s'impose à personne. Un administrateur peut le rendre système. Tout ce que vous partagez,
-      skills compris, se retrouve dans <a href="{% url 'common:shares' %}">Mes partages</a>.
+      <code>composer</code>, <code>default-generative</code>…) : pour vous seul, il passe devant le skill système du même
+      nom. Il naît <strong>privé</strong> ; partagé, il se <em>copie</em>, il ne s'impose à personne. Un administrateur
+      peut le rendre système. Tout ce que vous partagez se retrouve dans
+      <a href="{% url 'common:shares' %}">Mes partages</a>.
     </p>
-    <p class="sk-resume mb-2">
-      Pour écrire <strong>un style</strong>, nommez-le <code>style-…</code> (<code>style-bauhaus</code>).
-      Sa première ligne dit son nom puis sa description courte en anglais (<code>Bauhaus — Bauhaus
-      poster, primary colours, strict geometry</code>) ; la suite précise l'époque, la palette, la
-      matière, la lumière, les formes, ce qu'il faut éviter. Il apparaît aussitôt dans le réglage
-      « Style » de vos cards.
-    </p>
-    <form id="skNew" data-addition-form="skill" class="d-flex flex-column gap-1">
+    {% endif %}
+    <details class="wama-cat-line">
+      <summary>Les prompts que déclare chaque application (<code>PROMPT_TARGETS</code>)</summary>
+      <ul>
+        {% for d in cat.declarations %}
+        <li>
+          <strong>{{ d.app }}</strong> —
+          {% if d.aucun %}
+            <em>aucun champ-prompt, délibérément</em>
+          {% else %}
+            {% for c in d.champs %}<code>{{ c.champ }}</code> ({{ c.kind }}{% if c.domaine %},
+            domaine {{ c.domaine }}{% endif %}{% if c.enrich %}, enrichi{% endif %}){% if not forloop.last %} · {% endif %}{% endfor %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% comment %}Un `prompt:` qui ne résout pas : le skill s'active quand même, l'agent lit son séquençage, et la
+    MÉTHODE qu'il est censé appliquer n'existe pas. Muet partout ailleurs.{% endcomment %}
+    {% if cat.liens_casses %}
+    <div class="wama-cat-notice">
+      <i class="fas fa-link-slash me-1"></i>
+      <strong>{{ cat.liens_casses|length }} lien{{ cat.liens_casses|length|pluralize }} méthode↔séquençage cassé{{ cat.liens_casses|length|pluralize }}</strong> — le skill
+      déclare une consigne de rôle qui n'existe pas. Il s'activera sans sa méthode.
+      <ul>
+        {% for l in cat.liens_casses %}
+        <li><code>/{{ l.skill }}</code> déclare <code>prompt: {{ l.prompt }}</code> —
+            aucun <code>{{ l.prompt }}.txt</code></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    {% comment %}L'écart INVERSE — une déclaration de prompt qu'aucun skill ne sert : le pipeline garde son repli intégré
+    et personne ne voit passer l'absence.{% endcomment %}
+    {% if cat.targets_orphelins %}
+    <div class="wama-cat-notice">
+      <i class="fas fa-triangle-exclamation me-1"></i>
+      <strong>{{ cat.targets_orphelins|length }} prompt{{ cat.targets_orphelins|length|pluralize }} déclaré{{ cat.targets_orphelins|length|pluralize }}
+      sans skill dédié</strong> — le LLM travaille avec le repli intégré de l'appelant, sans consigne
+      spécifique. Ce n'est pas forcément un défaut : c'est une décision à prendre, pas un silence.
+      <ul>
+        {% for t in cat.targets_orphelins %}
+        <li>{{ t.app }} · <code>{{ t.champ }}</code> — aucun <code>{{ t.app }}.md</code> ni
+            <code>default-{{ t.kind }}.md</code></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+{% endblock %}
+
+{% block addition_attributes %} data-addition-form="skill"{% endblock %}
+{% block addition_title %}Écrire un skill{% endblock %}
+{% block catalog_addition %}
+    <p>Pour écrire <strong>un style</strong>, nommez-le <code>style-…</code> (<code>style-bauhaus</code>). Sa première ligne
+      dit son nom puis sa description courte en anglais (<code>Bauhaus — Bauhaus poster, primary colours, strict
+      geometry</code>) ; la suite précise l'époque, la palette, la matière, la lumière, les formes, ce qu'il faut éviter.
+      Il apparaît aussitôt dans le réglage « Style » de vos cards.</p>
+    <form id="skNew" class="d-flex flex-column gap-1">
       <input name="name" class="form-control form-control-sm" maxlength="64" required
              placeholder="nom (ex. imager-image)">
-      <textarea name="text" class="form-control form-control-sm" rows="4" required
+      <textarea name="text" class="form-control form-control-sm wama-cat-code" rows="4" required
                 placeholder="La consigne — envoyée telle quelle au modèle comme prompt système"></textarea>
       <div><button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Créer</button></div>
     </form>
-    <div {% include 'common/_catalog_grid.html' with min=340 inspecte=True classe='mt-2' %}>
-      {% for k in skills_account %}
-      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-name="{{ k.name }}">
-        <h4>
-          <code>{{ k.name }}</code>
-          <span class="wama-cat-badge sk-compte">{{ k.provenance }}</span>
-          {% if k.scope_label %}<span class="sk-selection">{{ k.scope_label }}</span>{% endif %}
-          {% if k.promotion_pending %}<span class="sk-paire" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}
-        </h4>
-        {% if k.can_edit %}
-        <textarea class="form-control form-control-sm" rows="5" data-role="text">{{ k.text }}</textarea>
-        {% else %}
-        <details class="sk-texte"><summary>Voir la consigne ({{ k.lines }} ligne{{ k.lines|pluralize }})</summary><pre>{{ k.text }}</pre></details>
-        {% endif %}
-        <div class="wama-cat-actions btn-group-actions">
-          {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
-          {% include 'common/_owned_row_gestures.html' with row=k registry='skills' copy_label='Copier dans mes skills' delete_confirm='Supprimer ce skill ?' promote_confirm='Rendre ce skill système ? Il ne sera plus à son auteur.' %}
-        </div>
+{% endblock %}
+
+{% block grid_attributes %} id="skillsGrid"{% endblock %}
+
+{% block catalog_tiles %}
+    {% for k in skills_account %}
+    <div class="wama-cat-card" data-id="skill:{{ k.pk }}" data-pk="{{ k.pk }}" data-name="{{ k.name }}"
+         data-f-provenance="{{ k.group }}" data-f-famille="{{ k.family_label }}">
+      <h4>
+        <code>{{ k.name }}</code>
+        <span class="wama-cat-badge">{{ k.provenance }}</span>
+        {% if k.scope_label %}<span class="wama-cat-badge">{{ k.scope_label }}</span>{% endif %}
+        {% if k.promotion_pending %}<span class="wama-cat-badge" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}
+      </h4>
+      {% if k.can_edit %}
+      <textarea class="form-control form-control-sm wama-cat-code" rows="5" data-role="text" aria-label="La consigne de {{ k.name }}">{{ k.text }}</textarea>
+      {% else %}
+      <details class="wama-cat-text"><summary>Voir la consigne ({{ k.lines }} ligne{{ k.lines|pluralize }})</summary><pre>{{ k.text }}</pre></details>
+      {% endif %}
+      <div class="wama-cat-actions btn-group-actions">
+        {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
+        {% include 'common/_owned_row_gestures.html' with row=k registry='skills' copy_label='Copier dans mes skills' delete_confirm='Supprimer ce skill ?' promote_confirm='Rendre ce skill système ? Il ne sera plus à son auteur.' %}
       </div>
-      {% empty %}
-      <p class="text-body-secondary small mb-0">Aucun skill à vous pour l'instant : créez-en un, ou
-        « Personnaliser » un skill de prompt ci-dessous.</p>
-      {% endfor %}
     </div>
-  </div>
-  {% endif %}
-
-  <div class="sk-decl">
-    <h4><i class="fas fa-file-signature me-1"></i> Prompts déclarés — <code>PROMPT_TARGETS</code></h4>
-    <ul>
-      {% for d in cat.declarations %}
-      <li>
-        <strong>{{ d.app }}</strong> —
-        {% if d.aucun %}
-          <em>aucun champ-prompt, délibérément</em>
-        {% else %}
-          {% for c in d.champs %}<code>{{ c.champ }}</code> ({{ c.kind }}{% if c.domaine %},
-          domaine {{ c.domaine }}{% endif %}{% if c.enrich %}, enrichi{% endif %}){% if not forloop.last %} · {% endif %}{% endfor %}
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
-
-  {% comment %}
-    L'écart INVERSE — une déclaration de prompt qu'aucun skill ne sert. Il est encore plus muet
-    que le skill orphelin : le pipeline garde son repli intégré et personne ne voit passer
-    l'absence. Le nommer ici est la seule surface où il existe.
-  {% endcomment %}
-  {% if cat.targets_orphelins %}
-  <div class="sk-manque">
-    <i class="fas fa-triangle-exclamation me-1"></i>
-    <strong>{{ cat.targets_orphelins|length }} prompt déclaré{{ cat.targets_orphelins|length|pluralize }}
-    sans skill dédié</strong> — le LLM travaille avec le repli intégré de l'appelant, sans consigne
-    spécifique. Ce n'est pas forcément un défaut : c'est une décision à prendre, pas un silence.
-    <ul>
-      {% for t in cat.targets_orphelins %}
-      <li>{{ t.app }} · <code>{{ t.champ }}</code> — aucun <code>{{ t.app }}.md</code> ni
-          <code>default-{{ t.kind }}.md</code></li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, app, consigne…)' %}
-
-  <div {% include 'common/_catalog_grid.html' with min=340 inspecte=True classe='mt-3' %}>
+    {% endfor %}
     {% for s in cat.skills %}
-    <div class="wama-cat-card" data-id="{{ s.nom }}" data-f-famille="{{ s.famille }}" data-nom="{{ s.nom }}">
+    <div class="wama-cat-card" data-id="{{ s.nom }}" data-name="{{ s.nom }}"
+         data-f-provenance="{{ system_group }}" data-f-famille="{{ s.famille_label }}">
       <h4>
         <code>{{ s.nom }}</code>
-        <span class="wama-cat-badge sk-{{ s.famille }}">{{ s.famille_label }}</span>
-        {% comment %}Le mécanisme de SÉLECTION est ce qui impose le format : l'afficher sur
-        chaque carte évite d'avoir à le déduire de la famille.{% endcomment %}
+        <span class="wama-cat-badge tone-{% if s.famille == 'enrichissement' %}blue{% elif s.famille == 'style' %}ochre{% elif s.famille == 'role' %}purple{% else %}grey{% endif %}">{{ s.famille_label }}</span>
+        {% comment %}Le mécanisme de SÉLECTION est ce qui impose le format : l'afficher sur chaque carte évite d'avoir à
+        le déduire de la famille.{% endcomment %}
         {% if s.selection == 'agent' %}
-        <span class="sk-selection" title="Choisi par un agent d'après sa description (frontmatter)">
+        <span class="wama-cat-badge" title="Choisi par un agent d'après sa description (frontmatter)">
           <i class="fas fa-robot me-1"></i>choisi par l'agent</span>
         {% elif s.selection == 'user' %}
-        <span class="sk-selection" title="Choisi sur une card, dans le réglage « Style »">
+        <span class="wama-cat-badge" title="Choisi sur une card, dans le réglage « Style »">
           <i class="fas fa-palette me-1"></i>choisi par vous</span>
         {% else %}
-        <span class="sk-selection" title="Résolu par le code — le destinataire ne sait pas choisir">
+        <span class="wama-cat-badge" title="Résolu par le code — le destinataire ne sait pas choisir">
           <i class="fas fa-code me-1"></i>résolu par le code</span>
         {% endif %}
-        {% if s.gabarit %}<span class="sk-gabarit" title="Patron à substitution .format()">gabarit</span>{% endif %}
-        {% comment %}Le lien DÉCLARÉ méthode↔séquençage (`prompt:` du frontmatter) : le skill
-        porte le quoi-dans-quel-ordre, la consigne de rôle porte le comment-penser, et l'un ne
-        recopie jamais l'autre. Convention posée par /cartographie.{% endcomment %}
+        {% if s.gabarit %}<span class="wama-cat-badge" title="Patron à substitution .format()">gabarit</span>{% endif %}
+        {% comment %}Le lien DÉCLARÉ méthode↔séquençage (`prompt:` du frontmatter) : le skill porte le
+        quoi-dans-quel-ordre, la consigne de rôle porte le comment-penser, et l'un ne recopie jamais l'autre.{% endcomment %}
         {% if s.prompt_lie %}
-        <span class="sk-paire" title="Méthode portée par la consigne de rôle liée">
-          <i class="fas fa-link me-1"></i>méthode : <code>{{ s.prompt_lie }}</code></span>
+        <span class="wama-cat-badge tone-code" title="Méthode portée par la consigne de rôle liée">
+          <i class="fas fa-link me-1"></i>méthode : {{ s.prompt_lie }}</span>
         {% endif %}
       </h4>
-
-      <div class="sk-resume">{{ s.resume }}</div>
-
-      <div class="sk-conso">
-        {% if s.consommateurs %}
-          <i class="fas fa-plug me-1"></i>Résolu par :
-          <ul>{% for c in s.consommateurs %}<li>{{ c|safe }}</li>{% endfor %}</ul>
-        {% elif s.famille == 'repli' %}
-          <i class="fas fa-life-ring me-1"></i>Repli générique — atteint quand aucun skill
-          spécifique n'existe. L'absence de lien nommé est normale ici.
-        {% else %}
-          <span class="sk-orphelin"><i class="fas fa-unlink me-1"></i>Aucun consommateur —
-          rien ne résout ce fichier, il n'est jamais envoyé au modèle.</span>
-        {% endif %}
+      <div class="wama-cat-desc">{{ s.resume }}</div>
+      {% if s.consommateurs %}
+      <div class="wama-cat-line"><b>Résolu par</b>
+        <ul>{% for c in s.consommateurs %}<li>{{ c|safe }}</li>{% endfor %}</ul>
       </div>
-
-      <details class="sk-texte">
+      {% elif s.famille == 'repli' %}
+      <div class="wama-cat-quiet">Repli générique — atteint quand aucun skill spécifique n'existe. L'absence de lien nommé
+        est normale ici.</div>
+      {% else %}
+      <div class="wama-cat-warn"><i class="fas fa-unlink me-1"></i>Aucun consommateur — rien ne résout ce fichier, il n'est
+        jamais envoyé au modèle.</div>
+      {% endif %}
+      <details class="wama-cat-text">
         <summary>Voir la consigne ({{ s.lignes }} ligne{{ s.lignes|pluralize }})</summary>
         <pre>{{ s.texte }}</pre>
       </details>
-      {% comment %}« Personnaliser » : une copie PRIVÉE du skill système, que le résolveur préfère
-      pour son auteur — seulement pour les familles que `resolve_skill` résout (pas les rôles).{% endcomment %}
+      {% comment %}« Personnaliser » : une copie PRIVÉE du skill système, que le résolveur préfère pour son auteur —
+      seulement pour les familles que `resolve_skill` résout (pas les rôles).{% endcomment %}
       {% if skills_api %}{% if s.famille == 'enrichissement' or s.famille == 'repli' or s.famille == 'style' %}
-      <div class="wama-cat-actions btn-group-actions"><button type="button" class="btn btn-sm btn-outline-secondary py-0 sk-customize"
-              data-name="{{ s.nom }}">Personnaliser</button></div>
+      <div class="wama-cat-actions btn-group-actions"><button type="button" class="btn btn-sm btn-outline-secondary py-0"
+              data-action="customize">Personnaliser</button></div>
       {% endif %}{% endif %}
     </div>
     {% empty %}
-    <p class="text-body-secondary">Aucun skill déclaré.</p>
+    <div class="wama-cat-empty">Aucun skill déclaré.</div>
     {% endfor %}
-  </div>
-
-</div>
 {% endblock %}
 
 {% block javascript %}
 {{ block.super }}
-{% if skills_api %}
-{% load wama_static %}<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
+<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
 <script>
-// Gestes sur les skills d'un compte (`common/services/user_skills`) — la page se recharge après
-// chaque geste : elle est DÉRIVÉE, le serveur dit ce qui est vu et ce qui est permis.
 document.addEventListener('DOMContentLoaded', function () {
-    const box = document.getElementById('skMine');
-    if (!box) return;
-    const api = box.dataset.api;
-    async function act(payload) {
-        try {
-            const r = await fetch(api, {method: 'POST', headers: {'Content-Type': 'application/json',
-                                        'X-CSRFToken': '{{ csrf_token }}'}, body: JSON.stringify(payload)});
-            const data = await r.json();
-            if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
-            location.reload();
-        } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); }
-    }
-    document.getElementById('skNew').addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        act({action: 'create', name: this.name.value.trim(), text: this.text.value});
+    WamaOwnedGestures.registryPage({
+        api: document.getElementById('skPage').dataset.api, form: document.getElementById('skNew'),
+        create: form => ({name: form.elements.name.value.trim(), text: form.elements.text.value}),
+        update: card => ({text: card.querySelector('[data-role=text]').value}),
+        source: card => ({name: card.dataset.name}),
     });
-    box.addEventListener('click', function (ev) {
-        const b = ev.target.closest('button[data-action]');
-        if (!b) return;
-        const card = b.closest('[data-pk]'), pk = Number(card.dataset.pk), action = b.dataset.action;
-        const payload = {action, pk};
-        if (action === 'update') payload.text = card.querySelector('[data-role=text]').value;
-        if (action !== 'copy') { act(payload); return; }
-        // Copier = nommer : la modale commune, le nom de la source proposé.
-        WamaOwnedGestures.copyName(card.dataset.name).then(name => {
-            if (name !== null) act({...payload, as_name: name});
-        });
-    });
-    document.querySelectorAll('.sk-customize').forEach(b => b.addEventListener('click',
-        () => WamaOwnedGestures.copyName(b.dataset.name).then(name => {
-            if (name !== null) act({action: 'copy', name: b.dataset.name, as_name: name});
-        })));
 });
 </script>
-{% endif %}
 {% endblock %}

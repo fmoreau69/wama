@@ -251,18 +251,19 @@ class CommonConfig(AppConfig):
                  centre=CATALOG_BRICKS)
             # Les CLASSEURS (registre `binders`, 2026-12-24) : ranger sans déplacer.
             page('binders', section='mine', label='Mes classeurs', icon='fa-folder-tree',
-                 tone='success', access='account', url_name='common:binders', order=57)
+                 tone='success', access='account', url_name='common:binders', order=57, centre=CATALOG_BRICKS)
             page('shares', section='mine', label='Mes partages', icon='fa-share-nodes',
-                 color='#c4b5fd', access='account', url_name='common:shares', order=60,
+                 color='#c4b5fd', access='account', url_name='common:shares', order=60, centre=CATALOG_BRICKS,
                  description="Ce que vous avez partagé et ce qu'on vous a partagé, avec les "
                              "demandes d'accès en attente.")
             page('skills', section='workshop', label='Skills', icon='fa-wand-magic-sparkles',
-                 tone='info', access='public', url_name='common:skills_catalog', order=80)
+                 tone='info', access='public', url_name='common:skills_catalog', order=80,
+                 centre=catalog_bricks('catalog_addition'))
             # Comment la voix dit un terme (registre `pronunciations`, 2026-10-27) : comme les
             # skills, des entrées système et les siennes.
             page('pronunciations', section='workshop', label='Prononciations', icon='fa-volume-high',
                  tone='success', access='public', url_name='common:pronunciations_catalog',
-                 order=85)
+                 order=85, centre=catalog_bricks('catalog_addition'))
             # Les AGENCEMENTS de page (registre `page_layouts`, 2026-12-06) : UNE page pour les
             # pages qu'on a agencées, les agencements qu'on nous partage et ceux qu'un administrateur
             # a validés — « Mes pages » (Mon espace) et « Interfaces » fusionnées le même jour, dans
@@ -285,7 +286,7 @@ class CommonConfig(AppConfig):
                  access='account', url_name='common:notifications', menu=False,
                  description="Vos notifications dans WAMA, lues et non lues.")
             page('operations', section='admin', label='Exploitation', icon='fa-gears', tone='warning',
-                 access='admin', url_name='common:operations', order=20,
+                 access='admin', url_name='common:operations', order=20, centre=CATALOG_BRICKS,
                  description="Relancer les processus de WAMA, lancer ses contrôles "
                              "(documentation, manifestes, conformité, tests ciblés) et lire les "
                              "derniers rapports nocturnes")
@@ -299,7 +300,7 @@ class CommonConfig(AppConfig):
             page('docs', section='wama', label='Documentation', icon='fa-file-lines',
                  tone='success', access='account', url_name='common:docs_catalog', order=20, centre=CATALOG_BRICKS)
             page('licenses', section='wama', label='Licences', icon='fa-scale-balanced',
-                 tone='success', access='public', url_name='common:licenses_catalog', order=40)
+                 tone='success', access='public', url_name='common:licenses_catalog', order=40, centre=CATALOG_BRICKS)
             page('backends', section='wama', label='Backends', icon='fa-gears', tone='info',
                  access='public', url_name='common:backends_catalog', order=60, centre=CATALOG_BRICKS)
             page('media_formats', section='wama', label='Formats médias', icon='fa-photo-film',
@@ -307,9 +308,10 @@ class CommonConfig(AppConfig):
                  order=70, centre=CATALOG_BRICKS)
             page('input_ports', section='wama', label='Entrées des cards',
                  icon='fa-right-to-bracket', tone='primary', access='public',
-                 url_name='common:input_ports_catalog', order=72)
+                 url_name='common:input_ports_catalog', order=72, centre=CATALOG_BRICKS)
             page('datasets', section='wama', label='Jeux de données', icon='fa-database',
-                 tone='success', access='public', url_name='common:datasets_catalog', order=73)
+                 tone='success', access='public', url_name='common:datasets_catalog', order=73,
+                 centre=catalog_bricks('catalog_addition'))
             # Les LANGUES (registre `languages`, 2026-12-25, demande de Fabien) : l'inventaire de
             # toutes les langues de WAMA, et le lien d'une langue aux modèles et apps qui la portent.
             page('languages', section='wama', label='Langues', icon='fa-language',

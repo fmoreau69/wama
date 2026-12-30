@@ -1812,7 +1812,8 @@ class CentreBricksTest(TestCase):
         from lxml import html as parser
 
         from wama.common.app_registry import APP_CATALOG, account_pages, register_account_page
-        from wama.common.utils.volet import CENTRE_BRICKS, QUEUE_BRICKS, centre_kinds, left_slots, page_key_of
+        from wama.common.utils.volet import (CATALOG_BRICKS, CENTRE_BRICKS, QUEUE_BRICKS, catalog_bricks,
+                                             centre_kinds, left_slots, page_key_of)
         self.assertEqual(self.KINDS, list(QUEUE_BRICKS))
         for app in APP_CATALOG:
             self.assertEqual(QUEUE_BRICKS, centre_kinds(app), app)
@@ -1837,6 +1838,11 @@ class CentreBricksTest(TestCase):
                 opened += 1
                 declaring += bool(page['centre'])
                 if 'catalog_grid' in page['centre']:
+                    # 2026-12-30 (step 3), Fabien : the pages of lists and registries follow ONE form, only the
+                    # source of the data changes — the common template, its parts in its order, one bar, one grid.
+                    self.assertIn('common/catalog_page.html', [t.name for t in response.templates])
+                    more = [kind for kind in page['centre'] if kind not in CATALOG_BRICKS]
+                    self.assertEqual(catalog_bricks(*more), page['centre'])
                     wrap = parser.fromstring(text).xpath('//div[contains(@class, "wama-cat-wrap")]')
                     self.assertEqual(1, len(wrap))
                     beside = [part.get('id') or part.get('class') or part.tag for part in wrap[0]
@@ -1844,7 +1850,7 @@ class CentreBricksTest(TestCase):
                     self.assertEqual([], beside, 'a part of the page that is no brick')
                     catalogues += 1
         self.assertGreater(opened, 30)
-        self.assertGreaterEqual(catalogues, 17, 'the catalogues ported by step 2')
+        self.assertGreaterEqual(catalogues, 29, 'the catalogues ported by steps 2 and 3')
         self.assertGreaterEqual(declaring, 1, 'a page that declares its centre : else nothing is measured')
 
     def test_a_part_reserved_to_some_accounts_is_not_marked_for_the_others(self):

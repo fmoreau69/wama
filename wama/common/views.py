@@ -214,10 +214,11 @@ def operations_page(request):
         # La barre commune des pages de gestion : la NATURE d'une tuile en facette (déclarée —
         # la liste des opérations lancées est vide au montage), les tris aux libellés du journal.
         'natures': NATURES,
-        'facettes': [{'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes',
-                      'options': {label: label for label in NATURES.values()}}],
-        'sort_options': [('order:asc', 'Ordre de la page'), ('label:asc', TRIS['name']),
+        'facets': [{'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes',
+                    'options': {label: label for label in NATURES.values()}}],
+        'sort_options': [('order:asc', 'Ordre de la page'), ('name:asc', TRIS['name']),
                          ('since:desc', TRIS['recent'])],
+        'placeholder': 'Rechercher (opération, rapport…)', 'live_list': True,
         # Ce que la page REMPLIT : les processus en tête du volet, la fiche de la tuile choisie.
         'volet': volet(tete=True, medias=False, actions=False),
         'services_api': reverse('model_manager:api_services'),
@@ -1080,7 +1081,7 @@ def datasets_view(request):
     from django.urls import reverse
     from django.utils.dateparse import parse_datetime
 
-    from .manifests.ownership import PROVENANCE_GROUPS
+    from .manifests.ownership import PROVENANCE_GROUPS, provenance_facet
     from .services.datasets import cards, read_report
     report = read_report()
     signed_in = request.user.is_authenticated
@@ -1118,10 +1119,10 @@ def datasets_view(request):
              'options': options(c['q']['famille'] for c in found)},
             {'cle': 'rangement', 'label': 'Rangement', 'tous': 'Tous les rangements',
              'options': options(c['area_label'] for c in found)},
-            {'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes les provenances',
-             'options': options(c['provenance_facet'] for c in found)},
+            provenance_facet(c['provenance_facet'] for c in found),
         ) if facet['options']],
         'volet': volet(medias=False, actions=False),
+        'placeholder': 'Rechercher (nom, sujet, classe, tâche…)', 'can_add': signed_in,
         **({'datasets_api': reverse('common:datasets_manage'),
             'promotion_api': reverse('common:api_promotion_request')} if signed_in else {}),
     })
@@ -1635,12 +1636,8 @@ def skills_catalog_view(request):
     depuis les fichiers, `PROMPT_TARGETS` et `DOMAINES`. Le bouton d'actualisation reste
     pertinent ici (nature REDECLARATION) — il vide le cache de lecture, pas la page.
     """
-    from .services.skills_catalog import FAMILLES, synthese
-
-    # Options DÉCLARÉES : les valeurs brutes sont des clés techniques (`role`, `repli`) et la
-    # page affiche des libellés français — même arbitrage que /licences/ et /registres/.
-    facettes = [{'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes les familles',
-                 'options': dict(FAMILLES)}]
+    from .manifests.ownership import PROVENANCE_GROUPS, provenance_facet
+    from .services.skills_catalog import FAMILLES, family_label, synthese
 
     # Les skills d'un COMPTE (`common.PromptSkill`, `ROADMAP §29`, 2026-10-20) : les siens, ceux
     # qu'on lui partage, les systèmes promus — et les gestes, par `skills_manage`.
@@ -1651,10 +1648,15 @@ def skills_catalog_view(request):
     if request.user.is_authenticated:
         account = {'skills_api': reverse('common:skills_manage'),
                    'promotion_api': reverse('common:api_promotion_request'),
-                   'skills_account': [as_dict(r, request.user)
+                   'skills_account': [{**as_dict(r, request.user), 'family_label': family_label(r.name)}
                                       for r in visible_skills(request.user)]}
+    # Une seule liste, les skills du compte et ceux du dépôt : la PROVENANCE est une facette, comme sur toute page à auteur.
+    facettes = [provenance_facet([PROVENANCE_GROUPS['system'], *(row['group'] for row in account.get('skills_account', ()))]),
+                {'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes les familles',
+                 'options': {label: label for label in FAMILLES.values()}}]
     return render(request, 'common/skills.html',
-                  {'cat': synthese(), 'facets': facettes,
+                  {'cat': synthese(), 'facets': facettes, 'system_group': PROVENANCE_GROUPS['system'],
+                   'can_add': bool(account), 'placeholder': 'Rechercher (nom, app, consigne…)',
                    'volet': volet(medias=False, actions=False), **account})
 
 
@@ -1685,6 +1687,7 @@ def pronunciations_catalog_view(request):
     """
     from django.urls import reverse
 
+    from .manifests.ownership import PROVENANCE_GROUPS, provenance_facet
     from .services import user_pronunciations as up
     from .tts.voices import voix_pour
 
@@ -1693,16 +1696,13 @@ def pronunciations_catalog_view(request):
     for entry in system:
         entry['listen'] = up.listen_text(entry['term'], entry['language'])
         entry['language_label'] = language_names.get(entry['language'], entry['language'])
-    facettes = [{'cle': 'langue', 'label': 'Langue', 'tous': 'Toutes les langues',
-                 'options': {e['language']: e['language_label'] for e in system}},
-                {'cle': 'forme', 'label': 'Forme', 'tous': 'Toutes les formes',
-                 'options': {'spelling': 'Orthographe à dire', 'phonemes': 'Phonèmes'}}]
-    context = {'system_entries': system, 'facets': facettes,
+    context = {'system_entries': system, 'system_group': PROVENANCE_GROUPS['system'],
+               'can_add': request.user.is_authenticated, 'placeholder': 'Rechercher (terme, orthographe, phonèmes…)',
                'volet': volet(medias=False, actions=False),
                'voices': {code: voix_pour(code) for code in language_names},
                'tts_api': reverse('kokoro_tts')}
+    rows = []
     if request.user.is_authenticated:
-        rows = []
         for row in up.visible_pronunciations(request.user):
             item = up.as_dict(row, request.user)
             item['listen'] = up.listen_text(row.term, row.language)
@@ -1712,6 +1712,10 @@ def pronunciations_catalog_view(request):
                         'promotion_api': reverse('common:api_promotion_request'),
                         'pronunciations_account': rows,
                         'languages': up.languages()})
+    # Une seule liste, les siennes et celles du système ; les autres options se lisent des tuiles.
+    context['facets'] = [provenance_facet([PROVENANCE_GROUPS['system'], *(row['group'] for row in rows)]),
+                         {'cle': 'langue', 'label': 'Langue', 'tous': 'Toutes les langues'},
+                         {'cle': 'forme', 'label': 'Forme', 'tous': 'Toutes les formes'}]
     return render(request, 'common/pronunciations.html', context)
 
 
@@ -3277,9 +3281,11 @@ def shares_page(request):
         ('nature', 'Nature', 'Toutes'), ('partage', 'Partage', 'Tous'))]
     # Les libellés de tri du journal (`journal.TRIS`, alignés sur la barre des files).
     sort_options = [('since:desc', TRIS['recent']), ('since:asc', TRIS['oldest']),
-                    ('label:asc', TRIS['name']), ('app:asc', 'App')]
+                    ('name:asc', TRIS['name']), ('app:asc', 'App')]
     return render(request, 'common/shares.html', {
-        **data, 'items': items, 'facettes': facettes, 'sort_options': sort_options,
+        **data, 'items': items, 'facets': facettes, 'sort_options': sort_options,
+        # Des noms de PERSONNES : la recherche ne les envoie pas au service de traduction.
+        'placeholder': 'Rechercher un partage (nom, app, personne…)', 'translate': '0',
         # Ce qu'une PORTÉE accorde, déclaré une fois (`SHARE_MODES`) : la lecture.
         'scope_mode': CURRENT_SHARE_MODE,
         # Ce que la page REMPLIT : l'aperçu et le détail d'un élément partagé (ceux de sa card,
@@ -3297,21 +3303,18 @@ def page_layouts_view(request):
     par provenance comme les autres familles à auteur (`ownership.PROVENANCE_GROUPS`) ; les gestes
     d'auteur sont ceux de toute famille (`_owned_row_gestures.html`, `registry_gestures`). C'est la
     page du registre `page_layouts`."""
-    from .manifests.ownership import PROVENANCE_GROUPS
+    from .manifests.ownership import provenance_counts, provenance_facet
     from .models import ScopedVisibility
     from .services import page_layouts
     from .services.sharing import PORTEES
     rows = page_layouts.cards(request.user)
-    counts = {key: sum(1 for row in rows if row['group'] == label)
-              for key, label in PROVENANCE_GROUPS.items()}
+    counts = provenance_counts(rows)
     return render(request, 'common/page_layouts.html', {
         'rows': rows, 'counts': counts,
         'arranged_count': sum(1 for row in rows if row['tile'] == 'arranged'),
         # Les facettes : la provenance (`PROVENANCE_GROUPS`, dans l'ordre de lecture), la nature de
         # la page et son app ; une par sorte de modification, dérivée des tuiles (`data-f-*`).
-        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
-                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
-                                for k in ('mine', 'shared', 'system')}},
+        'facets': [provenance_facet(row['group'] for row in rows),
                    {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'},
                    {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps'}],
         # La portée d'une ligne privée, au libellé du partage commun (`sharing.PORTEES`).
@@ -3331,7 +3334,7 @@ def themes_catalog_view(request):
     `WAMA_COLLABORATION §4.8`). On CHOISIT un thème au Profil, qui reste le lieu du réglage."""
     from django.urls import reverse
 
-    from .manifests.ownership import PROVENANCE_GROUPS
+    from .manifests.ownership import PROVENANCE_GROUPS, provenance_counts, provenance_facet
     from .models import UserTheme
     from .themes import THEMES, charter_choices
     bases = dict(UserTheme.BASES)                # les bases déclarées, et leur libellé
@@ -3339,11 +3342,8 @@ def themes_catalog_view(request):
     charters = [dict(c, base_label=bases.get(c['base'], c['base'])) for c in charter_choices(request.user)]
     return render(request, 'common/themes.html', {
         'declared': declared, 'charters': charters,
-        'counts': {key: sum(1 for c in charters if c['group'] == label)
-                   for key, label in PROVENANCE_GROUPS.items()},
-        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
-                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
-                                for k in ('mine', 'shared', 'system')}},
+        'counts': provenance_counts(charters),
+        'facets': [provenance_facet([PROVENANCE_GROUPS['system'], *(c['group'] for c in charters)]),
                    {'cle': 'base', 'label': 'Base', 'tous': 'Toutes', 'options': bases}],
         'system_group': PROVENANCE_GROUPS['system'],   # les thèmes déclarés sont système
         'promotion_api': reverse('common:api_promotion_request'),
@@ -3360,16 +3360,14 @@ def discussions_catalog_view(request):
     reste le sélecteur rapide ; il mène ici."""
     from django.urls import reverse
 
-    from .manifests.ownership import PROVENANCE_GROUPS
+    from .manifests.ownership import provenance_counts, provenance_facet
     from .services.user_discussions import as_dict, visible_discussions, writable
     written = writable(request.user)
     rows = [as_dict(row, request.user, written=written) for row in visible_discussions(request.user)]
     return render(request, 'common/discussions.html', {
         'discussions': rows, 'export_entries': _discussion_export_entries(),
-        'counts': {key: sum(1 for row in rows if row['group'] == label)
-                   for key, label in PROVENANCE_GROUPS.items()},
-        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
-                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k] for k in ('mine', 'shared')}},
+        'counts': provenance_counts(rows),
+        'facets': [provenance_facet(row['group'] for row in rows),
                    {'cle': 'lieu', 'label': 'Née', 'tous': 'Partout',
                     'options': {row['surface_label']: row['surface_label'] for row in rows}}],
         'manage_api': reverse('common:discussions_manage'), 'home_url': reverse('home'),

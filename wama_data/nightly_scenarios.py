@@ -502,7 +502,7 @@ def register_scenarios() -> None:
     register(id='data.formats.ui', app='common', stage='ui', timeout_s=120, vram_gb=0.0,
              description='Page des formats de données : HTTP 200, zéro erreur console JS, une fiche rendue',
              run=lambda ctx: check_app_page('common', reverse('wama_data:formats_catalog'),
-                                            selector='#dataFormatsGrid .wama-cat-card', page='data.formats'))
+                                            selector='.wama-cat-grid .wama-cat-card', page='data.formats'))
     from wama.common.app_registry import APP_CATALOG, app_live_sources
     for app in APP_CATALOG:
         if app_live_sources(app) and 'dataset' in (APP_CATALOG[app].get('input_types') or ()):

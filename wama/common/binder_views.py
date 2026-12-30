@@ -244,6 +244,20 @@ def launch(request, pk):
         return _refused(exc)
 
 
+def _binders_list(request):
+    """La LISTE des classeurs : les siens, dans l'ordre de leur arbre, puis ceux qu'il a reçus — une page de liste comme les
+    autres, la provenance en facette."""
+    from wama.common.manifests.ownership import PROVENANCE_GROUPS, provenance_counts, provenance_facet
+    from wama.common.services.journal import TRIS
+    rows = [{**b, 'group': PROVENANCE_GROUPS[group]} for group, received in (('mine', False), ('shared', True))
+            for b in binders.tree(request.user, received=received)]
+    return render(request, 'common/binders.html', {
+        'rows': rows, 'counts': provenance_counts(rows), 'facets': [
+            provenance_facet(row['group'] for row in rows), {'cle': 'type', 'label': 'Type', 'tous': 'Tous'}],
+        'sort_options': [('order:asc', "Ordre de l'arbre"), ('name:asc', TRIS['name']), ('count:desc', 'Le plus remplis')],
+        'placeholder': 'Rechercher (classeur, propriétaire…)', 'translate': '0', 'volet': volet(medias=False, actions=False)})
+
+
 @login_required
 @require_GET
 def binders_page(request, pk=None):
@@ -252,23 +266,21 @@ def binders_page(request, pk=None):
     try:
         opened = binders.readable_binder(request.user, pk) if pk is not None else None
     except binders.BinderRefused as exc:
-        return render(request, 'common/binders.html',
-                      {'tree': binders.tree(request.user), 'missing': str(exc),
-                       'tones': binders.Binder.TONES, 'volet': volet(medias=False, actions=False)},
-                      status=exc.status)
-    mine = opened is None or opened.user_id == request.user.pk
-    received = binders.tree(request.user, received=True) if opened is None or not mine else []
-    tree = binders.tree(request.user) if mine else received
-    here = next((b for b in tree if opened is not None and b['pk'] == opened.pk), None)
+        return render(request, 'common/binder.html',
+                      {'missing': str(exc), 'volet': volet(medias=False, actions=False)}, status=exc.status)
+    if opened is None:
+        return _binders_list(request)
+    mine = opened.user_id == request.user.pk
+    tree = binders.tree(request.user, received=not mine)
+    here = next((b for b in tree if b['pk'] == opened.pk), None)
     by_pk = {b['pk']: b for b in tree}
     trail, parent = [], here['parent'] if here else None
     while parent is not None:
         trail.insert(0, by_pk[parent])
         parent = by_pk[parent]['parent']
     from wama.common.services.binder_kinds import sheet_of
-    return render(request, 'common/binders.html', {
-        'volet': volet(medias=False, actions=False),
-        'sheet': sheet_of(request.user, opened) if opened is not None else {}, 'tree': tree, 'opened': here,
-        'trail': trail, 'tones': binders.Binder.TONES, 'mine': mine, 'received': received if mine else [],
+    return render(request, 'common/binder.html', {
+        'volet': volet(medias=False, actions=False), 'sheet': sheet_of(request.user, opened), 'opened': here,
+        'trail': trail, 'tones': binders.Binder.TONES, 'mine': mine,
         'inside': [b for b in tree if here is not None and b['parent'] == here['pk']],
-        'groups': binders.contents(request.user, opened.pk) if opened is not None else []})
+        'groups': binders.contents(request.user, opened.pk)})

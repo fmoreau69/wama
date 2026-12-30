@@ -348,7 +348,9 @@ def connections_view(request):
     present = {r['state'] for r in rows}
     return render(request, 'accounts/connections.html', {
         'rows': rows, 'unread': unread, 'states': STATES,
-        'facettes': [
+        'counts': [(state, label, sum(1 for r in rows if r['state'] == state)) for state, label in STATES.items()],
+        'placeholder': 'Rechercher (service, usage, compte…)',
+        'facets': [
             {'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes',
              'valeur': request.GET.get('family') or 'all',
              'options': {r['family']: r['family_label'] for r in rows}},
@@ -356,7 +358,7 @@ def connections_view(request):
              'options': {kind: kind for kind in sorted({r['kind'] for r in rows})}},
             {'cle': 'etat', 'label': 'État', 'tous': 'Tous',
              'options': {k: v for k, v in STATES.items() if k in present}}],
-        'sort_options': [('state:asc', "Connectés d'abord"), ('label:asc', TRIS['name']),
+        'sort_options': [('state:asc', "Connectés d'abord"), ('name:asc', TRIS['name']),
                          ('since:desc', TRIS['recent'])],
         'secret_storage_available': storage_available(),
         'volet': volet(medias=False)})
@@ -1406,11 +1408,12 @@ def account_review(request, user_id):
     try:
         found = board(request.user, user_id)
     except ReviewRefused as refusal:
-        return render(request, 'accounts/account_review.html', {'over': str(refusal), 'volet': VOLET_AUCUN}, status=404)
+        return render(request, 'accounts/account_review_over.html', {'over': str(refusal), 'volet': VOLET_AUCUN}, status=404)
     return render(request, 'accounts/account_review.html', {
         **found, 'at_once': AT_ONCE, 'scopes': {tile['key']: tile['scopes'] for tile in found['tiles']},
-        'facettes': [{'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes'}, {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes'}],
-        'sort_options': [('since:desc', TRIS['recent']), ('since:asc', TRIS['oldest']), ('label:asc', TRIS['name']), ('family:asc', 'Famille')],
+        'facets': [{'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes'}, {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes'}],
+        'placeholder': 'Rechercher un élément (nom, famille…)', 'translate': '0',
+        'sort_options': [('since:desc', TRIS['recent']), ('since:asc', TRIS['oldest']), ('name:asc', TRIS['name']), ('family:asc', 'Famille')],
         'volet': volet(actions=False)})
 
 

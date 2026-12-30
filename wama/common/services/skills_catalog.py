@@ -282,6 +282,11 @@ def _family(name: str, roles) -> str:
     return 'repli' if name.startswith('default-') else 'enrichissement'
 
 
+def family_label(name: str) -> str:
+    """Le libellé de la famille d'un skill de prompt, d'après son nom — celui d'un compte compris."""
+    return FAMILLES[_family(name, _consommateurs_role())]
+
+
 def synthese() -> dict:
     """Le catalogue complet, prêt à rendre. Aucun argument : les skills ne sont pas scopés."""
     from ..utils.prompt_skills import skills_catalog
