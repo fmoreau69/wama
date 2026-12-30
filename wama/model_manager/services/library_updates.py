@@ -148,13 +148,14 @@ def verdict_of(lib, distribution: str, version: str, environment: str, measured=
     `{verdict, note, moved, ruptures}` (en-tête du module). `measured` : l'état de l'environnement
     (`library_index.environment_state`), lu une fois par le relevé."""
     from wama.common.services.library_index import environment_state, new_ruptures, said_ruptures
-    from .model_installer import (library_build_isolation, library_pip_options, moved_packages,
-                                  simuler_installation)
+    from .model_installer import (library_build_env, library_build_isolation, library_pip_options,
+                                  moved_packages, simuler_installation)
     spec = f'{distribution}=={version}'
     constraints, no_deps = library_pip_options(lib)
     simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
                                       environment=environment,
-                                      build_isolation=library_build_isolation(lib))
+                                      build_isolation=library_build_isolation(lib),
+                                      build_env=library_build_env(lib.key, environment))
     if not simulation.get('ok'):
         return {'verdict': UNRESOLVED, 'moved': [], 'ruptures': [],
                 'note': f"pip ne la résout pas dans cet environnement : "

@@ -20,6 +20,7 @@ noms PyPI, dans le venv ; `requires` désigne un manifeste qui doit exister et s
 from __future__ import annotations
 
 import functools
+import hashlib
 import re
 from typing import Optional
 
@@ -202,7 +203,12 @@ VENDOR_FIELDS = ('repo', 'commit', 'engine', 'patch', 'ignore', 'import_root')
 #: vocabulaire des origines figées (`model_installer.declared_origin_error` : source déclarée, chemin,
 #: empreinte), et `executable` le fichier à lancer, relatif à l'archive dépliée. Pas de correctif ni de
 #: chemins ignorés : on ne modifie pas un programme publié.
-ARCHIVE_FIELDS = ('archive', 'engine', 'executable')
+#: Un programme que son éditeur publie en PLUSIEURS archives les déclare aussi (`additions`, dépliées dans
+#: le même dossier) ; un programme qui sert à CONSTRUIRE des librairies dit les variables que leur
+#: construction lit (`build_env` : nom → chemin dans le dossier, '' = le dossier lui-même) — le
+#: compilateur CUDA, 2026-12-30 (`model_installer.library_build_env`).
+ARCHIVE_FIELDS = ('archive', 'engine', 'executable', 'additions', 'build_env')
+_BUILD_VARIABLE_RE = re.compile(r'^[A-Z][A-Z0-9_]*$')
 ARCHIVE_SUFFIXES = ('.tar.xz', '.tar.gz', '.tar.bz2')
 #: Ce que l'installation écrit dans le dossier d'une archive dépliée : son empreinte et la taille de ses
 #: fichiers — le pendant du `.git` d'un clone.
@@ -219,24 +225,44 @@ def _vendor_archive_error(vendor: dict) -> Optional[str]:
     unknown = sorted(set(vendor) - set(ARCHIVE_FIELDS))
     if unknown:
         return f"champ(s) sans objet pour une archive : {', '.join(unknown)}"
-    archive = vendor['archive']
-    error = declared_origin_error(archive)
-    if error:
-        return f"archive : {error}"
-    if not str(archive.get('file') or '').endswith(ARCHIVE_SUFFIXES):
-        return f"archive refusée : {archive.get('file')!r} — {', '.join(ARCHIVE_SUFFIXES)}"
-    if not _SHA256_RE.match(str(archive.get('sha256') or '')):
-        return "archive : sha256 manquant ou invalide — l'empreinte publiée (64 hexadécimaux)"
+    additions = vendor.get('additions') or []
+    if not isinstance(additions, list):
+        return "additions doit être une liste d'archives"
+    for archive in vendor_archives(vendor):
+        error = declared_origin_error(archive)
+        if error:
+            return f"archive : {error}"
+        if not str(archive.get('file') or '').endswith(ARCHIVE_SUFFIXES):
+            return f"archive refusée : {archive.get('file')!r} — {', '.join(ARCHIVE_SUFFIXES)}"
+        if not _SHA256_RE.match(str(archive.get('sha256') or '')):
+            return "archive : sha256 manquant ou invalide — l'empreinte publiée (64 hexadécimaux)"
     if not _VENDOR_ENGINE_RE.match(str(vendor.get('engine') or '')):
         return _ENGINE_REFUSAL
     executable = str(vendor.get('executable') or '')
     if not _VENDOR_IGNORE_RE.match(executable) or executable.endswith('/') or '..' in executable:
         return f"executable refusé : {executable!r} — le programme, relatif à l'archive dépliée"
+    build_env = vendor.get('build_env')
+    if build_env is not None and not isinstance(build_env, dict):
+        return "build_env doit être un dict {VARIABLE: chemin dans le dossier du programme}"
+    for name, path in (build_env or {}).items():
+        if not _BUILD_VARIABLE_RE.match(str(name)) or name in ('PATH', 'LD_PRELOAD', 'LD_LIBRARY_PATH'):
+            return f"build_env refusé : {name!r} — une variable propre à l'outil, en majuscules"
+        if path and (not _VENDOR_IGNORE_RE.match(str(path)) or '..' in str(path)):
+            return f"build_env.{name} refusé : {path!r} — un chemin dans le dossier du programme"
     return None
 
 
+def vendor_archives(vendor: dict) -> list:
+    """Les archives d'un programme, dans l'ordre où elles se déplient : la sienne, puis ses `additions`."""
+    return [a if isinstance(a, dict) else {} for a in [vendor.get('archive'), *(vendor.get('additions') or [])]]
+
+
 def vendor_pin(vendor: dict) -> str:
-    """Ce qui FIGE une librairie vendorisée : le commit de son dépôt, ou l'empreinte de son archive."""
+    """Ce qui FIGE une librairie vendorisée : le commit de son dépôt, ou l'empreinte de son archive —
+    celle de toutes ses archives quand elle en a plusieurs."""
+    if vendor.get('additions'):
+        joined = ' '.join(str(a.get('sha256') or '').lower() for a in vendor_archives(vendor))
+        return hashlib.sha256(joined.encode()).hexdigest()
     return str(vendor.get('commit') or (vendor.get('archive') or {}).get('sha256') or '')
 
 

@@ -1171,6 +1171,11 @@ SOURCES: tuple[ExternalSource, ...] = (
         "coiffures, formes du visage du moteur `mpfb`",
         kind='poids'),
     ExternalSource(
+        'nvidia_redist', 'NVIDIA (composants CUDA)', 'https://developer.download.nvidia.com/compute/cuda/redist',
+        "Composants publiés de CUDA (compilateur, en-têtes) — de quoi construire les librairies que leurs "
+        "auteurs ne publient qu'en source, à la version de CUDA du torch de WAMA",
+        kind='poids'),
+    ExternalSource(
         'osv', 'OSV (Open Source Vulnerabilities)', 'https://api.osv.dev/v1',
         "Audit de vulnérabilités des dépendances (contrôle nocturne)",
         kind='audit', doc='docs/construction/suivi/PROJECT_STATUS.md'),

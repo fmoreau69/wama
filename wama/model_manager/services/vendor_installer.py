@@ -37,8 +37,8 @@ from pathlib import Path
 
 from django.conf import settings
 
-from wama.common.manifests.builtin.library import (ARCHIVE_MARKER, program_folder, vendor_pin,
-                                                   vendor_spec_error)
+from wama.common.manifests.builtin.library import (ARCHIVE_MARKER, program_folder, vendor_archives,
+                                                   vendor_pin, vendor_spec_error)
 
 #: Délai d'une opération git réseau (clone / fetch).
 GIT_TIMEOUT = 900
@@ -264,33 +264,43 @@ def _clone(vendor: dict, target: Path) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _unpack(vendor: dict, target: Path) -> None:
-    """Télécharge l'archive déclarée, vérifie son empreinte et la déplie à côté de `target`, qu'elle ne
-    remplace qu'au succès. Le dossier de tête de l'archive (`blender-5.3.1-linux-x64/`) est retiré ;
-    `filter='data'` refuse tout membre qui sortirait du dossier."""
+def _unpacked(archive: dict, folder: Path) -> Path:
+    """Télécharge UNE archive déclarée dans `folder`, vérifie son empreinte, la déplie, et rend ce qu'elle
+    contient — sans son dossier de tête (`blender-5.3.1-linux-x64/`). `filter='data'` refuse tout membre
+    qui sortirait du dossier."""
     from wama.common.external_sources import proxies_for
 
     from .model_installer import declared_file_url, download_asset
-    archive = vendor['archive']
+    folder.mkdir()
+    packed = folder / archive['file'].rsplit('/', 1)[-1]
+    got = download_asset(declared_file_url(archive), str(packed), timeout=GIT_TIMEOUT,
+                         sha256=archive['sha256'], proxies=proxies_for(archive['source']))
+    if not got.get('ok'):
+        raise RuntimeError(got.get('error') or 'téléchargement refusé')
+    with tarfile.open(packed) as opened_archive:
+        opened_archive.extractall(folder / 'tree', filter='data')
+    tops = list((folder / 'tree').iterdir())
+    return tops[0] if len(tops) == 1 and tops[0].is_dir() else folder / 'tree'
+
+
+def _unpack(vendor: dict, target: Path) -> None:
+    """Déplie les archives déclarées (`_unpacked`) à côté de `target`, qu'elles ne remplacent qu'au
+    succès — la première, puis ses `additions` dans le même dossier."""
     tmp = target.with_name(f'.{target.name}.partial-{os.getpid()}')
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     try:
-        packed = tmp / archive['file'].rsplit('/', 1)[-1]
-        got = download_asset(declared_file_url(archive), str(packed), timeout=GIT_TIMEOUT,
-                             sha256=archive['sha256'], proxies=proxies_for(archive['source']))
-        if not got.get('ok'):
-            raise RuntimeError(got.get('error') or 'téléchargement refusé')
-        with tarfile.open(packed) as opened_archive:
-            opened_archive.extractall(tmp / 'tree', filter='data')
-        tops = list((tmp / 'tree').iterdir())
-        root = tops[0] if len(tops) == 1 and tops[0].is_dir() else tmp / 'tree'
+        first, *additions = vendor_archives(vendor)
+        root = _unpacked(first, tmp / 'archive')
+        for index, addition in enumerate(additions, 1):
+            shutil.copytree(_unpacked(addition, tmp / f'addition-{index}'), root, symlinks=True,
+                            dirs_exist_ok=True)
         if not (root / vendor['executable']).is_file():
             raise RuntimeError(f"« {vendor['executable']} » absent de l'archive dépliée")
         files = {(Path(folder) / name).relative_to(root).as_posix(): _size(Path(folder) / name)
                  for folder, _dirs, names in os.walk(root) for name in names}
         (root / ARCHIVE_MARKER).write_text(json.dumps(
-            {'sha256': archive['sha256'].lower(), 'files': files}), encoding='utf-8')
+            {'sha256': vendor_pin(vendor).lower(), 'files': files}), encoding='utf-8')
         if target.exists():
             os.replace(target, tmp / 'previous')
         try:

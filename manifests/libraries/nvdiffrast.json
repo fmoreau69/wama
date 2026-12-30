@@ -1,0 +1,48 @@
+{
+  "body": {
+    "constraints": {
+      "build_isolation": false,
+      "no_deps": true
+    },
+    "dependencies": [
+      "numpy",
+      "torch"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "NVIDIA",
+      "license": "Nvidia Source Code License",
+      "repository": "https://github.com/NVlabs/nvdiffrast",
+      "role": "engine",
+      "summary": "Rendu différentiable — pose la texture d’un objet 3D ; usage non commercial (recherche, évaluation)",
+      "version": "0.4.0"
+    },
+    "install": {
+      "origin": {
+        "repo": "NVlabs/nvdiffrast",
+        "revision": "253ac4fcea7de5f396371124af597e6cc957bfae",
+        "source": "github"
+      },
+      "pip": "nvdiffrast==0.4.0",
+      "requires_python": null
+    }
+  },
+  "description": "Rendu différentiable — pose la texture d’un objet 3D ; usage non commercial (recherche, évaluation)",
+  "key": "nvdiffrast",
+  "manifest_kind": "library",
+  "name": "nvdiffrast",
+  "projects": [],
+  "requires": [
+    {
+      "key": "cuda_toolchain",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:NVlabs/nvdiffrast@253ac4fcea7de5f396371124af597e6cc957bfae",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

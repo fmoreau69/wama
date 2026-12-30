@@ -1,0 +1,59 @@
+{
+  "body": {
+    "constraints": {
+      "build_isolation": false,
+      "no_deps": true
+    },
+    "dependencies": [
+      "cumesh",
+      "easydict",
+      "flex_gemm",
+      "numpy",
+      "nvdiffrast",
+      "opencv-python",
+      "pillow",
+      "plyfile",
+      "torch",
+      "tqdm",
+      "trimesh",
+      "zstandard"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Microsoft",
+      "license": "MIT",
+      "repository": "https://github.com/microsoft/TRELLIS.2",
+      "role": "engine",
+      "summary": "Voxels porteurs de matières, et leur export en maillage texturé (GLB)",
+      "version": "0.0.1"
+    },
+    "install": {
+      "origin": {
+        "repo": "microsoft/TRELLIS.2",
+        "revision": "75fbf0183001ed9876c8dbb35de6b68552ee08bd",
+        "source": "github",
+        "subdirectory": "o-voxel"
+      },
+      "pip": "o_voxel==0.0.1",
+      "requires_python": null
+    }
+  },
+  "description": "Voxels porteurs de matières, et leur export en maillage texturé (GLB)",
+  "key": "o_voxel",
+  "manifest_kind": "library",
+  "name": "o_voxel",
+  "projects": [],
+  "requires": [
+    {
+      "key": "cuda_toolchain",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:microsoft/TRELLIS.2@75fbf0183001ed9876c8dbb35de6b68552ee08bd",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

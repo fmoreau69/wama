@@ -1,0 +1,33 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "numpy"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "GPL-3.0-or-later",
+      "repository": "https://github.com/dranjan/python-plyfile",
+      "role": "engine",
+      "summary": "PLY file reader/writer",
+      "version": "1.1.5"
+    },
+    "install": {
+      "pip": "plyfile==1.1.5",
+      "requires_python": null
+    }
+  },
+  "description": "PLY file reader/writer",
+  "key": "plyfile",
+  "manifest_kind": "library",
+  "name": "plyfile",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:plyfile==1.1.5",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

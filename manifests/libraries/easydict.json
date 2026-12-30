@@ -1,0 +1,31 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "LGPL-3.0-only",
+      "repository": "https://github.com/makinacorpus/easydict",
+      "role": "engine",
+      "summary": "Access dict values as attributes (works recursively).",
+      "version": "1.15"
+    },
+    "install": {
+      "pip": "easydict==1.15",
+      "requires_python": null
+    }
+  },
+  "description": "Access dict values as attributes (works recursively).",
+  "key": "easydict",
+  "manifest_kind": "library",
+  "name": "easydict",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:easydict==1.15",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

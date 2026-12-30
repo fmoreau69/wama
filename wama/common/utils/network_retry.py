@@ -23,6 +23,7 @@ LA PAUSE — courte, croissante, et celle que la source DEMANDE quand elle en di
 `Retry-After` attend ce délai, plafonné à `MAX_WAIT_S`. Une pause de plus ne rend pas service à une
 source en panne longue : au-delà, l'échec se DIT, avec sa raison.
 """
+import itertools
 import logging
 import time
 
@@ -34,7 +35,8 @@ RETRY_WAITS_S = (10, 30)
 MAX_WAIT_S = 60
 #: Attentes LONGUES d'un corpus tiré FICHIER PAR FICHIER d'une source qui limite le nombre d'appels
 #: (le Hub : un 429 dès le 2ᵉ fichier le 2026-09-29, jeton compris ; au 172ᵉ de FLORES+ le
-#: 2026-12-20) — sa fenêtre se compte en minutes. `asr_eval_corpus` et `datasets.acquire`.
+#: 2026-12-20) — sa fenêtre se compte en minutes. `asr_eval_corpus`, `datasets.acquire`, et depuis le
+#: 2026-12-30 les installations de modèles (`model_installer.retrying`, `rate_waits`).
 RATE_LIMIT_WAITS_S = (60, 120, 180, 240)
 #: Statuts HTTP d'une source passagèrement indisponible ou saturée.
 TRANSIENT_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
@@ -294,7 +296,7 @@ def asked_wait_s(exc):
 
 
 def with_retries(call, label: str, *, waits=RETRY_WAITS_S, on_retry=None, retry_if=None,
-                 max_wait_s: float = MAX_WAIT_S):
+                 max_wait_s: float = MAX_WAIT_S, rate_waits=None):
     """`call()`, repris après chaque attente de `waits` tant que l'échec est PASSAGER ; la dernière
     erreur remonte telle quelle (l'appelant garde sa politique d'échec et ses messages).
 
@@ -302,19 +304,22 @@ def with_retries(call, label: str, *, waits=RETRY_WAITS_S, on_retry=None, retry_
     d'une installation, la sortie d'une commande). `retry_if(exc) -> str` : une règle plus étroite que
     `transient_reason` (le seul 429, par exemple) ; elle rend la raison, ou '' pour ne pas reprendre.
     `max_wait_s` : le plafond de l'attente que la source demande (`Retry-After`).
+    `rate_waits` : les attentes d'un 429, quand elles ne sont pas celles d'une panne — une installation de
+    vingt fichiers a été abandonnée au quinzième après quarante secondes (2026-12-30, seize Go).
     `call` doit rendre une valeur MATÉRIALISÉE : un générateur dont la requête part à l'itération
     échappe à la reprise."""
     judge = retry_if or transient_reason
-    total = len(waits) + 1
-    for attempt in range(1, total + 1):
+    for attempt in itertools.count(1):
         try:
             return call()
         except Exception as exc:
+            pauses = rate_waits if rate_waits and status_of(exc) == 429 else waits
+            total = len(pauses) + 1
             reason = judge(exc) if attempt < total else ''
             if not reason:
                 raise
             asked = asked_wait_s(exc)
-            wait = min(asked, max_wait_s) if asked else waits[attempt - 1]
+            wait = min(asked, max_wait_s) if asked else pauses[attempt - 1]
             logger.info('[network_retry] %s : échec passager (%s) — tentative %d/%d dans %g s',
                         label, reason, attempt + 1, total, wait)
             if on_retry is not None:

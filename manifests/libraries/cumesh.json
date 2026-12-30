@@ -1,0 +1,47 @@
+{
+  "body": {
+    "constraints": {
+      "build_isolation": false,
+      "no_deps": true
+    },
+    "dependencies": [
+      "torch"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Jianfeng Xiang",
+      "license": "MIT",
+      "repository": "https://github.com/JeffreyXiang/CuMesh",
+      "role": "engine",
+      "summary": "Traitement de maillages sur la carte graphique : simplification, remaillage, dépliage",
+      "version": "0.0.1"
+    },
+    "install": {
+      "origin": {
+        "repo": "JeffreyXiang/CuMesh",
+        "revision": "12289e1062f0603f2f0d0771b02e1395d247f26f",
+        "source": "github"
+      },
+      "pip": "cumesh==0.0.1",
+      "requires_python": null
+    }
+  },
+  "description": "Traitement de maillages sur la carte graphique : simplification, remaillage, dépliage",
+  "key": "cumesh",
+  "manifest_kind": "library",
+  "name": "cumesh",
+  "projects": [],
+  "requires": [
+    {
+      "key": "cuda_toolchain",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:JeffreyXiang/CuMesh@12289e1062f0603f2f0d0771b02e1395d247f26f",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

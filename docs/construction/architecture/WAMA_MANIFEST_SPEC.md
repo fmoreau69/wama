@@ -1078,13 +1078,20 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    code) et mise en place au succès. Un marqueur
    (`.wama-archive.json`) tient lieu de `.git` ; une autre version ne remplace le dossier que si
    aucun de ses fichiers n'a changé de taille. 1ᵉʳ manifeste : `blender`, l'HÔTE.
+   ✅ **Un programme qui CONSTRUIT des librairies (2026-12-30)** : `additions` (d'autres archives du même
+   éditeur, dépliées dans le même dossier ; l'épingle est alors celle de toutes) et `build_env`
+   (`{VARIABLE: chemin dans le dossier}`, '' = le dossier). Une librairie qui le `requires` se construit avec
+   ses variables et son exécutable en tête du `PATH` (`model_installer.library_build_env`), au plan comme à
+   l'installation. 1ᵉʳ manifeste : `cuda_toolchain` (nvcc 12.8, source déclarée `nvidia_redist`), que
+   requièrent `cumesh`, `flex_gemm`, `nvdiffrast` et `o_voxel` — le `nvcc` 12.0 du système ne sait pas
+   construire contre le torch cu128 du venv.
    **Une extension de Blender est donc une `library` ordinaire** (`mpfb` : un dépôt à un commit)
    qui `requires` son hôte — pas un `plugin` (§6bis) : WAMA la choisit, la fige et la pilote ;
    l'utilisateur ne la branche pas. L'hôte se lance par `common/utils/blender_host`.
    ✅ **Origine figée d'une librairie pip (2026-12-08, voie (a) acceptée par Fabien)** : à côté de
    `install.pip` (qui reste `nom==version`), `install.origin` dit D'OÙ vient une distribution qui
    n'est pas tirée de PyPI par son nom, dans le vocabulaire des fichiers déclarés d'un modèle —
-   `{source: "github", repo: "owner/name", revision: <commit, 40 hex>}`, `{source: "github",
+   `{source: "github", repo: "owner/name", revision: <commit, 40 hex>, subdirectory?: "<sous-dossier du dépôt>"}`, `{source: "github",
    release: "owner/repo:tag", file: "<roue .whl>", sha256: <64 hex>}`, ou `{source: "<source
    déclarée « Outillage et poids »>", index: "<chemin>"}` (l'index de PyTorch : `pytorch_download`,
    `whl/cu128`). Jamais une URL libre, une branche ni « latest » (`model_installer.library_origin_error`,

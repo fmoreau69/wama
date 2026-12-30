@@ -68,6 +68,9 @@ class LibraryOriginTest(TestCase):
     ORIGINS = {
         'repository at a commit': ({'source': 'github', 'repo': 'acme/probe', 'revision': COMMIT},
                                    [f'probe-lib @ git+https://github.com/acme/probe.git@{COMMIT}']),
+        'subdirectory of a repository': (
+            {'source': 'github', 'repo': 'acme/probe', 'revision': COMMIT, 'subdirectory': 'libs/probe'},
+            [f'probe-lib @ git+https://github.com/acme/probe.git@{COMMIT}#subdirectory=libs/probe']),
         'wheel of a release': ({'source': 'github', 'release': 'acme/probe:v1.0',
                                 'file': 'probe_lib-1.0-py3-none-any.whl', 'sha256': SHA},
                                ['probe-lib @ https://github.com/acme/probe/releases/download/v1.0/'
@@ -117,6 +120,8 @@ class LibraryOriginTest(TestCase):
         wrong = [
             {'source': 'github', 'repo': 'acme/probe', 'revision': 'main'},
             {'source': 'github', 'repo': 'https://github.com/acme/probe', 'revision': self.COMMIT},
+            {'source': 'github', 'repo': 'acme/probe', 'revision': self.COMMIT, 'subdirectory': '../x'},
+            {'source': 'github', 'repo': 'acme/probe', 'revision': self.COMMIT, 'subdirectory': 'a&egg=b'},
             {'source': 'github', 'release': 'acme/probe:latest', 'file': 'p-1.0-py3-none-any.whl',
              'sha256': self.SHA},
             {'source': 'github', 'release': 'acme/probe:v1', 'file': 'p-1.0-py3-none-any.whl'},
@@ -162,7 +167,8 @@ class LibraryOriginTest(TestCase):
         from unittest.mock import patch
         from wama.common.tests.helpers import fake_environments
         commit = self.ORIGINS['repository at a commit'][0]
-        for declared, should_install in (({}, True), (commit, False)):
+        elsewhere = self.ORIGINS['subdirectory of a repository'][0]
+        for declared, should_install in (({}, True), (elsewhere, True), (commit, False)):
             with self.subTest(declared=declared):
                 Library.objects.all().delete()
                 Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
@@ -192,6 +198,46 @@ class LibraryOriginTest(TestCase):
                 self.assertIn('--no-deps', real[0], 'the distribution alone, never its dependencies')
                 self.assertFalse(res['ok'], 'pip left the other origin: it is said')
                 self.assertIn("pas l'origine déclarée", res['error'])
+
+    def test_the_build_of_a_library_reads_the_tool_it_requires(self):
+        """2026-12-30: the CUDA extensions of TRELLIS.2 do not compile with the system's CUDA 12.0. A
+        library that REQUIRES a program declaring `build_env` is simulated and built with it — its folder
+        in the variables, its executable and the venv's tools first on the PATH. Counter-proof: a
+        library that requires none inherits the process environment untouched."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.manifests.builtin.library import program_folder
+        from wama.common.tests.helpers import fake_environments
+        tool = {'body': {'install': {'vendor': {'archive': {'source': 'nvidia_redist'}, 'engine': 'probe_tool',
+                                                'executable': 'bin/cc', 'build_env': {'TOOL_HOME': ''}}}}}
+        for required in ([], ['probe-tool']):
+            with self.subTest(required=required):
+                Library.objects.all().delete()
+                Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0', is_allowed=True)
+                seen = []
+
+                def run(cmd, **kwargs):
+                    seen.append(kwargs.get('env'))
+                    return SimpleNamespace(returncode=0, stdout='', stderr='')
+                with fake_environments(('main', 'linux', {})), patch('subprocess.run', side_effect=run), \
+                        patch('wama.common.manifests.builtin.library.required_library_keys',
+                              lambda key: required if key == 'probe-lib' else []), \
+                        patch('wama.common.manifests.builtin.library.authored_vendor_manifest', lambda key: tool), \
+                        patch('wama.model_manager.services.vendor_installer.install_required_libraries',
+                              return_value=([], '')), \
+                        patch('wama.model_manager.services.model_installer._replay_patches',
+                              return_value={'ok': True}):
+                    install_library('probe-lib', apply=True)
+                self.assertEqual(2, len(seen), 'the simulation, then pip')
+                for env in seen:
+                    if not required:
+                        self.assertIsNone(env)
+                        continue
+                    root = program_folder('probe_tool')
+                    self.assertEqual(str(root), env['TOOL_HOME'].rstrip(os.sep))
+                    self.assertEqual(str(root / 'bin'), env['PATH'].split(os.pathsep)[0])
+                    self.assertTrue(env['PATH'].endswith(os.environ['PATH']))
+                    self.assertGreaterEqual(int(env['MAX_JOBS']), 1)
 
     def test_a_requested_reinstall_rebuilds_it_and_its_compiled_modules_are_imported(self):
         """xtcocotools (2026-12-09): reinstalled from PyPI, pip took a wheel it had built against numpy 1

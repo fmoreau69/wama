@@ -1,0 +1,56 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "NVIDIA",
+      "license": "NVIDIA CUDA Toolkit EULA",
+      "repository": "https://developer.nvidia.com/cuda-toolkit",
+      "role": "engine",
+      "summary": "Compilateur CUDA (nvcc), CCCL et en-têtes du runtime — sert à construire, jamais à exécuter",
+      "version": "12.8.93"
+    },
+    "install": {
+      "vendor": {
+        "additions": [
+          {
+            "file": "cuda_cccl/linux-x86_64/cuda_cccl-linux-x86_64-12.8.90-archive.tar.xz",
+            "sha256": "0740e9e01e4f15e17c5ab8d68bba4f8ec0eb6b84edccba4ac45112d2d2174e4b",
+            "size": 928524,
+            "source": "nvidia_redist"
+          },
+          {
+            "file": "cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-12.8.90-archive.tar.xz",
+            "sha256": "8d566b5fe745c46842dc16945cf36686227536decd2302c372be86da37faca68",
+            "size": 1354240,
+            "source": "nvidia_redist"
+          }
+        ],
+        "archive": {
+          "file": "cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-12.8.93-archive.tar.xz",
+          "sha256": "9961b3484b6b71314063709a4f9529654f96782ad39e72bf1e00f070db8210d3",
+          "size": 79015464,
+          "source": "nvidia_redist"
+        },
+        "build_env": {
+          "CUDA_HOME": ""
+        },
+        "engine": "cuda_toolchain",
+        "executable": "bin/nvcc"
+      }
+    }
+  },
+  "description": "Le compilateur CUDA et ses en-têtes (NVIDIA, 12.8) — le programme qui construit les extensions CUDA des moteurs, à la version de CUDA du torch en place",
+  "key": "cuda_toolchain",
+  "manifest_kind": "library",
+  "name": "Compilateur CUDA",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "nvidia_redist:cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-12.8.93-archive.tar.xz",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

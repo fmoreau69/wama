@@ -65,6 +65,19 @@ class VendorSpecLocksTest(TestCase):
                              ('engine', '../x'), ('patch', 'patches/x.diff'), ('commit', 'a' * 40)):
             self.assertIsNotNone(vendor_spec_error({**_valid_archive(), field: value}), (field, value))
 
+    def test_a_program_in_several_archives_and_the_variables_of_a_build_are_checked_too(self):
+        """2026-12-30, the CUDA compiler: NVIDIA publishes it in three archives, and a library's build
+        reads where it is (`CUDA_HOME`). Each archive carries its digest; a variable is the tool's own,
+        never one that would redirect every program of the process."""
+        more = _valid_archive(file='v1/headers-1.0.tar.gz')['archive']
+        self.assertIsNone(vendor_spec_error({**_valid_archive(), 'additions': [more],
+                                             'build_env': {'TOOL_HOME': '', 'TOOL_LIB': 'lib'}}))
+        for field, value in (('additions', [{**more, 'sha256': ''}]), ('additions', ['x']), ('additions', more),
+                             ('build_env', ['TOOL_HOME']), ('build_env', {'PATH': ''}),
+                             ('build_env', {'LD_PRELOAD': 'x.so'}), ('build_env', {'tool-home': ''}),
+                             ('build_env', {'TOOL_HOME': '../x'}), ('build_env', {'TOOL_HOME': '/opt'})):
+            self.assertIsNotNone(vendor_spec_error({**_valid_archive(), field: value}), (field, value))
+
     def test_a_pinned_declaration_passes(self):
         self.assertIsNone(vendor_spec_error(_valid_vendor()))
         self.assertIsNone(vendor_spec_error(_valid_vendor(patch='patches/x_local.diff',
@@ -296,6 +309,24 @@ class ArchiveInstallTest(TestCase):
         self.assertEqual('1.0', Library.objects.get(key='fake_engine').installed_version)
         self.assertEqual([], install_library('fake_engine', apply=True)['plan']['actions'])
         self.assertEqual([], self._partials())
+
+    def test_its_additions_are_laid_in_the_same_folder_and_a_changed_one_is_another_version(self):
+        headers = self._vendor('2.0')['archive']
+        with tarfile.open(self.served['2.0'], 'w:gz') as archive:
+            tree = self.tmp / 'headers' / 'engine-headers'
+            (tree / 'include').mkdir(parents=True)
+            (tree / 'include' / 'tool.h').write_text('h', encoding='utf-8')
+            archive.add(tree, arcname=tree.name)
+        headers['sha256'] = hashlib.sha256(self.served['2.0'].read_bytes()).hexdigest()
+        Library.objects.filter(key='fake_engine').update(vendor={**self.lib.vendor, 'additions': [headers]})
+        res = install_library('fake_engine', apply=True)
+        self.assertTrue(res['ok'], res.get('error'))
+        self.assertEqual('1.0', self.program.read_text(encoding='utf-8'))
+        self.assertEqual('h', (self.program.parents[1] / 'include' / 'tool.h').read_text(encoding='utf-8'))
+        self.assertEqual([], install_library('fake_engine')['plan']['actions'])
+        self._pin_release('1.0')
+        self.assertEqual(['unpack'], install_library('fake_engine')['plan']['actions'],
+                         'the same program without its additions is not what was laid')
 
     def test_other_bytes_than_the_declared_ones_install_nothing(self):
         self._pin_release('1.0', sha256='b' * 64)

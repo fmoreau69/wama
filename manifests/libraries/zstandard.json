@@ -1,0 +1,31 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/indygreg/python-zstandard",
+      "role": "engine",
+      "summary": "Zstandard bindings for Python",
+      "version": "0.26.0"
+    },
+    "install": {
+      "pip": "zstandard==0.26.0",
+      "requires_python": null
+    }
+  },
+  "description": "Zstandard bindings for Python",
+  "key": "zstandard",
+  "manifest_kind": "library",
+  "name": "zstandard",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:zstandard==0.26.0",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

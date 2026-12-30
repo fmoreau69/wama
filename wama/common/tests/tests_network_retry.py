@@ -369,6 +369,17 @@ class TheInstallDriversRetryTest(SimpleTestCase):
         self.assertEqual(2, len(attempts))
         self.assertTrue(any('nouvelle tentative 2/' in s for s in said), said)
 
+    def test_a_source_that_limits_its_calls_is_waited_for_in_minutes(self, sleep):
+        """2026-12-30: sixteen gigabytes in twenty files, given up at the fifteenth forty seconds after an HTTP 429.
+        An outage keeps its two short pauses."""
+        from wama.model_manager.services import model_installer as mi
+        for status, pauses in ((429, nr.RATE_LIMIT_WAITS_S), (503, nr.RETRY_WAITS_S)):
+            with self.subTest(status=status):
+                sleep.reset_mock()
+                with self.assertRaises(_HttpError):
+                    mi.retrying(mock.Mock(side_effect=_HttpError(status)), 'w.bin')
+                self.assertEqual([mock.call(w) for w in pauses], sleep.call_args_list)
+
     def test_a_download_taken_up_from_zero_counts_its_bytes_once(self, sleep):
         from wama.model_manager.services import model_installer as mi
 

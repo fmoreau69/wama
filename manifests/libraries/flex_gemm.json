@@ -1,0 +1,48 @@
+{
+  "body": {
+    "constraints": {
+      "build_isolation": false,
+      "no_deps": true
+    },
+    "dependencies": [
+      "torch",
+      "triton"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Jianfeng Xiang",
+      "license": "MIT",
+      "repository": "https://github.com/JeffreyXiang/FlexGEMM",
+      "role": "engine",
+      "summary": "Convolutions creuses et lecture de grilles creuses sur la carte graphique",
+      "version": "1.0.0"
+    },
+    "install": {
+      "origin": {
+        "repo": "JeffreyXiang/FlexGEMM",
+        "revision": "6dd94a859c26ee8246888502eada3dd8ad85532e",
+        "source": "github"
+      },
+      "pip": "flex_gemm==1.0.0",
+      "requires_python": null
+    }
+  },
+  "description": "Convolutions creuses et lecture de grilles creuses sur la carte graphique",
+  "key": "flex_gemm",
+  "manifest_kind": "library",
+  "name": "flex_gemm",
+  "projects": [],
+  "requires": [
+    {
+      "key": "cuda_toolchain",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:JeffreyXiang/FlexGEMM@6dd94a859c26ee8246888502eada3dd8ad85532e",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}
