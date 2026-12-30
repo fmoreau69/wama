@@ -609,13 +609,22 @@ interview, ne donneront pas le même résultat pour un même modèle »*) — me
 les réunions, 4ᵉ sur l'audio multilingue, où Qwen3-ASR est 1ᵉʳ. Chantier à part :
 `WAMA_QUALITE §4.4` (registre déclaré + condition acoustique mesurée ; corpus, tirage et défauts
 par catégorie).
-🔄 **« Qu'est-ce qu'une erreur » se MESURE, sous deux taux** (Fabien, 2026-12-28 : *« Comment distinguer un
+🔄 **« Qu'est-ce qu'une erreur » se MESURE, sous trois taux** (Fabien, 2026-12-28 : *« Comment distinguer un
 vrai mot manquant d'un mot de liaison, une hésitation, une onomatopée, etc pour la distinction
 verbatim/cohérence ? »*, puis *« Ok pour les deux taux et le tri »*) — `common/services/error_nature.py` :
 - **« verbatim »** : le WER d'avant, inchangé (`text_v2`), tout compte ;
-- **« cohérence »** : sans hésitations, onomatopées ni répétitions immédiates, retirées des DEUX textes. Les
+- **« parole claire »** (2026-12-30, Fabien : *« différents taux d'erreurs en fonction de ce que l'on sait
+  reconnaître comme types d'erreurs »*), lu en PREMIER : ce qu'une personne dit seule. Un mot de la référence
+  dit pendant qu'un autre parle ne compte pas (instant du mot interpolé dans sa réplique, sans marge), ni les
+  hésitations, répétitions et acquiescements. Il exige une référence horodatée, avec ses locuteurs dès que
+  deux répliques se croisent ; sinon il manque et le taux que demande la card reste en tête ;
+- **« cohérence »** : sans hésitations, onomatopées ni répétitions immédiates, et depuis le 2026-12-30 sans les
+  deux défauts de compte relevés ce jour-là — la même phrase écrite un peu plus loin (comptée deux fois), le
+  même mot sous une autre graphie admise (« événement / évènement », « etc. », « 1er / premier »). Les
   acquiescements restent comptés (un « oui » peut répondre), les mots de liaison aussi (un « pas » perdu
   inverse le sens) ; un moteur qui BOUCLE (dix fois de suite et plus) n'est pas quelqu'un qui se répète ;
+- un taux dérivé DÉCLARE les natures qu'il ne compte pas (`error_nature.RATES`) et vaut la somme des autres :
+  le tableau de la visionneuse, un taux par nature, s'additionne donc jusqu'à chacun d'eux ;
 - chaque erreur a UNE nature, gardée avec la mesure (`ResultEvaluation.detail['natures']`), jamais une
   échelle de plus : ni le classement des moteurs ni leur tirage n'en dépendent.
 
@@ -640,7 +649,8 @@ la page d'édition »*) : « Selon l'usage » / « Verbatim » / « Cohérence �
 `transcriber/0044`). Chaque usage déclare la sienne (`dataset.USAGE_PROFILES`, lue par `fidelity_of`) ; un usage
 laissé sur « Auto » vaut cohérence. Elle choisit le taux mis en AVANT, l'autre restant à côté
 (`result_evaluation._front`), donc l'ordre et la couronne de la ligne du lot ; un lot ne passe à la cohérence que
-si toutes ses cards la demandent et que toutes la mesurent. Elle ne relance rien et ne touche à aucun tirage de
+si toutes ses cards la demandent et que toutes la mesurent. Depuis le 2026-12-30, « parole claire » passe devant
+et ordonne le lot dès que chaque modèle l'a ; « Fidélité » ordonne les deux autres, et tout le reste sinon. Elle ne relance rien et ne touche à aucun tirage de
 modèle. « Usage » se montre désormais toujours ; avec un modèle nommé, le changer ne périme rien.
 ⚠ Le contrat de `common/prompt_skills/` est explicitement « enrichissement de prompt génératif,
 sortie = le prompt enrichi seul » : un skill de contrôle qualité **n'y entre pas tel quel** — le

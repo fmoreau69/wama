@@ -59,8 +59,8 @@ EXTERNAL_PREFIX = 'external:'
 #: rien n'est restreint, et le détail le dit.
 COVERED_SPANS = 'covered_spans'
 
-#: Clé du détail d'une mesure WER : la nature de ses erreurs et le taux « cohérence »
-#: (`error_nature.error_natures`) ; None dans une langue sans vocabulaire, absente d'une mesure
+#: Clé du détail d'une mesure WER : la nature de ses erreurs et ses taux dérivés, « cohérence » et
+#: « parole claire » (`error_nature.error_natures`) ; None dans une langue sans vocabulaire, absente d'une mesure
 #: faite avant le 2026-12-28 ou d'un résultat qui n'est pas de la parole.
 NATURES = 'natures'
 
@@ -164,8 +164,8 @@ class EvaluationSpec:
     segment_model_key: Optional[Callable[[object], str]] = None
     segment_protocol: str = DIARIZATION_PROTOCOL
     #: Le résultat est de la PAROLE transcrite (2026-12-28) : ses erreurs par mot se décomposent par
-    #: nature, et le taux « cohérence » s'affiche à côté du verbatim (`error_nature`). Jamais une
-    #: métrique de plus : une métrique est une échelle, que le classement des modèles lirait.
+    #: nature, et ses taux dérivés (`error_nature.RATES`) s'affichent avec le verbatim ; « parole claire »
+    #: demande en plus `read_reference_segments`, et une référence horodatée. Jamais une métrique de plus : une métrique est une échelle, que le classement des modèles lirait.
     spoken: bool = False
 
 
@@ -337,12 +337,18 @@ def has_reference(surface: str, item) -> bool:
     return bool(spec and getattr(getattr(item, spec.reference_field, None), 'name', ''))
 
 
-def _natures(spec: EvaluationSpec, item, reference_text, hypothesis, language) -> Optional[dict]:
+def _natures(spec: EvaluationSpec, item, reference_text, hypothesis, language, path) -> Optional[dict]:
     """De quoi sont faites les erreurs par mot (`error_nature.error_natures`) — un complément de la
-    mesure : son échec ne l'emporte pas."""
+    mesure : son échec ne l'emporte pas. `path` : la référence, dont les répliques horodatées disent
+    quand deux personnes parlent à la fois ; illisibles, seul « parole claire » manque."""
     from wama.common.services.error_nature import error_natures
+    segments = None
     try:
-        return error_natures(reference_text, hypothesis, language)
+        segments = spec.read_reference_segments(path) if spec.read_reference_segments else None
+    except Exception as exc:
+        logger.warning('[evaluation] répliques de la référence de %s#%s illisibles : %s', spec.surface, item.pk, exc)
+    try:
+        return error_natures(reference_text, hypothesis, language, segments)
     except Exception as exc:
         logger.warning('[evaluation] nature des erreurs %s#%s impossible : %s', spec.surface, item.pk, exc)
         return None
@@ -383,7 +389,7 @@ def _measures(spec: EvaluationSpec, item) -> Optional[list]:
                         'detail': {**measure.as_dict(), 'reading': reading,
                                    'language': language}}
             if metric == 'wer' and spec.spoken:
-                defaults['detail'][NATURES] = _natures(spec, item, reference_text, hypothesis, language)
+                defaults['detail'][NATURES] = _natures(spec, item, reference_text, hypothesis, language, path)
         else:
             # Une métrique à segments qui échoue n'emporte pas les autres (best-effort).
             try:
@@ -510,18 +516,39 @@ def front_fidelity(spec: EvaluationSpec, items: Iterable) -> str:
     return asked.pop() if len(asked) == 1 else VERBATIM
 
 
-def _front(rows: list, natures: Optional[dict], fidelity: str) -> Optional[dict]:
-    """Les deux taux d'erreur par mot d'une parole transcrite, celui que la card demande d'abord :
-    `[{fidelity, label, value}, …]`. None quand la mesure n'en a qu'un."""
-    from wama.common.manifests.builtin.dataset import COHERENCE, USAGE_CONSTRAINTS, VERBATIM
-    coherence = ((natures or {}).get('coherence') or {}).get('rate')
-    verbatim = next((r.value for r in rows if r.metric == 'wer'), None)
-    if coherence is None or verbatim is None:
+def spoken_rates() -> Dict[str, dict]:
+    """Les taux d'erreur par mot d'une parole transcrite, `{clé: {label, short, hint, single_voice}}` : le
+    « verbatim », qui est la métrique elle-même, et ses taux dérivés (`error_nature.RATES`). Un taux qui est
+    aussi une fidélité (« verbatim », « cohérence ») en porte le nom."""
+    from wama.common.manifests.builtin.dataset import USAGE_CONSTRAINTS, VERBATIM
+    from wama.common.services.error_nature import RATES
+    named = USAGE_CONSTRAINTS['fidelity']
+    return {VERBATIM: {'label': named[VERBATIM], 'short': 'verbatim', 'single_voice': False,
+                       'hint': 'Tous les mots comptent, hésitations et répétitions comprises.'},
+            **{rate.key: {'label': named.get(rate.key, rate.label), 'short': rate.short, 'hint': rate.hint,
+                          'single_voice': rate.single_voice} for rate in RATES}}
+
+
+def _ordered(values: dict, fidelity: str) -> List[str]:
+    """Les taux présents, dans l'ordre où ils se lisent : « parole claire » d'abord (décision de Fabien,
+    2026-12-30), puis celui que la card demande, puis l'autre."""
+    from wama.common.services.error_nature import CLEAR_RATE
+    return sorted((key for key in spoken_rates() if values.get(key) is not None),
+                  key=lambda key: (key != CLEAR_RATE, key != fidelity))
+
+
+def _front(rows: list, natures: Optional[dict], fidelity: str) -> Optional[list]:
+    """Les taux d'erreur par mot d'une parole transcrite, dans l'ordre de lecture (`_ordered`) :
+    `[{fidelity, label, value, hint}, …]`. None quand la mesure n'en a qu'un."""
+    from wama.common.manifests.builtin.dataset import VERBATIM
+    known = spoken_rates()
+    values = {key: ((natures or {}).get(key) or {}).get('rate') for key in known if key != VERBATIM}
+    values[VERBATIM] = next((r.value for r in rows if r.metric == 'wer'), None)
+    shown = _ordered(values, fidelity)
+    if len(shown) < 2 or VERBATIM not in shown:
         return None
-    labels = USAGE_CONSTRAINTS['fidelity']
-    shown = [{'fidelity': key, 'label': labels[key], 'value': value}
-             for key, value in ((VERBATIM, verbatim), (COHERENCE, coherence))]
-    return sorted(shown, key=lambda rate: rate['fidelity'] != fidelity)
+    return [{'fidelity': key, 'label': known[key]['label'], 'value': values[key], 'hint': known[key]['hint']}
+            for key in shown]
 
 
 def item_evaluation(surface: str, item) -> Optional[dict]:
@@ -577,6 +604,8 @@ def _measure_view(spec: EvaluationSpec, rows: list, checks: list, best: bool = F
         'pending': False,
         'checks': checks,
         NATURES: natures,
+        # Ce que veut dire chaque taux, pour les colonnes du tableau des natures.
+        'rates': [{'key': key, **said} for key, said in spoken_rates().items()] if natures else [],
     }
 
 
@@ -611,10 +640,11 @@ def evaluation_text(measure: dict) -> str:
         lines.append(f"{m.get('label')} : {said(m.get('value'))}{errors}")
     found = measure.get(NATURES)
     if found:
-        lines.append("Cohérence : sans hésitations, onomatopées ni répétitions, des deux côtés")
+        lines += [f"{rate['label']} : {rate['hint']}" for rate in measure.get('rates') or ()
+                  if rate['key'] in found and found[rate['key']]]
         total = sum(n['errors'] for n in found['natures'])
-        lines += [f"  {n['label']} : {n['errors']} ({100 * n['errors'] / total:.1f} % des erreurs)"
-                  for n in found['natures'] if n['errors']]
+        lines += [f"  {n['label']} : {n['errors']} ({100 * n['errors'] / found['reference_length']:.1f} % des mots, "
+                  f"{100 * n['errors'] / total:.1f} % des erreurs)" for n in found['natures'] if n['errors']]
     for check in measure.get('checks') or ():
         lines.append(f"{check.get('process_label')} — {check.get('label')} : {check.get('message')}")
     return '\n'.join(lines)
@@ -831,9 +861,10 @@ def _spread(histories: list) -> Optional[dict]:
                                    for h in histories for k in range(depth))}
 
 
-def _coherence_percent(found: list) -> Optional[float]:
-    """Le taux « cohérence » du corpus d'une configuration, en pour cent. None dès qu'un élément n'en a
-    pas : il se lirait à côté d'un verbatim qui, lui, les compte tous. Aucun tirage de modèle ne le lit."""
+def _corpus_percent(found: list) -> Optional[float]:
+    """Un taux dérivé (`error_nature.RATES`) sur le corpus d'une configuration, en pour cent. None dès qu'un
+    élément n'en a pas : il se lirait à côté d'un verbatim qui, lui, les compte tous. Aucun tirage de modèle
+    ne le lit."""
     if not found or not all(found):
         return None
     length = sum(c['reference_length'] for c in found)
@@ -851,9 +882,10 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
     Le taux est celui du DERNIER passage de chaque card ; `spread` dit de combien il bouge d'un passage à
     l'autre quand les cards ont été relancées telles quelles (`_spread`).
 
-    `front` : la fidélité dont le taux vient en tête ET ordonne la ligne (2026-12-28) — la cohérence quand
-    toutes les cards la demandent et que chaque modèle en a le taux ; sinon la métrique principale. L'ordre
-    est celui de l'ÉCRAN : le classement des modèles (`internal_quality`) ne lit que la métrique.
+    `front` : le taux qui vient en tête ET ordonne la ligne — « parole claire » dès que chaque modèle l'a
+    (2026-12-30) ; sinon la cohérence quand toutes les cards la demandent et que chaque modèle l'a ; sinon la
+    métrique principale. `shown`, par modèle : ses taux dans l'ordre de lecture. L'ordre est celui de
+    l'ÉCRAN : le classement des modèles (`internal_quality`) ne lit que la métrique.
     """
     spec = evaluation_spec(surface)
     if spec is None:
@@ -868,6 +900,8 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
     if not rows.exists():
         return None
 
+    from wama.common.services.error_nature import RATES
+    derived = [rate.key for rate in RATES]
     configurations = _configurations(spec, items)
     per_model: Dict[str, dict] = {}
     for r in rows:
@@ -876,7 +910,7 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
         # diarisation est rangée sous le diariseur.
         entry = per_model.setdefault(key, {'model_key': key.split('|', 1)[0], 'model_label': label,
                                            'items': set(), 'references': set(),
-                                           'metrics': {}, 'coherence': []})
+                                           'metrics': {}, 'derived': {rate: [] for rate in derived}})
         entry['items'].add(r.object_id)
         entry['references'].add(r.reference_sha256)
         d = r.detail or {}
@@ -885,7 +919,8 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
         agg['errors'] += float(d.get('errors') or 0)
         agg['reference_length'] += float(d.get('reference_length') or 0)
         if r.metric == spec.metrics[0]:
-            entry['coherence'].append((d.get(NATURES) or {}).get('coherence'))
+            for rate, found in entry['derived'].items():
+                found.append((d.get(NATURES) or {}).get(rate))
 
     primary = spec.metrics[0]
     passes = _measured_passes(surface, type(items[0]).__name__, [r for r in rows if r.metric == primary])
@@ -899,22 +934,35 @@ def batch_evaluation(surface: str, items: Iterable) -> Optional[dict]:
                        # Le taux de la métrique PRINCIPALE, en pour cent — ce qu'affiche la ligne.
                        'primary_percent': (round(rates[primary] * 100, 1)
                                            if rates.get(primary) is not None else None),
-                       'coherence_percent': _coherence_percent(entry['coherence']),
+                       **{f'{rate}_percent': _corpus_percent(found) for rate, found in entry['derived'].items()},
                        'spread': _spread([passes.get(pk, []) for pk in entry['items']]),
                        'reference_set': sorted(entry['references'])})
-    from wama.common.manifests.builtin.dataset import COHERENCE, USAGE_CONSTRAINTS, VERBATIM
-    front = front_fidelity(spec, items)
-    if any(m['coherence_percent'] is None for m in models):
-        front = VERBATIM
+    from wama.common.manifests.builtin.dataset import VERBATIM
+    known = spoken_rates()
+
+    def percent(model, rate):
+        return model['primary_percent'] if rate == VERBATIM else model[f'{rate}_percent']
+    # Un taux que l'un des modèles n'a pas n'ordonne rien, et ne se met pas en tête.
+    everywhere = {rate: 0 for rate in known if all(percent(m, rate) is not None for m in models)}
+    asked = front_fidelity(spec, items)
+    order = _ordered(everywhere, asked if asked in everywhere else VERBATIM) if spec.spoken else []
+    front = order[0] if order else VERBATIM
     models.sort(key=lambda m: (m['rates'].get(primary) is None,
-                               m['coherence_percent'] if front == COHERENCE else 0,
+                               percent(m, front) if front != VERBATIM else 0,
                                m['rates'].get(primary) or 0))
+    for m in models:
+        m['shown'] = [{'fidelity': rate, 'percent': percent(m, rate), 'short': known[rate]['short'],
+                       'hint': known[rate]['hint']}
+                      for rate in sorted((r for r in known if percent(m, r) is not None),
+                                         key=lambda r: (order.index(r) if r in order else len(order)))
+                      ] if spec.spoken else []
     comparable = len({tuple(m['reference_set']) for m in models}) <= 1
     for m in models:
         del m['reference_set']
     labels = _all_metrics()
     return {'primary': primary, 'primary_label': labels[primary][0], 'models': models,
-            'front': front, 'front_label': USAGE_CONSTRAINTS['fidelity'][front] if spec.spoken else '',
+            'front': front, 'front_label': known[front]['label'] if spec.spoken else '',
+            'front_short': known[front]['short'] if spec.spoken and front != VERBATIM else '',
             'comparable': comparable, 'evaluated_items': len({r.object_id for r in rows}),
             'total_items': len(items)}
 

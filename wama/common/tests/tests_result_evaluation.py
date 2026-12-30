@@ -219,13 +219,59 @@ class SpokenResultTest(_WitnessSurface):
 
     REFERENCE = 'euh le le chat dort sur le tapis'
 
-    def _measured(self, spoken=True, language='fr', items=None):
+    #: The same words with their times : « sur le tapis » is said while B speaks.
+    TIMED = 'A|0|5|euh le le chat dort\nA|5|8|sur le tapis\nB|5|8|bonjour'
+
+    def _measured(self, spoken=True, language='fr', items=None, timed=False):
         import dataclasses
+        turns = dict(read_reference=lambda path: (' '.join(s['text'] for s in _read_turns(path)), {}),
+                     read_reference_segments=_read_turns) if timed else {}
         evaluation.register_evaluation(dataclasses.replace(
-            _spec(), spoken=spoken, language=lambda item: language))
+            _spec(), spoken=spoken, language=lambda item: language, **turns))
         items = items or [self._item('le chat dort sous le tapis')]
-        evaluation.attach_reference(SURFACE, items, self._upload(self.REFERENCE))
+        evaluation.attach_reference(SURFACE, items, self._upload(self.TIMED if timed else self.REFERENCE))
         return items
+
+    def test_clear_speech_is_read_first_wherever_the_reference_allows_it(self):
+        """2026-12-30, Fabien : « Ok pour tout » to « parole claire » put forward. A timed reference says
+        who speaks over whom ; the setting « Fidélité » orders the two other rates."""
+        import re
+        from django.template.loader import render_to_string
+        for fidelity, shown in (('verbatim', ['clear_speech', 'verbatim', 'coherence']),
+                                ('coherence', ['clear_speech', 'coherence', 'verbatim'])):
+            items = self._measured(items=[self._item('le chat court sous le tapis')], timed=True)
+            items[0].fidelity = fidelity
+            view = evaluation.item_evaluation(SURFACE, items[0])
+            self.assertEqual(shown, [rate['fidelity'] for rate in view['front']])
+            self.assertEqual(round(1 / 3, 4), view['front'][0]['value'], '« dort » ; « sur » is said over B')
+            self.assertIn('Parole claire', evaluation.evaluation_text(view))
+            summary = evaluation.batch_evaluation(SURFACE, items)
+            self.assertEqual(('clear_speech', 33.3), (summary['front'], summary['models'][0]['clear_speech_percent']))
+            line = render_to_string('common/_batch_evaluation_line.html', {'batch_info': {'evaluation': summary}})
+            self.assertEqual(shown, re.findall(r'data-fidelity="(\w+)"', line), line)
+        # A lot where one engine has no such rate is ordered as before, and still shows it where it is.
+        from wama.common.models import ResultEvaluation
+        cards = self._measured(items=[self._item(model='a'), self._item(model='b')], timed=True)
+        row = ResultEvaluation.objects.get(app=SURFACE, object_id=cards[1].pk, metric='wer')
+        row.detail['natures']['clear_speech'] = None
+        row.save()
+        summary = evaluation.batch_evaluation(SURFACE, cards)
+        self.assertEqual('verbatim', summary['front'])
+        self.assertEqual([['verbatim', 'coherence', 'clear_speech'], ['verbatim', 'coherence']],
+                         sorted(([rate['fidelity'] for rate in m['shown']] for m in summary['models']), key=len, reverse=True))
+
+    def test_unreadable_turns_cost_only_the_clear_speech_rate(self):
+        import dataclasses
+        items = self._measured(timed=True)
+
+        def broken(_path):
+            raise ValueError('turns')
+        evaluation.register_evaluation(dataclasses.replace(
+            evaluation.evaluation_spec(SURFACE), read_reference_segments=broken))
+        with self.assertLogs('wama.common.services.result_evaluation', 'WARNING'):
+            evaluation.evaluate(SURFACE, items[0])
+        natures = evaluation.item_evaluation(SURFACE, items[0])['natures']
+        self.assertEqual((None, True), (natures['clear_speech'], bool(natures['coherence'])))
 
     def test_the_wer_and_the_metrics_are_the_same_with_and_without(self):
         seen = []
@@ -364,6 +410,21 @@ class SpokenResultTest(_WitnessSurface):
         self.assertIn('data-nature="hesitation"', html)
         self.assertIn('16.7 %', html)
         self.assertNotIn('data-nature', drawn({**view, 'natures': None}))
+        # One rate per nature, and what each derived rate counts of it (2026-12-30).
+        import re
+        timed = drawn(evaluation.item_evaluation(SURFACE, self._measured(
+            items=[self._item('le chat court sous le tapis')], timed=True)[0]))
+
+        def row(html, nature):
+            return re.findall(r'>([^<]*)</td>', re.search(rf'<tr data-nature="{nature}">(.*?)</tr>', html).group(1))[1:]
+        self.assertEqual(['1', '11.1 %', '1', '0', '0', '—', '—'], row(timed, 'hesitation'))
+        self.assertEqual(['1', '11.1 %', '0', '0', '1', '0', '1'], row(timed, 'link'), '« sur » is said over B')
+        self.assertEqual(['55.6 %', '33.3 %', '42.9 %'], re.findall(r'>([\d.]+ %)</td>', timed.split('<tfoot>')[1]))
+        # A measure kept from before those rates still draws its lines, without their columns.
+        old = {**view, 'natures': {**view['natures'], 'natures': [
+            {k: v for k, v in n.items() if k not in ('counted_in', 'overlapped', 'rate')} for n in view['natures']['natures']]}}
+        self.assertIn('data-nature="hesitation"', drawn(old))
+        self.assertNotIn('data-rate', drawn(old))
         # Two rates, the asked one first ; the errors under the common terms, their own words on hover.
         self.assertLess(html.index('data-fidelity="verbatim"'), html.index('data-fidelity="coherence"'))
         asked = drawn({**view, 'front': list(reversed(view['front']))})

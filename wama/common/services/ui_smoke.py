@@ -5383,7 +5383,7 @@ BATCH_PASSES_JS = """(id) => {
             versions: start.hasAttribute('data-kept-versions'),
             measured: !!group.querySelector('.wama-batch-evaluation[data-measured]'),
             rates: [...group.querySelectorAll('.wama-batch-evaluation [data-fidelity]')]
-                .map((r) => [r.dataset.fidelity, r.textContent.trim()]).slice(0, 2),
+                .map((r) => [r.dataset.fidelity, r.textContent.trim()]).slice(0, 3),
             cards: [...group.querySelectorAll('.wama-card[data-id]:not(.is-batch)')].map((c) => c.dataset.id)};
 }"""
 
@@ -5404,8 +5404,10 @@ def _lot_measured(app: str, ids) -> list:
     detail = {'errors': 1, 'reference_length': 10}
     if spec.spoken:                    # what the measure of a spoken text also keeps (2026-12-28)
         from wama.common.services.error_nature import error_natures
+        said = 'euh nous voyons la petite maison bleue du port'
         detail[result_evaluation.NATURES] = error_natures(
-            'euh nous voyons la petite maison bleue du port', 'nous voyons la petite maison verte du port', 'fr')
+            said, 'nous voyons la petite maison verte du port', 'fr',
+            [{'speaker_id': 'A', 'start_time': 0.0, 'end_time': 4.0, 'text': said}])
     return [ResultEvaluation.objects.create(
                 app=surface, object_type=model.__name__, object_id=card.pk, user_id=card.user_id,
                 metric=spec.metrics[0], value=0.1, protocol=spec.protocol,
@@ -5420,8 +5422,9 @@ def _lot_measures_forgotten(row_ids) -> int:
 
 
 def _natures_shown(page, app, batch_id, seen) -> tuple:
-    """(what is said, what is broken) : a lot measured on SPOKEN text shows its two rates, first the one
-    its cards ask for (their setting « Fidélité », 2026-12-28), and the viewer of its first card, face « Évaluation », the errors by NATURE (2026-12-28).
+    """(what is said, what is broken) : a lot measured on SPOKEN text shows its three rates, « parole claire »
+    first (2026-12-30), then the one its cards ask for (their setting « Fidélité », 2026-12-28), and the viewer
+    of its first card, face « Évaluation », the errors by NATURE with what each rate counts of them.
     A surface that keeps no nature says nothing."""
     from wama.common.models import ResultEvaluation
     from wama.common.services.result_evaluation import NATURES
@@ -5431,10 +5434,11 @@ def _natures_shown(page, app, batch_id, seen) -> tuple:
     if not any((d or {}).get(NATURES) for d in kept):
         return '', ''
     from wama.common.manifests.builtin.dataset import COHERENCE, VERBATIM, fidelity_of
+    from wama.common.services.error_nature import CLEAR_RATE
     asked = _in_plain_thread(lambda: {fidelity_of(card) for card in _element_model(app).objects.filter(
         pk__in=seen['cards'])})
     first = asked.pop() if len(asked) == 1 else VERBATIM
-    expected = [first, COHERENCE if first == VERBATIM else VERBATIM]
+    expected = [CLEAR_RATE, first, COHERENCE if first == VERBATIM else VERBATIM]
     if [fidelity for fidelity, _text in seen.get('rates') or ()] != expected:
         return '', (f"lot #{batch_id} mesuré sur de la parole : la ligne « Évaluation » de sa card mère montre "
                     f"{seen.get('rates')}, attendu {expected} dans cet ordre (`[data-fidelity]`)")
@@ -5449,12 +5453,17 @@ def _natures_shown(page, app, batch_id, seen) -> tuple:
         page.wait_for_selector(f'{viewer} tr[data-nature]', timeout=8000)
         natures = page.evaluate("(s) => [...document.querySelectorAll(s)].map(r => [r.dataset.nature, r.cells[1].textContent.trim()])",
                                 f'{viewer} tr[data-nature]')
+        counted = page.evaluate("(s) => [...document.querySelectorAll(s)].map(c => c.textContent.trim())",
+                                f'{viewer} tr[data-nature="hesitation"] td[data-rate], {viewer} tr[data-nature="content"] td[data-rate]')
         _close(page)
     except Exception as exc:
         return '', (f"card #{seen['cards'][0]} mesurée sur de la parole : la face « Évaluation » de sa "
                     f"visionneuse ne montre pas le tableau des erreurs par nature ({str(exc)[:140]})")
     if sorted(key for key, count in natures if count != '0') != ['content', 'hesitation']:
         return '', f"card #{seen['cards'][0]} : natures montrées {natures}, attendu une hésitation et un mot de sens"
+    if counted != ['—', '—', '1', '1']:
+        return '', (f"card #{seen['cards'][0]} : ce que « parole claire » et « cohérence » comptent d'une hésitation "
+                    f"puis d'un mot de sens : {counted}, attendu rien puis 1 et 1 (`td[data-rate]`)")
     return (f" ; {' puis '.join(text for _fidelity, text in seen['rates'])} au lot, erreurs par nature "
             "dans la visionneuse"), ''
 

@@ -19,7 +19,7 @@ from django.conf import settings
 
 from wama.common.catalog.measures import EVALUATION_USERNAME
 from wama.common.models import ResultEvaluation
-from wama.common.services.error_nature import LOOP, NATURES
+from wama.common.services.error_nature import LOOP, NATURES, RATES
 from wama.model_manager.models import AIModel
 from wama.model_manager.services.internal_quality import scale_name
 from wama.transcriber.models import Transcript
@@ -67,14 +67,16 @@ for engine in ENGINES:
     for row in rows:
         for kind in row.detail['natures']['natures']:
             kinds[kind['key']] += kind['errors']
-    coherence = [row.detail['natures']['coherence'] for row in rows]
+    derived = {rate.key: [row.detail['natures'][rate.key] for row in rows] for rate in RATES}
     words, errors = (sum(row.detail[k] for row in rows) for k in ('reference_length', 'errors'))
     assert sum(kinds.values()) == errors, engine
     name = AIModel.objects.filter(model_key=engine).values_list('name', flat=True).first() or engine
     found[engine] = {
         'name': name, 'cards': [row.object_id for row in rows], 'kinds': kinds, 'words': words, 'errors': errors,
         'verbatim': errors / words, 'mean': sum(row.value for row in rows) / len(rows),
-        'coherence': sum(c['errors'] for c in coherence) / sum(c['reference_length'] for c in coherence)}
+        'overlapped': sum(row.detail['natures']['overlapped_words'] for row in rows) / words,
+        **{key: sum(c['errors'] for c in counts) / sum(c['reference_length'] for c in counts)
+           for key, counts in derived.items()}}
 ranked = sorted(found.values(), key=lambda f: f['verbatim'])
 words = ranked[0]['words']
 assert {f['words'] for f in ranked} == {words}, 'les moteurs ne sont pas mesurés sur les mêmes mots'
@@ -93,7 +95,8 @@ totals = ''.join(
     f'<tr><td><strong>{label}</strong></td>' + ''.join(f'<td><strong>{num(100 * f[key])} %</strong></td>'
                                                        for f in ranked) + '</tr>'
     for key, label in (('verbatim', 'Erreur par mot « verbatim » (tout compte)'),
-                       ('coherence', 'Erreur par mot « cohérence »')))
+                       ('coherence', 'Erreur par mot « cohérence »'),
+                       ('clear_speech', 'Erreur par mot « parole claire »')))
 looping = [f for f in ranked if f['kinds'][LOOP]]
 table = f'''<h3>De quoi sont faites ces erreurs</h3>
 <p>Un mot compté faux n'est pas toujours un mot mal entendu. WAMA range chaque erreur sous une nature et une seule. Chaque case est la part des {nb(words)} mots des trois réunions ; une colonne s'additionne jusqu'au taux « verbatim ».</p>
@@ -102,13 +105,13 @@ table = f'''<h3>De quoi sont faites ces erreurs</h3>
 <tbody>{body}{totals}</tbody>
 </table></div>
 <ul>
-<li><strong>Deux taux, deux usages.</strong> « Verbatim » compte tout ce qui a été dit : c'est le taux de tout ce rapport, inchangé. « Cohérence » retire des deux textes les hésitations, les onomatopées et les répétitions immédiates : ce qui compte pour un compte rendu.</li>
+<li><strong>Trois taux, trois questions.</strong> « Verbatim » compte tout ce qui a été dit : c'est le taux de tout ce rapport, inchangé. « Cohérence » retire des deux textes les hésitations, les onomatopées et les répétitions immédiates, et ne compte ni une phrase écrite un peu plus loin ni une autre graphie admise du même mot : ce qui compte pour le sens. « Parole claire » ne garde que ce qu'une personne dit seule, sans compter non plus les acquiescements : ce que le moteur entend quand on peut l'entendre. Ici, {num(100 * whisper['overlapped'], 0)} % des mots sont dits pendant que quelqu'un d'autre parle.</li>
 <li><strong>Chez Whisper, {share(whisper, 'hesitation', 'repetition')} des erreurs sont des hésitations ou des répétitions</strong>, et {share(whisper, 'acknowledgement')} des acquiescements (« ouais », « d'accord »). Les acquiescements restent comptés dans les deux taux : un « oui » peut être une réponse.</li>
 <li><strong>Les mots de liaison ne sont jamais écartés en bloc</strong> : un « pas » perdu inverse le sens de la phrase.</li>
 <li><strong>Les passages manquants pèsent {share(whisper, 'missing_passage')} des erreurs de Whisper</strong> : au moins cinq mots de suite absents, à réécouter en premier.</li>
-<li><strong>Un moteur peut boucler</strong>, c'est-à-dire écrire le même mot des dizaines de fois : {', '.join(f"{esc(f['name'])} ({nb(f['kinds'][LOOP])} mots)" for f in looping)}. C'est un défaut du moteur, compté dans les deux taux.</li>
+<li><strong>Un moteur peut boucler</strong>, c'est-à-dire écrire le même mot des dizaines de fois : {', '.join(f"{esc(f['name'])} ({nb(f['kinds'][LOOP])} mots)" for f in looping)}. C'est un défaut du moteur, compté dans tous les taux.</li>
 </ul>
-<p class="note">Limites. Les listes de mots (hésitations, acquiescements, liaisons) sont provisoires, en français et en anglais seulement. Un taux « cohérence » ne se compare qu'à un autre taux « cohérence » : jamais au taux verbatim d'un autre moteur, ni à celui d'un banc extérieur. Les taux portent ici sur l'ensemble des mots des trois réunions ; les graphiques donnent la moyenne des trois taux ({num(100 * whisper['mean'])} % pour Whisper).</p>'''
+<p class="note">Limites. Les listes de mots (hésitations, acquiescements, liaisons) sont provisoires, en français et en anglais seulement. Un taux ne se compare qu'au même taux d'un autre moteur : jamais une « cohérence » ou une « parole claire » au taux verbatim d'un autre moteur, ni à celui d'un banc extérieur. Les taux portent ici sur l'ensemble des mots des trois réunions ; les graphiques donnent la moyenne des taux « verbatim » des trois réunions ({num(100 * whisper['mean'])} % pour Whisper).</p>'''
 
 intro = ''
 if best is not whisper:
@@ -116,7 +119,7 @@ if best is not whisper:
              f'd\'erreurs que Whisper sur ces trois réunions : {num(100 * best["mean"])} % en moyenne contre '
              f'{num(100 * whisper["mean"])} %. Les classements et les graphiques de cette page datent d\'octobre et ne '
              'le comptent pas encore. Nouveau aussi : <a href="#pourquoi-environ-28--derreur">la nature des erreurs</a>, '
-             'et un second taux, « cohérence ».</p>')
+             'et deux autres taux, « cohérence » et « parole claire ».</p>')
 
 page = OUT.read_text(encoding='utf-8')
 
@@ -149,5 +152,5 @@ page = page.replace(meta.group(0), '<meta name="wama-evaluations" content="%s">'
 OUT.write_text(page, encoding='utf-8')
 for f in ranked:
     print(f['name'], f['cards'], 'verbatim', num(100 * f['verbatim']), 'moyenne', num(100 * f['mean']),
-          'cohérence', num(100 * f['coherence']))
+          'cohérence', num(100 * f['coherence']), 'parole claire', num(100 * f['clear_speech']))
 print('written', OUT, len(page), 'bytes')

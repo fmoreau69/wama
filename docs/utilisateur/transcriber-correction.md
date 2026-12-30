@@ -72,7 +72,8 @@ de la plage, ✗ garde le texte actuel, et un clic sur la proposition la fait é
 l'enregistrement, un voyant **● REC** s'allume. Chaque écriture s'annule avec `Ctrl+Z`.
 
 Le modèle de transcription reste chargé pendant l'écoute ; il est libéré une minute et demie
-après la dernière lecture. Si une transcription de la file doit démarrer, elle passe d'abord :
+après la dernière lecture. Un modèle qui ne donne pas l'heure de chaque mot (Qwen3-ASR,
+VibeVoice…) écrit quand même : ses mots sont répartis dans la plage, leur place y est approchée. Si une transcription de la file doit démarrer, elle passe d'abord :
 l'écriture s'interrompt, relancez la lecture ensuite.
 
 ### La bande de qualité

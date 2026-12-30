@@ -94,9 +94,9 @@ class ErrorNatureTest(SimpleTestCase):
     """What a word error is MADE OF, and the « cohérence » rate (`services/error_nature.py`,
     2026-12-28) — the WER itself never moves."""
 
-    def _errors(self, reference, result, language='fr'):
+    def _errors(self, reference, result, language='fr', segments=None):
         from wama.common.services.error_nature import error_natures
-        found = error_natures(reference, result, language)
+        found = error_natures(reference, result, language, segments)
         return found, {n['key']: n['errors'] for n in found['natures'] if n['errors']}
 
     def test_each_error_goes_under_one_nature(self):
@@ -122,12 +122,23 @@ class ErrorNatureTest(SimpleTestCase):
                 # Said twice and lost both times : one word lost, one repetition.
                 ('il a dit non non', 'il a dit', {'content': 1, 'repetition': 1}),
                 ('je euh je pense', 'je pense', {'hesitation': 1, 'repetition': 1}),
-                ('un chat dort sur le toit', 'un euh', {'missing_passage': 5})):
+                ('un chat dort sur le toit', 'un euh', {'missing_passage': 5}),
+                # The same word under two accepted spellings (2026-12-30) ; pronounced or agreed otherwise, no.
+                ("un évènement etcétéra", 'un événement etc', {'equivalent': 2}),
+                ('le 20ème siècle', 'le 20e siècle', {'equivalent': 1}), ('ouais je crois', 'oui je crois', {'acknowledgement': 1}),
+                # A sentence written a little further on : its words are neither lost nor added.
+                ('le chat dort oui bien le chien court dehors', 'oui bien le chien court dehors le chat dort', {'moved': 6}),
+                # Link words alone are found everywhere : never a sentence. Nor is one word.
+                ('de la table il part vite', 'table il part vite de la', {'link': 4}),
+                ('chat il part vite', 'il part vite chat', {'content': 2}),
+                # A moved word facing another one : the OTHER says the nature (« hier » is added).
+                ('le chat dort demain il part vite', 'hier il part vite le chat dort', {'moved': 5, 'content': 2})):
             with self.subTest(reference=reference):
                 self.assertEqual(expected, self._errors(reference, result)[1])
 
     def test_a_nature_that_coherence_counts_is_never_a_minor_one(self):
-        """One rule on both sides : what « cohérence » still counts is not a small gap."""
+        """What « cohérence » still counts is not a small gap. The other way round, two natures are the
+        rate's alone (2026-12-30) : a place or a spelling is a CHOICE, so the correction page shows it."""
         import random
         from wama.common.services.error_nature import only_minor
         for reference, result in (('il y en a treize', 'il y en a euh'), ('il y en a euh', 'il y en a treize'),
@@ -143,7 +154,10 @@ class ErrorNatureTest(SimpleTestCase):
             found, counts = self._errors(reference, result)
             self.assertEqual(word_error_rate(reference, result, language='fr').errors, sum(counts.values()),
                              (reference, result))
-            self.assertEqual(found['coherence']['errors'] == 0, only_minor(reference, result, 'fr'), (reference, result))
+            if not counts.keys() & {'moved', 'equivalent'}:
+                self.assertEqual(found['coherence']['errors'] == 0, only_minor(reference, result, 'fr'), (reference, result))
+            else:
+                self.assertFalse(only_minor(reference, result, 'fr'), (reference, result))
 
     def test_the_natures_add_up_to_the_errors_of_the_wer(self):
         reference = "euh oui oui on on n'a pas euh fini le projet de recherche alors c'est c'est long"
@@ -154,6 +168,54 @@ class ErrorNatureTest(SimpleTestCase):
         self.assertEqual(wer.reference_length, found['reference_length'])
         self.assertEqual((wer.substitutions, wer.deletions, wer.insertions), tuple(
             sum(n[k] for n in found['natures']) for k in ('substitutions', 'deletions', 'insertions')))
+
+    def test_a_rate_is_the_sum_of_the_natures_it_counts(self):
+        """2026-12-30 (Fabien : « différents taux d'erreurs en fonction de ce que l'on sait reconnaître ») :
+        the table and the rates never tell two stories."""
+        from wama.common.services.error_nature import NATURE_LABELS, RATES
+        turns = [{'speaker_id': 'A', 'start_time': 0.0, 'end_time': 8.0, 'text': 'euh oui le chat noir dort sur le'},
+                 {'speaker_id': 'B', 'start_time': 4.0, 'end_time': 6.0, 'text': 'le chien'},
+                 {'speaker_id': 'A', 'start_time': 8.0, 'end_time': 10.0, 'text': 'tapis rouge'}]
+        reference = ' '.join(turn['text'] for turn in turns)
+        found, counts = self._errors(reference, 'le chat dort sous le tapis bleu', segments=turns)
+        self.assertAlmostEqual(word_error_rate(reference, 'le chat dort sous le tapis bleu', language='fr').rate,
+                               sum(n['rate'] for n in found['natures']), places=3)
+        for rate in RATES:
+            self.assertLessEqual(set(rate.ignored), set(NATURE_LABELS))
+            counted = [n for n in found['natures'] if rate.key in n['counted_in']]
+            self.assertEqual({n['key'] for n in found['natures']} - set(rate.ignored), {n['key'] for n in counted})
+            self.assertEqual(sum(n['errors'] - (n['overlapped'] if rate.single_voice else 0) for n in counted),
+                             found[rate.key]['errors'], rate.key)
+        self.assertLess(found['clear_speech']['errors'], found['coherence']['errors'])
+
+    def test_clear_speech_counts_only_what_one_person_says_alone(self):
+        turns = [{'speaker_id': 'A', 'start_time': 0.0, 'end_time': 4.0, 'text': 'je pense que demain'},
+                 {'speaker_id': 'B', 'start_time': 2.0, 'end_time': 4.0, 'text': 'moi aussi'},
+                 {'speaker_id': 'A', 'start_time': 5.0, 'end_time': 7.0, 'text': 'oui euh partons vite'}]
+        reference = ' '.join(turn['text'] for turn in turns)
+        # Of A's first turn, only its second half is said over B ; « oui » and « euh » are not counted.
+        found, _ = self._errors(reference, 'je pense partons loin', segments=turns)
+        self.assertEqual((4, 4), (found['overlapped_words'], found['clear_speech']['reference_length']))
+        self.assertEqual((1, 0.25), (found['clear_speech']['errors'], found['clear_speech']['rate']))
+        # The same turns one after the other : nothing is said over anyone.
+        apart = [{**turn, 'start_time': 10.0 * at, 'end_time': 10.0 * at + 4} for at, turn in enumerate(turns)]
+        self.assertEqual(0, self._errors(reference, 'je pense', segments=apart)[0]['overlapped_words'])
+        # Unknown stays unknown : no turns, no times, or two turns at once without knowing who speaks.
+        for unknown in (None, [], [{**turn, 'end_time': None} for turn in turns], [{**turn, 'speaker_id': ''} for turn in turns]):
+            found = self._errors(reference, 'je pense', segments=unknown)[0]
+            self.assertIsNone(found['clear_speech'], unknown)
+            self.assertIsNotNone(found['coherence'])
+        # One reader, no names, no two turns at once : the reference does say that nobody speaks over them.
+        alone = [{**turn, 'speaker_id': ''} for turn in apart]
+        self.assertIsNotNone(self._errors(reference, 'je pense', segments=alone)[0]['clear_speech'])
+
+    def test_the_turns_may_write_a_number_otherwise_than_the_whole_text(self):
+        """« vingt » closes a turn, « quatre » opens the next : the text says 24, the turns 20 and 4."""
+        turns = [{'speaker_id': 'A', 'start_time': 0.0, 'end_time': 2.0, 'text': 'il en a vingt'},
+                 {'speaker_id': 'B', 'start_time': 2.0, 'end_time': 4.0, 'text': 'quatre bien rouges'},
+                 {'speaker_id': 'A', 'start_time': 3.0, 'end_time': 4.0, 'text': 'non'}]
+        found, _ = self._errors(' '.join(turn['text'] for turn in turns), 'il en a', segments=turns)
+        self.assertEqual(3, found['overlapped_words'], '« bien », « rouges » and « non »')
 
     def test_coherence_forgets_hesitations_and_repetitions_on_both_sides_only(self):
         found, _ = self._errors('euh je je crois que que oui', 'je crois que hum oui')

@@ -7444,8 +7444,11 @@ def get_batch_state(user, app: str, batch_id: int) -> dict:
 
     A batch that compares models also says what the « Évaluation » line of its card says:
     - `evaluation`, when its items have a reference: one line per model and settings, the best first
-      (error rate, the lowest is the best). `front` says which rate orders them — every word
-      ("verbatim", `primary_percent`) or the meaning only ("coherence", `coherence_percent`);
+      (error rate, the lowest is the best). `front` says which rate orders them, and each model's
+      `shown` gives its rates in reading order with what each one counts (`hint`): what one person
+      says alone, without hesitations ("clear_speech", `clear_speech_percent`), every word
+      ("verbatim", `primary_percent`), the meaning only ("coherence", `coherence_percent`). Name the
+      rate you quote: the three are never compared with each other;
       `spread`: how much it varied over repeated passes. `comparable` false: the models were not
       measured on the same references, their ranking means nothing — say so.
     - `agreement`, without a reference: how far each engine is from the others on the same input.

@@ -81,33 +81,56 @@
         }).join('');
     }
 
-    /** Les deux taux d'erreur par mot d'une parole transcrite, celui que la card demande d'abord
-     *  (`item.front`, son réglage « Fidélité », 2026-12-28). '' quand la mesure n'en a qu'un. */
+    /** Les taux d'erreur par mot d'une parole transcrite (`item.front`), dans l'ordre de lecture du serveur :
+     *  « parole claire » d'abord (2026-12-30), puis celui que demande le réglage « Fidélité » de la card.
+     *  Au survol, ce que chacun compte. '' quand la mesure n'en a qu'un. */
     function frontHtml(front) {
         if (!front || !front.length) return '';
         return '<p class="text-body-emphasis mb-2 wama-evaluation-front">Erreurs par mot — ' + front.map(function (r, i) {
-            return '<span data-fidelity="' + escape(r.fidelity) + '">' + escape(r.label) + ' : '
+            return '<span data-fidelity="' + escape(r.fidelity) + '"' + (r.hint ? ' title="' + escape(r.hint) + '"' : '') + '>'
+                + escape(r.label) + ' : '
                 + (i ? percent(r.value) : '<strong class="wama-evaluation-rate">' + percent(r.value) + '</strong>') + '</span>';
         }).join(' · ') + '</p>';
     }
 
+    /** Les erreurs d'une nature que compte un taux dérivé, ou null s'il ne la compte pas. */
+    function countedIn(nature, rate) {
+        if ((nature.counted_in || []).indexOf(rate.key) < 0) return null;
+        return nature.errors - (rate.single_voice ? nature.overlapped || 0 : 0);
+    }
+
     /** De quoi sont faites les erreurs par mot d'une transcription (`item.natures`,
-     *  `error_nature.error_natures`, 2026-12-28) : le taux « cohérence », puis une ligne par nature,
-     *  de la plus bénigne à la plus grave. '' quand la mesure n'en porte pas. Le taux lui-même est dit
-     *  en tête (`frontHtml`) quand la mesure a les deux. */
-    function naturesHtml(found) {
+     *  `error_nature.error_natures`, 2026-12-28) : une ligne par nature, de la plus bénigne à la plus
+     *  grave, avec son taux — ses erreurs rapportées aux mots de la référence, donc une colonne qui
+     *  s'additionne jusqu'au verbatim — et ce que chaque autre taux en compte (`rates`, 2026-12-30), son
+     *  résultat en dernière ligne. '' quand la mesure n'en porte pas. */
+    function naturesHtml(found, rates) {
         if (!found || !(found.natures || []).length) return '';
-        var total = found.natures.reduce(function (sum, n) { return sum + n.errors; }, 0);
-        return '<p class="text-body-secondary small mb-2">Cohérence : hésitations, onomatopées et répétitions retirées '
-            + 'des deux côtés ; les acquiescements y restent comptés.</p>'
-            + '<table class="wama-evaluation-metrics wama-evaluation-natures"><thead><tr>'
-            + '<th>De quoi sont faites les erreurs par mot</th><th>Erreurs</th><th>Part</th>'
-            + errorHeads()
+        var derived = (rates || []).filter(function (r) { return found[r.key] && found.natures[0].counted_in; });
+        var sum = function (field) { return found.natures.reduce(function (all, n) { return all + n[field]; }, 0); };
+        var total = sum('errors'), words = found.reference_length;
+        return '<table class="wama-evaluation-metrics wama-evaluation-natures"><thead><tr>'
+            + '<th>De quoi sont faites les erreurs par mot</th><th>Erreurs</th>'
+            + '<th title="ses erreurs rapportées aux mots de la référence">Taux</th>' + errorHeads()
+            + derived.map(function (r) {
+                return '<th data-rate="' + escape(r.key) + '" title="' + escape(r.hint) + '">Comptées en ' + escape(r.short) + '</th>';
+            }).join('')
             + '</tr></thead><tbody>' + found.natures.map(function (n) {
                 return '<tr data-nature="' + escape(n.key) + '"><td>' + escape(n.label) + '</td><td>' + escape(n.errors)
-                    + '</td><td>' + (total ? percent(n.errors / total) : '—') + '</td><td>' + escape(n.deletions)
-                    + '</td><td>' + escape(n.insertions) + '</td><td>' + escape(n.substitutions) + '</td></tr>';
-            }).join('') + '</tbody></table>';
+                    + '</td><td title="' + (total ? percent(n.errors / total) + ' des erreurs' : '') + '">'
+                    + percent(words ? n.errors / words : null) + '</td><td>' + escape(n.deletions)
+                    + '</td><td>' + escape(n.insertions) + '</td><td>' + escape(n.substitutions) + '</td>'
+                    + derived.map(function (r) {
+                        var counted = countedIn(n, r);
+                        return '<td data-rate="' + escape(r.key) + '">' + (counted == null ? '—' : escape(counted)) + '</td>';
+                    }).join('') + '</tr>';
+            }).join('') + '</tbody><tfoot><tr><th>Taux d’erreur par mot</th><td>' + escape(total) + '</td><td>'
+            + percent(words ? total / words : null) + '</td><td>' + escape(sum('deletions')) + '</td><td>'
+            + escape(sum('insertions')) + '</td><td>' + escape(sum('substitutions')) + '</td>'
+            + derived.map(function (r) {
+                return '<td data-rate="' + escape(r.key) + '" title="' + escape(found[r.key].errors) + ' erreurs sur '
+                    + escape(found[r.key].reference_length) + ' mots comptés">' + percent(found[r.key].rate) + '</td>';
+            }).join('') + '</tr></tfoot></table>';
     }
 
     /** Remplit `container` avec la mesure `item` ; rend false s'il n'y a rien à montrer. */
@@ -142,7 +165,7 @@
             + '<th>Mesure</th><th>Taux</th>' + errorHeads()
             + '<th>Longueur de la référence</th><th>Longueur du résultat</th>'
             + '</tr></thead><tbody>' + rows + '</tbody></table>'
-            + naturesHtml(item.natures)
+            + naturesHtml(item.natures, item.rates)
             + '<dl class="wama-evaluation-meta row mb-0">'
             + readingRows(item.reading)
             + '<dt>Modèle (clé catalogue)</dt><dd>' + escape(item.model_key || '—') + '</dd>'

@@ -926,7 +926,7 @@ La page « Exploitation » (`common:operations`, administrateurs) rassemble ce q
 
 ### Exécuteur multi-venv — la glu dans le service de l'environnement de son modèle
 
-Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement (`environment_models`) font sa pile et la sonde de sa construction ; un modèle que rien ne porte encore va dans l'environnement déclaré, pas encore construit, qui porte une librairie de son backend (`awaited_environment`) : il y attend la construction en cours, sinon échoue en le disant et les ADMINISTRATEURS sont prévenus, notification et e-mail (`_announce_unbuilt`, décision de Fabien du 2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max — un chargement fait là-bas lui est relayé, `Job.load_s`) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
+Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement (`environment_models`) font sa pile et la sonde de sa construction ; un modèle que rien ne porte encore va dans l'environnement déclaré, pas encore construit, qui porte une librairie de son backend (`awaited_environment`) : il y attend la construction en cours, sinon échoue en le disant et les ADMINISTRATEURS sont prévenus, notification et e-mail (`_announce_unbuilt`, décision de Fabien du 2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max — un chargement fait là-bas lui est relayé, `Job.load_s`) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`), ou l'oublier par `glue.forget(pk)`, que le service appelle après la glu, même en échec. Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
 
 - **Domicile** : `wama/common/services/environment_runner.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : L'EXÉCUTEUR multi-venv (marche 7) : la glu d'un process dont le modèle s'exécute dans un AUTRE environnement s'exécute dans le service de cet environnement.
@@ -2089,17 +2089,19 @@ Distance d'une sortie texte à sa RÉFÉRENCE (port `reference_result`) : substi
   - `word_error_rate(reference: str, hypothesis: str, language: Optional[str]=None) -> ErrorRate` — WER — taux d'erreur par MOT de `hypothesis` (la sortie) contre `reference`.
   - `character_error_rate(reference: str, hypothesis: str, language: Optional[str]=None) -> ErrorRate` — CER — taux d'erreur par CARACTÈRE, sur le même texte normalisé que le WER (mots séparés
 
-### Nature d'une erreur de mot, et le taux « cohérence »
+### Nature d'une erreur de mot, et les taux « parole claire » et « cohérence »
 
-Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni répétitions, des DEUX côtés. `only_minor` : LA règle du petit écart, ce que « cohérence » ne voit pas (propositions de correction et accord des versions). Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
+Range chaque erreur du WER sous UNE nature (hésitation, répétition, graphie admise, phrase écrite un peu plus loin, acquiescement, écrit autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend les taux dérivés, chacun DÉCLARÉ par ce qu'il ne compte pas (`RATES`) et égal à la somme du reste ; « parole claire » ne garde que ce qu'une personne dit seule. `only_minor` : LA règle du petit écart, ce que « cohérence » ne voit pas (propositions de correction et accord des versions). Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus
 
 - **Domicile** : `wama/common/services/error_nature.py` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.4](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
 - **Module** : De quoi une erreur par mot est FAITE — sa nature, et le taux « cohérence » à côté du « verbatim ».
-- **API publique** (7) :
+- **API publique** (9) :
+  - `class Rate` — Un taux d'erreur par mot, DÉCLARÉ par ce qu'il ne compte pas.
   - `class Vocabulary` — Les mots d'une langue qui ne portent pas, seuls, le sens d'une phrase. Écrits comme
   - `vocabulary_of(language: Optional[str]) -> Optional[Vocabulary]` — Le vocabulaire déclaré d'une langue (« fr », « fr-FR »), None si elle n'en a pas.
   - `coherent_words(words: Sequence[str], vocabulary: Vocabulary) -> List[str]` — Les mots que « cohérence » compare : sans hésitations ni onomatopées, une répétition immédiate
-  - `error_natures(reference: str, result: str, language: Optional[str]) -> Optional[dict]` — La décomposition du WER de `result` contre `reference`, et le taux « cohérence » ; None quand
+  - `overlapped_words(segments: Optional[Sequence[dict]], language: Optional[str]) -> Optional[tuple]` — `(mots, [bool])` : chaque mot de la référence est-il dit PENDANT qu'une autre personne parle ? None
+  - `error_natures(reference: str, result: str, language: Optional[str], segments: Optional[Sequence[dict]]=None) -> Optional[dict]` — La décomposition du WER de `result` contre `reference`, et les taux dérivés (`RATES`) ; None quand
   - `only_minor(before: str, after: str, language: Optional[str]) -> bool` — Un PETIT ÉCART (ou aucun) : de `before` à `after` ne changent que des hésitations ou des
   - `minor_words(words: Sequence[str], language: Optional[str]) -> set` — Les rangs des mots qui ne portent, seuls, qu'un petit écart : une hésitation, ou l'une des deux
   - `contradicted(before: Sequence[str], after: Sequence[str], language: Optional[str]) -> set` — Les rangs des mots de `before` à la place desquels `after` a perdu ou mis un VRAI mot : une
@@ -2489,7 +2491,7 @@ Un ESPACE de vecteurs par nature de média — `text` (qwen3-embedding, celui du
   - `need_gb(space: VectorSpace) -> float | None` — L'empreinte VRAM du modèle de l'espace, lue au CATALOGUE par la cascade commune
   - `residency_allowed(space_key: str) -> tuple[bool, str]` — Demande au GOUVERNEUR s'il y a de la place pour garder le modèle de l'espace chargé.
   - `reserve(space_key: str, *, expires_in_s: float=None) -> bool` — Déclare la résidence au gouverneur, pour que les AUTRES process la voient. `expires_in_s` :
-  - `interactive_keep_alive(space_key: str, seconds: int=INTERACTIVE_RESIDENCE_S) -> str | None` — La résidence à passer à `embed` pour une requête interactive : `'<n>m'` quand le gouverneur
+  - `interactive_keep_alive(space_key: str, seconds: int=INTERACTIVE_RESIDENCE_S) -> str | None` — La résidence à passer à `embed` pour une requête interactive : `'<n>s'` quand le gouverneur
   - `release(space_key: str) -> bool` — Retire la réservation. ⚠ COMPTABILITÉ SEULEMENT — toujours avec `unload` : libérer sans
   - `unload(space_key: str) -> bool` — Décharge le modèle de l'espace tout de suite (`engine.unload`).
   - `available(space_key: str) -> bool` — Le modèle de l'espace est-il installé chez un fournisseur — sans le charger.
@@ -2573,7 +2575,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (31) :
+- **API publique** (32) :
   - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
@@ -2588,6 +2590,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `has_reference(surface: str, item) -> bool` — La card porte-t-elle une référence contre laquelle la mesurer ?
   - `best_versions(items) -> set` — Les pk des éléments qui portent la MEILLEURE VERSION de leurs variations (`WAMA_QUALITE
   - `front_fidelity(spec: EvaluationSpec, items: Iterable) -> str` — La fidélité dont le taux se met EN AVANT pour ces éléments (2026-12-28) : celle qu'ils demandent
+  - `spoken_rates() -> Dict[str, dict]` — Les taux d'erreur par mot d'une parole transcrite, `{clé: {label, short, hint, single_voice}}` : le
   - `item_evaluation(surface: str, item) -> Optional[dict]` — La mesure d'un élément, prête pour l'onglet « Évaluation » ; None s'il n'y en a pas.
   - `evaluation_text(measure: dict) -> str` — La mesure d'`item_evaluation` en TEXTE — ce que Copier emporte de la face « Évaluation »
   - `class Check` — Une mesure sans référence de la sortie d'un process. `measure(app_id, item, pipeline,
@@ -3189,7 +3192,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
 
 - **Domicile** : `wama/common/services/backend_proposals.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : BACKENDS PROPOSÉS par le rôle `backend` (marche B2) — contrôles, résolution simulée, smoke, puis le geste « Valider » qui ÉCRIT le module dans `wama/common/backends/`.
-- **API publique** (41) :
+- **API publique** (42) :
   - `backends_dir() -> Path`
   - `outputs_dir() -> Path`
   - `contract_for_task(task: str) -> tuple` — (module, classe) du contrat qu'un backend écrit pour `task` doit implémenter.
@@ -3203,6 +3206,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
   - `replacing_loaders(engine: str, entry: str, root=None) -> str` — Ce qu'un backend appelle À LA PLACE de `entry`, une fonction (ou une classe, par son
   - `import_name(name) -> bool` — `name` peut-il être un nom d'IMPORT (`paquet` ou `paquet.sous_module`) ? Un nom de
   - `check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> dict` — Contrôles de FORME d'un module de backend proposé. `ok` = aucune erreur.
+  - `has_duration_bound(cls) -> bool` — La classe borne-t-elle la durée de son entrée ? Une valeur calculée (`30 * 60`) borne aussi.
   - `unbounded_generation(tree, cls) -> int` — La ligne d'un `generate()` appelé HORS de toute boucle par une transcription qui ne borne pas la
   - `identifier_given_to_component_paths(cls) -> str` — Le nom de l'argument de `load()` que la classe passe TEL QUEL à `component_paths`, ou ''.
   - `simulate_resolution(code: str, *, module: str, engine: str, model_id: str, task: str='') -> dict` — La résolution que l'inventaire fera APRÈS écriture : le vivier réel + cette entrée.

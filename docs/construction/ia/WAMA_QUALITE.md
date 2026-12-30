@@ -2014,9 +2014,11 @@ WER `text_v2`, 3 réunions SUMM-RE (13 584 mots) et 3 entretiens CFPP (34 034 mo
 - **Repère extérieur** : Linagora publie sur SUMM-RE 19,0 % (Whisper turbo), 19,8 % (LinTO) et jusqu'à 31,2 %, en ne gardant que
   les segments de plus de 4 s (fiche de `linto_stt_fr_fastconformer_pc`). Ce corpus est difficile pour tous.
 - Les entretiens CFPP portent de VRAIES erreurs (1147 : noms propres, passages inventés) : 16,3 % en parole claire.
-- ⏳ `decision:taux-parole-claire` : afficher en premier le taux « parole claire », les autres au détail ; il exige une référence
-  qui porte temps et locuteurs (SRT, VTT), sinon le taux « cohérence » reste. ⏳ Les deux défauts de compte (phrase déplacée,
-  graphies) sont à corriger au commun (`text_metrics`, `error_nature`) : nouveau protocole, donc toutes les notes à recalculer.
+- ✅ **« Parole claire » en premier, un taux par type d'erreur** (décision de Fabien, 2026-12-30 : « Ok pour tout […] il faut
+  différents taux d'erreurs en fonction de ce que l'on sait reconnaître comme types d'erreurs ») : `error_nature.RATES`, détail
+  dans `TRANSCRIBER_CORRECTION §8.4`. Les deux défauts de compte sont corrigés dans les taux dérivés, sous deux natures à eux ;
+  le verbatim (`text_v2`) ne bouge PAS, donc ni son protocole, ni le tirage « auto » qui le lit. Les notes gardées reçoivent
+  leurs natures sans être refaites (`measure_checks --natures`).
 
 **Pistes d'intégration** (relecteur neuf du 2026-12-16) — Parakeet ✅ closes le 2026-12-30, Kyutai ⏳ ouvertes :
 - Parakeet ✅ — (P2) l'usage publié pour l'audio long (attention locale `rel_pos_local_attn`, découpage de

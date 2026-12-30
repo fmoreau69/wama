@@ -1868,11 +1868,12 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_text_metrics.py',)),
     # 2026-12-28 (Fabien : « comment distinguer un vrai mot manquant d'un mot de liaison, une hésitation… ») :
     # le compte des erreurs ne bouge pas, chacune reçoit une nature.
-    Mechanism('error_nature', "Nature d'une erreur de mot, et le taux « cohérence »",
-              "Range chaque erreur du WER sous UNE nature (hésitation, répétition, acquiescement, écrit "
-              "autrement, liaison, passage manquant, boucle du moteur, mot porteur de sens) — le taux "
-              "« verbatim » ne change pas — et rend le second taux, « cohérence » : sans hésitations ni "
-              "répétitions, des DEUX côtés. `only_minor` : LA règle du petit écart, ce que « cohérence » "
+    Mechanism('error_nature', "Nature d'une erreur de mot, et les taux « parole claire » et « cohérence »",
+              "Range chaque erreur du WER sous UNE nature (hésitation, répétition, graphie admise, phrase "
+              "écrite un peu plus loin, acquiescement, écrit autrement, liaison, passage manquant, boucle du "
+              "moteur, mot porteur de sens) — le taux « verbatim » ne change pas — et rend les taux dérivés, "
+              "chacun DÉCLARÉ par ce qu'il ne compte pas (`RATES`) et égal à la somme du reste ; « parole "
+              "claire » ne garde que ce qu'une personne dit seule. `only_minor` : LA règle du petit écart, ce que « cohérence » "
               "ne voit pas (propositions de correction et accord des versions). "
               "Vocabulaire fr et en ; une autre langue rend None, rien n'est masqué. Gardée "
               "dans le détail de la mesure (`EvaluationSpec.spoken`), jamais une échelle de plus",
