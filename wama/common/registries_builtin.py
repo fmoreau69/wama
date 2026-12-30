@@ -644,6 +644,28 @@ register(Registry(
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────
+# PÉRIPHÉRIQUES ET CONTRÔLEURS (2026-12-30, `WAMA_VISION_COMPLET §11.4`) — UN registre pour les deux
+# (Fabien, 2026-12-28 : « Oui un seul registre ») ; une fiche dit par quelle VOIE l'appareil arrive.
+
+def _entries_devices() -> dict:
+    from .devices import entries
+    return entries()
+
+
+register(Registry(
+    key='devices', label='Périphériques et contrôleurs', nature=DERIVED,
+    source="`common/devices.py` (ce qu'un navigateur tient) et les appareils qu'un MONDE pousse au démarrage "
+           "(`register_way`, `register_device`)",
+    count=lambda: len(_entries_devices()), entries=_entries_devices,
+    permission='auth', provenance=SYSTEM, url_name='common:devices_catalog',
+    doc='docs/construction/mondes/WAMA_VISION_COMPLET.md §11.4',
+    description="Ce que WAMA enregistre ou laisse commander, et par quelle voie ses données arrivent. Le pilote "
+                "d'un appareil s'installe sur le PC où il est branché, jamais dans WAMA : un appareil de plus est "
+                "une ligne, une voie de plus est du code.",
+))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────
 # ENTRÉES DES CARDS — le vocabulaire des ports rendu CONSULTABLE (décision de Fabien, 2026-12-02).
 #
 # Même geste que `media_formats`, pour la même raison : `INPUT_TYPES` est un VOCABULAIRE à domicile

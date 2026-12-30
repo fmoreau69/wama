@@ -148,9 +148,27 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
                         {% for s in p.sources %}
                         <button type="button" class="btn btn-outline-info btn-sm" data-source-add="{{ s.kind }}"><i class="{{ s.icon }}" aria-hidden="true"></i> {{ s.label }}</button>
                         {% endfor %}
+                        {% if p.ways %}<button type="button" class="btn btn-outline-info btn-sm" data-device-open aria-expanded="false"><i class="fas fa-plug-circle-bolt" aria-hidden="true"></i> Appareil</button>{% endif %}
                         <button type="button" class="btn btn-danger btn-sm ms-auto" data-take-record disabled><i class="fas fa-circle" aria-hidden="true"></i> <span>Enregistrer</span></button>
                     </div>
                     <small class="wama-sources-note" data-take-note aria-live="polite">Ajoutez vos sources : chacune aura son fichier.</small>
+                    {% if p.ways %}
+                    <div class="wama-sources-device" data-device-panel hidden>
+                        <div class="wama-sources-bar">
+                            <select class="form-select form-select-sm w-auto" data-device-way aria-label="Par quelle voie">
+                                {% for w in p.ways %}<option value="{{ w.key }}" data-how="{{ w.how }}" data-connect="{{ w.connect }}" data-download="{{ w.download }}">{{ w.label }}</option>{% endfor %}
+                            </select>
+                            <input type="text" class="form-control form-control-sm w-auto" data-device-address maxlength="80" size="28" aria-label="Adresse ou nom de l'ordinateur">
+                            <button type="button" class="btn btn-info btn-sm" data-device-search>Chercher</button>
+                            <button type="button" class="btn btn-outline-info btn-sm" data-device-download><i class="fas fa-download" aria-hidden="true"></i> <span></span></button>
+                            <a class="btn btn-link btn-sm" href="{% url 'common:devices_catalog' %}" target="_blank" rel="noopener">Mon appareil ?</a>
+                        </div>
+                        <small data-device-how></small>
+                        <div data-device-found aria-live="polite"></div>
+                    </div>
+                    <div class="wama-sources-kept" data-computers></div>
+                    <script src="{% static_v 'common/js/wama-sending-computers.js' %}"></script>
+                    {% endif %}
                     <div class="wama-sources-kept" data-takes-kept></div>
                 </div>
             </div>

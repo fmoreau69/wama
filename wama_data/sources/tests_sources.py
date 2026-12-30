@@ -155,6 +155,78 @@ class GardeFouG1Test(unittest.TestCase):
                          "les lecteurs sains doivent être intacts")
 
 
+def _xdf(path, streams):
+    """A real `.xdf`, written by the published format : `(name, host, samples [(instant, values)], clock offsets, channel xml, text)`."""
+    import struct
+
+    def chunk(tag, content):
+        content = struct.pack('<H', tag) + content
+        return b'\x04' + struct.pack('<I', len(content)) + content
+    out = b'XDF:' + chunk(1, b'<?xml version="1.0"?><info><version>1.0</version></info>')
+    for rank, (name, host, samples, gaps, channels, text) in enumerate(streams, 1):
+        here, count = struct.pack('<I', rank), len(samples[0][1]) if samples else 1
+        out += chunk(2, here + (f'<?xml version="1.0"?><info><name>{name}</name><type>EEG</type><channel_count>{count}</channel_count>'
+                                f'<nominal_srate>{0 if text else 100}</nominal_srate><channel_format>{"string" if text else "double64"}</channel_format>'
+                                f'<uid>u{rank}</uid><hostname>{host}</hostname><desc><channels>{channels}</channels></desc></info>').encode())
+        body = here + b'\x01' + struct.pack('<B', len(samples))
+        for at, values in samples:
+            body += b'\x08' + struct.pack('<d', at)
+            for v in values:
+                body += b'\x01' + struct.pack('<B', len(v.encode())) + v.encode() if text else struct.pack('<d', v)
+        out += chunk(3, body)
+        for at, gap in gaps:
+            out += chunk(4, here + struct.pack('<dd', at, gap))
+        out += chunk(6, here + f'<?xml version="1.0"?><info><sample_count>{len(samples)}</sample_count></info>'.encode())
+    Path(path).write_bytes(out)
+
+
+class XdfTest(unittest.TestCase):
+    """LSL's own recording (2026-12-30). `pyxdf` may be absent : the reader then says so, in words."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='wama_xdf_')
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / 'essai.xdf'
+        label = '<channel><label>{}</label><unit>uV</unit></channel>'
+        _xdf(self.path, [('EEG', 'casque', [(1000.0, [1.0, 2.0]), (1000.01, [3.0, 4.0])], [(1000, 50.0), (1060, 50.0)], label.format('Fp1') + label.format('Fp1'), False),
+                         ('bouton', 'console', [(200.5, ['début'])], [(200, 850.0), (260, 850.02)], '', True),
+                         ('bouton', 'console', [(201.0, ['fin'])], [], '', True)])
+
+    def _needs_the_library(self):
+        try:
+            import pyxdf  # noqa: F401
+        except ImportError:
+            self.skipTest('pyxdf absent de cet environnement')
+
+    def test_the_times_of_each_computer_are_kept_and_its_clock_is_beside(self):
+        self._needs_the_library()
+        eeg, button, end = sources.reader_for(self.path).read(self.path)
+        self.assertEqual(([1000.0, 1000.01], [200.5]), (list(eeg.times), list(button.times)))
+        placed = [spec.times[0] + spec.offset for spec in (eeg, button)]
+        self.assertAlmostEqual(200.5 + 850.01 - 1050.0, placed[1] - placed[0])
+        self.assertIn('varié de 20 ms', button.meta.comments)
+        self.assertIn('jamais mesuré', end.meta.comments)
+
+    def test_the_channels_their_units_and_the_texts_are_those_of_the_file(self):
+        self._needs_the_library()
+        eeg, button, end = sources.reader_for(self.path).read(self.path)
+        self.assertEqual([{'Fp1': 1.0, 'Fp1_2': 2.0}, {'Fp1': 3.0, 'Fp1_2': 4.0}], eeg.rows(0, 9))
+        self.assertEqual(({'Fp1': 'uV', 'Fp1_2': 'uV'}, 100.0, 'timeseries'), (eeg.meta.units, eeg.meta.fs, eeg.meta.data_type))
+        self.assertEqual(([{'value': 'début'}], None, 'events'), (button.rows(0, 9), button.meta.fs, button.meta.data_type))
+        info = sources.probe(self.path)
+        self.assertEqual([eeg.meta.name, button.meta.name, end.meta.name], info.streams)
+        self.assertEqual(['EEG', 'bouton', 'bouton 2'], info.streams)
+        self.assertEqual(['bouton 2'], [s.meta.name for s in sources.reader_for(self.path).read(self.path, streams=['bouton 2'])])
+        with self.assertRaisesRegex(ValueError, 'aucun flux'):
+            sources.load(self.path, streams=['autre'])
+
+    def test_without_the_library_the_file_says_what_is_missing(self):
+        import sys
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {'pyxdf': None}), self.assertRaisesRegex(ValueError, 'install_library pyxdf'):
+            sources.load(self.path)
+
+
 class HorodatageTest(unittest.TestCase):
     """Trois stratégies, et une distinction que la confusion courante écrase."""
 

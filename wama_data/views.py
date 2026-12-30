@@ -19,7 +19,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 
 from .view import from_dict, plot
 
@@ -61,13 +61,34 @@ def formats(request):
 
 
 @login_required
-@require_GET
+@require_POST
 def relay_kit(request, software):
-    """Les fichiers à copier sur un poste d'acquisition (`relay_kits.KITS`), en une archive."""
+    """Les fichiers à copier sur un poste d'acquisition (`relay_kits.KITS`), en une archive à SA clé : un poste naît ici, donc un
+    envoi de formulaire et non un lien."""
+    from wama.common.services import sending_computers
+
     from .relay_kits import KITS, archive
     if software not in KITS:
         raise Http404
-    return FileResponse(archive(KITS[software]), as_attachment=True, filename=f'wama-relais-{software}.zip')
+    _computer, key = sending_computers.issue(request.user, (request.POST.get('name') or '').strip() or KITS[software].label, software)
+    packed = archive(KITS[software], request.build_absolute_uri('/').rstrip('/'), key)
+    return FileResponse(packed, as_attachment=True, filename=f'wama-relais-{software}.zip')
+
+
+@login_required
+@require_POST
+def lsl(request):
+    """`{address}` : ce qui s'y diffuse. `{address, streams: [nom]}` : WAMA commence à l'écouter (`lsl_direct`)."""
+    from . import lsl_direct
+    try:
+        asked = json.loads(request.body or '{}')
+        if not asked.get('streams'):
+            return JsonResponse(lsl_direct.streams_at(asked.get('address')))
+        return JsonResponse({'computer': lsl_direct.listen(request.user, asked.get('address'), asked['streams'])})
+    except lsl_direct.Unreachable as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except (ValueError, AttributeError, TypeError):
+        return JsonResponse({'error': 'Demande illisible.'}, status=400)
 
 
 @login_required

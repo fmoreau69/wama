@@ -72,6 +72,8 @@ urlpatterns = [
     path('api/takes/', take_views.takes, name='api_takes'),
     path('api/takes/<slug:take>/<int:rank>/', take_views.take_packet, name='api_take_packet'),
     path('api/takes/<slug:take>/finish/', take_views.take_finish, name='api_take_finish'),
+    path('api/takes/computers/<int:pk>/stop/', take_views.sending_computer, {'gesture': 'stop'}, name='api_sending_computer_stop'),
+    path('api/takes/computers/<int:pk>/forget/', take_views.sending_computer, {'gesture': 'forget'}, name='api_sending_computer_forget'),
     path('api/takes/<slug:take>/discard/', take_views.take_discard, name='api_take_discard'),
     path('binders/', binder_views.binders_page, name='binders'),
     path('binders/<int:pk>/', binder_views.binders_page, name='binder'),
@@ -180,6 +182,7 @@ urlpatterns = [
     path('datasets/manage/', views.datasets_manage, name='datasets_manage'),
     path('ui-bricks/', views.ui_bricks_view, name='ui_bricks_catalog'),
     # Une vue pour les registres sans geste ni vignette (`services/registry_pages.PAGES`).
+    path('devices/', views.registry_entries_view, {'key': 'devices'}, name='devices_catalog'),
     path('measures/', views.registry_entries_view, {'key': 'measures'}, name='measures_catalog'),
     path('pipeline-nodes/', views.registry_entries_view, {'key': 'pipeline_nodes'}, name='pipeline_nodes_catalog'),
     path('tools/', views.registry_entries_view, {'key': 'tools'}, name='tools_catalog'),

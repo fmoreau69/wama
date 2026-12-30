@@ -729,12 +729,20 @@ def input_slots(app, domain=None):
     from wama.common.app_registry import app_live_sources
     kinds = app_live_sources(app) if node is None else ()
     if kinds:
+        from django.urls import reverse
+
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.devices import connections
         from wama.common.services.live_takes import KINDS
+        # Les appareils que le navigateur ne tient pas (2026-12-30) : à une app dont une card porte des données.
+        ways = connections() if 'dataset' in (APP_CATALOG.get(app, {}).get('input_types') or ()) else ()
         slots.insert(0, {
             'id': 'sources', 'kind': 'sources', 'label': 'En direct', 'group': 'sources',
             'accept': '', 'library_type': 'all', 'multi': False, 'required': False,
             'description': "Choisissez vos sources, réglez-les, enregistrez : la prise remplit la card.",
             'sources': [{'kind': k, 'label': KINDS[k]['label'], 'icon': KINDS[k]['icon']} for k in kinds],
+            'ways': [{'key': w.key, 'label': w.label, 'how': w.how, 'connect': reverse(w.connect) if w.connect else '',
+                      'download': reverse(w.download[0], args=[w.download[1]]) if w.download else ''} for w in ways],
         })
     return slots
 

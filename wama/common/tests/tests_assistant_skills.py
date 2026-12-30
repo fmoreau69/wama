@@ -221,5 +221,6 @@ class ChargementParLAssistantTests(TestCase):
         # une dizaine de jetons, décision de Fabien).
         # 750 → 800 le 2026-11-16 : quatre postures de plus dans la même ligne (les chapeaux de
         # De Bono, décision de Fabien ; 733 → mesuré ci-dessous, une douzaine de jetons).
-        self.assertLess(annonce, 800)
+        # 800 → 860 le 2026-12-30 : la compétence d'acquisition (demande de Fabien), une ligne, une quinzaine de jetons.
+        self.assertLess(annonce, 860)
         self.assertLess(annonce * 5, entiers)     # au moins 5× moins cher

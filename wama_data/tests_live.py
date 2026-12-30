@@ -3,6 +3,7 @@ rien ne se perd quand le réseau tombe, l'instant donné par une source ne chang
 se mesure au lieu de se supposer.
 """
 import json
+import shutil
 import tempfile
 import threading
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest import mock
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
 
 from wama.common import take_views
 from wama.common.services import live_takes
@@ -446,7 +448,9 @@ class RelayTest(Workspace, TestCase):
         """It is copied on the computer, a connection beside it : the standard library, the software connected, nothing of WAMA."""
         import ast
         import sys
-        for file, more in (('relay', set()), ('relay_lsl', {'relay', 'pylsl'}), ('relay_rtmaps', {'relay', 'rtmaps'})):
+        # `relay_lsl` is also read by WAMA, inside its package : the second way of the same import.
+        for file, more in (('relay', set()), ('relay_lsl', {'relay', 'pylsl', 'wama_data'}), ('relay_rtmaps', {'relay', 'rtmaps'}),
+                           ('relay_start', {'relay'})):
             with self.subTest(file=file):
                 tree = ast.parse(Path(__file__).with_name(f'{file}.py').read_text(encoding='utf-8'))
                 names = {(n.module or '.') if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree)
@@ -661,6 +665,7 @@ class LslTest(Connection, SimpleTestCase):
             self.relays.append(OfflineRelay(folder, **kwargs))
             return self.relays[-1]
         with mock.patch.dict(sys.modules, {'pylsl': self.network}), mock.patch.object(self.module, 'Relay', relay), \
+                mock.patch.object(self.module, 'Progress', lambda *a: lambda *said: False), \
                 mock.patch.object(Stream, 'push', push), contextlib.redirect_stdout(io.StringIO()) as shown, \
                 mock.patch.object(sys, 'argv', ['relay_lsl.py', 'http://wama', str(self.folder / 'prises'), '--token-file',
                                                 str(self.folder / 'jeton.txt')]):
@@ -762,6 +767,169 @@ class LslTest(Connection, SimpleTestCase):
         listener = self._listener(eeg, eye, wanted=['eeg'])
         eye.send([1.0])
         self.assertEqual((0, ['EEG'], []), (listener.turn(), self.network.opened, self.relays))
+
+
+ANNOUNCE = ('<?xml version="1.0"?><info><name>EEG &amp; co</name><type>EEG</type><channel_count>8</channel_count><nominal_srate>500</nominal_srate>'
+            '<channel_format>float32</channel_format><uid>u1</uid><hostname>casque</hostname></info>')
+
+
+class DirectLslTest(Connection, SimpleTestCase):
+    """WAMA hears the streams of a computer by its address alone (2026-12-30) : announcements do not cross every network."""
+
+    def setUp(self):
+        super().setUp()
+        self.module = self._load('relay_lsl')
+
+    def _door(self, answer):
+        """A port of this machine that answers `answer` to whoever asks."""
+        import socket
+        import threading
+        door = socket.create_server(('127.0.0.1', 0))
+        self.addCleanup(door.close)
+
+        def serve():
+            while True:
+                try:
+                    caller, _ = door.accept()
+                except OSError:
+                    return
+                with caller:
+                    self.asked = caller.recv(100)
+                    caller.sendall(answer)
+        threading.Thread(target=serve, daemon=True).start()
+        return door.getsockname()[1]
+
+    def _closed(self):
+        import socket
+        with socket.create_server(('127.0.0.1', 0)) as door:
+            return door.getsockname()[1]
+
+    def test_what_a_computer_broadcasts_is_read_at_its_address(self):
+        ports = [self._closed(), self._door(ANNOUNCE.encode()), self._door(b'HTTP/1.1 400 Bad Request'), self._door(ANNOUNCE.encode())]
+        found, reason = self.module.announced('127.0.0.1', ports)
+        self.assertEqual((1, ''), (len(found), reason), 'under Linux a stream answers at two doors : it is one stream')
+        self.assertEqual(b'LSL:fullinfo\r\n', self.asked)
+        self.assertEqual({'name': 'EEG & co', 'type': 'EEG', 'computer': 'casque', 'channels': 8, 'rate': 500.0, 'text': False},
+                         self.module.facts(found[0]))
+
+    def test_nothing_heard_says_where_to_look(self):
+        self.assertEqual(([], 'quiet'), self.module.announced('127.0.0.1', [self._closed()]))
+        self.assertEqual(([], 'unknown'), self.module.announced('nom.invalid', [1]))
+        with mock.patch.object(self.module, '_announce', return_value=TimeoutError()):
+            self.assertEqual(([], 'silent'), self.module.announced('127.0.0.1', [1, 2]))
+
+    def test_a_stream_lost_by_address_is_opened_again_and_keeps_its_place(self):
+        """LSL finds a lost stream by its announcements, which do not come here."""
+        now = [1000.0]
+        network, relays = LslNetwork(lambda: now[0]), []
+        network.recovers = False
+        first, again = (LslOutlet('EEG', 'casque', lambda: now[0], uid=uid, source='serie') for uid in 'ab')
+
+        def open_relay(computer, clock):
+            relays.append(OfflineRelay(self.folder, name=computer, clock=clock))
+            self.addCleanup(relays[-1]._file.close)
+            return relays[-1]
+        listener = self.module.Listener(network, open_relay, say=lambda text: None)
+        for outlet in (first, again):
+            network.outlets = [outlet]
+            listener.look()
+            outlet.send([1.0], [2.0])
+            self.assertEqual(2, listener.turn())
+            self.assertEqual([{'name': 'EEG', 'computer': 'casque', 'count': 2}], listener.heard())
+        self.assertEqual(['a', 'b'], network.opened)
+        self.assertEqual([4], [len(s.times) for s in live_log.read_log(relays[0].path).streams])
+
+    def test_only_another_computer_of_the_network_is_asked(self):
+        from . import lsl_direct
+        for address in ('127.0.0.1', 'localhost', '0.0.0.0', '224.0.0.183', '169.254.169.254', '', 'a b', 'http://10.0.0.1'):
+            with self.subTest(address=address), mock.patch.object(lsl_direct.relay_lsl, 'announced') as asked, \
+                    self.assertRaises(lsl_direct.Unreachable):
+                lsl_direct.streams_at(address)
+            asked.assert_not_called()
+        self.assertEqual('192.168.1.20', lsl_direct.checked(' 192.168.1.20 '))
+
+    def test_each_reason_says_what_to_do(self):
+        from . import lsl_direct
+        for reason in ('unknown', 'quiet', 'silent'):
+            with mock.patch.object(lsl_direct.relay_lsl, 'announced', return_value=([], reason)):
+                self.assertEqual(lsl_direct.REASONS[reason], lsl_direct.streams_at('192.168.1.20')['reason'])
+
+
+class ListenHereTest(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user('listener', password='x')
+
+    def setUp(self):
+        from . import lsl_direct
+        self.lsl_direct = lsl_direct
+        self.started = self._patch(lsl_direct.subprocess, 'Popen')
+        self._patch(lsl_direct.importlib.util, 'find_spec')
+
+    def _patch(self, *what, **how):
+        patched = mock.patch.object(*what, **how)
+        self.addCleanup(patched.stop)
+        return patched.start()
+
+    def _listen(self, address='192.168.1.20', streams=('EEG', 'markers')):
+        answer = self.lsl_direct.listen(self.user, address, streams, server='http://wama')
+        self.addCleanup(shutil.rmtree, self.started.call_args.kwargs['cwd'], True)
+        return answer
+
+    def test_the_program_of_a_computer_is_started_beside_the_server_with_its_own_key(self):
+        from wama.common.services import sending_computers
+        found = self._listen()
+        command, how = self.started.call_args.args[0], self.started.call_args.kwargs
+        self.assertEqual(['http://wama', how['cwd'], '--told', '--address', '192.168.1.20', '--streams', 'EEG', 'markers'], command[2:])
+        self.assertTrue(how['start_new_session'], 'it outlives a restart of the web server')
+        self.assertNotIn(how['env']['WAMA_TOKEN'], command, 'a key on a command line is read by every account of the machine')
+        self.assertEqual(found['id'], sending_computers.bearer_of(how['env']['WAMA_TOKEN']).pk)
+        self.assertTrue(found['here'])
+
+    def test_what_cannot_begin_is_refused_before_a_key_is_made(self):
+        for streams in ((), ('--list',)):
+            with self.subTest(streams=streams), self.assertRaises(self.lsl_direct.Unreachable):
+                self._listen(streams=streams)
+        with mock.patch.object(self.lsl_direct.importlib.util, 'find_spec', return_value=None), \
+                self.assertRaisesMessage(self.lsl_direct.Unreachable, 'install_library pylsl'):
+            self._listen()
+        self.assertEqual(0, self.user.sending_computers.count())
+        self.started.assert_not_called()
+
+    def test_an_ended_listening_leaves_the_list_when_another_begins(self):
+        from wama.common.services import sending_computers
+        first = self._listen()
+        sending_computers.note(self.user.sending_computers.get(pk=first['id']), {'phase': 'done'})
+        second = self._listen()
+        self.assertEqual([second['id']], [c['id'] for c in sending_computers.computers_of(self.user)])
+
+    def test_the_page_searches_then_listens(self):
+        address = reverse('wama_data:lsl')
+        self.assertEqual(403, self.client.post(address).status_code)
+        self.client.force_login(self.user)
+        with mock.patch.object(self.lsl_direct.relay_lsl, 'announced', return_value=([ANNOUNCE], '')):
+            heard = self.client.post(address, {'address': '192.168.1.20'}, content_type='application/json').json()
+        self.assertEqual(['EEG & co'], [s['name'] for s in heard['streams']])
+        begun = self.client.post(address, {'address': '192.168.1.20', 'streams': ['EEG & co']}, content_type='application/json')
+        self.addCleanup(shutil.rmtree, self.started.call_args.kwargs['cwd'], True)
+        self.assertTrue(begun.json()['computer']['here'])
+        refused = self.client.post(address, {'address': 'localhost'}, content_type='application/json')
+        self.assertEqual((400, True), (refused.status_code, bool(refused.json().get('error'))))
+
+    def test_the_assistant_searches_listens_follows_stops_and_withdraws(self):
+        from . import assistant_tools as tools
+        with mock.patch.object(self.lsl_direct.relay_lsl, 'announced', return_value=([ANNOUNCE], '')):
+            self.assertEqual(['EEG & co'], [s['name'] for s in tools.find_lsl_streams(self.user, '192.168.1.20')['streams']])
+        begun = tools.listen_to_lsl(self.user, '192.168.1.20', 'EEG & co')['computer']
+        self.addCleanup(shutil.rmtree, self.started.call_args.kwargs['cwd'], True)
+        self.assertEqual([begun], tools.list_acquisition_computers(self.user)['computers'])
+        self.assertEqual({'stopping': True}, tools.stop_acquisition(self.user, begun['id']))
+        self.assertEqual({'revoked': True}, tools.stop_acquisition(self.user, begun['id'], revoke=True))
+        for answer in (tools.stop_acquisition(self.user, begun['id']), tools.stop_acquisition(self.user, begun['id'], revoke=True),
+                       tools.find_lsl_streams(self.user, 'localhost'), tools.find_lsl_streams(None, '192.168.1.20'),
+                       tools.listen_to_lsl(None, '192.168.1.20', ['EEG']), tools.list_acquisition_computers(None)):
+            self.assertIn('error', answer)
 
 
 class RtmapsTest(Connection, SimpleTestCase):

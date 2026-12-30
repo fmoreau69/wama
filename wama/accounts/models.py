@@ -598,6 +598,27 @@ class McpServer(models.Model):
         return self.label
 
 
+class SendingComputer(models.Model):
+    """Un poste qui ENVOIE des prises au nom d'un compte (`common/services/sending_computers.py`, 2026-12-30) : l'empreinte
+    de sa clé, qui ne sait qu'envoyer, et la dernière étape qu'il a dite. `here` : c'est WAMA qui écoute."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sending_computers')
+    name = models.CharField(max_length=80, verbose_name='Nom')
+    software = models.CharField(max_length=32, verbose_name='Logiciel')
+    here = models.BooleanField(default=False, verbose_name='WAMA écoute lui-même')
+    key_hash = models.CharField(max_length=64, unique=True)
+    report = models.JSONField(default=dict, blank=True, verbose_name='Dernière étape dite')
+    stop_asked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Poste d'acquisition"
+        verbose_name_plural = "Postes d'acquisition"
+
+    def __str__(self):
+        return f'{self.user.username} — {self.name}'
+
+
 @receiver(post_save, sender=User)
 def create_user_profile_signal(sender, instance, created, **kwargs):
     if created:

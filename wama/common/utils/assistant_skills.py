@@ -80,6 +80,10 @@ DOMAINES = (
     # (manifeste, backend) reste au domaine `dev`, vers lequel la consigne renvoie.
     AssistantDomain('models', 'Modèles', 'assistant-models',
                      help_text="Quels modèles pour une app, prospection, installation, disque."),
+    # L'ACQUISITION (2026-12-30, Fabien : « Des skills dédiés à l'acquisition des données seront sûrement nécessaires ») :
+    # brancher un appareil, suivre un poste, dire quoi faire quand une étape échoue.
+    AssistantDomain('acquisition', 'Acquisition', 'assistant-acquisition',
+                     help_text="Brancher un appareil, enregistrer ses données."),
     AssistantDomain('dev', 'Développement', 'assistant-dev', benchmark_family='coding',
                      development=True,
                      help_text="Code, architecture et conventions de WAMA."),

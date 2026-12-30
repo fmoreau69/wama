@@ -328,6 +328,11 @@ class CommonConfig(AppConfig):
                  tone='info', access='public', url_name='common:tracks_catalog', order=78, centre=CATALOG_BRICKS)
             page('measures', section='wama', label='Mesures internes', icon='fa-gauge-high',
                  tone='success', access='public', url_name='common:measures_catalog', order=79, centre=CATALOG_BRICKS)
+            page('devices', section='wama', label='Périphériques', icon='fa-plug-circle-bolt',
+                 tone='primary', access='public', url_name='common:devices_catalog', order=71, centre=CATALOG_BRICKS,
+                 description="Ce que WAMA enregistre ou laisse commander, et par quelle voie ses données arrivent")
+            from .utils.tool_declarations import register_tool
+            register_tool('wama.common.devices:list_devices')
             # Les Registres : une SURFACE (outil gardé, 2026-10-13), dont la page est aussi le
             # hub de cette section. Sa vue n'a pas de décorateur : le middleware la ferme au
             # visiteur et la garde par la politique `registries`.

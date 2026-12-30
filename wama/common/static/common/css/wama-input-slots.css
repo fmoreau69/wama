@@ -159,9 +159,15 @@
 
 /* LES SOURCES EN DIRECT (2026-12-28, `wama-live-sources.js`) : les boutons dans l'onglet, une vignette par
    source — son aperçu, son nom, son appareil — dans le volet d'à côté. */
-.wama-port-pane[data-port-kind="sources"] .wama-port-face { flex-direction: column; gap: .3rem; overflow-y: auto; }
+/* « En direct » n'est pas un aperçu : des caméras à voir, un appareil à brancher, des étapes à lire (2026-12-30 : coupé à 96 px).
+   Il prend la hauteur de ce qu'il porte, et défile au-delà. */
+.wama-input-preview:has(> .wama-port-pane.is-active[data-port-kind="sources"]) { height: auto; min-height: 96px; max-height: 60vh; overflow-y: auto; }
+.wama-port-pane[data-port-kind="sources"], .wama-port-pane[data-port-kind="sources"] .wama-port-face { position: static; }
+.wama-port-pane[data-port-kind="sources"] .wama-port-face { flex-direction: column; gap: .3rem; }
 .wama-sources-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .wama-sources-note { color: var(--wama-text-secondary); font-size: .72rem; }
+.wama-sources-device { font-size: .72rem; color: var(--wama-text-secondary); }
+.wama-sources-device[hidden] { display: none; }
 .wama-sources-kept { font-size: .72rem; color: var(--wama-text-secondary); }
 .wama-sources-kept .btn { font-size: .7rem; padding: 0 .4rem; }
 .wama-sources-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; }

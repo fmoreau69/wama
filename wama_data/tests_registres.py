@@ -89,22 +89,36 @@ class FormatsPageTest(TestCase):
         import zipfile
         from pathlib import Path
 
+        from wama.common.services import sending_computers
+
         from .relay_kits import KITS
         here = Path(__file__).parent
         self.assertEqual({p.name for p in here.glob('relay*.py')} - {'relay_kits.py'}, {n for kit in KITS.values() for n in kit.files})
         address = reverse('wama_data:relay_kit', args=['lsl'])
-        self.assertEqual(302, self.client.get(address).status_code, 'an account is needed, as for its token')
+        self.assertEqual(403, self.client.post(address).status_code, 'an account is needed : the archive holds a key of it')
         self.client.force_login(self.user)
         html = self.client.get(reverse('wama_data:formats_catalog')).content.decode()
         for key, kit in KITS.items():
             with self.subTest(kit=key):
                 address = reverse('wama_data:relay_kit', args=[key])
-                self.assertIn(f'href="{address}"', html)
-                answer = self.client.get(address)
+                self.assertIn(f'action="{address}"', html)
+                self.assertEqual(405, self.client.get(address).status_code, 'a link opened twice would make two keys')
+                answer = self.client.post(address, {'name': 'Salle 2'})
                 self.assertIn('attachment', answer['Content-Disposition'])
                 with zipfile.ZipFile(io.BytesIO(b''.join(answer.streaming_content))) as packed:
-                    self.assertEqual({n: (here / n).read_bytes() for n in kit.files}, {n: packed.read(n) for n in packed.namelist()})
-        self.assertEqual(404, self.client.get(reverse('wama_data:relay_kit', args=['autre'])).status_code)
+                    given = {n: packed.read(n) for n in packed.namelist()}
+                self.assertEqual({n: (here / n).read_bytes() for n in kit.files}, {n: given[n] for n in kit.files})
+                self.assertEqual(b'http://testserver', given['wama.txt'].strip())
+                self.assertEqual('Salle 2', sending_computers.bearer_of(given['cle.txt'].decode().strip()).name)
+                self.assertEqual(bool(kit.start), 'Demarrer.bat' in given)
+        self.assertEqual(404, self.client.post(reverse('wama_data:relay_kit', args=['autre'])).status_code)
+
+    def test_the_double_click_file_is_one_windows_reads(self):
+        from .relay_kits import KITS, STARTER
+        script = STARTER.format(start=KITS['lsl'].start)
+        script.encode('ascii')
+        self.assertIn('py -3 relay_start.py', script)
+        self.assertIn(r'"{\"phase\":\"failed\",\"code\":\"python_missing\"}"', script)
 
     def test_what_is_declared_without_a_writer_is_said_not_hidden(self):
         from unittest import mock

@@ -12,9 +12,120 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from wama.common.services import live_takes
+from wama.common.services import live_takes, sending_computers
 
 STATIC_JS = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+
+
+class SendingComputerTest(TestCase):
+    """The key left on an acquisition computer (2026-12-30) only sends takes ; what the computer says guides the person."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user('sender', password='x')
+        cls.computer, cls.key = sending_computers.issue(cls.user, 'Salle 2', 'lsl')
+
+    def setUp(self):
+        self.addCleanup(lambda: [live_takes.discard_take(self.user, t['take']) for t in live_takes.takes_of(self.user)])
+
+    def _post(self, name, body, args=(), query='', key=None, kind='application/json'):
+        return self.client.post(reverse(f'api_v1:{name}', args=args) + query, body, content_type=kind,
+                                headers={'Authorization': f'Token {key or self.key}'})
+
+    def _tell(self, **said):
+        return self._post('api_v1_take_progress', json.dumps(said))
+
+    def _seen(self):
+        return sending_computers.computers_of(self.user)[0]
+
+    def test_the_key_sends_a_whole_take(self):
+        source = {'sources': [{'kind': 'camera', 'label': 'Vue', 'extension': '.webm'}]}
+        take = self._post('api_v1_takes', json.dumps(source)).json()['take']
+        big = b'x' * (3 * 1024 * 1024)              # more than `DATA_UPLOAD_MAX_MEMORY_SIZE`
+        self.assertEqual({'size': len(big)}, self._post('api_v1_take_packet', big, [take, 1], '?offset=0', kind='application/octet-stream').json())
+        self.assertEqual(200, self._post('api_v1_take_finish', '{}', [take]).status_code)
+        self.assertEqual([take], [t['take'] for t in live_takes.takes_of(self.user)])
+
+    def test_every_other_route_of_the_api_turns_the_key_away(self):
+        """On the routes themselves : one added tomorrow is checked too."""
+        from wama.api.v1.urls import urlpatterns
+        sending = {'api_v1_takes', 'api_v1_take_packet', 'api_v1_take_finish', 'api_v1_take_progress'}
+        values = {'take': '20261230-101010-abcdef', 'rank': 1}
+        checked = 0
+        for pattern in urlpatterns:
+            if not pattern.name or pattern.name in sending or pattern.name == 'api_v1_token':
+                continue
+            wanted = {n: values.get(n, 1 if type(c).__name__ == 'IntConverter' else 'x') for n, c in pattern.pattern.converters.items()}
+            for method in ('get', 'post'):
+                with self.subTest(route=pattern.name, method=method):
+                    answer = getattr(self.client, method)(reverse(f'api_v1:{pattern.name}', kwargs=wanted), headers={'Authorization': f'Token {self.key}'})
+                    self.assertIn(answer.status_code, (302, 401, 403, 405))
+            checked += 1
+        self.assertGreater(checked, 5)
+        reading = self.client.get(reverse('api_v1:api_v1_takes'), headers={'Authorization': f'Token {self.key}'})
+        self.assertIn(reading.status_code, (401, 403), 'the takes of the account are not read either')
+        page = self.client.get(reverse('common:api_takes'), headers={'Authorization': f'Token {self.key}'})
+        self.assertEqual(403, page.status_code)
+
+    def test_a_removed_computer_sends_no_more_and_another_account_cannot_remove_it(self):
+        other = get_user_model().objects.create_user('sender_other', password='x')
+        forget = reverse('common:api_sending_computer_forget', args=[self.computer.pk])
+        self.client.force_login(other)
+        self.assertEqual(404, self.client.post(forget).status_code)
+        self.client.force_login(self.user)
+        self.assertEqual(200, self.client.post(forget).status_code)
+        self.client.logout()
+        self.assertEqual(401, self._tell(phase='listening').status_code)
+
+    def test_a_closed_account_sends_no_more(self):
+        self.user.is_active = False
+        self.user.save()
+        self.assertEqual(401, self._tell(phase='listening').status_code)
+
+    def test_the_key_is_not_kept_in_clear(self):
+        self.assertNotIn(self.key, json.dumps(list(type(self.computer).objects.values()), default=str))
+
+    def test_each_step_is_shown_with_what_to_do_when_it_fails(self):
+        self.assertEqual(('waiting', ''), (self._seen()['phase'], self._seen()['advice']))
+        self.assertEqual({'stop': False}, self._tell(phase='failed', said='SSL error', code='pip').json())
+        self.assertIn('proxy.txt', self._seen()['advice'])
+        self._tell(phase='listening', streams=[{'name': 'EEG', 'computer': 'casque', 'count': 12}])
+        seen = self._seen()
+        self.assertEqual(('Écoute', '', 12, False), (seen['label'], seen['advice'], seen['streams'][0]['count'], seen['silent']))
+        self.client.force_login(self.user)
+        self.assertEqual([seen], self.client.get(reverse('common:api_takes')).json()['computers'])
+        for wrong in ({'phase': 'autre'}, {}, {'phase': 'done', 'streams': [{'count': 'x'}]}):
+            with self.subTest(said=wrong):
+                self.assertEqual(400, self._tell(**wrong).status_code)
+
+    def test_a_computer_without_news_is_said_silent_until_it_has_ended(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        long_ago = timezone.now() - timedelta(seconds=sending_computers.SILENT_S * 2)
+        for phase, silent in (('listening', True), ('done', False)):
+            self._tell(phase=phase)
+            type(self.computer).objects.update(seen_at=long_ago)
+            self.assertEqual(silent, self._seen()['silent'], phase)
+
+    def test_only_what_wama_leads_is_stopped_from_wama(self):
+        here, key = sending_computers.issue(self.user, '192.168.1.20', 'lsl', here=True)
+        self.client.force_login(self.user)
+        status = [self.client.post(reverse('common:api_sending_computer_stop', args=[c.pk])).status_code for c in (self.computer, here)]
+        self.assertEqual([404, 200], status)
+        self.assertEqual({'stop': True}, self._post('api_v1_take_progress', '{"phase": "listening"}', key=key).json())
+        self.assertEqual({'stop': False}, self._tell(phase='listening').json())
+
+    def test_every_fault_a_computer_tells_has_its_remedy(self):
+        """A code without advice would leave the person with the raw error."""
+        import re
+        base = Path(settings.BASE_DIR) / 'wama_data'
+        told = set()
+        for name in ('relay_start.py', 'relay_lsl.py', 'relay_kits.py'):
+            text = (base / name).read_text(encoding='utf-8')
+            told |= set(re.findall(r"return stop\(\w+, '(\w+)'\)", text)) | set(re.findall(r"'(no_stream|disk|refused)'", text))
+        self.assertLessEqual({'pip', 'venv', 'liblsl', 'no_stream', 'disk'}, told)
+        self.assertLessEqual(told, set(sending_computers.ADVICE))
 
 
 class TakeOnTheServerTest(TestCase):

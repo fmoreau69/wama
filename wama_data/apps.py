@@ -46,6 +46,12 @@ class WamaDataConfig(AppConfig):
         except Exception:
             log.warning('wama_data prise de données non déclarée', exc_info=True)
         try:
+            # Par où les données des appareils de ce monde arrivent (2026-12-30, `ROADMAP §32.8`).
+            from .devices import register as register_devices
+            register_devices()
+        except Exception:
+            log.warning('wama_data périphériques non déclarés', exc_info=True)
+        try:
             # La page des trois registres ci-dessus (2026-12-29) : c'est le monde qui déclare la sienne.
             from wama.common.app_registry import register_account_page
             register_account_page(
@@ -76,6 +82,8 @@ class WamaDataConfig(AppConfig):
             from wama.common.utils.tool_declarations import register_tool
             register_tool('wama_data.assistant_tools:describe_databases')
             register_tool('wama_data.assistant_tools:list_data_formats')
+            for name in ('find_lsl_streams', 'listen_to_lsl', 'list_acquisition_computers', 'stop_acquisition'):
+                register_tool(f'wama_data.assistant_tools:{name}')
         except Exception:
             log.warning('wama_data outils non déclarés', exc_info=True)
         try:

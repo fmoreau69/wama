@@ -127,8 +127,10 @@ def _bears_a_token(request) -> bool:
     DONNE un jeton lit tout ce qu'on lui envoie."""
     from rest_framework.authentication import TokenAuthentication
     from rest_framework.exceptions import AuthenticationFailed
+
+    from wama.api.v1.authentication import SendOnlyKey
     try:
-        found = TokenAuthentication().authenticate(request)
+        found = SendOnlyKey().authenticate(request) or TokenAuthentication().authenticate(request)
     except AuthenticationFailed:
         return False
     return found is not None and not is_visitor(found[0])

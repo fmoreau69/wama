@@ -232,8 +232,8 @@ def _simulated_computer(server, token, folder):
     import threading
     import time
 
-    from .relay import Relay
-    clock, off = (lambda: time.time() - 40), threading.Event()
+    from .relay import Progress, Relay
+    clock, off, tell = (lambda: time.time() - 40), threading.Event(), Progress(server, token)
     relay = Relay(server, token, folder, name='simulateur', software='poste simulé', clock=clock)
     speed = relay.stream('vitesse', [('value', 'm/s')], rate=50)
 
@@ -241,12 +241,68 @@ def _simulated_computer(server, token, folder):
         while not off.wait(0.02):
             speed.push(10 + math.sin(clock()), at=clock())
 
+    def say():
+        while not off.is_set():
+            tell('listening', streams=[{'name': 'vitesse', 'computer': 'simulateur', 'count': speed._sequence}])
+            off.wait(2)
+
     def cut():
         off.set()
         relay.failed = relay.failed or 'coupé'
-    threading.Thread(target=measure, daemon=True).start()
+    for work in (measure, say):
+        threading.Thread(target=work, daemon=True).start()
     relay.start()
     return relay, cut
+
+
+LSL_STREAM = 'EEG essai'
+
+
+def _lsl_device():
+    """Un vrai flux LSL sur cette machine, 4 voies à 100 Hz. Rend `(adresse, arrêter)`, ou `(None, None)` sans `pylsl`."""
+    import socket
+    import threading
+    try:
+        import pylsl
+    except (ImportError, RuntimeError):
+        return None, None
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as way:
+        way.connect(('192.0.2.1', 9))                   # rien n'est envoyé : le système dit seulement par quelle adresse il passerait
+        address = way.getsockname()[0]
+    outlet, off = pylsl.StreamOutlet(pylsl.StreamInfo(LSL_STREAM, 'EEG', 4, 100, 'float32', 'wama-essai')), threading.Event()
+
+    def emit():
+        rank = 0
+        while not off.wait(0.01):
+            rank += 1
+            outlet.push_sample([rank, 0, 0, 0])
+    threading.Thread(target=emit, daemon=True).start()
+    return address, off.set
+
+
+def _listen_by_address(page, address, faults):
+    """« Appareil » : une adresse refusée dit quoi faire ; la bonne montre ses flux, WAMA les enregistre, « Terminer » finit."""
+    page.click('[data-device-open]')
+    page.select_option('[data-device-way]', 'lsl')
+    found = page.locator('[data-device-found]')
+    page.fill('[data-device-address]', '127.0.0.1')
+    page.click('[data-device-search]')
+    found.get_by_text('Cette adresse ne désigne pas un ordinateur du réseau').wait_for(timeout=15000)
+    hidden = page.evaluate("() => { const z = document.querySelector('[data-live-sources]').closest('.wama-input-preview'); return z.scrollHeight - z.clientHeight; }")
+    if hidden > 2:
+        faults.append(f"« Appareil » : {hidden} px de ce qu'il faut lire sont cachés")
+    if not address:
+        page.click('[data-device-open]')
+        return
+    page.fill('[data-device-address]', address)
+    page.click('[data-device-search]')
+    found.locator('label', has_text=LSL_STREAM).wait_for(timeout=20000)
+    page.click('[data-device-listen]')
+    line = page.locator('[data-computers] [data-computer]', has_text=address)
+    line.get_by_text(f'écoute — {LSL_STREAM}').wait_for(timeout=40000)
+    page.wait_for_timeout(4000)
+    line.get_by_text('Terminer').click()
+    line.wait_for(state='detached', timeout=40000)
 
 
 def _earlier_take(user):
@@ -270,7 +326,7 @@ def _earlier_take(user):
     return take['take']
 
 
-def _record_beside_a_computer(url, session, token, server, folder, faults, js_errors, earlier):
+def _record_beside_a_computer(url, session, token, server, folder, faults, js_errors, earlier, device):
     """La page : ce qu'envoie le poste s'y voit arriver, une caméra s'enregistre en même temps ; une prise reprise
     PENDANT l'enregistrement reste sur la card, celle du poste qui se tait s'y ajoute APRÈS. Rend le verdict d'arrivée quand la page n'est pas la bonne, sinon None."""
     from playwright.sync_api import sync_playwright
@@ -298,6 +354,8 @@ def _record_beside_a_computer(url, session, token, server, folder, faults, js_er
                 _deplier_autour(page, SOURCES_TAB)
                 page.locator(SOURCES_TAB).first.click()
                 page.locator('[data-take-live]', has_text='simulateur').wait_for(timeout=20000)
+                page.locator('[data-computers]').get_by_text('simulateur : écoute — vitesse').wait_for(timeout=15000)
+                _listen_by_address(page, device, faults)
                 page.click('[data-source-add="camera"]')
                 page.locator('[data-sources-list] [data-source]').first.wait_for(timeout=15000)
                 page.click('[data-take-record]')
@@ -354,17 +412,36 @@ def _the_base_of(card, folder, faults):
         faults.append(f'{len(signal)} mesure(s) reçue(s), {signal.meta.losses} perdue(s)')
 
 
+def _the_take_of_the_device(user, takes_before, faults):
+    """Ce que WAMA a gardé de l'appareil LSL : ses échantillons, à la suite et à leurs instants."""
+    from pathlib import Path
+
+    from django.conf import settings
+
+    from wama.common.services import live_takes
+
+    from .core.live_log import read_log
+    for take in live_takes.takes_of(user):
+        for file in take['files'] if take['take'] not in takes_before else ():
+            for stream in read_log(Path(settings.MEDIA_ROOT) / file['path']).streams:
+                if stream.name == LSL_STREAM:
+                    ranks, lasts = [row[0] for row in stream.values(0, len(stream.times))], stream.times[-1] - stream.times[0]
+                    if len(ranks) < 200 or ranks != [ranks[0] + i for i in range(len(ranks))] or not 0.5 < len(ranks) / 100 / lasts < 1.5:
+                        faults.append(f'appareil LSL : {len(ranks)} échantillon(s) en {lasts:.1f} s, à trous')
+                    return
+    faults.append('la prise de l’appareil LSL est introuvable')
+
+
 def check_live_data(app):
-    """(ok, détail) — une expérimentation (2026-12-29) : un poste envoie ses mesures à WAMA par son jeton pendant que la
-    page enregistre une caméra ; le poste se tait ; les deux prises font UNE card, et son ▶ un `.wdat`."""
+    """(ok, détail) — une expérimentation (2026-12-29) : un poste envoie ses mesures à WAMA par sa clé pendant que la
+    page enregistre une caméra ; le poste se tait ; les deux prises font UNE card, et son ▶ un `.wdat`. Avant, un appareil LSL
+    dont on donne l'adresse : WAMA l'écoute lui-même (2026-12-30)."""
     import shutil
     import tempfile
     from pathlib import Path
 
     from django.urls import reverse
-    from rest_framework.authtoken.models import Token
-
-    from wama.common.services import live_takes
+    from wama.common.services import live_takes, sending_computers
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.services.ui_smoke import BASE_URL, _born_since, _drop_new_sessions, _garde_de_montage, _session_keys
     from wama.common.services.ui_smoke_accounts import _admin_session
@@ -377,15 +454,19 @@ def check_live_data(app):
     model, server = PreviewRegistry.get_model(app), BASE_URL.rstrip('/')
     known, faults, js_errors = set(model.objects.values_list('id', flat=True)), [], []
     takes_before = {t['take'] for t in live_takes.takes_of(user)}
-    token, token_is_new = Token.objects.get_or_create(user=user)
+    computers_before = set(user.sending_computers.values_list('pk', flat=True))
+    _computer, key = sending_computers.issue(user, 'simulateur', 'poste simulé')
+    device, silence = _lsl_device()
     folder, finished = Path(tempfile.mkdtemp(prefix='wama_live_data_')), False
     try:
         earlier = _earlier_take(user)
         with _garde_de_montage(app, 'live_data', model=model):
-            wrong = _record_beside_a_computer(server + reverse(f'{app}:index'), session, token.key, server, folder, faults,
-                                              js_errors, earlier)
+            wrong = _record_beside_a_computer(server + reverse(f'{app}:index'), session, key, server, folder, faults,
+                                              js_errors, earlier, device)
             if wrong:
                 return wrong
+            if device:
+                _the_take_of_the_device(user, takes_before, faults)
             born = list(model.objects.filter(id__in=_born_since(model, known)))
             if len(born) == 1 and len(card_inputs(born[0])) == 3:
                 _the_base_of(born[0], folder, faults)
@@ -397,8 +478,9 @@ def check_live_data(app):
         for take in live_takes.takes_of(user):
             if take['take'] not in takes_before:
                 live_takes.discard_take(user, take['take'])
-        if token_is_new:
-            token.delete()
+        if silence:
+            silence()
+        user.sending_computers.exclude(pk__in=computers_before).delete()
         set_account_tier(user, previous_tier)
         session.delete()
         _drop_new_sessions(sessions_before)
@@ -407,6 +489,7 @@ def check_live_data(app):
     if js_errors:
         faults.append(f'erreurs JS : {js_errors[:4]}')
     return (not faults), ' · '.join([*faults, f'images : {folder}'] if faults else [
+        ('un appareil LSL trouvé par son adresse, enregistré et terminé depuis la page' if device else '`pylsl` absent : appareil LSL non joué'),
         'mesures reçues sous les yeux de la page, caméra enregistrée en même temps, une prise reprise pendant, une après → une card, un '
         '.wdat où les deux sont à leur heure'])
 
@@ -424,7 +507,8 @@ def register_scenarios() -> None:
     for app in APP_CATALOG:
         if app_live_sources(app) and 'dataset' in (APP_CATALOG[app].get('input_types') or ()):
             register(id=f'{app}.live_data', app=app, stage='ui', timeout_s=240, vram_gb=0.0,
-                     description=("Expérimentation : un poste envoie ses mesures pendant que la page filme, puis se tait ; "
+                     description=("Expérimentation : un appareil LSL trouvé par son adresse, enregistré, terminé ; "
+                                  "un poste envoie ses mesures pendant que la page filme, puis se tait ; "
                                   "une seule card, un .wdat où mesures et vidéo sont à leur heure"),
                      run=lambda ctx, app=app: check_live_data(app))
     register(

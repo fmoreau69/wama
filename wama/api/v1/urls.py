@@ -11,6 +11,7 @@ WAMA REST API v1 — URL configuration
 /api/v1/takes/            GET/POST → takes kept / open one ({"sources": [{kind, label, extension}]})
 /api/v1/takes/<take>/<rank>/  POST → one packet of a source (raw bytes, ?offset=)
 /api/v1/takes/<take>/finish/  POST → the take is complete
+/api/v1/takes/progress/   POST → where an acquisition computer stands (its send-only key)
 """
 
 from django.urls import path
@@ -25,6 +26,7 @@ from .views import (
     RunToolView,
     take_finish,
     take_packet,
+    take_progress,
     takes,
 )
 
@@ -37,6 +39,7 @@ urlpatterns = [
     path('files/upload/', FileUploadView.as_view(), name='api_v1_file_upload'),
     path('files/download/', FileDownloadView.as_view(), name='api_v1_file_download'),
     path('takes/', takes, name='api_v1_takes'),
+    path('takes/progress/', take_progress, name='api_v1_take_progress'),
     path('takes/<slug:take>/<int:rank>/', take_packet, name='api_v1_take_packet'),
     path('takes/<slug:take>/finish/', take_finish, name='api_v1_take_finish'),
 ]

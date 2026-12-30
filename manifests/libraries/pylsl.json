@@ -1,0 +1,33 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "numpy<3,>=1.21"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "MIT",
+      "repository": "https://github.com/labstreaminglayer/pylsl",
+      "role": "engine",
+      "summary": "Python interface to the Lab Streaming Layer",
+      "version": "1.20.1"
+    },
+    "install": {
+      "pip": "pylsl==1.20.1",
+      "requires_python": null
+    }
+  },
+  "description": "Python interface to the Lab Streaming Layer",
+  "key": "pylsl",
+  "manifest_kind": "library",
+  "name": "pylsl",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:pylsl==1.20.1",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

@@ -261,6 +261,7 @@
     var shown = '', mine = {};                // mine : les prises de CETTE page, qui ne se reçoivent pas d'ailleurs
     function keptTakes() {
       WamaLiveTake.all().then(function (found) {
+        pane.dispatchEvent(new CustomEvent('wama:computers', { detail: WamaLiveTake.computers }));
         var held = designated().map(function (e) { return e.designation; });
         var offered = found.filter(function (t) { return !(t.writing && mine[t.take]) && !(take && t.take === take.take) &&
           !t.files.some(function (f) { return held.indexOf(f.path) !== -1; }); });
@@ -300,6 +301,7 @@
     if (!WamaCapture.available()) say(WamaCapture.explain({ reason: 'insecure' }, 'camera'));
     keptTakes();
     // Un poste peut commencer pendant que la page est ouverte : elle regarde, tant qu'on la voit.
+    pane.addEventListener('wama:computer-started', keptTakes);
     setInterval(function () { if (!busy && !document.hidden && pane.offsetParent) keptTakes(); }, WATCH_MS);
     refresh();
   }

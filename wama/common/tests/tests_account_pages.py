@@ -139,7 +139,7 @@ class AccountMenuTest(TestCase):
         """Une page par registre depuis le 2026-12-30 (`services/registry_pages`)."""
         menu = account_menu(self.admin)
         self.assertEqual(['Apps', 'Documentation', 'Librairies', 'Licences', 'Models', 'Backends',
-                          'Formats médias', 'Formats de données', 'Entrées des cards', 'Jeux de données', 'Langues',
+                          'Formats médias', 'Formats de données', 'Périphériques', 'Entrées des cards', 'Jeux de données', 'Langues',
                           'Briques UI', 'Nœuds de pipeline', "Outils de l'assistant", 'Pistes de marques',
                           'Mesures internes', 'Registres', 'Sources', 'Serveurs MCP'],
                          [p['label'] for p in menu[2]['pages']])

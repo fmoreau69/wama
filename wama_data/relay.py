@@ -68,6 +68,48 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def ask_wama(opener, server, token, path, data, content_type):
+    """`(état HTTP, réponse lue, heure de WAMA ou None)`. Lève `OSError` quand le réseau manque."""
+    asked = urllib.request.Request(f'{server}/api/v1/takes/{path}', data=data, method='POST', headers={
+        'Authorization': f'Token {token}', 'Content-Type': content_type})
+    try:
+        with opener.open(asked, timeout=30) as answer:
+            status, headers, body = answer.status, answer.headers, answer.read()
+    except urllib.error.HTTPError as exc:
+        status, headers, body = exc.code, exc.headers, exc.read()
+    try:
+        said = json.loads(body)
+    except ValueError:
+        said = {}
+    if status in (301, 302, 303, 307, 308):
+        said = {'error': f"WAMA est à une autre adresse : {headers.get('Location')}"}
+    now = headers.get('Wama-Time')
+    return status, said, float(now) if now else None
+
+
+def direct_opener(proxy=''):
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({'http': proxy, 'https': proxy} if proxy else {}), _NoRedirect())
+
+
+class Progress:
+    """Dit à WAMA où ce poste en est, pour que la page guide la personne. Ne gêne jamais l'enregistrement : sans réseau, ou
+    avec le jeton d'un compte au lieu de la clé d'un poste, rien n'est dit. Rend True quand WAMA demande la fin."""
+
+    def __init__(self, server, token, proxy=''):
+        self._to = direct_opener(proxy), server.rstrip('/'), token
+        self.status = None
+
+    def __call__(self, phase, said='', code='', streams=()):
+        try:
+            self.status, answer, _now = ask_wama(*self._to, 'progress/', json.dumps(
+                {'phase': phase, 'said': said, 'code': code, 'streams': list(streams)}).encode('utf-8'), 'application/json')
+        except (OSError, ValueError) as exc:
+            self.status = exc
+            return False
+        return isinstance(answer, dict) and answer.get('stop') is True
+
+
 class Stream:
     """Un flux : `push(valeurs, at=instant)`. Sans `at`, la source ne date pas ses données : le poste les date à
     leur arrivée, et le journal le dit. `sequence` : le numéro que la SOURCE donne (flux déclaré `numbered`)."""
@@ -102,8 +144,7 @@ class Relay:
         self.server, self.token, self.name, self.clock = server.rstrip('/'), token, name, clock or steady_clock
         self._clock_given = clock is not None
         self.on_state = on_state or print
-        self._opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({'http': proxy, 'https': proxy} if proxy else {}), _NoRedirect())
+        self._opener = direct_opener(proxy)
         Path(folder).mkdir(parents=True, exist_ok=True)
         born = f"{time.strftime('%Y%m%d-%H%M%S')}_{name}"
         for rank in itertools.count(1):              # deux prises du même nom peuvent naître la même seconde
@@ -139,22 +180,7 @@ class Relay:
 
     # ── WAMA ─────────────────────────────────────────────────────────────────────────────────────────────────
     def request(self, path, data, content_type):
-        """`(état HTTP, réponse lue, heure de WAMA ou None)`. Lève `OSError` quand le réseau manque."""
-        asked = urllib.request.Request(f'{self.server}/api/v1/takes/{path}', data=data, method='POST', headers={
-            'Authorization': f'Token {self.token}', 'Content-Type': content_type})
-        try:
-            with self._opener.open(asked, timeout=30) as answer:
-                status, headers, body = answer.status, answer.headers, answer.read()
-        except urllib.error.HTTPError as exc:
-            status, headers, body = exc.code, exc.headers, exc.read()
-        try:
-            said = json.loads(body)
-        except ValueError:
-            said = {}
-        if status in (301, 302, 303, 307, 308):
-            said = {'error': f"WAMA est à une autre adresse : {headers.get('Location')}"}
-        now = headers.get('Wama-Time')
-        return status, said, float(now) if now else None
+        return ask_wama(self._opener, self.server, self.token, path, data, content_type)
 
     def _ask(self, path, data=b'', content_type='application/octet-stream'):
         """`(réponse, mesure d'horloge ou None)`."""

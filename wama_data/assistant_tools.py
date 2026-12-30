@@ -15,7 +15,7 @@ import logging
 import sqlite3
 from collections import Counter
 
-from wama.common.utils.tool_declarations import READ, tool_effect
+from wama.common.utils.tool_declarations import READ, WRITE, tool_effect
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,91 @@ def list_data_formats(user, query: str = '') -> dict:
         if all(word in text for word in str(query or '').lower().split()):
             rows.append(row)
     return {'formats': rows, 'count': len(rows), 'total': len(found), 'page': reverse('wama_data:formats_catalog')}
+
+
+@tool_effect(READ, sub_agent=False, reason="Interroge un ordinateur du réseau : le tour principal seul, à la demande de la personne.")
+def find_lsl_streams(user, address: str) -> dict:
+    """
+    Look for the LSL streams a computer broadcasts right now (EEG, eye tracker, markers…). It records nothing.
+
+    Args:
+        address: the address of the computer the device is plugged into, as the network sees it (192.168.1.20).
+
+    Returns:
+        {"address", "streams": [{"name","type","channels","rate","computer"}], "reason": why nothing is heard and what
+         to do, empty otherwise} or {"error"}
+    """
+    from wama.tool_api import _signed_in_refusal
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from . import lsl_direct
+    try:
+        return lsl_direct.streams_at(address)
+    except lsl_direct.Unreachable as exc:
+        return {'error': str(exc)}
+
+
+@tool_effect(WRITE, approval='Enregistrer des flux LSL')
+def listen_to_lsl(user, address: str, streams: list) -> dict:
+    """
+    Start RECORDING LSL streams of a computer. WAMA listens until `stop_acquisition`, or until nothing comes for ten minutes.
+    The recording then waits in the « En direct » tab.
+
+    Args:
+        address: as given to find_lsl_streams.
+        streams: the names of the streams to record, as find_lsl_streams gives them.
+
+    Returns:
+        {"computer": {"id","name","label","advice","streams"}} or {"error"}
+    """
+    from wama.tool_api import _signed_in_refusal
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from . import lsl_direct
+    try:
+        return {'computer': lsl_direct.listen(user, address, [streams] if isinstance(streams, str) else streams)}
+    except lsl_direct.Unreachable as exc:
+        return {'error': str(exc)}
+
+
+@tool_effect(READ)
+def list_acquisition_computers(user) -> dict:
+    """
+    Where each computer that sends recordings to WAMA stands, WAMA's own LSL listenings included: the step reached, what it
+    said, what to do when a step failed (`advice`), the streams it hears and how many values of each. Never a value itself.
+
+    Returns:
+        {"computers": [{"id","name","software","here": led by WAMA,"label","over","silent","said","advice",
+         "streams": [{"name","computer","count"}]}]} or {"error"}
+    """
+    from wama.tool_api import _signed_in_refusal
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.services.sending_computers import computers_of
+    return {'computers': computers_of(user)}
+
+
+@tool_effect(WRITE, approval="Terminer un enregistrement")
+def stop_acquisition(user, computer_id: int, revoke: bool = False) -> dict:
+    """
+    End an LSL listening led by WAMA (`here`). What was recorded is kept. A relay running on another computer only stops there.
+
+    Args:
+        computer_id: the `id` given by list_acquisition_computers.
+        revoke: withdraw the computer instead: its key sends nothing any more, its recordings stay.
+
+    Returns:
+        {"stopping": true}, {"revoked": true} or {"error"}
+    """
+    from wama.tool_api import _signed_in_refusal
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    from wama.common.services.sending_computers import ask_stop, forget
+    if revoke:
+        return {'revoked': True} if forget(user, computer_id) else {'error': "Ce poste n'existe pas."}
+    if ask_stop(user, computer_id):
+        return {'stopping': True}
+    return {'error': "Rien à terminer ici : ce poste n'existe pas, ou son enregistrement ne s'arrête que sur son PC."}
 
 
 def _place(user, path: str):

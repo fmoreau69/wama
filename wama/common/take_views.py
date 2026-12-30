@@ -14,7 +14,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse, UnreadablePostError
 from django.views.decorators.http import require_http_methods, require_POST
 
-from wama.common.services import live_takes
+from wama.common.services import live_takes, sending_computers
 
 
 def _refused(exc) -> JsonResponse:
@@ -36,7 +36,7 @@ def _timed(view):
 def takes(request):
     """GET : les prises gardées qu'aucune card n'a prises. POST `{sources}` : en ouvrir une."""
     if request.method == 'GET':
-        return JsonResponse({'takes': live_takes.takes_of(request.user)})
+        return JsonResponse({'takes': live_takes.takes_of(request.user), 'computers': sending_computers.computers_of(request.user)})
     try:
         return JsonResponse(live_takes.open_take(request.user, json.loads(request.body or '{}').get('sources')))
     except live_takes.TakeRefused as exc:
@@ -75,6 +75,14 @@ def take_finish(request, take):
         return _refused(exc)
     except (ValueError, AttributeError):
         return JsonResponse({'error': 'Demande illisible.'}, status=400)
+
+
+@login_required
+@require_POST
+def sending_computer(request, pk, gesture):
+    """`stop` : finir une écoute que WAMA mène. `forget` : retirer un poste, sa clé ne vaut plus rien."""
+    done = {'stop': sending_computers.ask_stop, 'forget': sending_computers.forget}[gesture](request.user, pk)
+    return JsonResponse({'done': True} if done else {'error': "Ce poste n'est pas là, ou ne s'arrête que sur son PC."}, status=200 if done else 404)
 
 
 @login_required

@@ -165,7 +165,27 @@ def _measure_rows(user) -> list:
     return rows
 
 
+# ── les périphériques et les contrôleurs ──────────────────────────────────────────────────────
+
+def _device_rows(user) -> list:
+    from wama.common.devices import READY, entries
+    return [{
+        'id': key, 'name': d['label'], 'code': '', 'text': d['note'] or 'Par ' + ', ou '.join(w['label'] for w in d['ways']),
+        'badges': [(d['state'], 'green' if d['state'] == READY else 'grey')] + [(role, 'blue') for role in d['roles']],
+        'lines': [('Par quelle voie', [(w['label'], w['how'] if w['ready'] else 'à écrire') for w in d['ways']]),
+                  ("Ce qui s'installe", [(w['label'], w['installs']) for w in d['ways'] if w['installs']])],
+        'meta': d['family'], 'facets': {'famille': d['family'], 'rôle': d['roles'], 'voie': [w['label'] for w in d['ways']],
+                                        'état': d['state']}} for key, d in entries().items()]
+
+
 PAGES = {
+    'devices': EntriesPage(
+        rows=_device_rows, noun=('appareil', 'appareils'), placeholder='Rechercher (appareil, voie, famille…)',
+        intro=("Ce que WAMA <b>enregistre</b>, et ce qui peut le <b>commander</b>. Le pilote d'un appareil s'installe sur le PC où il est "
+               "branché, jamais dans WAMA ; la <b>voie</b> dit comment ses données arrivent ensuite.",
+               "Un appareil absent de la liste n'est pas refusé : la fiche « Un autre appareil » dit comment choisir sa voie."),
+        facets=(('famille', 'Famille', 'Toutes les familles'), ('rôle', 'Rôle', 'Tous les rôles'),
+                ('voie', 'Voie', 'Toutes les voies'), ('état', 'État', 'Tous les états'))),
     'pipeline_nodes': EntriesPage(
         rows=_node_rows, noun=('nœud', 'nœuds'), placeholder='Rechercher (nom, type, réglage…)',
         intro=("Un pipeline du Studio commence par une <b>entrée</b> et finit par une <b>sortie</b> : ce sont ces nœuds. "

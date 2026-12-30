@@ -245,7 +245,10 @@
   }
 
   function all() {
-    return fetch(URL_TAKES, { credentials: 'same-origin' }).then(read).then(function (d) { return d.takes; });
+    return fetch(URL_TAKES, { credentials: 'same-origin' }).then(read).then(function (d) {
+      global.WamaLiveTake.computers = d.computers || [];     // qui envoie, dans la même réponse : une page ne le redemande pas
+      return d.takes;
+    });
   }
 
   function pending() {

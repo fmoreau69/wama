@@ -13509,6 +13509,8 @@ ROUTE_TOOLS = {
     'filemanager:api_delete_all': 'manage_user_file',
     'filemanager:api_info': 'inspect_user_file',
     'common:api_item_for_path': 'inspect_user_file',   # 2026-12-16, `output_of`
+    'common:api_sending_computer_stop': 'stop_acquisition',     # 2026-12-30, `sending_computers`
+    'common:api_sending_computer_forget': 'stop_acquisition',   # `revoke=True`
     'common:api_lineage': 'get_item_detail',            # 2026-12-26, `lineage`
     'filemanager:api_fetch_url': 'fetch_url_to_my_files',  # 2026-12-15, `queue_sas_download`
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
