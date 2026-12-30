@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+{% comment %}
+WAMA Common — LA PAGE DE LISTE ET DE REGISTRE (2026-12-30, `WAMA_VOLETS §3-ter`, étape ③, décision de Fabien : « les
+pages de listes et registres doivent suivre la même forme, seule la source de données peut changer »).
+
+Toute page qui montre une grille de tuiles HÉRITE de ce gabarit et ne remplit que ce qui vient d'elle. Une brique par
+partie, toujours dans cet ordre (`volet.catalog_bricks`) : en-tête, compteurs, présentation, ce que la page a en plus,
+barre de recherche et de filtres, grille. Une page dont les éléments n'ont pas de geste à eux n'écrit même pas ses
+tuiles : elle déclare ses lignes (`services/registry_pages.py`, `common/registry_entries.html`).
+
+Ce qu'une page remplit :
+  catalog_stats     — ses compteurs (`.wama-cat-stat`) ;
+  catalog_intro     — sa présentation, et ce qu'elle a à signaler (`.wama-cat-notice`) ;
+  catalog_addition  — son formulaire d'ajout, rendu à qui la vue le permet (`can_add`) ; `addition_title` son titre,
+                      `addition_attributes` ses attributs (`data-addition-form`) ;
+  page_brick        — une brique qu'elle est seule à avoir (déclarée par `catalog_bricks(…)` dans son entrée du menu) ;
+  catalog_tiles     — ses tuiles (`.wama-cat-card`), ou une ligne `.wama-cat-empty` ;
+  grid_attributes, page_attributes — l'identifiant et les données que lisent ses scripts ;
+  page_data — ses données, après la page. Ses styles et ses scripts : les blocs de `base.html` (`extra_css`, `javascript`).
+
+Ce que la VUE dit de sa liste : `facets`, `sort_options` (le premier est l'ordre de départ ; sans eux, l'ordre servi et le nom), `placeholder`,
+`translate` ('0' pour une liste de personnes), `list_mode` ('server' quand la liste est servie par pages : la barre
+soumet alors, avec les champs cachés `hidden_fields`), `live_list` (la liste est réécrite par un script).
+
+Le registre de la page — son bouton d'actualisation, sa constellation — se lit de sa route (`page_heading`).
+⚠ Le volet doit exister : la vue passe `volet(medias=False, actions=False)` au moins.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block console_app_name %}common{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap"{% block page_attributes %}{% endblock %}>
+  {% block catalog_header %}{% include 'common/_catalog_header.html' %}{% endblock %}
+
+  <div {% include 'common/_catalog_stats.html' %}>{% block catalog_stats %}{% endblock %}</div>
+
+  <div {% include 'common/_catalog_intro.html' %}>{% block catalog_intro %}{% endblock %}</div>
+
+  {% if can_add %}
+  <details {% include 'common/_catalog_addition.html' %}{% block addition_attributes %}{% endblock %}>
+    <summary><i class="fas fa-plus me-1"></i>{% block addition_title %}Ajouter{% endblock %}</summary>
+    <div class="mt-2">{% block catalog_addition %}{% endblock %}</div>
+  </details>
+  {% endif %}
+
+  {% block page_brick %}{% endblock %}
+
+  {% if list_mode == 'server' %}
+  <form method="get"{% include 'common/_brick_mark.html' with brick='toolbar' %}>
+    <input type="hidden" name="offset" value="0">
+    {% for name, value in hidden_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    {% include 'common/_filter_bar.html' with facettes=facets mode='server' recherche=q in_form=True %}
+  </form>
+  {% else %}
+  {% list_sorts sort_options as sorts %}
+  {% include 'common/_filter_bar.html' with facettes=facets sort_options=sorts cible='.wama-cat-card' cible_dans='.wama-cat-grid' cible_vivante=live_list %}
+  {% endif %}
+
+  <div {% block grid_container %}{% include 'common/_catalog_grid.html' with inspecte=True %}{% endblock %}{% block grid_attributes %}{% endblock %}>
+    {% block catalog_tiles %}{% endblock %}
+  </div>
+</div>
+{% block page_data %}{% endblock %}
+{% endblock %}

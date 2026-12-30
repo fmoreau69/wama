@@ -234,11 +234,11 @@ class MenuEtCatalogueTests(TestCase):
 
     def test_le_catalogue_declare_la_facette_abonnement(self):
         r = self.client.get(reverse('common:apps_catalog'))
-        facettes = {f['cle'] for f in r.context['facettes_apps']}
+        facettes = {f['cle'] for f in r.context['facets']}
         self.assertEqual(facettes, {'categorie', 'abonnement'})
         # Les valeurs rendues sur les cards sont EXACTEMENT celles déclarées par la facette :
         # une facette dont aucune card ne porte la valeur filtrerait vers le vide.
-        options = next(f for f in r.context['facettes_apps'] if f['cle'] == 'abonnement')['options']
+        options = next(f for f in r.context['facets'] if f['cle'] == 'abonnement')['options']
         for a in r.context['apps_list']:
             attendu = 'mes' if a['abonne'] else ('fermees' if not a['autorisee'] else 'masquees')
             self.assertIn(attendu, options)

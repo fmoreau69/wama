@@ -1,6 +1,5 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
 
 {% comment %}
 THÈMES — la page du registre `themes` (2026-12-07, écart 3 de `WAMA_COLLABORATION §4.8` : le
@@ -17,34 +16,27 @@ Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche a
 l'inspecteur de registre — dérivée du titre, de la description et des facettes `data-f-*`.
 {% endcomment %}
 
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block page_attributes %} id="thPage"{% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail du thème{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ declared|length }}</b> déclaré{{ declared|length|pluralize }} par WAMA</span>
+    <span class="wama-cat-stat"><b>{{ counts.mine }}</b> charte{{ counts.mine|pluralize }} à vous</span>
+    {% if counts.shared %}<span class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</span>{% endif %}
+    {% if counts.system %}<span class="wama-cat-stat"><b>{{ counts.system }}</b> charte{{ counts.system|pluralize }} système</span>{% endif %}
+{% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap" id="thPage">
-  {% include 'common/_catalog_header.html' with registre='themes' %}
-
-  <div {% include 'common/_catalog_intro.html' %}>
-    <p class="mb-0">Un <b>thème</b> donne ses couleurs à toutes les pages de WAMA. Ceux que WAMA déclare
+{% block catalog_intro %}
+    <p>Un <b>thème</b> donne ses couleurs à toutes les pages de WAMA. Ceux que WAMA déclare
       sont système&nbsp;; un thème tiré d'une <b>charte graphique</b> (un labo, une équipe, un
       établissement) naît privé à son auteur, se <b>partage</b> — à une unité, un projet, tous, ou une
       personne —, et un administrateur peut le rendre système. Un thème qu'on vous partage se choisit
       tel quel. On choisit son thème et on importe une charte dans
       <a href="{% url 'accounts:profile' %}">Mon profil</a>.</p>
-  </div>
+{% endblock %}
 
-  <div {% include 'common/_catalog_stats.html' %}>
-    <div class="wama-cat-stat"><b>{{ declared|length }}</b> déclaré{{ declared|length|pluralize }} par WAMA</div>
-    <div class="wama-cat-stat"><b>{{ counts.mine }}</b> charte{{ counts.mine|pluralize }} à vous</div>
-    {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</div>{% endif %}
-    {% if counts.system %}<div class="wama-cat-stat"><b>{{ counts.system }}</b> charte{{ counts.system|pluralize }} système</div>{% endif %}
-  </div>
+{% block grid_attributes %} id="themesGrid"{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, base, police…)' %}
-
-  <div {% include 'common/_catalog_grid.html' with id='themesGrid' min=300 inspecte=True classe='mt-3' %}>
+{% block catalog_tiles %}
     {% for c in charters %}
     <div class="wama-cat-card" data-id="charter:{{ c.pk }}" data-pk="{{ c.pk }}"
          data-f-provenance="{{ c.group }}" data-f-base="{{ c.base }}">
@@ -68,8 +60,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       </div>
     </div>
     {% endfor %}
-  </div>
-</div>
+  
 {% endblock %}
 
 {% block javascript %}

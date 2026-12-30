@@ -1,36 +1,15 @@
-{% extends 'base.html' %}
-{% load wama_catalog %}
-
+{% extends 'common/registry_entries.html' %}
 {% comment %}
-PROJETS — l'administration des projets (2026-12-29, décision de Fabien, `WAMA_COLLABORATION §4.9`) : un administrateur y
-ouvre la fiche d'un projet dont il n'est pas membre, pour débloquer ses membres, leurs rôles ou sa propriété — jamais ce
-qui est partagé avec lui. Un compte ouvre les siens depuis « Mes classeurs » : même fiche (`_binder_sheet.html`), mêmes gestes.
+  PROJETS — l'administration des projets (2026-12-29, décision de Fabien, `WAMA_COLLABORATION §4.9`) : la liste de tous,
+  d'où un administrateur ouvre la fiche d'un projet dont il n'est pas membre (`project.html`).
 {% endcomment %}
 
-{% block title %}{% page_heading as heading %}{{ sheet.title|default:heading.label|default:'Projets' }} — WAMA{% endblock %}
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ rows|length }}</b> projet{{ rows|length|pluralize }}</span>
+    {% if blocked %}<span class="wama-cat-stat tone-ochre"><b>{{ blocked }}</b> à débloquer</span>{% endif %}
+{% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap" id="projectsPage">
-  {% if sheet %}
-  <nav aria-label="Projets" class="mb-2"><a href="{% url 'common:projects' %}">Projets</a> › <b>{{ sheet.title }}</b></nav>
-  {% include 'common/_binder_sheet.html' %}
-  {% else %}
-  {% include 'common/_catalog_header.html' %}
-  <div {% include 'common/_catalog_intro.html' %}>
-    <p class="mb-0">Tous les projets de cette instance. Leur fiche dit qui en est membre et qui en répond&nbsp;; vous pouvez y
+{% block catalog_intro %}
+    <p>Tous les projets de cette instance. Leur fiche dit qui en est membre et qui en répond&nbsp;; vous pouvez y
       débloquer un membre, un rôle ou la propriété. Ce qui est partagé avec un projet reste à ses membres.</p>
-  </div>
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' translate='0' placeholder='Filtrer (projet, propriétaire…)' %}
-  <div {% include 'common/_catalog_grid.html' with min=260 classe='mt-3' %}>
-    {% for p in rows %}
-    <div class="wama-cat-card" data-id="{{ p.pk }}" data-f-state="{% if p.blocked %}À débloquer{% else %}Suivi{% endif %}">
-      <h4>{{ p.name }}{% if p.blocked %} <span class="wama-cat-badge" title="Ni propriétaire ni responsable désigné dont le compte soit actif">À débloquer</span>{% endif %}</h4>
-      <div class="wama-cat-desc">{% if p.owner %}À {{ p.owner }}{% else %}Sans propriétaire{% endif %} — {{ p.members }} membre{{ p.members|pluralize }}</div>
-      <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:project' p.pk %}">Ouvrir sa fiche</a></div>
-    </div>
-    {% empty %}<div class="wama-cat-empty">Aucun projet pour l'instant.</div>
-    {% endfor %}
-  </div>
-  {% endif %}
-</div>
 {% endblock %}

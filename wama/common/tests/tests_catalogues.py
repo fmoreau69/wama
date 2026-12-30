@@ -1590,8 +1590,9 @@ class VocabulaireDesEntreesTest(TestCase):
         text = page.content.decode('utf-8', 'replace')
         for token in INPUT_TYPES:
             self.assertIn(f'data-id="{token}"', text, f'{token} absent de la page')
-        for group in INPUT_GROUPS:                   # le titre de chaque groupe RENDU par la boucle
-            self.assertIn(f'Rôle <code>{group}</code>', text)
+        # Le rôle est une FACETTE depuis le 2026-12-30 (il découpait la page en sections) : une valeur par rôle.
+        role = next(f for f in page.context['facets'] if f['cle'] == 'role')
+        self.assertEqual(len(INPUT_GROUPS), len(role['options']))
 
     def test_aucune_MODALITE_ni_GESTE_ne_revient_dans_le_vocabulaire(self):
         from wama.common.utils.app_modes import INPUT_TYPES

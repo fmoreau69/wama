@@ -6,8 +6,15 @@ phrase, des étiquettes. Une page par registre aurait été quatre copies de cel
 déclare ses LIGNES (`PAGES`) et `common/registry_entries.html` les montre — en-tête, barre de filtres, tris, volet de
 détail : les briques de toutes les pages de registre.
 
-Une ligne : `id`, `name`, `code`, `badges` [(texte, teinte)], `text`, `lines` [(titre, [(étiquette, note)])], `meta`,
-`facets` {clé: valeur ou liste}, `sorts` {clé: valeur}. Rien n'y est stocké : tout se lit à l'affichage, pour le compte
+Et depuis le même soir, étape ③ (*« les pages de listes et registres doivent suivre la même forme, seule la source de
+données peut changer »*) : toute page dont les éléments n'ont pas de geste à elle rend ces lignes. Celle qui a ses
+compteurs et un texte plus long écrit un gabarit de deux blocs (`{% extends 'common/registry_entries.html' %}`) et sa
+vue passe `entries_context(…)`.
+
+Une ligne : `id`, `name`, `facets` {clé: valeur ou liste} ; et, quand elle les a, `code`, `icon`, `native` (son nom
+propre), `url` (son titre y mène), `badges` [(texte, teinte, infobulle)], `text`, `lines` [(titre, [(étiquette, note,
+teinte)])], `notes` [(texte, `quiet` | `warn` | `error`)], `meta`, `link` (adresse, libellé, icône), `search` (ce que la
+recherche lit de plus), `sorts` {clé: valeur}. Rien n'y est stocké : tout se lit à l'affichage, pour le compte
 qui regarde — les outils d'une app qui lui est fermée, une app du bac à sable qu'il n'ouvre pas, le modèle privé d'un
 autre n'y paraissent pas ; un détail technique (un chemin, une exception) ne se dit qu'à un administrateur."""
 from __future__ import annotations
@@ -219,26 +226,54 @@ PAGES = {
 }
 
 
-def page_context(key: str, user) -> dict:
-    """Le contexte de `common/registry_entries.html` pour le registre `key`."""
+def _tone(tone: str) -> str:
+    """La classe d'une teinte (`wama-catalog.css`) ; un nom qui porte un tiret EST déjà une classe (`li-r3`)."""
+    return tone if '-' in tone or not tone else f'tone-{tone}'
+
+
+def _padded(item, size: int) -> tuple:
+    item = (item,) if isinstance(item, str) else tuple(item)
+    return item + ('',) * (size - len(item))
+
+
+def entries_context(rows, *, facets=(), sorts=(), placeholder: str = 'Rechercher…', shown: int = SHOWN) -> dict:
+    """Ce que lit `common/registry_entries.html` : les lignes `rows` (forme en tête de module) prêtes à rendre, et la
+    barre qui les range. `facets` : `(clé, libellé, « toutes »)`, et la liste ordonnée de ses valeurs quand l'ordre
+    alphabétique ne dit rien ; une facette à moins de deux valeurs ne filtre rien, elle ne se montre pas. `sorts` :
+    après le nom, ou dans son ordre à elle quand la page nomme `name:asc` elle-même."""
     from wama.common.services.journal import TRIS
-    page = PAGES[key]
-    rows = sorted(page.rows(user), key=lambda r: r['name'].lower())
+    rows = sorted(rows, key=lambda r: r['name'].lower())
 
     def values(row, facet):
         value = row['facets'].get(facet) or []
-        return [value] if isinstance(value, str) else value
+        return [value] if isinstance(value, str) else list(value)
     for row in rows:
-        lines = [(title, chips) for title, chips in row['lines'] if chips]
-        row['index'] = ' '.join([row['id'], row['name'], row['text'], row['meta'], *(t for t, _tone in row['badges']),
-                                 *(text for _title, chips in lines for text, _note in chips)])
-        row['lines'] = [{'title': title, 'chips': chips[:SHOWN], 'more': max(0, len(chips) - SHOWN)} for title, chips in lines]
+        badges = [_padded(b, 3) for b in row.get('badges') or ()]
+        lines = [(title, [_padded(c, 3) for c in chips]) for title, chips in row.get('lines') or () if chips]
+        notes = [_padded(n, 2) for n in row.get('notes') or ()]
+        row['index'] = ' '.join(filter(None, [
+            row['id'], row['name'], row.get('native'), row.get('text'), row.get('meta'), row.get('search'),
+            *(b[0] for b in badges), *(n[0] for n in notes), *(c[0] for _title, chips in lines for c in chips)]))
+        row['badges'] = [{'text': text, 'cls': _tone(tone), 'title': title} for text, tone, title in badges]
+        row['notes'] = [{'text': text, 'cls': f'wama-cat-{level or "quiet"}'} for text, level in notes]
+        row['lines'] = [{'title': title, 'more': max(0, len(chips) - shown),
+                         'chips': [{'text': text, 'note': note, 'cls': _tone(tone)} for text, note, tone in chips[:shown]]}
+                        for title, chips in lines]
         # Une facette à plusieurs valeurs les sépare par « · » (`wama-filter-bar.js`, `facetHas`).
-        row['data'] = [(facet, ' · '.join(values(row, facet))) for facet, *_ in page.facets]
+        row['data'] = [(facet[0], ' · '.join(values(row, facet[0]))) for facet in facets]
         row['order'] = list((row.get('sorts') or {}).items())
-    return {
-        'registre': key, 'rows': rows, 'intro': page.intro, 'noun': page.noun[0] if len(rows) == 1 else page.noun[1],
-        'placeholder': page.placeholder, 'sort_options': [('name:asc', TRIS['name']), *page.sorts],
-        'facets': [{'cle': facet, 'label': label, 'tous': every,
-                    'options': {v: v for v in sorted({v for r in rows for v in values(r, facet)}, key=str.lower)}}
-                   for facet, label, every in page.facets]}
+    bar = []
+    for facet, label, every, *ordered in facets:
+        present = {v for r in rows for v in values(r, facet)}
+        kept = [v for v in ordered[0] if v in present] if ordered else sorted(present, key=str.lower)
+        if len(kept) > 1:
+            bar.append({'cle': facet, 'label': label, 'tous': every, 'options': {v: v for v in kept}})
+    by_name = () if any(value == 'name:asc' for value, _label in sorts) else (('name:asc', TRIS['name']),)
+    return {'rows': rows, 'facets': bar, 'sort_options': [*by_name, *sorts], 'placeholder': placeholder}
+
+
+def page_context(key: str, user) -> dict:
+    """Le contexte de `common/registry_entries.html` pour le registre `key`."""
+    page = PAGES[key]
+    context = entries_context(page.rows(user), facets=page.facets, sorts=page.sorts, placeholder=page.placeholder)
+    return {**context, 'intro': page.intro, 'noun': page.noun[0] if len(context['rows']) == 1 else page.noun[1]}

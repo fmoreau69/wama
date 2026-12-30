@@ -374,7 +374,7 @@ class PageTest(TestCase):
         self.client.force_login(self.compte)
         r = self.client.get(reverse('common:docs_catalog'))
         self.assertEqual(r.status_code, 200)
-        vues = {d['key'] for d in r.context['docs']}
+        vues = {row['id'] for row in r.context['rows']}
         attendues = {d.key for d in DOCS if d.audience == USER}
         self.assertTrue(attendues, "aucune doc utilisateur : le test ne mesurerait rien")
         self.assertEqual(vues, attendues)

@@ -1155,7 +1155,7 @@ class ServerAddedByAnAdministratorTest(TestCase):
         self._add()
         self._post('mon-essai/mcp-tools', {'reads': ['read_page']})
         page = self.client.get('/common/sources/mcp/')
-        self.assertEqual('mcp', page.context['facettes_sources'][0]['valeur'])
+        self.assertEqual('mcp', page.context['facets'][0]['valeur'])
         row = next(r for r in page.context['lignes'] if r['key'] == 'mon-essai')
         self.assertEqual([True, False, False], [t['read_only'] for t in row['mcp']['tools']])
         self.assertNotContains(page, 'HTTP None')

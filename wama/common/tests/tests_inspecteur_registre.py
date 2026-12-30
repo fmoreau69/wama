@@ -29,7 +29,7 @@ COMMUN = RACINE / 'wama' / 'common' / 'templates' / 'common'
 
 #: Les pages qui ont gagné l'inspecteur de registre le 2026-09-09, et le sélecteur déclaré.
 PAGES = {
-    'licenses.html': ('.wama-cat-card', 'tbody tr'),
+    'licenses.html': ('.wama-cat-card',),
     'registres.html': ('.wama-cat-card',),
     'skills.html': ('.wama-cat-card',),
     'backends.html': ('.wama-cat-card',),
@@ -52,23 +52,30 @@ def _templates():
 
 
 #: The pieces that carry the attribute without being a page : the host (its comment quotes it), the grid.
-PIECES = ('_inspector_registre.html', '_catalog_grid.html')
+PIECES = ('_inspector_registre.html', '_catalog_grid.html', 'catalog_page.html')
 
 
 def _source(page):
     """The template as its page writes it, the common GRID rendered in place (2026-12-30) : the container a page
-    declares is an attribute of that piece (`inspecte=True`), no longer written by hand in every template."""
+    declares is an attribute of that piece (`inspecte=True`), no longer written by hand in every template. And with it
+    the page it EXTENDS (`catalog_page.html`, 2026-12-30) : what the common form gives, the page has."""
     import re
 
     from django.template import Context, Template
+    text = page.read_text(encoding='utf-8')
+    parent = re.search(r"\{% extends 'common/([\w/]+\.html)' %\}", text)
+    if parent:
+        given = _source(COMMUN / parent.group(1))
+        for block in re.findall(r"\{% block (\w+) %\}", text):              # what the page writes instead of its parent
+            given = re.sub(r"\{% block " + block + r" %\}.*?\{% endblock %\}", '', given, flags=re.S)
+        text += given
     return re.sub(r"\{% include 'common/_catalog_grid\.html'[^%]*%\}",
-                  lambda tag: Template(tag.group(0)).render(Context()), page.read_text(encoding='utf-8'))
+                  lambda tag: Template(tag.group(0)).render(Context()), text)
 
 
 def _registry_pages():
     """Les PAGES qui incluent l'hôte du détail (le partiel lui-même exclu)."""
-    return [p for p in _templates() if p.name != '_inspector_registre.html'
-            and "_inspector_registre.html" in p.read_text(encoding='utf-8')]
+    return [p for p in _templates() if p.name not in PIECES and "_inspector_registre.html" in _source(p)]
 
 
 class CablageDeLInspecteurDeRegistreTest(SimpleTestCase):

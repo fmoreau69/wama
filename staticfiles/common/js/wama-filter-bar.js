@@ -109,6 +109,22 @@
         });
     }
 
+    /** Le nom d'une tuile qui ne l'a pas déclaré (`data-s-name`) : son titre, ses étiquettes à part. */
+    function titleOf(el) {
+        var title = el.querySelector && el.querySelector('h3, h4, h5, .wama-cat-title');
+        if (!title) { return null; }
+        var copy = title.cloneNode(true);
+        $$('.wama-cat-badge', copy).forEach(function (badge) { badge.parentNode.removeChild(badge); });
+        return (copy.textContent || '').trim();
+    }
+
+    /** Le rang d'une tuile dans l'ordre SERVI, retenu à la première lecture : avant qu'un tri ne la déplace. */
+    var ranks = new WeakMap(), nextRank = 0;
+    function servedRank(el) {
+        if (!ranks.has(el)) { ranks.set(el, nextRank++); }
+        return String(ranks.get(el));
+    }
+
     /**
      * TRI des éléments filtrés (2026-09-23, demande de Fabien sur le model manager) : le même
      * geste que le filtre, donc la même brique. Chaque élément porte `data-s-<clé>` ; la valeur
@@ -123,6 +139,9 @@
         if (!key) { return; }
         function valueOf(el) {
             var raw = el.getAttribute('data-s-' + key);
+            // Toute liste se trie par nom, et se rend dans l'ordre où sa page l'a servie, sans rien déclarer.
+            if (raw === null && key === 'name') { raw = titleOf(el); }
+            if (raw === null && key === 'order') { raw = servedRank(el); }
             if (raw === null || raw === '') { return null; }
             var n = Number(raw);
             return isNaN(n) ? raw.toLowerCase() : n;
@@ -577,6 +596,7 @@
         // client seulement — une liste paginée se trie côté serveur.
         var sorter = $('[data-f-role="sort"]', bar);
         if (sorter && mode === 'client') {
+            elements.forEach(servedRank);
             sorter.addEventListener('change', function () { sortElements(elements, sorter.value); });
             if (sorter.value) { sortElements(elements, sorter.value); }
         }

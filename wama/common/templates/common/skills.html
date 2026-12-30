@@ -238,7 +238,7 @@
   </div>
   {% endif %}
 
-  {% include 'common/_filter_bar.html' with facettes=facettes_skills cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, app, consigne…)' %}
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, app, consigne…)' %}
 
   <div {% include 'common/_catalog_grid.html' with min=340 inspecte=True classe='mt-3' %}>
     {% for s in cat.skills %}

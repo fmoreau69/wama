@@ -139,7 +139,7 @@ n'écrit aucun JS, et un autre catalogue héritera du mécanisme avec les deux m
     Cette page n'en avait AUCUNE : c'est un ajout net, rien à préserver. Les options de la
     facette « catégorie » se DÉRIVENT du DOM — les catégories sont déjà lisibles telles quelles
     (« Comprendre », « Créer »…), donc rien à déclarer.{% endcomment %}
-    {% include 'common/_filter_bar.html' with facettes=facettes_apps cible='.app-item' mode='client' placeholder='Rechercher une application…' %}
+    {% include 'common/_filter_bar.html' with facettes=facets cible='.app-item' mode='client' placeholder='Rechercher une application…' %}
 
     <!-- ── Cards GROUPÉES par catégorie (APP_CATEGORIES : nature de l'opération — 2026-07-05).
          Le domaine média est un attribut de l'app (badges d'extensions), pas un groupe. -->

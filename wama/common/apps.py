@@ -231,7 +231,7 @@ class CommonConfig(AppConfig):
         trio journal · RAG · souvenirs se lit dans cet ordre, le calendrier le précède.
         """
         from .app_registry import register_account_page as page
-        from .utils.volet import CATALOG_BRICKS, CATALOG_INTRO_FIRST
+        from .utils.volet import CATALOG_BRICKS, catalog_bricks
         try:
             page('calendar', section='mine', label='Mon calendrier', icon='fa-calendar-days',
                  tone='primary', access='account', url_name='common:calendar', order=20,
@@ -248,7 +248,7 @@ class CommonConfig(AppConfig):
             # du chat, à renommer, reprendre, supprimer et partager en lecture.
             page('discussions', section='mine', label='Mes discussions', icon='fa-comments',
                  tone='info', access='account', url_name='common:discussions_catalog', order=55,
-                 centre=CATALOG_INTRO_FIRST)
+                 centre=CATALOG_BRICKS)
             # Les CLASSEURS (registre `binders`, 2026-12-24) : ranger sans déplacer.
             page('binders', section='mine', label='Mes classeurs', icon='fa-folder-tree',
                  tone='success', access='account', url_name='common:binders', order=57)
@@ -269,7 +269,7 @@ class CommonConfig(AppConfig):
             # Mon atelier (décisions de Fabien : ce qui se personnalise et peut être partagé).
             page('page_layouts', section='workshop', label='Agencements', icon='fa-table-columns',
                  tone='primary', access='account', url_name='common:page_layouts_catalog', order=88,
-                 centre=('catalog_header', 'catalog_intro', 'catalog_stats', 'brick_opacity', 'toolbar', 'catalog_grid'),
+                 centre=catalog_bricks('brick_opacity'),
                  description="L'agencement de vos pages — briques déplacées, redimensionnées, "
                              "ajoutées ou retirées —, à rétablir, partager ou proposer par défaut ; "
                              "ceux qu'on vous partage et ceux validés, à adopter.")
@@ -278,7 +278,7 @@ class CommonConfig(AppConfig):
             # personnalise et peut être partagé ; le choix se fait au Profil.
             page('themes', section='workshop', label='Thèmes', icon='fa-palette',
                  tone='primary', access='account', url_name='common:themes_catalog', order=89,
-                 centre=CATALOG_INTRO_FIRST,
+                 centre=CATALOG_BRICKS,
                  description="Les thèmes de WAMA et ceux tirés d'une charte graphique — les vôtres, "
                              "ceux qu'on vous partage et ceux rendus système, à partager.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
@@ -291,7 +291,7 @@ class CommonConfig(AppConfig):
                              "derniers rapports nocturnes")
             page('projects', section='admin', label='Projets', icon='fa-diagram-project',
                  access='admin', url_name='common:projects', order=93,
-                 centre=('catalog_header', 'catalog_intro', 'toolbar', 'catalog_grid'),
+                 centre=CATALOG_BRICKS,
                  description="Tous les projets : leurs membres, leurs rôles et leur propriétaire, pour "
                              "débloquer un projet. Ce qui y est partagé reste à ses membres.")
             page('apps', section='wama', label='Apps', icon='fa-th-large', tone='primary',
@@ -304,7 +304,7 @@ class CommonConfig(AppConfig):
                  access='public', url_name='common:backends_catalog', order=60, centre=CATALOG_BRICKS)
             page('media_formats', section='wama', label='Formats médias', icon='fa-photo-film',
                  tone='primary', access='public', url_name='common:media_formats_catalog',
-                 order=70, centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_grid'))
+                 order=70, centre=CATALOG_BRICKS)
             page('input_ports', section='wama', label='Entrées des cards',
                  icon='fa-right-to-bracket', tone='primary', access='public',
                  url_name='common:input_ports_catalog', order=72)
@@ -337,14 +337,14 @@ class CommonConfig(AppConfig):
             # hub de cette section. Sa vue n'a pas de décorateur : le middleware la ferme au
             # visiteur et la garde par la politique `registries`.
             page('registries', section='wama', label='Registres', icon='fa-layer-group',
-                 tone='warning', access='public', surface='registries', order=80, centre=CATALOG_INTRO_FIRST)
+                 tone='warning', access='public', surface='registries', order=80, centre=CATALOG_BRICKS)
             page('sources', section='wama', label='Sources', icon='fa-satellite-dish',
                  tone='danger', access='public', url_name='common:sources_catalog', order=90,
-                 centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'),
+                 centre=catalog_bricks('catalog_addition'),
                  centre_access={'catalog_addition': 'admin'})
             page('mcp_servers', section='wama', label='Serveurs MCP', icon='fa-plug',
                  tone='danger', access='public', url_name='common:mcp_servers', order=91,
-                 centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'),
+                 centre=catalog_bricks('catalog_addition'),
                  centre_access={'catalog_addition': 'admin'},
                  description="Les programmes externes que l'assistant pilote par MCP, et leurs outils")
         except Exception:

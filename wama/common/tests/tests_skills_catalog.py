@@ -136,7 +136,7 @@ class PageSkillsTests(TestCase):
     def test_la_page_declare_la_facette_famille(self):
         self.client.force_login(self.user)
         r = self.client.get(reverse('common:skills_catalog'))
-        self.assertEqual([f['cle'] for f in r.context['facettes_skills']], ['famille'])
+        self.assertEqual([f['cle'] for f in r.context['facets']], ['famille'])
 
     def test_le_registre_designe_bien_cette_page(self):
         # C'est le défaut d'origine : un registre sans `url_name` n'a aucune page, et rien ne

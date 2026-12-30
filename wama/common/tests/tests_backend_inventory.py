@@ -263,12 +263,13 @@ class PageDuVivierTest(TestCase):
     def test_les_facettes_ne_proposent_que_des_options_PRESENTES(self):
         from wama.common.services.nightly_tests import get_test_user
         self.client.force_login(get_test_user())
-        facettes = self.client.get('/common/backends/').context['facettes_backends']
-        presents = {'app': {e.app for a in bi.inventory() for e in a.entries},
-                    'saveur': {e.flavor for a in bi.inventory() for e in a.entries},
-                    'famille': {e.kind for a in bi.inventory() for e in a.entries}}
+        page = self.client.get('/common/backends/')
+        facettes, rows = page.context['facets'], page.context['rows']
+        self.assertEqual(['app', 'sortie', 'famille'], [f['cle'] for f in facettes])
         for f in facettes:
-            self.assertTrue(set(f['options']) <= presents[f['cle']],
+            # Ce que la TUILE porte, pas ce que la vue croit : « Sortie » filtrait une clé qu'aucune tuile n'avait.
+            carried = {dict(r['data'])[f['cle']] for r in rows}
+            self.assertTrue(set(f['options']) <= carried,
                             f"facette {f['cle']} : une option sans carte viderait la page")
 
 

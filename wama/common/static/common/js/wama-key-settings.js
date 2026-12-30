@@ -32,7 +32,7 @@
         if (!row || !state) return;
         var html = '<b>Clavier</b>', conflicts = [];
         state.rows.forEach(function (r) {
-            html += '<span class="ub-chip" title="' + esc(r.where || '') + '">';
+            html += '<span class="wama-cat-chip" title="' + esc(r.where || '') + '">';
             r.keys.forEach(function (k, i) {
                 // Une touche en CONFLIT (deux briques d'une même page la prennent) se voit, dit
                 // avec qui, et se corrige comme elle se règle : un clic, une autre frappe.

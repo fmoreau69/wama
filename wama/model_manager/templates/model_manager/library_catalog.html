@@ -65,7 +65,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
   {% comment %}Barre de filtrage COMMUNE, mode client. Cette page n'en avait AUCUNE : ajout net.
   Les facettes se DÉRIVENT du DOM — rien à déclarer, et aucune option ne peut lister un état
   absent de la page.{% endcomment %}
-  {% include 'common/_filter_bar.html' with facettes=facettes_librairies cible='.wama-cat-card' mode='client' placeholder='Rechercher une librairie…' %}
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Rechercher une librairie…' %}
 
   {% if rows %}
   {% url 'model_manager:api_library_action' as library_action_url %}

@@ -1,59 +1,26 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load wama_static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
-
+{% extends 'common/registry_entries.html' %}
 {% comment %}
-  Page du registre `backends` (12ᵉ) — le VIVIER des moteurs, DÉRIVÉ à chaque affichage des
-  déclarations `wama/<app>/backends/` recoupées au catalogue AIModel. Charte commune des
-  catalogues (bandeau de stats, encart d'intention, cartes filtrables) ; aucune donnée
-  stockée, donc aucun bouton d'actualisation — `refresh_button` le décide seul de la nature.
+  Page du registre `backends` (12ᵉ) — le VIVIER des moteurs, DÉRIVÉ à chaque affichage des déclarations
+  `wama/<app>/backends/` recoupées au catalogue des modèles. Rien n'est stocké, donc aucun bouton d'actualisation.
 {% endcomment %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les spécificités. */
-  .bk-app      { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .bk-route    { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
-  .bk-classe   { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
-  .bk-jumelle  { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .bk-sig      { font-size: .78rem; color: var(--wama-cat-open); }
-  .bk-path     { font-size: .74rem; color: var(--wama-cat-path); word-break: break-all; }
-  .bk-modeles  { font-size: .76rem; color: var(--wama-cat-gold); }
-  .bk-lien-app { color: var(--wama-cat-quiet); font-style: italic; }
-  .bk-manque   { font-size: .74rem; color: var(--wama-cat-missing); }
-  .bk-illisible{ font-size: .74rem; color: var(--wama-cat-error); }
-</style>
-{% endblock %}
-
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-
-  {% include 'common/_catalog_header.html' with registre='backends' %}
-
-  <div {% include 'common/_catalog_stats.html' %}>
+{% block catalog_stats %}
     <span class="wama-cat-stat"><b>{{ inv.backends_count }}</b> backends</span>
     <span class="wama-cat-stat"><b>{{ inv.apps_count }}</b> apps</span>
     <span class="wama-cat-stat"><b>{{ inv.routes_count }}</b> natures routées</span>
     <span class="wama-cat-stat"><b>{{ inv.linked_models }}</b> modèles rattachés
       {% if inv.declared_link_models %}(dont <b>{{ inv.declared_link_models }}</b> en lien déclaré)
-      {% else %}<span class="bk-lien-app">— aucun lien FIN déclaré</span>{% endif %}</span>
+      {% else %}<span class="wama-cat-quiet">— aucun lien FIN déclaré</span>{% endif %}</span>
     <span class="wama-cat-stat"><b>{{ inv.engines|length }}</b> moteurs appelés</span>
     {% if inv.missing_engines %}
-      <span class="wama-cat-stat bk-manque"><b>{{ inv.missing_engines|length }}</b> moteur(s) déclaré(s) NON installé(s)</span>
+      <span class="wama-cat-stat tone-ochre"><b>{{ inv.missing_engines|length }}</b> moteur(s) déclaré(s) NON installé(s)</span>
     {% endif %}
     {% if inv.without_routes %}
-      <span class="wama-cat-stat bk-manque"><b>{{ inv.without_routes|length }}</b> app(s) sans ROUTES</span>
+      <span class="wama-cat-stat tone-ochre"><b>{{ inv.without_routes|length }}</b> app(s) sans ROUTES</span>
     {% endif %}
-  </div>
+{% endblock %}
 
-  <div {% include 'common/_catalog_intro.html' %}>
+{% block catalog_intro %}
     <h3>Ce que WAMA sait exécuter — et par quel chemin on y arrive</h3>
     <p>La page dérive du code à chaque affichage (<code>wama/&lt;app&gt;/backends/</code>) — elle
        ne peut pas être périmée, et un backend ajouté y apparaît sans qu'on déclare quoi que ce
@@ -71,7 +38,7 @@
     <p>Le lien <b>modèle ↔ backend</b> est affiché avec sa provenance. ⚠ Fait mesuré le
        03/09&nbsp;: <code>AIModel.backend_ref</code> porte aujourd'hui un nom d'<b>app</b>
        («&nbsp;cette app assume le moteur&nbsp;»), pas un nom de backend — le rattachement est
-       donc <span class="bk-lien-app">déduit de l'app</span> et la page le dit. Rendre ce lien
+       donc <span class="wama-cat-quiet">déduit de l'app</span> et la page le dit. Rendre ce lien
        fin (déclaré au manifeste modèle) est un chantier ouvert&nbsp;: le compteur ci-dessus
        en est la mesure, il montera quand le lien existera.</p>
     <p><b>Environnement d'exécution</b> — il ne se déclare pas sur un backend&nbsp;: il se
@@ -83,51 +50,4 @@
        n'est grisé que si aucun environnement ne les porte tous. Un environnement ne naît que d'une
        librairie qu'un administrateur valide (la route des librairies)&nbsp;: son coût n'est pas
        le disque mais la <b>VRAM</b>, chaque processus étant un détenteur de plus.</p>
-  </div>
-
-  {% include 'common/_filter_bar.html' with facettes=facettes_backends cible='.wama-cat-card' mode='client' placeholder='Filtrer (app, engine, nature, modèle…)' %}
-
-  {% comment %}`data-id` = identifiant du backend (app:nom) lu par WamaInspector au clic ;
-  `data-f-app`, `data-f-flavor`, `data-f-famille` = les trois facettes déclarées par la vue.
-  Chaque facette est AUSSI visible en badge : une facette qu'on ne voit pas sur la carte
-  n'explique pas ce qu'elle filtre (leçon des pages registres).{% endcomment %}
-  <div {% include 'common/_catalog_grid.html' with id='backendsGrid' min=340 inspecte=True %}>
-    {% for a in inv.apps %}{% for e in a.entries %}
-    <div class="wama-cat-card" data-id="{{ e.app }}:{{ e.name }}"
-         data-f-app="{{ e.app }}" data-f-flavor="{{ e.flavor }}" data-f-famille="{{ e.kind }}">
-      <h4>{{ e.name }}
-        <span class="wama-cat-badge bk-app">{{ e.app }}</span>
-        <span class="wama-cat-badge {% if e.kind == 'route' %}bk-route{% else %}bk-classe{% endif %}">{{ e.kind }}</span>
-        {% if a.generated_from %}<span class="wama-cat-badge bk-jumelle">bac à sable</span>{% endif %}
-      </h4>
-      {% if e.description %}<div class="wama-cat-desc">{{ e.description }}</div>{% endif %}
-      <div class="bk-sig">{{ e.signature }}</div>
-      <div class="bk-path"><code>{{ e.path }}</code></div>
-      <div class="wama-cat-meta">
-        {% if e.packages %}paquets <code>{{ e.packages|join:", " }}</code>{% endif %}
-        {% if e.vram_gb %}{% if e.packages %} · {% endif %}VRAM {{ e.vram_gb }} Go{% endif %}
-        {% if e.natures %}{% if e.packages or e.vram_gb %} · {% endif %}nature
-          <code>{{ a.effective_nature }}</code>{% if not a.declared_nature %} <span class="bk-lien-app">(défaut)</span>{% endif %}{% endif %}
-      </div>
-      {% if e.engine %}
-        <div class="bk-sig">moteur appelé : <code>{{ e.engine }}</code>
-          {% if not e.engine_installed %}<span class="bk-manque">(paquets absents de tout environnement d'exécution)</span>{% endif %}
-        </div>
-      {% endif %}
-      {% if e.models %}
-        <div class="bk-modeles">modèles servis : {{ e.models|join:", " }}
-          <span class="bk-lien-app">(lien déclaré)</span></div>
-      {% elif a.models_app %}
-        {% comment %}Rattachement de NIVEAU APP : on dit le nombre, on n'ÉTALE pas la liste
-        sur chaque backend — l'attribution fine n'existe pas encore (backend_ref = app).{% endcomment %}
-        <div class="bk-modeles bk-lien-app">{{ a.models_app|length }} modèle(s) de l'app,
-          rattachement non déclaré{% if a.app_engines %} · moteurs de l'app :
-          <code>{{ a.app_engines|join:", " }}</code>{% endif %}</div>
-      {% endif %}
-      {% if a.missing %}<div class="bk-manque">⚠ {{ a.missing }}</div>{% endif %}
-      {% if a.unreadable %}<div class="bk-illisible">module(s) illisible(s) : {{ a.unreadable|join:", " }}</div>{% endif %}
-    </div>
-    {% endfor %}{% endfor %}
-  </div>
-</div>
 {% endblock %}

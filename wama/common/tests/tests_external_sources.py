@@ -268,7 +268,7 @@ class RegistreSondeTest(TestCase):
         self.client.force_login(user)
         with mock.patch.object(es, 'last_report', return_value=None):
             r = self.client.get(reverse('common:sources_catalog'))
-        facettes = {f['cle']: f for f in r.context['facettes_sources']}
+        facettes = {f['cle']: f for f in r.context['facets']}
         self.assertIn('type', facettes)
         self.assertEqual(set(facettes['type']['options']), {s.kind for s in es.SOURCES})
         self.assertTrue(r.context['volet']['actif'])

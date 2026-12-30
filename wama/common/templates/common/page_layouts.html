@@ -1,5 +1,4 @@
-{% extends 'base.html' %}
-{% load wama_static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_catalog %}
 
 {% comment %}
@@ -19,39 +18,12 @@ Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche a
 l'inspecteur de registre — dérivée du titre, de la description et des facettes `data-f-*`.
 {% endcomment %}
 
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block page_attributes %} id="plPage" data-adopt="{% url 'common:page_layout_adopt' %}" data-propose="{% url 'common:page_layout_propose' %}"{% endblock %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les lignes d'une modification. */
-  .pl-change     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
-  .pl-change > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
-</style>
-{% endblock %}
-
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'agencement{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap" id="plPage"
-     data-adopt="{% url 'common:page_layout_adopt' %}"
-     data-propose="{% url 'common:page_layout_propose' %}">
-  {% include 'common/_catalog_header.html' %}
-
-  <div {% include 'common/_catalog_intro.html' %}>
-    <p class="mb-0">L'<b>agencement</b> d'une page, ce sont ses briques&nbsp;: leurs places, leurs tailles,
-      celles qu'on retire ou qu'on ajoute. Le cadenas de l'en-tête d'une page la rend modifiable, et ce
-      que vous y changez se garde pour votre compte seul. Un agencement se <b>partage</b>, et se
-      <b>propose par défaut</b>&nbsp;: validé par un administrateur, il devient celui de la page pour tous
-      ceux qui ne l'ont pas agencée eux-mêmes. « Choisir » donne à votre page un agencement partagé ou
-      validé, et elle le SUIT&nbsp;: s'il change, elle change avec lui. Chaque tuile dit ce que l'agencement change à la page d'origine, telle que WAMA la livre&nbsp;;
-      vos touches clavier se règlent ailleurs (<a href="{% url 'common:ui_bricks_catalog' %}">Briques UI</a>).</p>
-  </div>
-
-  <div {% include 'common/_catalog_stats.html' %}>
-    <div class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</div>
-    {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagé{{ counts.shared|pluralize }} avec vous</div>{% endif %}
-    <div class="wama-cat-stat"><b>{{ counts.system }}</b> validé{{ counts.system|pluralize }}</div>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</span>
+    {% if counts.shared %}<span class="wama-cat-stat"><b>{{ counts.shared }}</b> partagé{{ counts.shared|pluralize }} avec vous</span>{% endif %}
+    <span class="wama-cat-stat"><b>{{ counts.system }}</b> validé{{ counts.system|pluralize }}</span>
     {% if arranged_count %}
     <form method="post" action="{% url 'common:brick_layouts_reset' %}" class="ms-auto"
           onsubmit="return confirm('Rétablir toutes vos pages agencées ? Cela ne se défait pas.');">
@@ -59,16 +31,23 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       <button type="submit" name="all" value="1" class="btn btn-sm btn-outline-emphasis">Tout rétablir</button>
     </form>
     {% endif %}
-  </div>
+{% endblock %}
 
-  {% include 'common/_brick_opacity.html' with classe='my-3' %}
+{% block catalog_intro %}
+    <p>L'<b>agencement</b> d'une page, ce sont ses briques&nbsp;: leurs places, leurs tailles,
+      celles qu'on retire ou qu'on ajoute. Le cadenas de l'en-tête d'une page la rend modifiable, et ce
+      que vous y changez se garde pour votre compte seul. Un agencement se <b>partage</b>, et se
+      <b>propose par défaut</b>&nbsp;: validé par un administrateur, il devient celui de la page pour tous
+      ceux qui ne l'ont pas agencée eux-mêmes. « Choisir » donne à votre page un agencement partagé ou
+      validé, et elle le SUIT&nbsp;: s'il change, elle change avec lui. Chaque tuile dit ce que l'agencement change à la page d'origine, telle que WAMA la livre&nbsp;;
+      vos touches clavier se règlent ailleurs (<a href="{% url 'common:ui_bricks_catalog' %}">Briques UI</a>).</p>
+{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (page, brique…)' %}
+{% block page_brick %}{% include 'common/_brick_opacity.html' with classe='mb-3' %}{% endblock %}
 
-  {% comment %}`data-f-<facette>` : la provenance, la nature de la page, son app, la portée, puis une
-  facette par sorte de modification (`layout_changes`, clé = son libellé) — la fiche du volet les
-  redit, comme le faisaient « Mes pages » (l'app) et « Interfaces » (la portée).{% endcomment %}
-  <div {% include 'common/_catalog_grid.html' with id='pageLayoutsGrid' min=320 inspecte=True classe='mt-3' %}>
+{% block grid_attributes %} id="pageLayoutsGrid"{% endblock %}
+
+{% block catalog_tiles %}
     {% for row in rows %}
     <div class="wama-cat-card" data-id="{{ row.tile }}:{{ row.page }}:{{ row.pk|default:'' }}"
          {% if row.pk %}data-pk="{{ row.pk }}"{% endif %} data-page="{{ row.page }}" data-tile="{{ row.tile }}"
@@ -91,8 +70,8 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
         {% if row.promotion_pending %}Proposé par défaut — en attente d'un administrateur.{% endif %}
         {% if row.changes %}{{ row.changes|length }} sorte{{ row.changes|length|pluralize }} de modification{{ row.changes|length|pluralize }}.{% else %}Identique à la page d'origine, telle que WAMA la livre.{% endif %}</div>
       {% for c in row.changes %}
-      <div class="pl-change"><b>{{ c.label }}</b>
-        <span class="wama-cat-chips d-inline-flex">{% for name in c.names %}<span class="wama-cat-chip">{{ name }}</span>{% endfor %}</span>
+      <div class="wama-cat-line"><b>{{ c.label }}</b>
+        {% for name in c.names %}<span class="wama-cat-chip">{{ name }}</span>{% endfor %}
       </div>
       {% endfor %}
       {% if row.updated_at %}<div class="wama-cat-meta">{{ row.provenance }} · mis à jour le {{ row.updated_at|date:"d/m/Y H:i" }}</div>{% endif %}
@@ -115,11 +94,10 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       </div>
     </div>
     {% empty %}
-    <p class="text-body-secondary">Aucun agencement : chaque page garde celui que son code déclare. Le cadenas
-      de l'en-tête d'une page la rend modifiable.</p>
+    <div class="wama-cat-empty">Aucun agencement : chaque page garde celui que son code déclare. Le cadenas
+      de l'en-tête d'une page la rend modifiable.</div>
     {% endfor %}
-  </div>
-</div>
+  
 {% endblock %}
 
 {% block javascript %}

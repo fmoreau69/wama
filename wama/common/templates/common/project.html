@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% comment %}
+  La FICHE d'un projet ouverte par un administrateur, pour débloquer ses membres, leurs rôles ou sa propriété — jamais ce
+  qui est partagé avec lui. Un compte ouvre les siens depuis « Mes classeurs » : même fiche, mêmes gestes.
+{% endcomment %}
+
+{% block title %}{{ sheet.title }} — WAMA{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="projectsPage">
+  <nav aria-label="Projets" class="mb-2"><a href="{% url 'common:projects' %}">Projets</a> › <b>{{ sheet.title }}</b></nav>
+  {% include 'common/_binder_sheet.html' %}
+</div>
+{% endblock %}

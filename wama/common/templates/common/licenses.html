@@ -1,244 +1,42 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
-
+{% extends 'common/registry_entries.html' %}
 {% comment %}
-  Vue DÉRIVÉE — aucune donnée propre. Tout vient de `common/services/license_audit.py`, qui
-  recoupe AIModel / Library / UserAsset / SystemAsset / les jeux de données et suit les `requires` des manifestes
-  d'app. Même charte que les catalogues existants (library_catalog / function_catalog) :
-  bandeau de stats, cartes, puis tableau — l'homogénéité des catalogues est un objectif de
-  design, pas un effet de bord.
+  Page du registre `licenses` — vue DÉRIVÉE, aucune donnée propre : tout vient de `services/license_audit.py`. Ce qu'elle
+  montrait en quatre sections (répartition, apps, dépendances, détail) est la facette « Montrer » (2026-12-30).
 {% endcomment %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` (2026-09-01) — restent les spécificités. */
-  .wama-cat-stat.alert { border-color: rgba(var(--wama-cat-alert-rgb), .45); }
-  .wama-cat-stat.alert b { color: var(--wama-cat-alert); }
-
-  .li-section { margin-top: 22px; }
-  .li-section h3 { font-size: 1rem; margin-bottom: 4px; }
-  .li-section > p { font-size: .8rem; color: var(--wama-cat-meta); margin-bottom: 10px; }
-
-  .li-meta { font-size: .72rem; color: var(--wama-cat-meta); font-family: monospace; }
-
-  /* Les couleurs des familles (`.li-r0` à `.li-r6`) : `wama-catalog.css`, lues aussi par la page des jeux. */
-
-  .li-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-  .li-table th { text-align: left; padding: 6px 8px; color: var(--wama-cat-meta); font-weight: 600;
-                 border-bottom: 1px solid rgba(var(--wama-overlay-rgb), .10); position: sticky; top: 0;
-                 background: var(--wama-cat-table-head); }
-  .li-table td { padding: 5px 8px; border-bottom: 1px solid rgba(var(--wama-overlay-rgb), .05);
-                 vertical-align: top; }
-  .li-scroll { max-height: 560px; overflow: auto; border: 1px solid rgba(var(--wama-overlay-rgb), .08);
-               border-radius: 8px; }
-  .li-table a { color: var(--wama-cat-link); text-decoration: none; }
-  .li-muted { color: var(--wama-text-label); font-style: italic; }
-  .li-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-  .li-filters input, .li-filters select {
-      background: rgba(var(--wama-overlay-rgb), .05); border: 1px solid rgba(var(--wama-overlay-rgb), .12);
-      color: var(--wama-cat-filter-text); border-radius: 6px; padding: 4px 8px; font-size: .8rem; }
-  .li-empty { color: var(--wama-cat-meta); padding: 24px; text-align: center; }
-</style>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ audit.stats.total }}</b> éléments sous licence</span>
+    <span class="wama-cat-stat"><b>{{ audit.stats.connues }}</b> licences établies</span>
+    <span class="wama-cat-stat{% if audit.stats.inconnues %} tone-red{% endif %}"><b>{{ audit.stats.inconnues }}</b> inconnues</span>
+    <span class="wama-cat-stat{% if audit.stats.non_commercial %} tone-red{% endif %}"><b>{{ audit.stats.non_commercial }}</b> non commerciales</span>
+    <span class="wama-cat-stat"><b>{{ audit.stats.a_qualifier }}</b> à qualifier</span>
+    <span class="wama-cat-stat{% if audit.stats.attribution_sans_auteur %} tone-red{% endif %}"><b>{{ audit.stats.attribution_sans_auteur }}</b> à citer sans auteur connu</span>
 {% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-  {% include 'common/_catalog_header.html' with registre='licenses' %}
-  <p class="text-secondary small mb-3">
-    Vue <b>transversale et dérivée</b> : elle agrège les modèles, les librairies, les jeux
-    de données et les médias,
-    et suit la composition déclarée par les <code>requires</code> des manifestes d'app.
-    Elle ne stocke rien — corriger une licence se fait à la source (catalogue de modèles,
-    manifeste de librairie ou de jeu, fiche du média), et la page suit.
-  </p>
-
-  {% if audit.pire %}
-  <div class="wama-cat-hero">
-    <h3>
-      Clause la plus contraignante embarquée :
-      <span class="wama-cat-badge li-r{{ audit.pire.rang }}">{{ audit.pire.famille }}</span>
-      <code>{{ audit.pire.id }}</code>
-    </h3>
-    <p>
-      {{ audit.pire.explication }}
-      C'est elle qui gouverne ce que WAMA peut redistribuer dans son ensemble — la règle
-      « s'aligner sur le composant le moins permissif ».
-    </p>
-  </div>
-  {% endif %}
-
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat"><b>{{ audit.stats.total }}</b> éléments sous licence</div>
-    <div class="wama-cat-stat"><b>{{ audit.stats.connues }}</b> licences établies</div>
-    <div class="wama-cat-stat {% if audit.stats.inconnues %}alert{% endif %}">
-      <b>{{ audit.stats.inconnues }}</b> inconnues</div>
-    <div class="wama-cat-stat {% if audit.stats.non_commercial %}alert{% endif %}">
-      <b>{{ audit.stats.non_commercial }}</b> non commerciales</div>
-    <div class="wama-cat-stat"><b>{{ audit.stats.a_qualifier }}</b> à qualifier</div>
-    <div class="wama-cat-stat {% if audit.stats.attribution_sans_auteur %}alert{% endif %}">
-      <b>{{ audit.stats.attribution_sans_auteur }}</b> à citer sans auteur connu</div>
-  </div>
-
-  {% if audit.stats.attribution_sans_auteur %}
-  <div class="wama-cat-hero" style="border-left-color:var(--wama-cat-alert);">
-    <h3>⚠ {{ audit.stats.attribution_sans_auteur }} élément(s) exigent une attribution sans auteur renseigné</h3>
-    <p>
-      Une licence à attribution impose de citer l'auteur : sans le nom, l'obligation ne peut pas
-      être tenue. Renseigner l'auteur à la source
-      (<code>manage.py backfill_platform_refs --licenses</code> pour les modèles).
-    </p>
-  </div>
-  {% endif %}
-
-  {# ── Répartition ─────────────────────────────────────────────────────────── #}
-  <div class="li-section">
-    <h3>Répartition par licence</h3>
-    <p>De la plus contraignante à la plus permissive.</p>
-    {% if audit.repartition %}
-    {% comment %}`data-wama-inspecte` : l'inspecteur se monte SEUL et dérive le détail de la
-    tuile (titre, description, facettes). C'est aussi ce qui donne enfin une barre d'outils
-    utile à cette section — Fabien : « la Répartition par licence n'a pas de barre d'outils ».
-    {% endcomment %}
-    <div {% include 'common/_catalog_grid.html' with min=300 inspecte=True %}>
-      {% for e in audit.repartition %}
-      <div class="wama-cat-card" data-id="{{ e.id }}">
-        <h4>
-          <code>{{ e.id }}</code>
-          <span class="wama-cat-badge li-r{{ e.q.rang }}">{{ e.q.famille }}</span>
-        </h4>
-        <div class="wama-cat-desc">{{ e.q.explication }}</div>
-        <div class="li-meta">
-          {{ e.n }} élément(s)
-          {% for registre, n in e.registres.items %} · {{ registre }}&nbsp;{{ n }}{% endfor %}
-          {% if e.q.attribution %} · attribution requise{% endif %}
-        </div>
-      </div>
-      {% endfor %}
+{% block catalog_intro %}
+    <h3>Sous quelles licences WAMA et ses résultats se publient</h3>
+    <p>La page agrège les modèles, les services, les librairies, les jeux de données et les médias, et suit ce que chaque
+       app requiert (les <code>requires</code> de son manifeste)&nbsp;: elle dit donc aussi ce que traverse un
+       <b>résultat</b> de cette app. Les médias montrés se limitent à ceux que vous voyez.</p>
+    <p>Elle ne stocke rien&nbsp;: une licence se corrige à la source (catalogue des modèles, manifeste de la librairie ou du
+       jeu, fiche du média), et la page suit.</p>
+    <p>{{ audit.transitives.total }} distribution(s) sont installées avec les librairies sans ligne au registre
+       ({% for famille, n in audit.transitives.families.items %}{{ famille }}&nbsp;{{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}){% if audit.transitives.unpulled %}, dont
+       {{ audit.transitives.unpulled }} qu'aucune librairie du registre ne tire{% endif %}. Seules celles qui ne sont ni
+       permissives ni à copyleft faible ont leur tuile&nbsp;: «&nbsp;Dépendance à examiner&nbsp;».</p>
+    {% if audit.pire %}
+    <div class="wama-cat-notice">
+      <p><b>Clause la plus contraignante embarquée&nbsp;:</b>
+        <span class="wama-cat-badge li-r{{ audit.pire.rang }}">{{ audit.pire.famille }}</span> <code>{{ audit.pire.id }}</code>
+        — {{ audit.pire.explication }} C'est elle qui gouverne ce que WAMA peut redistribuer dans son ensemble&nbsp;: on
+        s'aligne sur le composant le moins permissif.</p>
     </div>
-    {% else %}<div class="li-empty">Aucun élément sous licence.</div>{% endif %}
-  </div>
-
-  {# ── Traversée par app ───────────────────────────────────────────────────── #}
-  <div class="li-section">
-    <h3>Licences traversées, par application</h3>
-    <p>
-      Calculé depuis les <code>requires</code> des manifestes d'app — donc automatiquement à jour
-      dès qu'une app gagne ou perd un modèle. Répond à : « en publiant un résultat de cette app,
-      qu'ai-je traversé ? »
-    </p>
-    {% if audit.apps %}
-    <div class="li-scroll">
-      <table class="li-table">
-        <thead>
-          <tr><th>Application</th><th>La plus contraignante</th><th>Licences traversées</th>
-              <th>Requis</th></tr>
-        </thead>
-        <tbody>
-          {% for a in audit.apps %}
-          <tr>
-            <td><b>{{ a.app }}</b></td>
-            <td>
-              {% if a.pire %}<span class="wama-cat-badge li-r{{ a.pire.rang }}">{{ a.pire.famille }}</span>
-                <code>{{ a.pire.id|default:'—' }}</code>
-              {% else %}<span class="li-muted">aucun composant</span>{% endif %}
-            </td>
-            <td>
-              {% for e in a.licences %}
-                <span class="wama-cat-badge li-r{{ e.q.rang }}">{{ e.id }}</span>&nbsp;×{{ e.n }}
-              {% empty %}<span class="li-muted">—</span>{% endfor %}
-            </td>
-            <td class="li-meta">
-              {{ a.requires }}
-              {% if a.hors_registre %}<span class="li-muted"> · {{ a.hors_registre }} hors registre</span>{% endif %}
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    {% endif %}
+    {% if audit.stats.attribution_sans_auteur %}
+    <div class="wama-cat-notice">
+      <p><b>{{ audit.stats.attribution_sans_auteur }} élément(s) exigent une attribution sans auteur renseigné.</b> Une
+        licence à attribution impose de citer l'auteur&nbsp;: sans le nom, l'obligation ne peut pas être tenue. Il se
+        renseigne à la source (<code>manage.py backfill_platform_refs --licenses</code> pour les modèles).</p>
     </div>
-    {% else %}<div class="li-empty">Aucun manifeste d'app dans le corpus.</div>{% endif %}
-  </div>
-
-  {# ── Dépendances transitives ─────────────────────────────────────────────── #}
-  {% with t=audit.transitives %}
-  <div class="li-section">
-    <h3>Dépendances des librairies — hors registre</h3>
-    <p>
-      {{ t.total }} distribution(s) installées ici sans ligne au registre : ce que les librairies
-      du registre tirent avec elles. Elles sont <b>lues</b> dans l'environnement, pas inscrites.
-      {% for famille, n in t.families.items %}{{ famille }}&nbsp;{{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}.
-      {% if t.unpulled %}{{ t.unpulled }} ne sont tirées par aucune librairie du registre
-      (outillage, installation hors de la route).{% endif %}
-      Seules celles qui ne sont ni permissives ni à copyleft faible sont listées.
-    </p>
-    {% if t.exceptions %}
-    <div class="li-scroll">
-      <table class="li-table">
-        <thead><tr><th>Distribution</th><th>Licence lue</th><th>Tirée par</th></tr></thead>
-        <tbody>
-          {% for e in t.exceptions %}
-          <tr>
-            <td><b>{{ e.nom }}</b> <span class="li-meta">{{ e.version }}</span></td>
-            <td><span class="wama-cat-badge li-r{{ e.q.rang }}">{{ e.q.famille }}</span>
-                <code>{{ e.licence|default:'—' }}</code></td>
-            <td class="li-meta">{{ e.pulled_by|join:', '|default:'aucune librairie du registre' }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}<div class="li-empty">Aucune exception.</div>{% endif %}
-  </div>
-  {% endwith %}
-
-  {# ── Détail ──────────────────────────────────────────────────────────────── #}
-  <div class="li-section">
-    <h3>Détail — tous les éléments</h3>
-    <p>Modèles, services, librairies, jeux de données et médias. Les médias affichés se limitent à votre périmètre visible.</p>
-    {% comment %}Barre de filtrage COMMUNE (mode client : toutes les lignes sont dans le DOM).
-    Les options du registre se DÉRIVENT du DOM — rien à déclarer ici, et une option ne peut pas
-    lister un registre absent du tableau. Remplace `#li-q` + `#li-registre` + `filtrer()`
-    (REMOVAL_LEDGER R21).{% endcomment %}
-    {% include 'common/_filter_bar.html' with facettes=facettes_licences cible='#li-table tbody tr' mode='client' placeholder='Filtrer (nom, licence, auteur…)' %}
-    <div class="li-scroll">
-      {% comment %}Les en-têtes de colonne DONNENT les libellés du volet : rien à déclarer.
-      {% endcomment %}
-      <table class="li-table" id="li-table" data-wama-inspecte="tbody tr">
-        <thead>
-          <tr><th>Élément</th><th>Registre</th><th>Licence</th><th>Auteur</th><th>Source</th></tr>
-        </thead>
-        <tbody>
-          {% for l in audit.lignes %}
-          {% comment %}`data-f-*` = contrat de la barre commune : `data-f-<facette>` pour les
-          facettes, `data-f-text` pour la recherche.{% endcomment %}
-          <tr data-id="{{ l.registre }}:{{ l.nom }}" data-f-registre="{{ l.registre }}"
-              data-f-text="{{ l.nom|lower }} {{ l.q.id }} {{ l.auteur|lower }} {{ l.registre }}">
-            <td><b>{{ l.nom }}</b>{% if l.detail %} <span class="li-muted">{{ l.detail }}</span>{% endif %}</td>
-            <td class="li-meta">{{ l.registre }}</td>
-            <td>
-              {% if l.q.id %}<span class="wama-cat-badge li-r{{ l.q.rang }}">{{ l.q.id }}</span>
-              {% else %}<span class="wama-cat-badge li-r5">inconnue</span>{% endif %}
-            </td>
-            <td>{% if l.auteur %}{{ l.auteur }}
-                {% elif l.q.attribution and l.q.id %}<span class="li-muted">à renseigner</span>
-                {% else %}<span class="li-muted">—</span>{% endif %}</td>
-            <td>{% if l.url %}<a href="{{ l.url }}" target="_blank" rel="noopener">page</a>
-                {% else %}<span class="li-muted">—</span>{% endif %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
+    {% endif %}
 {% endblock %}
-
-{% comment %}Le filtrage client maison (`#li-q` + `#li-registre` + `filtrer()`) a été REMPLACÉ le
-2026-08-20 par la brique commune `common/_filter_bar.html` — elle se monte seule, aucun JS ici.
-Ne pas le réintroduire : c'était l'une des trois variantes du même geste (REMOVAL_LEDGER R21).{% endcomment %}

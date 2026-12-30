@@ -198,10 +198,15 @@ CENTRE_BRICKS = (
 #: Ce que contient le centre d'une page de FILE — toute app du catalogue —, un jeu par domaine.
 QUEUE_BRICKS = ('entry_card', 'global_progress', 'toolbar', 'queue')
 
-#: Ce que contient le centre d'un CATALOGUE du menu (`register_account_page(centre=…)`), dans l'ordre de sa page :
-#: les compteurs avant la présentation, ou après elle. Une page qui a une partie de plus écrit sa liste.
+#: Ce que contient le centre d'un CATALOGUE du menu (`register_account_page(centre=…)`), dans l'ordre de
+#: `common/catalog_page.html`, le même pour toutes. Ce qu'une page a de plus : `catalog_bricks`.
 CATALOG_BRICKS = ('catalog_header', 'catalog_stats', 'catalog_intro', 'toolbar', 'catalog_grid')
-CATALOG_INTRO_FIRST = ('catalog_header', 'catalog_intro', 'catalog_stats', 'toolbar', 'catalog_grid')
+
+
+def catalog_bricks(*extra: str) -> tuple:
+    """Ce que contient une page de liste ou de registre qui a quelque chose EN PLUS (`extra` : un formulaire d'ajout, un
+    réglage) : les cinq briques de toutes, dans leur ordre, et ce plus entre la présentation et la barre."""
+    return CATALOG_BRICKS[:3] + extra + CATALOG_BRICKS[3:]
 
 
 #: Les briques que la page « DIRECT » REÇOIT (2026-11-28, `CARD_DESIGN §11.8` exigence 6), par leur

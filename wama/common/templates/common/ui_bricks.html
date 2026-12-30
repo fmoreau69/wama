@@ -1,9 +1,5 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
 
 {% comment %}
   Page du registre `ui_bricks` (2026-10-16, demande de Fabien). Charte commune des catalogues
@@ -15,23 +11,7 @@
 {% endcomment %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
 <style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les spécificités. */
-  .ub-key     { background: var(--wama-tone-slate); color: var(--wama-cat-path); font-family: monospace; }
-  .ub-edit    { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
-  .ub-show    { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .ub-chip    { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border-radius: 10px;
-                background: rgba(var(--wama-overlay-rgb), .07); font-size: .78rem; }
-  .ub-chip small { color: var(--wama-cat-quiet); margin-left: .3rem; }
-  .ub-emit    { background: rgba(var(--wama-tone-green-rgb), .16); color: var(--wama-tone-green-text); }
-  .ub-surface { background: rgba(var(--wama-accent-rgb), .12); color: var(--wama-cat-surface-text); }
-  .ub-row     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
-  .ub-row > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
-  .ub-none    { color: var(--wama-cat-missing); font-size: .78rem; }
-  .ub-path    { font-size: .74rem; color: var(--wama-cat-quiet); word-break: break-all; }
-  /* Un mécanisme est une PIÈCE de la brique : puce discrète (tokens du thème, ROADMAP §28). */
-  .ub-part    { background: var(--wama-border-subtle); }
   /* Une touche qui se règle (compte connecté) : cliquable ; en attente de sa frappe, cernée. */
   .wama-key-edit { cursor: pointer; }
   .wama-key-edit:hover, .wama-key-edit.is-waiting { outline: 2px solid rgba(var(--wama-accent-rgb), .8); }
@@ -41,24 +21,16 @@
 </style>
 {% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-
-  {% include 'common/_catalog_header.html' with registre='ui_bricks' %}
-
-  <div {% include 'common/_catalog_stats.html' %}>
+{% block catalog_stats %}
     <span class="wama-cat-stat"><b>{{ bricks|length }}</b> brique{{ bricks|length|pluralize }}</span>
     <span class="wama-cat-stat"><b>{{ surfaces_count }}</b> surface{{ surfaces_count|pluralize }} qui les compose{{ surfaces_count|pluralize:"nt" }}</span>
     {% if page_count %}<span class="wama-cat-stat"><b>{{ page_count }}</b> montée{{ page_count|pluralize }} par les pages d'app</span>{% endif %}
     {% if unused_count %}
-      <span class="wama-cat-stat ub-none"><b>{{ unused_count }}</b> brique{{ unused_count|pluralize }} qu'aucune surface ne monte</span>
+      <span class="wama-cat-stat tone-ochre"><b>{{ unused_count }}</b> brique{{ unused_count|pluralize }} qu'aucune surface ne monte</span>
     {% endif %}
-  </div>
+{% endblock %}
 
-  <div {% include 'common/_catalog_intro.html' %}>
+{% block catalog_intro %}
     <h3>Les pièces dont les pages de WAMA se composent</h3>
     <p>Une <b>brique</b> est un panneau commun&nbsp;: un lecteur, une liste de segments, un historique de
        versions, les actions d'un élément. Les briques composent deux sortes de pages&nbsp;: les
@@ -86,20 +58,17 @@
        la card d'entrée, l'inspecteur, la visionneuse. Rien ne circule jusqu'à elles&nbsp;: elles
        lisent ce que <b>l'app déclare</b> (ses ports, sa fiche de détail, son pipeline), et les apps
        qui les montent sont celles que la grille de conformité mesure.</p>
-  </div>
+{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (brique, nature lue, app, mécanisme…)' %}
+{% block grid_attributes %} id="uiBricksGrid"{% endblock %}
 
-  {% comment %}`data-id` = la clé de la brique, lue par l'inspecteur au clic ; `data-f-usage` = la
-  facette déclarée par la vue, AUSSI visible en badge ; `data-f-text` = l'index de recherche
-  (clé, nom, ce qu'elle lit et produit, les apps qui la montent, ses mécanismes).{% endcomment %}
-  <div {% include 'common/_catalog_grid.html' with id='uiBricksGrid' min=340 inspecte=True %}>
+{% block catalog_tiles %}
     {% for b in bricks %}
     <div class="wama-cat-card" data-id="{{ b.key }}" data-f-usage="{{ b.usage }}" data-f-montage="{{ b.mounted }}"
          data-f-text="{{ b.key }} {{ b.name }}{% for r in b.reads %} {{ r.value }}{% endfor %}{% for e in b.emits %} {{ e }}{% endfor %}{% for s in b.surfaces %} {{ s.app }} {{ s.app_label }} {{ s.label }}{% endfor %}{% for a in b.apps %} {{ a.app }} {{ a.app_label }}{% endfor %}{% for m in b.mechanisms %} {{ m.key }} {{ m.name }}{% endfor %}">
       <h4>{{ b.name }}
-        <span class="wama-cat-badge ub-key">{{ b.key }}</span>
-        <span class="wama-cat-badge {% if b.emits %}ub-edit{% else %}ub-show{% endif %}">{{ b.usage }}</span>
+        <span class="wama-cat-badge tone-code">{{ b.key }}</span>
+        <span class="wama-cat-badge {% if b.emits %}tone-green{% else %}tone-blue{% endif %}">{{ b.usage }}</span>
       </h4>
       {% comment %}Vignette = capture du nocturne (`surfaces.thumbnail`) ; un clic l'agrandit dans
       la visionneuse commune (l'inspecteur de registre le câble, aucun JS ici).{% endcomment %}
@@ -111,54 +80,52 @@
       {% endif %}
       <div class="wama-cat-desc">{{ b.description }}</div>
 
-      <div class="ub-row"><b>Lit</b>
-        {% for r in b.reads %}<span class="ub-chip">{{ r.value }}{% if r.vocabulary %}<small>{{ r.vocabulary }}</small>{% endif %}</span>{% empty %}<span class="ub-chip">rien — elle agit sur la surface</span>{% endfor %}
+      <div class="wama-cat-line"><b>Lit</b>
+        {% for r in b.reads %}<span class="wama-cat-chip">{{ r.value }}{% if r.vocabulary %}<small>{{ r.vocabulary }}</small>{% endif %}</span>{% empty %}<span class="wama-cat-chip">rien — elle agit sur la surface</span>{% endfor %}
       </div>
       {% if b.emits %}
-      <div class="ub-row"><b>Produit</b>
-        {% for e in b.emits %}<span class="ub-chip ub-emit">{{ e }}</span>{% endfor %}
+      <div class="wama-cat-line"><b>Produit</b>
+        {% for e in b.emits %}<span class="wama-cat-chip tone-green">{{ e }}</span>{% endfor %}
       </div>
       {% endif %}
       {% comment %}Brique de PAGE : les apps qui la montent = l'adoption MESURÉE du mécanisme qui
       tient son gabarit (`UIBrick.adoption`) ; le titre dit les critères et la date du relevé.{% endcomment %}
-      <div class="ub-row"><b>Utilisée par</b>
+      <div class="wama-cat-line"><b>Utilisée par</b>
         {% if b.page %}
-          {% for a in b.apps %}<span class="ub-chip ub-surface" title="Mesuré par la grille : {{ b.criteria|join:', ' }}{% if b.measured_at %} — {{ b.measured_at|slice:':10' }}{% endif %}">{{ a.app_label }}{% if a.partial %}<small>en partie</small>{% endif %}</span>{% empty %}<span class="ub-none">aucune app mesurée</span>{% endfor %}
+          {% for a in b.apps %}<span class="wama-cat-chip tone-accent" title="Mesuré par la grille : {{ b.criteria|join:', ' }}{% if b.measured_at %} — {{ b.measured_at|slice:':10' }}{% endif %}">{{ a.app_label }}{% if a.partial %}<small>en partie</small>{% endif %}</span>{% empty %}<span class="wama-cat-warn">aucune app mesurée</span>{% endfor %}
         {% else %}
-          {% for s in b.surfaces %}<span class="ub-chip ub-surface">{{ s.app_label }} · {{ s.label }}</span>{% empty %}<span class="ub-none">aucune surface pour l'instant</span>{% endfor %}
+          {% for s in b.surfaces %}<span class="wama-cat-chip tone-accent">{{ s.app_label }} · {{ s.label }}</span>{% empty %}<span class="wama-cat-warn">aucune surface pour l'instant</span>{% endfor %}
         {% endif %}
       </div>
       {% comment %}Les PIÈCES de la brique (`UIBrick.mechanisms`, lues de son code). Le titre de la
       puce porte la clé : c'est elle que nomme la carte des mécanismes.{% endcomment %}
-      <div class="ub-row"><b>Composée de</b>
-        {% for m in b.mechanisms %}<span class="ub-chip ub-part" title="{{ m.key }}">{{ m.name }}</span>{% empty %}<span class="ub-chip">aucun mécanisme commun — son script seul</span>{% endfor %}
+      <div class="wama-cat-line"><b>Composée de</b>
+        {% for m in b.mechanisms %}<span class="wama-cat-chip" title="{{ m.key }}">{{ m.name }}</span>{% empty %}<span class="wama-cat-chip">aucun mécanisme commun — son script seul</span>{% endfor %}
       </div>
       {% comment %}Ses RACCOURCIS clavier (`UIBrick.shortcuts`, 2026-10-29) : la même déclaration que
       la liste de la brique Actions d'une surface ; la portée au survol.{% endcomment %}
       {% comment %}Les briques qu'elle CONTIENT (`UIBrick.contains`, 2026-12-08) : elle en hérite les
       touches, à la portée de la main.{% endcomment %}
       {% if b.contains %}
-      <div class="ub-row"><b>Contient</b>
-        {% for c in b.contains %}<span class="ub-chip ub-part" title="{{ c.key }}">{{ c.name }}</span>{% endfor %}
+      <div class="wama-cat-line"><b>Contient</b>
+        {% for c in b.contains %}<span class="wama-cat-chip" title="{{ c.key }}">{{ c.name }}</span>{% endfor %}
       </div>
       {% endif %}
       {% if b.shortcuts %}
-      <div class="ub-row"{% if b.remappable %} data-key-settings="{{ b.key }}"{% endif %}><b>Clavier</b>
-        {% for s in b.shortcuts %}<span class="ub-chip" title="{{ s.where }}{% if s.option %} — avec l'option « {{ s.option }} »{% endif %}{% if s.part %} — hérité de « {{ s.part_name }} », qui se règle là{% endif %}"><kbd>{{ s.label }}</kbd> {{ s.action }}</span>{% endfor %}
+      <div class="wama-cat-line"{% if b.remappable %} data-key-settings="{{ b.key }}"{% endif %}><b>Clavier</b>
+        {% for s in b.shortcuts %}<span class="wama-cat-chip" title="{{ s.where }}{% if s.option %} — avec l'option « {{ s.option }} »{% endif %}{% if s.part %} — hérité de « {{ s.part_name }} », qui se règle là{% endif %}"><kbd>{{ s.label }}</kbd> {{ s.action }}</span>{% endfor %}
       </div>
       {% endif %}
 
       <div class="wama-cat-meta">
         {% if b.all_worlds %}Tous les mondes{% else %}Mondes : {{ b.worlds|join:", " }}{% endif %}
-        {% if b.mount %} · montée par <code class="ub-path">{{ b.mount }}</code>{% endif %}{% if b.script and b.script != b.mount %} · script <code class="ub-path">{{ b.script }}</code>{% endif %}{% if b.requires %} · dépend de <code class="ub-path">{{ b.requires|join:", " }}</code>{% endif %}
+        {% if b.mount %} · montée par <code class="wama-cat-quiet">{{ b.mount }}</code>{% endif %}{% if b.script and b.script != b.mount %} · script <code class="wama-cat-quiet">{{ b.script }}</code>{% endif %}{% if b.requires %} · dépend de <code class="wama-cat-quiet">{{ b.requires|join:", " }}</code>{% endif %}
       </div>
     </div>
     {% empty %}
-    <p class="text-body-secondary">Aucune brique déclarée.</p>
+    <div class="wama-cat-empty">Aucune brique déclarée.</div>
     {% endfor %}
-  </div>
-
-</div>
+  
 {% endblock %}
 
 {% block extra_js %}

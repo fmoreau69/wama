@@ -1,8 +1,5 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
 
 {% comment %}
   Vue DÉRIVÉE de `registries.overview()` — aucune donnée propre, donc aucune divergence possible
@@ -17,34 +14,14 @@
   est périmé. Les dérivés montrent donc « toujours à jour », jamais un bouton inerte.
 {% endcomment %}
 
-{% block extra_css %}
-<style>
-  /* Squelette (wrap/stats/hero/grille/cards/badge/actions) = brique COMMUNE `wama-catalog.css`
-     depuis le 2026-09-01 — ne restent ici que les variantes SÉMANTIQUES de cette page. */
-  .rg-scan     { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
-  .rg-mesure   { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .rg-redecl   { background: var(--wama-tone-green); color: var(--wama-tone-green-text-bright); }
-  .rg-derive   { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .rg-total    { background: rgba(var(--wama-cat-accent-rgb), .15); color: var(--wama-cat-accent-text); }
-
-  .rg-etat { font-size: .74rem; color: var(--wama-cat-meta); flex: 1; }
-  .rg-etat.ok { color: var(--wama-cat-ok); }
-  .rg-etat.ko { color: var(--wama-cat-alert); }
-  .rg-auto { font-size: .7rem; color: var(--wama-cat-quiet); }
-</style>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ registres|length }}</b> registre{{ registres|length|pluralize }}</span>
+    <span class="wama-cat-stat"><b>{{ total_entrees }}</b> entrée{{ total_entrees|pluralize }} au total</span>
+    <span class="wama-cat-stat"><b>{{ nb_actualisables }}</b> actualisable{{ nb_actualisables|pluralize }}</span>
+    <span class="wama-cat-stat"><b>{{ nb_periodiques }}</b> automatique{{ nb_periodiques|pluralize }}</span>
 {% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="wama-cat-wrap">
-
-  {% comment %}Pas de `registre=` : cette page porte un bouton PAR card, un bouton global
-  d'en-tête serait ambigu (actualiser quoi ?).{% endcomment %}
-  {% include 'common/_catalog_header.html' with overview_scene=True %}
-
-  <div {% include 'common/_catalog_intro.html' %}>
+{% block catalog_intro %}
     <h3>Ce qui se tient à jour, et comment</h3>
     <p>
       WAMA construit un catalogue par capacité. Chacun déclare sa <strong>nature</strong> — et
@@ -52,24 +29,17 @@
       recalculé à chaque requête, il n'y a rien à y rafraîchir. Cette page dérive du registre
       des registres : elle ne peut pas diverger de lui.
     </p>
-  </div>
+{% endblock %}
 
-  <div {% include 'common/_catalog_stats.html' %}>
-    <div class="wama-cat-stat"><b>{{ registres|length }}</b> registre{{ registres|length|pluralize }}</div>
-    <div class="wama-cat-stat"><b>{{ total_entrees }}</b> entrée{{ total_entrees|pluralize }} au total</div>
-    <div class="wama-cat-stat"><b>{{ nb_actualisables }}</b> actualisable{{ nb_actualisables|pluralize }}</div>
-    <div class="wama-cat-stat"><b>{{ nb_periodiques }}</b> automatique{{ nb_periodiques|pluralize }}</div>
-  </div>
+{% block grid_attributes %} id="registriesGrid"{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facettes_registres cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, source, description…)' %}
-
-  <div {% include 'common/_catalog_grid.html' with inspecte=True classe='mt-3' %}>
+{% block catalog_tiles %}
     {% for r in registres %}
     <div class="wama-cat-card" data-id="{{ r.key }}" data-f-nature="{{ r.nature }}" data-cle="{{ r.key }}">
       <h4>
         {{ r.label }}
-        <span class="wama-cat-badge rg-{{ r.nature|slice:':6' }}">{{ r.nature_label }}</span>
-        {% if r.total %}<span class="wama-cat-badge rg-total">{{ r.total }}</span>{% endif %}
+        <span class="wama-cat-badge tone-{% if r.nature == 'scan' %}purple{% elif r.nature == 'mesure' %}blue{% elif r.nature == 'redeclaration' %}green{% else %}grey{% endif %}">{{ r.nature_label }}</span>
+        {% if r.total %}<span class="wama-cat-badge tone-accent">{{ r.total }}</span>{% endif %}
       </h4>
 
       <div class="wama-cat-desc">{{ r.description }}</div>
@@ -83,7 +53,7 @@
       </div>
 
       {% if r.periodic %}
-      <div class="rg-auto"><i class="fas fa-clock me-1"></i>Automatique — {{ r.periodic }}</div>
+      <div class="wama-cat-quiet"><i class="fas fa-clock me-1"></i>Automatique — {{ r.periodic }}</div>
       {% endif %}
 
       {% comment %}
@@ -94,7 +64,7 @@
         signaler produirait une alerte permanente que tout le monde apprendrait a ignorer.
       {% endcomment %}
       {% if r.tests_specifiques is not None %}
-      <div class="rg-auto" title="{{ r.tests_noms|join:', ' }}">
+      <div class="wama-cat-quiet" title="{{ r.tests_noms|join:', ' }}">
         {% if r.tests_manquants %}
           <i class="fas fa-triangle-exclamation me-1 text-warning"></i>Contrat verifie, aucun test
           specifique
@@ -127,15 +97,11 @@
       </div>
     </div>
     {% empty %}
-    <p class="text-body-secondary">Aucun registre déclaré.</p>
+    <div class="wama-cat-empty">Aucun registre déclaré.</div>
     {% endfor %}
-  </div>
-</div>
+  
 {% endblock %}
 
-{% comment %}
-  AUCUN bloc `extra_js` : le clic, le suivi de tâche Celery, l'état d'attente et le
-  rechargement sont portés par `wama-catalog-refresh.js`, montée globalement. Écrire un
-  script ici aurait été la troisième implémentation du même geste — exactement ce que le
-  registre des registres a été créé pour supprimer.
-{% endcomment %}
+{% comment %}Aucun script : le clic, le suivi de tâche, l'état d'attente et le rechargement sont portés par
+`wama-catalog-refresh.js`, montée globalement. L'en-tête ne porte aucun bouton d'actualisation (chaque tuile a le
+sien), seulement la vue d'ensemble (`overview_scene`, dit par la vue).{% endcomment %}

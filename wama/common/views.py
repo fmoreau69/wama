@@ -711,7 +711,7 @@ def apps_catalog_view(request):
     return render(request, 'common/apps.html',
                   {'apps_list': apps_list, 'apps_grouped': apps_grouped,
                    'conformity_measured_at': measured_at, 'api_coverage': api_coverage,
-                   'facettes_apps': facettes,
+                   'facets': facettes,
                    'grille_fonctionnelle': grille_fonctionnelle,
                    'grille_substrat': grille_substrat,
                    'grille_droits': grille_droits,
@@ -795,7 +795,7 @@ def registres_view(request):
         'total_entrees': sum(r['total'] for r in registres),
         'nb_actualisables': sum(1 for r in registres if r['refreshable']),
         'nb_periodiques': sum(1 for r in registres if r['periodic']),
-        'facettes_registres': facettes,
+        'facets': facettes, 'overview_scene': True, 'placeholder': 'Rechercher (nom, source, description…)',
         'peut_actualiser': request.user.is_authenticated,
         # Page de SUPERVISION : tout y est dans le corps (cf. WAMA_VOLETS §2 — elle figurait
         # parmi les 17 pages héritant de 3 cadres vides).
@@ -814,20 +814,52 @@ def licenses_catalog_view(request):
     Les médias utilisateur sont filtrés sur le périmètre visible du demandeur — une page d'audit
     n'a pas à révéler la médiathèque des autres.
     """
-    from .services.license_audit import REGISTRES, synthese
+    from .services.license_audit import FAMILLES, REGISTRES, synthese
+    from .services.registry_pages import entries_context
 
-    # Facettes de la barre commune. Les options sont DÉCLARÉES bien qu'on soit en mode client :
-    # la dérivation depuis le DOM rendrait les valeurs brutes (« model », « library »), alors que
-    # la page affichait des libellés français. Déclarer prime sur dériver quand le libellé compte.
-    facettes = [{
-        'cle': 'registre', 'label': 'Registre', 'tous': 'Tous les registres',
-        'options': dict(REGISTRES),
-    }]
+    audit = synthese(request.user if request.user.is_authenticated else None)
 
-    return render(request, 'common/licenses.html',
-                  {'audit': synthese(request.user if request.user.is_authenticated else None),
-                   'facettes_licences': facettes,
-                   'volet': volet(medias=False, actions=False)})
+    def badge(q, text=''):
+        return (text or q['id'] or 'inconnue', f"li-r{q['rang']}", q['explication'])
+    # Quatre lectures des mêmes éléments, chacune une NATURE de tuile (étape ③, 2026-12-30) : la page les donnait
+    # en quatre sections, dont une seule se filtrait.
+    LICENCE, APP, DEPENDENCY, ELEMENT = 'Licence', 'Application', 'Dépendance à examiner', 'Élément'
+    rows = [{'id': f"licence:{e['id']}", 'name': e['id'], 'badges': [badge(e['q'], e['q']['famille'])],
+             'text': e['q']['explication'],
+             'lines': [('Éléments', [(REGISTRES.get(r, r), str(n)) for r, n in e['registres'].items()])],
+             'meta': f"{e['n']} élément(s)" + (' · attribution requise' if e['q']['attribution'] else ''),
+             'facets': {'nature': LICENCE, 'famille': e['q']['famille'],
+                        'registre': [REGISTRES.get(r, r) for r in e['registres']]},
+             'sorts': {'order': 0, 'rank': e['q']['rang']}} for e in audit['repartition']]
+    rows += [{'id': f"app:{a['app']}", 'name': a['app'],
+              'badges': [badge(a['pire'], a['pire']['famille'])] if a['pire'] else [('aucun composant', 'grey')],
+              'text': 'Les licences que traverse un résultat de cette app.',
+              'lines': [('Traversées', [(e['id'], f"×{e['n']}", f"li-r{e['q']['rang']}") for e in a['licences']])],
+              'meta': f"{a['requires']} requis" + (f" · {a['hors_registre']} hors registre" if a['hors_registre'] else ''),
+              'facets': {'nature': APP, 'famille': a['pire']['famille'] if a['pire'] else '', 'registre': ''},
+              'sorts': {'order': 1, 'rank': a['pire']['rang'] if a['pire'] else -1}} for a in audit['apps']]
+    rows += [{'id': f"dependency:{e['nom']}", 'name': e['nom'], 'code': e['version'], 'badges': [badge(e['q'], e['q']['famille'])],
+              'text': 'Installée avec une librairie, sans ligne au registre.',
+              'lines': [('Licence lue', [e['licence'] or '—']),
+                        ('Tirée par', e['pulled_by'] or ['aucune librairie du registre'])],
+              'facets': {'nature': DEPENDENCY, 'famille': e['q']['famille'], 'registre': ''},
+              'sorts': {'order': 2, 'rank': e['q']['rang']}} for e in audit['transitives']['exceptions']]
+    rows += [{'id': f"{l['registre']}:{l['nom']}", 'name': l['nom'], 'badges': [badge(l['q'])], 'text': l['detail'] or '',
+              'lines': [('Auteur', [l['auteur']] if l['auteur'] else [])],
+              'notes': [("Auteur à renseigner : cette licence impose de le citer.", 'warn')]
+              if l['q']['attribution'] and l['q']['id'] and not l['auteur'] else [],
+              'meta': REGISTRES.get(l['registre'], l['registre']),
+              'link': (l['url'], 'Page de la source', 'fas fa-arrow-up-right-from-square', True) if l['url'] else None,
+              'facets': {'nature': ELEMENT, 'famille': l['q']['famille'],
+                         'registre': REGISTRES.get(l['registre'], l['registre'])},
+              'sorts': {'order': 3, 'rank': l['q']['rang']}} for l in audit['lignes']]
+    return render(request, 'common/licenses.html', {
+        **entries_context(rows, placeholder='Rechercher (nom, licence, auteur, app…)', facets=(
+            ('nature', 'Montrer', 'Tout', (ELEMENT, LICENCE, APP, DEPENDENCY)),
+            ('famille', 'Famille', 'Toutes les familles', [name for name, _why in FAMILLES.values()]),
+            ('registre', 'Registre', 'Tous les registres', list(REGISTRES.values()))),
+            sorts=(('order:asc', "Vue d'ensemble d'abord"), ('rank:desc', 'La plus contraignante'), ('name:asc', 'Nom'))),
+        'audit': audit, 'volet': volet(medias=False, actions=False)})
 
 
 def media_formats_view(request):
@@ -848,24 +880,29 @@ def media_formats_view(request):
     extensions poussées par un monde au démarrage y sont) : elle ne peut pas être périmée, et
     n'a donc pas de bouton d'actualisation — `refresh_button` le décide seul de la nature.
     """
-    from .app_registry import CONVERTER_OUTPUT_FORMATS, MEDIA_CATEGORIES, media_extensions
+    from .app_registry import (CONVERTER_OUTPUT_FORMATS, MEDIA_CATEGORIES, MEDIA_CATEGORY_LABELS,
+                               media_extensions)
+    from .services.registry_pages import entries_context
 
-    par_nature = media_extensions()
-    lignes = []
+    by_nature, rows = media_extensions(), []
     for nature in MEDIA_CATEGORIES:
-        exts = par_nature.get(nature, [])
-        lignes.append({
-            'nature': nature,
-            'extensions': exts,
-            'nombre': len(exts),
-            'sorties': sorted(CONVERTER_OUTPUT_FORMATS.get(nature, [])),
-        })
-
+        extensions, outputs = by_nature.get(nature, []), sorted(CONVERTER_OUTPUT_FORMATS.get(nature, []))
+        rows.append({
+            'id': nature, 'name': MEDIA_CATEGORY_LABELS.get(nature, nature), 'code': nature,
+            'badges': [(str(len(extensions)), 'accent')],
+            'lines': [('Extensions', [f'.{e}' for e in extensions]),
+                      ('Le converter sait écrire', [(o, '', 'blue') for o in outputs])],
+            'notes': ([] if extensions else [("Aucune extension rattachée : la nature existe, rien ne l'outille encore.", 'quiet')])
+            + ([] if outputs else [('Aucune conversion de sortie déclarée pour cette nature.', 'quiet')]),
+            'facets': {'conversion': 'Le converter en produit' if outputs else 'Sans conversion'},
+            'sorts': {'extensions': len(extensions)}})
     return render(request, 'common/media_formats.html', {
-        'lignes': lignes,
-        'total_extensions': sum(l['nombre'] for l in lignes),
-        'nb_natures': len(lignes),
-        'nb_sans_sortie': sum(1 for l in lignes if not l['sorties']),
+        **entries_context(rows, facets=(('conversion', 'Conversion', 'Toutes les natures'),), shown=200,
+                          sorts=(('extensions:desc', "Le plus d'extensions"),),
+                          placeholder='Rechercher (extension, nature…)'),
+        'total_extensions': sum(len(by_nature.get(n, [])) for n in MEDIA_CATEGORIES),
+        'without_output': sum(1 for n in MEDIA_CATEGORIES if not CONVERTER_OUTPUT_FORMATS.get(n)),
+        'volet': volet(medias=False, actions=False),
     })
 
 
@@ -931,26 +968,31 @@ def input_ports_view(request):
             return "celle du résultat de l'app"
         return '' if spec.get('kind') == 'text' else "celles de l'app"
 
-    tokens = [{'id': token, 'label': spec.get('label', token), 'group': spec.get('port', ''),
-               'typed': spec.get('kind') == 'text',
-               'nature': nature_of(token, spec),
-               'multi': bool(spec.get('multi')), 'description': spec.get('description', ''),
-               'apps': sorted(offered.get(token, ())),
-               'process_apps': sorted(received.get(token, set()) - offered.get(token, set())),
-               'models': declared.get(token, 0)}
-              for token, spec in INPUT_TYPES.items()]
-    groups = [{'key': group, 'tokens': [t for t in tokens if t['group'] == group]}
-              for group in INPUT_GROUPS]
+    from .services.registry_pages import entries_context
+
+    # Le rôle d'une entrée, en mots (les clés sont celles d'`INPUT_GROUPS`).
+    roles = {'travail': 'Fichier à traiter', 'prompt': 'Consigne', 'reference': 'Référence'}
+    rows = []
+    for token, spec in INPUT_TYPES.items():
+        cards, count = sorted(offered.get(token, ())), declared.get(token, 0)
+        steps, group = sorted(received.get(token, set()) - offered.get(token, set())), spec.get('port', '')
+        nature = nature_of(token, spec)
+        rows.append({
+            'id': token, 'name': spec.get('label', token), 'code': token, 'text': spec.get('description', ''),
+            'badges': [(roles.get(group, group), 'blue'), (f"{count} modèle{'s' if count > 1 else ''}", 'accent')],
+            'lines': [('Forme', ['se saisit' if spec.get('kind') == 'text' else 'fichier']
+                       + (['plusieurs = un lot'] if spec.get('multi') else [])),
+                      ('Nature', [nature] if nature else []), ('Card de', cards), ('Reçue par les traitements de', steps)],
+            'notes': [] if cards or steps else [("Aucune app ne l'offre aujourd'hui.", 'quiet')],
+            'facets': {'role': roles.get(group, group), 'app': sorted({*cards, *steps})}, 'sorts': {'models': count}})
     return render(request, 'common/input_ports.html', {
-        'groups': groups,
-        'total': len(tokens),
-        'unused': sum(1 for t in tokens if not t['apps'] and not t['process_apps']),
+        **entries_context(rows, sorts=(('models:desc', 'Le plus de modèles'),), shown=40,
+                          facets=(('role', 'Rôle', 'Tous les rôles', [roles.get(g, g) for g in INPUT_GROUPS]),
+                                  ('app', 'App', 'Toutes les apps')),
+                          placeholder='Rechercher (entrée, app, nature…)'),
+        'unused': sum(1 for r in rows if not r['facets']['app']),
+        'volet': volet(medias=False, actions=False),
     })
-
-
-#: Combien de modèles une fiche de langue nomme sur la page ; le reste se compte (le détail entier
-#: est rendu par l'outil de l'assistant, `tool_api.list_languages`).
-LANGUAGE_MODELS_SHOWN = 12
 
 
 def languages_view(request):
@@ -970,36 +1012,41 @@ def languages_view(request):
 
     from .app_registry import app_identity
     from .catalog.languages import entries, undeclared
-    from .services.journal import TRIS
+    from .services.registry_pages import entries_context
 
     task_labels = dict(ModelTask.choices)
-    rows = []
+    rows, stats = [], {'with_models': 0, 'offered': 0, 'to_measure': 0}
     for code, card in entries(request.user).items():
         uses = [label for flag, label in ((card['models'], 'Modèles'), (card['settings'], 'Apps'),
                                           (card['account'], 'Compte'),
                                           (card['translation_measured'], 'Traduction notée'))
                 if flag]
+        tasks = [(task_labels.get(canonical_task(task), task), str(n)) for task, n in card['tasks'].items()]
+        settings = [(app_identity(app)['label'], setting) for app, _, setting in
+                    (s.partition('.') for s in card['settings'])]
+        count, offered = card['models'], len(settings)
+        said = [f"{count} modèle{'s' if count > 1 else ''} la déclare{'nt' if count > 1 else ''}" if count
+                else 'Aucun modèle ne la déclare']
+        if offered:
+            said.append(f"{offered} réglage{'s' if offered > 1 else ''} d'app la propose{'nt' if offered > 1 else ''}")
+        if card['account']:
+            said.append('un compte peut la choisir')
+        stats['with_models'] += bool(count)
+        stats['offered'] += bool(offered)
+        stats['to_measure'] += bool(card['to_measure'])
+        native = card['native_name'] or ''
         rows.append({
-            'code': code, 'name': card['name'], 'native_name': card['native_name'],
-            'tasks': [{'task': task, 'label': task_labels.get(canonical_task(task), task), 'count': n}
-                      for task, n in card['tasks'].items()],
-            'models': card['models'],
-            'model_keys': card['model_keys'][:LANGUAGE_MODELS_SHOWN],
-            'more_models': max(0, len(card['model_keys']) - LANGUAGE_MODELS_SHOWN),
-            # La recherche lit TOUS les modèles porteurs, pas les seuls affichés.
-            'search_models': ' '.join(card['model_keys']),
-            'settings': [{'app': app, 'app_label': app_identity(app)['label'], 'setting': setting}
-                         for app, _, setting in (s.partition('.') for s in card['settings'])],
-            'account': card['account'],
-            'pairs': [{'pair': pair, 'models': n} for pair, n in card['pair_models'].items()],
-            'to_measure': card['to_measure'],
-            'uses': uses,
-            'state': ('À mesurer' if card['to_measure'] else
-                      'Traduction notée' if card['translation_measured'] else 'Sans paire notée'),
-        })
-    present = {use for row in rows for use in row['uses']}
-    states = {row['state'] for row in rows}
-    task_options = sorted({t['label'] for row in rows for t in row['tasks']}, key=str.lower)
+            'id': code, 'name': card['name'], 'code': code, 'native': native if native.lower() != card['name'].lower() else '',
+            'badges': [('À mesurer', 'ochre')] if card['to_measure'] else [('Traduction notée', 'green')] if card['pair_models'] else [],
+            'text': ', '.join(said) + '.',
+            # Les modèles au-delà des premiers se comptent ; la recherche les lit tous (`entries_context`).
+            'lines': [('Tâches', tasks), ('Modèles', card['model_keys']), ('Apps', settings),
+                      ('Paires notées', [(pair, f"{n} modèle{'s' if n > 1 else ''}") for pair, n in card['pair_models'].items()])],
+            'meta': ' · '.join(uses) or 'Nommée par le banc seulement',
+            'facets': {'usage': uses, 'tache': [label for label, _n in tasks],
+                       'evaluation': ('À mesurer' if card['to_measure'] else
+                                      'Traduction notée' if card['translation_measured'] else 'Sans paire notée')},
+            'sorts': {'models': count, 'pairs': len(card['pair_models']), 'code': code}})
     # Le banc qui note la traduction : les références des notes rangées, jamais un nom écrit au gabarit.
     from wama.model_manager.services.bench import TRANSLATION_METRIC
 
@@ -1007,21 +1054,12 @@ def languages_view(request):
     benches = sorted(set(ResultEvaluation.objects.filter(metric=TRANSLATION_METRIC)
                          .exclude(reference_name='').values_list('reference_name', flat=True)))
     return render(request, 'common/languages.html', {
-        'rows': rows, 'translation_bench': ', '.join(benches),
-        'stats': {'total': len(rows),
-                  'with_models': sum(1 for r in rows if r['models']),
-                  'offered': sum(1 for r in rows if r['settings']),
-                  'to_measure': sum(1 for r in rows if r['to_measure']),
-                  'undeclared': sum(undeclared().values())},
-        'facets': [
-            {'cle': 'usage', 'label': 'Servie par', 'tous': 'Tout',
-             'options': {u: u for u in ('Modèles', 'Apps', 'Compte', 'Traduction notée') if u in present}},
-            {'cle': 'etat', 'label': 'Évaluation', 'tous': 'Toutes',
-             'options': {s: s for s in ('À mesurer', 'Traduction notée', 'Sans paire notée') if s in states}},
-            {'cle': 'tache', 'label': 'Tâche', 'tous': 'Toutes', 'options': {t: t for t in task_options}},
-        ],
-        'sort_options': [('name:asc', TRIS['name']), ('models:desc', 'Le plus de modèles'),
-                         ('pairs:desc', 'Le plus de paires notées'), ('code:asc', 'Code')],
+        **entries_context(rows, placeholder='Rechercher (langue, code, modèle, app…)', facets=(
+            ('usage', 'Servie par', 'Tout', ('Modèles', 'Apps', 'Compte', 'Traduction notée')),
+            ('evaluation', 'Évaluation', 'Toutes', ('À mesurer', 'Traduction notée', 'Sans paire notée')),
+            ('tache', 'Tâche', 'Toutes')),
+            sorts=(('models:desc', 'Le plus de modèles'), ('pairs:desc', 'Le plus de paires notées'), ('code:asc', 'Code'))),
+        'translation_bench': ', '.join(benches), 'stats': {**stats, 'undeclared': sum(undeclared().values())},
         'volet': volet(medias=False, actions=False),
     })
 
@@ -1205,13 +1243,14 @@ def ui_bricks_view(request):
                     'options': {u: u for u in sorted({b['usage'] for b in bricks})}},
                    {'cle': 'montage', 'label': 'Montée par', 'tous': 'Surfaces et pages',
                     'options': {m: m for m in sorted({b['mounted'] for b in bricks})}}],
+        'placeholder': 'Rechercher (brique, nature lue, app, mécanisme…)',
         # Détail au clic dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
         'volet': volet(medias=False, actions=False),
     })
 
 
 def registry_entries_view(request, key):
-    """La page d'un registre dont les éléments n'ont ni geste ni vignette (`services/registry_pages.PAGES`, 2026-12-30) :
+    """La page d'un registre dont les éléments n'ont pas de geste à eux (`services/registry_pages.PAGES`, 2026-12-30) :
     mesures internes, nœuds de pipeline, outils de l'assistant, pistes de marques."""
     from .services.registry_pages import page_context
     return render(request, 'common/registry_entries.html',
@@ -1320,7 +1359,9 @@ def external_sources_view(request, kind=''):
         'nb_a_cle': sum(1 for l in lignes if l['api_key_env'] or l['user_key']),
         'user_key_count': sum(1 for l in lignes if l['user_key']),
         'connections_url': reverse('accounts:connections'),
-        'facettes_sources': facettes,
+        'facets': facettes, 'can_add': admin, 'placeholder': 'Rechercher (nom, usage, adresse…)',
+        # La page s'ouvre par deux adresses (« Serveurs MCP ») : la seconde ne désigne aucun registre.
+        'registre': 'external_sources',
         'can_manage_keys': admin,
         # Inspecteur au clic sur une carte (volet droit : Paramètres = fiche, Actions =
         # boutons) — même câblage que `/apps/` (`WamaInspector` + `WamaDetails`). Pas de
@@ -1471,30 +1512,38 @@ def backends_catalog_view(request):
     filtre qui vide la page — leçon des sources externes), sauf leurs libellés.
     """
     from .services.backend_inventory import FLAVORS, summary
+    from .services.registry_pages import entries_context
 
-    inv = summary()
-    apps_presentes = {e.app for a in inv['apps'] for e in a.entries}
-    familles = {e.kind for a in inv['apps'] for e in a.entries}
-    saveurs = {e.flavor for a in inv['apps'] for e in a.entries}
-
-    facettes = [
-        {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps',
-         'options': {a: a for a in sorted(apps_presentes)}},
-        {'cle': 'saveur', 'label': 'Sortie', 'tous': 'Toutes les sorties',
-         'options': {k: v for k, v in FLAVORS.items() if k in saveurs}},
-        {'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes les familles',
-         'options': {k: v for k, v in (('route', 'Routé (ROUTES)'),
-                                       ('classe', 'Classe (BaseModelBackend)'))
-                     if k in familles}},
-    ]
+    inv, rows = summary(), []
+    kinds = {'route': 'Routé', 'classe': 'Classe'}
+    for a in inv['apps']:
+        for e in a.entries:
+            nature = [(a.effective_nature, '' if a.declared_nature else 'défaut')] if e.natures else []
+            # Rattachement de NIVEAU APP : on dit le nombre, on n'ÉTALE pas la liste sur chaque backend —
+            # l'attribution fine n'existe pas encore (`backend_ref` = app).
+            linked = (f"{len(a.models_app)} modèle(s) de l'app, rattachement non déclaré"
+                      + (f" · moteurs de l'app : {', '.join(a.app_engines)}" if a.app_engines else ''))
+            rows.append({
+                'id': f'{e.app}:{e.name}', 'name': e.name, 'text': e.description,
+                'badges': [(e.app, 'blue'), (kinds.get(e.kind, e.kind), 'green' if e.kind == 'route' else 'purple')]
+                + ([('bac à sable', 'grey')] if a.generated_from else []),
+                'lines': [('Entrée → sortie', [e.signature]), ('Nature', nature),
+                          ('Moteur appelé', [(e.engine, '' if e.engine_installed else 'paquets absents de tout environnement')]
+                           if e.engine else []),
+                          ('Paquets', e.packages), ('VRAM', [f'{e.vram_gb} Go'] if e.vram_gb else []),
+                          ('Modèles servis', e.models)],
+                'notes': ([(linked, 'quiet')] if a.models_app and not e.models else [])
+                + ([(f'⚠ {a.missing}', 'warn')] if a.missing else [])
+                + ([(f"module(s) illisible(s) : {', '.join(a.unreadable)}", 'error')] if a.unreadable else []),
+                'meta': e.path,
+                'facets': {'app': e.app, 'sortie': FLAVORS.get(e.flavor, e.flavor), 'famille': kinds.get(e.kind, e.kind)}})
 
     return render(request, 'common/backends.html', {
+        **entries_context(rows, facets=(('app', 'Application', 'Toutes les apps'), ('sortie', 'Sortie', 'Toutes les sorties'),
+                                        ('famille', 'Famille', 'Toutes les familles')),
+                          placeholder='Rechercher (app, moteur, nature, modèle…)', shown=60),
         'inv': inv,
-        'facettes_backends': facettes,
-        # Inspecteur au clic, la fiche dérivée de la tuile (`_inspector_registre.html`) ; pas de
-        # section Médias (un backend n'a rien à prévisualiser) ni Actions (la page n'en porte
-        # aucune : la section restait sur son texte par défaut — relevé le 2026-10-20 par le
-        # garde des pages du compte, `tests_volet.AccountPagesHaveNoDefaultTest`).
+        # Pas de section Médias (un backend n'a rien à prévisualiser) ni Actions (la page n'en porte aucune).
         'volet': volet(medias=False, actions=False),
     })
 
@@ -1511,27 +1560,39 @@ def docs_catalog_view(request):
     """
     from wama.accounts.views import is_admin
 
+    from django.urls import reverse
+
     from .docs_catalog import AUDIENCES, DOCS, FAMILIES, entry, visible_to
+    from .services.registry_pages import entries_context
 
     admin = is_admin(request.user)
-    docs = [entry(d) for d in DOCS if visible_to(d, admin)]
-    familles = {d['family'] for d in docs}
-    audiences = {d['audience'] for d in docs}
-    facettes = [{'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes les familles',
-                 'options': {k: v for k, v in FAMILIES.items() if k in familles}}]
-    # La facette « Audience » n'apparaît qu'à partir de DEUX audiences présentes : aujourd'hui
-    # tout est de construction, et un filtre à une seule option serait décoratif.
-    if len(audiences) > 1:
-        facettes.append({'cle': 'audience', 'label': 'Audience', 'tous': 'Toutes les audiences',
-                         'options': {k: v for k, v in AUDIENCES.items() if k in audiences}})
+    docs, rows = [entry(d) for d in DOCS if visible_to(d, admin)], []
+    for d in docs:
+        read = reverse('common:doc_read', args=[d['key']]) if d['exists'] else ''
+        told = [f"{d['lines']} lignes"] if admin else []
+        if d['modified']:
+            told.append(f"modifié le {d['modified']:%d/%m/%Y %H:%M}")
+        if d['generated'] and admin:
+            told.append('écrite par doc_facts depuis son plan')
+        rows.append({
+            'id': d['key'], 'name': d['label'], 'url': read, 'text': d['description'],
+            'badges': [(d['family_label'], 'blue'), (d['audience_badge'], 'grey')]
+            + ([('dérivée', 'green')] if d['generated'] else []) + ([('journal daté', 'ochre')] if d['journal'] else [])
+            + ([] if d['exists'] else [('absent du disque', 'red')]),
+            'notes': [(d['path'], 'quiet')] if admin else [], 'meta': ' · '.join(told) if d['exists'] else '',
+            'link': (read, 'Lire', 'fas fa-book-open') if read else None,
+            'facets': {'famille': d['family_label'], 'audience': d['audience_label']},
+            'sorts': {'modified': f"{d['modified']:%Y%m%d%H%M}" if d['modified'] else ''}})
 
     return render(request, 'common/docs.html', {
-        'docs': docs,
-        'nb_familles': len(familles),
+        **entries_context(rows, placeholder='Rechercher (titre, domaine, chemin…)',
+                          facets=(('famille', 'Famille', 'Toutes les familles', list(FAMILIES.values())),
+                                  ('audience', 'Audience', 'Toutes les audiences', list(AUDIENCES.values()))),
+                          sorts=(('modified:desc', 'Modifiée récemment'),)),
+        'nb_familles': len({d['family'] for d in docs}),
         'nb_lignes': sum(d['lines'] or 0 for d in docs),
         'nb_generees': sum(1 for d in docs if d['generated']),
         'nb_absents': sum(1 for d in docs if not d['exists']),
-        'facettes_docs': facettes,
         'volet': volet(medias=False, actions=False),
     })
 
@@ -1593,7 +1654,7 @@ def skills_catalog_view(request):
                    'skills_account': [as_dict(r, request.user)
                                       for r in visible_skills(request.user)]}
     return render(request, 'common/skills.html',
-                  {'cat': synthese(), 'facettes_skills': facettes,
+                  {'cat': synthese(), 'facets': facettes,
                    'volet': volet(medias=False, actions=False), **account})
 
 
@@ -1636,7 +1697,7 @@ def pronunciations_catalog_view(request):
                  'options': {e['language']: e['language_label'] for e in system}},
                 {'cle': 'forme', 'label': 'Forme', 'tous': 'Toutes les formes',
                  'options': {'spelling': 'Orthographe à dire', 'phonemes': 'Phonèmes'}}]
-    context = {'system_entries': system, 'facettes_pronunciations': facettes,
+    context = {'system_entries': system, 'facets': facettes,
                'volet': volet(medias=False, actions=False),
                'voices': {code: voix_pour(code) for code in language_names},
                'tts_api': reverse('kokoro_tts')}
@@ -3255,6 +3316,7 @@ def page_layouts_view(request):
                    {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps'}],
         # La portée d'une ligne privée, au libellé du partage commun (`sharing.PORTEES`).
         'private_label': PORTEES[ScopedVisibility.VIS_PRIVATE],
+        'placeholder': 'Rechercher (page, brique…)',
         # La fiche d'un agencement dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
         'volet': volet(medias=False, actions=False)})
 
@@ -3285,7 +3347,7 @@ def themes_catalog_view(request):
                    {'cle': 'base', 'label': 'Base', 'tous': 'Toutes', 'options': bases}],
         'system_group': PROVENANCE_GROUPS['system'],   # les thèmes déclarés sont système
         'promotion_api': reverse('common:api_promotion_request'),
-        'volet': volet(medias=False, actions=False)})
+        'placeholder': 'Rechercher (nom, base, police…)', 'volet': volet(medias=False, actions=False)})
 
 
 @login_required
@@ -3311,7 +3373,7 @@ def discussions_catalog_view(request):
                    {'cle': 'lieu', 'label': 'Née', 'tous': 'Partout',
                     'options': {row['surface_label']: row['surface_label'] for row in rows}}],
         'manage_api': reverse('common:discussions_manage'), 'home_url': reverse('home'),
-        'volet': volet(medias=False, actions=False)})
+        'placeholder': 'Rechercher (titre, numéro…)', 'volet': volet(medias=False, actions=False)})
 
 
 @login_required

@@ -206,9 +206,20 @@ def projects_page(request, pk=None):
     page = {'volet': VOLET_AUCUN}
     if pk is not None:
         project = get_object_or_404(Project.objects.select_related('owner', 'lead', 'owner_org'), pk=pk)
-        return render(request, 'common/projects.html', {**page, 'sheet': shown(projects.sheet(request.user, project))})
+        return render(request, 'common/project.html', {**page, 'sheet': shown(projects.sheet(request.user, project))})
+    from django.urls import reverse
+
+    from wama.common.services.registry_pages import entries_context
+    listed = projects.listed(request.user)
+    rows = [{'id': str(p['pk']), 'name': p['name'],
+             'badges': [('À débloquer', 'ochre', "Ni propriétaire ni responsable désigné dont le compte soit actif")] if p['blocked'] else [],
+             'text': f"{'À ' + p['owner'] if p['owner'] else 'Sans propriétaire'} — {p['members']} membre{'s' if p['members'] > 1 else ''}",
+             'link': (reverse('common:project', args=[p['pk']]), 'Ouvrir sa fiche', 'fas fa-arrow-up-right-from-square'),
+             'facets': {'state': 'À débloquer' if p['blocked'] else 'Suivi'}, 'sorts': {'members': p['members']}} for p in listed]
     return render(request, 'common/projects.html', {
-        **page, 'rows': projects.listed(request.user), 'facets': [{'cle': 'state', 'label': 'État', 'tous': 'Tous'}]})
+        **entries_context(rows, facets=(('state', 'État', 'Tous'),), sorts=(('members:desc', 'Le plus de membres'),),
+                          placeholder='Rechercher (projet, propriétaire…)'),
+        'translate': '0', 'blocked': sum(1 for p in listed if p['blocked']), 'volet': volet(medias=False, actions=False)})
 
 
 @login_required

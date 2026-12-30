@@ -1950,8 +1950,11 @@
   //   • une TUILE de catalogue → son titre, sa description, et ses facettes `data-f-<clé>`
   //     (celles-là même que la barre de filtrage consomme).
 
-  /** Libellé lisible d'une clé de facette : `unit_type` → « Unit type ». */
+  /** Libellé d'une clé de facette : celui de la barre qui la filtre, sinon la clé rendue lisible (`unit_type` → « Unit type »). */
   function _libelleDeCle(cle) {
+    var label = document.querySelector('label[for="f-' + cle + '"]');
+    var told = label ? (label.textContent || '').replace(/[\s\u00a0]*:?[\s\u00a0]*$/, '').trim() : '';
+    if (told) return told;
     var s = String(cle || '').replace(/[-_]+/g, ' ').trim();
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : cle;
   }

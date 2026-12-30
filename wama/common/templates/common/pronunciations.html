@@ -113,7 +113,7 @@
   </div>
   {% endif %}
 
-  {% include 'common/_filter_bar.html' with facettes=facettes_pronunciations cible='.pr-system' mode='client' placeholder='Filtrer (terme, orthographe, phonèmes…)' %}
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.pr-system' mode='client' placeholder='Filtrer (terme, orthographe, phonèmes…)' %}
 
   <div {% include 'common/_catalog_grid.html' with min=260 inspecte=True classe='mt-3' %}>
     {% for e in system_entries %}

@@ -96,9 +96,15 @@ class OneRuleTest(SimpleTestCase):
                              r"(?:personne|propriétaire|membre|un compte|utilisateur)[^']*'[^%]*%}")
         bars = [(path.name, bar) for root in ('wama', 'wama_lab', 'wama_data')
                 for path in (BASE / root).rglob('*.html') for bar in invites.findall(path.read_text(encoding='utf-8'))]
-        self.assertLessEqual({'user_management.html', 'usage_limits.html', 'shares.html', 'projects.html'},
+        self.assertLessEqual({'user_management.html', 'usage_limits.html', 'shares.html'},
                              {name for name, _ in bars})
         self.assertEqual([], [name for name, bar in bars if "translate='0'" not in bar])
+        # The pages of the common form (`catalog_page.html`, 2026-12-30) say theirs in their VIEW, `translate` beside it.
+        told = re.compile(r"""^(?=.*placeholder)(?=.*(?:personne|propriétaire|membre|un compte|utilisateur)).*(?:\n.*){0,3}""", re.M)
+        views = [(path.name, found) for root in ('wama', 'wama_lab', 'wama_data')
+                 for path in (BASE / root).rglob('*views.py') for found in told.findall(path.read_text(encoding='utf-8'))]
+        self.assertIn('binder_views.py', {name for name, _ in views})
+        self.assertEqual([], [name for name, found in views if "'translate': '0'" not in found])
         toolbar = (BASE / 'wama/common/templates/common/_toolbar.html').read_text(encoding='utf-8')
         self.assertIn('data-f-translate="{{ translate }}"', toolbar)
 

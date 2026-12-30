@@ -60,7 +60,7 @@ def pipelines_catalog(request):
         'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
                     'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
                                 for k in ('mine', 'shared', 'system')}}],
-        'volet': volet(medias=False, actions=False)})
+        'placeholder': 'Rechercher (nom, app, monde…)', 'volet': volet(medias=False, actions=False)})
 
 
 @login_required

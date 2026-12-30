@@ -2416,7 +2416,7 @@ def library_catalog(request):
     # registre (décision de Fabien, 2026-11-07) — par les comptes qui lisent la file.
     can_plan = is_admin_or_dev(request.user)
     return render(request, 'model_manager/library_catalog.html',
-                  {'rows': rows, 'stats': stats, 'facettes_librairies': facettes,
+                  {'rows': rows, 'stats': stats, 'facets': facettes,
                    'library_details': details,
                    'volet': volet(medias=False, actions=can_plan),
                    'can_read_proposals': can_plan,

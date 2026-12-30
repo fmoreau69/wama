@@ -20,7 +20,9 @@ def page_heading(context, title='', icon=''):
     la route de la requête) — l'en-tête commun et le titre de l'onglet les lisent, aucun gabarit ne
     les recopie (2026-10-16). Un titre ou une icône PASSÉ explicitement l'emporte : une page hors
     menu (la lecture d'un doc, titrée par le doc lu) dit le sien. '' quand rien ne le déclare —
-    `tests_catalog_heading` exige qu'aucune page catalogue n'en soit là. `adds` : son « + » (`common/additions.py`)."""
+    `tests_catalog_heading` exige qu'aucune page catalogue n'en soit là. `adds` : son « + » (`common/additions.py`).
+    `registry` : le registre que la page montre, lu lui aussi de la route (`Registry.url_name`, 2026-12-30) — son bouton
+    d'actualisation et ses scènes en viennent ; une page qui en montre plusieurs dit le sien (`registre`)."""
     from ..additions import of_page
     from ..app_registry import account_page_of
     from .wama_bricks import title_adds
@@ -28,7 +30,16 @@ def page_heading(context, title='', icon=''):
     route = getattr(match, 'view_name', '') or ''
     page = account_page_of(route) or {}
     return {'label': title or page.get('label', ''), 'icon': icon or page.get('icon', ''),
+            'registry': next((r.key for r in REGISTRIES.values() if route and r.url_name == route), ''),
             'adds': title_adds(context, of_page(route))}
+
+
+@register.simple_tag
+def list_sorts(declared=None):
+    """Les tris d'une page de liste (2026-12-30) : ceux que sa vue déclare, sinon les deux que toute liste a — l'ordre où
+    la page la sert, et le nom (`wama-filter-bar.js` les lit de la tuile elle-même)."""
+    from ..services.journal import TRIS
+    return declared or [('order:asc', 'Ordre de la page'), ('name:asc', TRIS['name'])]
 
 
 @register.simple_tag(takes_context=True)

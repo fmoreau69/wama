@@ -1,9 +1,5 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
-{% load wama_catalog %}
-{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
 
 {% comment %}
   Page du registre `sources_externes` (8ᵉ registre). DEUX couches que la page distingue :
@@ -11,42 +7,19 @@
   Même charte que les catalogues existants (licences / registres / skills) : bandeau de stats,
   encart d'intention, puis cartes. Le bouton vient de la brique commune {% templatetag openblock %} refresh_button {% templatetag closeblock %}.
 {% endcomment %}
+{% comment %}Deux choses que cette page est seule à avoir, et pourquoi (2026-12-30) : sa fiche au volet n'est pas dérivée de la
+tuile — elle porte la clé, l'adresse et les outils de la source, qui s'y règlent — ; et son ajout, un serveur MCP, la seule
+source qui s'ajoute par l'écran.{% endcomment %}
 
 {% block extra_css %}
-{% comment %}Fiche de l'inspecteur = brique `WamaDetails` (classes `wai-*`) : sa feuille n'est
-PAS globale (comme sur /apps/ et le journal). Sans elle, libellés et valeurs se collent — vu au
-smoke.{% endcomment %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
 <style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` (2026-09-01) — restent les spécificités. */
-  .xs-url { font-size: .76rem; color: var(--wama-cat-open); word-break: break-all; }
-
-  .xs-type     { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
-  .xs-locale   { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
-  .xs-sortante { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-  .xs-cle-ok   { background: var(--wama-tone-lime); color: var(--wama-tone-lime-text); }
-  .xs-cle-ko   { background: var(--wama-tone-red); color: var(--wama-tone-red-text-soft); }
-
-  .xs-sonde { margin-top: auto; padding-top: 6px; border-top: 1px solid rgba(var(--wama-overlay-rgb), .07);
-              font-size: .76rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .xs-ok  { color: var(--wama-cat-ok-soft); }
-  .xs-ko  { color: var(--wama-cat-error); }
-  .xs-muet { color: var(--wama-cat-quiet); }
-  .xs-err { font-size: .72rem; color: var(--wama-cat-missing); word-break: break-all; }
-  .xs-attrib { font-size: .72rem; color: var(--wama-cat-orchid); }
+  .xs-url { word-break: break-all; }
   .xs-tool { border-top: 1px solid rgba(var(--wama-overlay-rgb), .07); padding: 6px 0; font-size: .8rem; }
   .xs-tool code { word-break: break-all; }
 </style>
 {% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap">
-
-  {% comment %}Cette page n'avait AUCUN titre (constat au portage de l'en-tête commun) —
-  elle ouvrait sur le bandeau de stats. Icône = celle de son entrée de menu.{% endcomment %}
-  {% include 'common/_catalog_header.html' with registre='external_sources' %}
-
-  <div {% include 'common/_catalog_stats.html' %}>
+{% block catalog_stats %}
     <span class="wama-cat-stat"><b>{{ lignes|length }}</b> sources déclarées</span>
     <span class="wama-cat-stat"><b>{{ nb_locales }}</b> services locaux</span>
     <span class="wama-cat-stat"><b>{{ nb_a_cle }}</b> à clé d'API{% if user_key_count %} (dont <b>{{ user_key_count }}</b> par utilisateur){% endif %}</span>
@@ -56,11 +29,11 @@ smoke.{% endcomment %}
         {% if compteurs.unreachable %} · <b>{{ compteurs.unreachable }}</b> injoignable(s){% endif %}
       </span>
     {% else %}
-      <span class="wama-cat-stat xs-muet">jamais sondées — lancer une actualisation</span>
+      <span class="wama-cat-stat wama-cat-quiet">jamais sondées — lancer une actualisation</span>
     {% endif %}
-  </div>
+{% endblock %}
 
-  <div {% include 'common/_catalog_intro.html' %}>
+{% block catalog_intro %}
     <h3>À quoi WAMA se connecte — et est-ce que ça répond</h3>
     <p>La <b>déclaration</b> (identité, adresse, portée, attribution de licence) vient du code
        (<code>common/external_sources.py</code>) et ne peut pas être périmée. La <b>sonde</b>
@@ -71,12 +44,12 @@ smoke.{% endcomment %}
        chargeur générique paramétré ici serait une surface de requête arbitraire côté serveur.
        <b>Seule exception, les serveurs MCP</b> : ce protocole n'a qu'une forme, un administrateur
        peut donc en ajouter un par son adresse.</p>
-  </div>
+{% endblock %}
 
-  {% if can_manage_keys %}
-  <details {% include 'common/_catalog_addition.html' %} id="mcpAdd">
-    <summary><i class="fas fa-plug me-1"></i>Ajouter un serveur MCP</summary>
-    <p class="mt-2">Un programme que l'assistant pourra piloter, joint par son adresse. WAMA lit ses
+{% block addition_attributes %} id="mcpAdd"{% endblock %}
+{% block addition_title %}Ajouter un serveur MCP{% endblock %}
+{% block catalog_addition %}
+    <p>Un programme que l'assistant pourra piloter, joint par son adresse. WAMA lit ses
        outils : <b>tous demandent votre accord</b>, à chaque appel, tant que vous n'avez pas coché ceux
        qui ne font que lire. Un programme à lancer par une commande se déclare dans le
        <code>.env</code>, pas ici.</p>
@@ -90,77 +63,69 @@ smoke.{% endcomment %}
       <div class="col-md-2"><button class="btn btn-sm btn-outline-info w-100" type="submit">Ajouter</button></div>
       <div class="col-12 small" id="mcpAddMsg"></div>
     </form>
-  </details>
-  {% endif %}
+{% endblock %}
 
-  {% include 'common/_filter_bar.html' with facettes=facettes_sources cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, usage, adresse…)' %}
-
-  {% comment %}`data-id` = clé du registre : c'est ce que `WamaInspector` lit au clic ;
-  `data-f-type` = facette « Type » (famille d'usage, `KINDS`), `data-f-portee` = facette
-  « Portée ». Le type s'affiche aussi en badge : une facette invisible sur la carte
-  n'explique pas ce qu'elle filtre.{% endcomment %}
-  <div {% include 'common/_catalog_grid.html' with id='sourcesGrid' min=360 %}>
+{% block catalog_tiles %}
     {% for l in lignes %}
     <div class="wama-cat-card" data-id="{{ l.key }}" data-f-type="{{ l.kind }}"
          data-f-portee="{% if l.locale %}locale{% else %}sortante{% endif %}"
          data-f-cle="{{ l.key_state|default:'' }}">
       <h4>{{ l.label }}
-        <span class="wama-cat-badge xs-type">{{ l.kind_label }}</span>
-        {% if l.locale %}<span class="wama-cat-badge xs-locale">local</span>
-        {% else %}<span class="wama-cat-badge xs-sortante">sortante</span>{% endif %}
+        <span class="wama-cat-badge tone-purple">{{ l.kind_label }}</span>
+        {% if l.locale %}<span class="wama-cat-badge tone-green">local</span>
+        {% else %}<span class="wama-cat-badge tone-blue">sortante</span>{% endif %}
         {% comment %}Clé de l'INSTANCE (2026-10-07) : posée sur cette page par un admin, ou
         lue dans `.env` ; « partagée » = elle sert aussi aux comptes qui n'ont pas la leur.
         `xs-key-badges` est réécrit par le JS après un enregistrement.{% endcomment %}
         <span class="xs-key-badges">
         {% if l.api_key_env %}
-          {% if l.cle_posee %}<span class="wama-cat-badge xs-cle-ok">clé posée{% if l.key_origin == 'env' %} (.env){% endif %}</span>
-          {% elif l.api_key_optional %}<span class="wama-cat-badge xs-type" title="La source répond sans clé ; une clé relève son quota">clé facultative</span>
-          {% else %}<span class="wama-cat-badge xs-cle-ko">clé absente</span>{% endif %}
-          {% if l.shared %}<span class="wama-cat-badge xs-cle-ok">partagée</span>{% endif %}
+          {% if l.cle_posee %}<span class="wama-cat-badge tone-green">clé posée{% if l.key_origin == 'env' %} (.env){% endif %}</span>
+          {% elif l.api_key_optional %}<span class="wama-cat-badge tone-purple" title="La source répond sans clé ; une clé relève son quota">clé facultative</span>
+          {% else %}<span class="wama-cat-badge tone-red">clé absente</span>{% endif %}
+          {% if l.shared %}<span class="wama-cat-badge tone-green">partagée</span>{% endif %}
         {% endif %}
         </span>
         {% comment %}Clé de CHACUN (22/09) : jamais « configurée » ici — elle se pose sur « Mes connexions ».{% endcomment %}
-        {% if l.mcp.added %}<span class="wama-cat-badge xs-type">ajouté sur cette page</span>{% endif %}
-        {% if l.user_key %}<a class="wama-cat-badge xs-type" href="{{ connections_url }}" title="Chaque utilisateur pose sa propre clé, sur « Mes connexions »">clé par utilisateur → Mes connexions</a>{% endif %}
+        {% if l.mcp.added %}<span class="wama-cat-badge tone-purple">ajouté sur cette page</span>{% endif %}
+        {% if l.user_key %}<a class="wama-cat-badge tone-purple" href="{{ connections_url }}" title="Chaque utilisateur pose sa propre clé, sur « Mes connexions »">clé par utilisateur → Mes connexions</a>{% endif %}
       </h4>
       <div class="wama-cat-desc">{{ l.usage }}</div>
-      <div class="xs-url">{% if l.mcp.by_command %}lancé par commande (<code>{{ l.mcp.command_env }}</code>){% elif l.mcp.command_env and not l.address_origin %}<span class="wama-cat-badge xs-cle-ko">à configurer</span> <code>{{ l.mcp.command_env }}</code> dans le <code>.env</code>{% else %}{{ l.url }}{% endif %}{% if l.mcp.command_env %}{% elif l.address_origin == 'stored' %} <span class="wama-cat-badge xs-cle-ok">adresse posée ici</span>{% elif l.address_required and not l.address_origin %} <span class="wama-cat-badge xs-cle-ko">adresse à poser</span>{% endif %}</div>
+      <div class="wama-cat-quiet xs-url">{% if l.mcp.by_command %}lancé par commande (<code>{{ l.mcp.command_env }}</code>){% elif l.mcp.command_env and not l.address_origin %}<span class="wama-cat-badge tone-red">à configurer</span> <code>{{ l.mcp.command_env }}</code> dans le <code>.env</code>{% else %}{{ l.url }}{% endif %}{% if l.mcp.command_env %}{% elif l.address_origin == 'stored' %} <span class="wama-cat-badge tone-green">adresse posée ici</span>{% elif l.address_required and not l.address_origin %} <span class="wama-cat-badge tone-red">adresse à poser</span>{% endif %}</div>
       <div class="wama-cat-meta">
         {% if l.setting %}réglage <code>{{ l.setting }}</code>{% endif %}
         {% if l.env %}{% if l.setting %} · {% endif %}env <code>{{ l.env }}</code>{% endif %}
         {% if l.api_key_env %}{% if l.setting or l.env %} · {% endif %}clé <code>{{ l.api_key_env }}</code>{% endif %}
         {% if l.user_key %}{% if l.setting or l.env or l.api_key_env %} · {% endif %}{{ l.api_key_label|default:"Clé d'API" }} : <a href="{{ connections_url }}">Mes connexions</a>{% if l.api_key_help_url %} (<a href="{{ l.api_key_help_url }}" target="_blank" rel="noopener">l'obtenir</a>){% endif %}{% endif %}
       </div>
-      {% if l.attribution %}<div class="xs-attrib">Attribution : {{ l.attribution }}</div>{% endif %}
-      {% if l.terms_url %}<div class="xs-attrib">Conditions d'usage : <a href="{{ l.terms_url }}" target="_blank" rel="noopener">{{ l.terms_url }}</a></div>{% endif %}
-      {% if l.download_page %}<div class="xs-attrib">À installer sur le poste, depuis le site de son éditeur : <a href="{{ l.download_page }}" target="_blank" rel="noopener">{{ l.download_page }}</a></div>{% endif %}
-      <div class="xs-sonde">
+      {% if l.attribution %}<div class="wama-cat-quiet">Attribution : {{ l.attribution }}</div>{% endif %}
+      {% if l.terms_url %}<div class="wama-cat-quiet">Conditions d'usage : <a href="{{ l.terms_url }}" target="_blank" rel="noopener">{{ l.terms_url }}</a></div>{% endif %}
+      {% if l.download_page %}<div class="wama-cat-quiet">À installer sur le poste, depuis le site de son éditeur : <a href="{{ l.download_page }}" target="_blank" rel="noopener">{{ l.download_page }}</a></div>{% endif %}
+      <div class="wama-cat-line xs-sonde">
         {% if l.sonde %}
           {% if l.sonde.reachable %}
-            <span class="xs-ok">● joignable ({% if l.sonde.status %}HTTP {{ l.sonde.status }}{% else %}{{ l.mcp.tools|length }} outil(s){% endif %}, {{ l.sonde.latency_ms }} ms)</span>
+            <span class="wama-cat-ok">● joignable ({% if l.sonde.status %}HTTP {{ l.sonde.status }}{% else %}{{ l.mcp.tools|length }} outil(s){% endif %}, {{ l.sonde.latency_ms }} ms)</span>
           {% elif l.sonde.reachable is None %}
-            <span class="xs-muet">non sondée</span>
-            <span class="xs-err">{{ l.sonde.error }}</span>
+            <span class="wama-cat-quiet">non sondée</span>
+            <span class="wama-cat-warn">{{ l.sonde.error }}</span>
           {% else %}
-            <span class="xs-ko">● injoignable</span>
-            <span class="xs-err">{{ l.sonde.error }}</span>
+            <span class="wama-cat-error">● injoignable</span>
+            <span class="wama-cat-warn">{{ l.sonde.error }}</span>
           {% endif %}
         {% else %}
-          <span class="xs-muet">jamais sondée</span>
+          <span class="wama-cat-quiet">jamais sondée</span>
         {% endif %}
       </div>
       {% comment %}Disponibilité OBSERVÉE (2026-12-26) : la somme de celle de ses modèles, faite à l'affichage.{% endcomment %}
       {% for text in l.availability.texts %}<div class="wama-cat-meta" data-source-availability>Disponibilité — {{ text }}</div>{% endfor %}
     </div>
     {% endfor %}
-  </div>
-
-</div>
-{{ lignes|json_script:"sources-data" }}
+  
 {% endblock %}
 
-{# ── Inspecteur dans le volet droit global (#wama-right-panel) — même câblage que /apps/ ── #}
-{% block right_panel_settings_title %}Inspecteur de la source{% endblock %}
+{% block grid_container %}{% include 'common/_catalog_grid.html' %} id="sourcesGrid"{% endblock %}
+
+{% block page_data %}{{ lignes|json_script:"sources-data" }}{% endblock %}
+
 {% block right_panel_settings %}
 {% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-satellite-dish text-info' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
 <div id="inspectorActions">
@@ -178,7 +143,6 @@ smoke.{% endcomment %}
 {% block javascript %}
 {{ block.super }}
 {% if can_manage_keys %}<script src="{% static_v 'common/js/wama-key-field.js' %}"></script>{% endif %}  {# WamaKeyField : le champ de clé du profil, pour la clé de l'instance #}
-{# wama-inspector.js + wama-inspector-autofill.js : GLOBAUX (base.html) — ne PAS les ré-inclure ici (double inclusion, cf. REMOVAL_LEDGER R7). #}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const dataEl = document.getElementById('sources-data');
@@ -318,8 +282,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 s.address_origin = data.address_origin || '';
                 const card = grid.querySelector('.wama-cat-card[data-id="' + s.key + '"] .xs-url');
                 if (card) card.innerHTML = WamaApp.escapeHtml(s.url) + (s.address_origin === 'stored'
-                    ? ' <span class="wama-cat-badge xs-cle-ok">adresse posée ici</span>'
-                    : (s.address_required && !s.address_origin ? ' <span class="wama-cat-badge xs-cle-ko">adresse à poser</span>' : ''));
+                    ? ' <span class="wama-cat-badge tone-green">adresse posée ici</span>'
+                    : (s.address_required && !s.address_origin ? ' <span class="wama-cat-badge tone-red">adresse à poser</span>' : ''));
                 refreshSource(s);
                 WamaKeyField.showMsg(document.getElementById('msg-address-' + s.key),
                                      address ? '✓ Adresse enregistrée' : '✓ Adresse retirée', false);
@@ -369,17 +333,17 @@ document.addEventListener('DOMContentLoaded', function () {
             refreshSource(s);
             const probe = grid.querySelector('.wama-cat-card[data-id="' + s.key + '"] .xs-sonde');
             if (probe) probe.innerHTML = s.sonde.reachable
-                ? '<span class="xs-ok">● joignable (' + s.mcp.tools.length + ' outil(s), ' + s.sonde.latency_ms + ' ms)</span>'
-                : '<span class="xs-ko">● injoignable</span> <span class="xs-err">' + WamaApp.escapeHtml(s.sonde.error) + '</span>';
+                ? '<span class="wama-cat-ok">● joignable (' + s.mcp.tools.length + ' outil(s), ' + s.sonde.latency_ms + ' ms)</span>'
+                : '<span class="wama-cat-error">● injoignable</span> <span class="wama-cat-warn">' + WamaApp.escapeHtml(s.sonde.error) + '</span>';
         });
     }
 
     function cardBadges(s) {
         if (!s.api_key_env) return '';
-        return (s.cle_posee ? '<span class="wama-cat-badge xs-cle-ok">clé posée' + (s.key_origin === 'env' ? ' (.env)' : '') + '</span>'
-                : s.api_key_optional ? '<span class="wama-cat-badge xs-type">clé facultative</span>'
-                : '<span class="wama-cat-badge xs-cle-ko">clé absente</span>') +
-               (s.shared ? ' <span class="wama-cat-badge xs-cle-ok">partagée</span>' : '');
+        return (s.cle_posee ? '<span class="wama-cat-badge tone-green">clé posée' + (s.key_origin === 'env' ? ' (.env)' : '') + '</span>'
+                : s.api_key_optional ? '<span class="wama-cat-badge tone-purple">clé facultative</span>'
+                : '<span class="wama-cat-badge tone-red">clé absente</span>') +
+               (s.shared ? ' <span class="wama-cat-badge tone-green">partagée</span>' : '');
     }
 
     // Après un enregistrement : l'état LOCAL suit la réponse (la clé ne revient jamais), la
