@@ -8523,12 +8523,23 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   tâche ne doit rien à la route. ✅ Corrigé dans la route : l'identité se lit dans la fiche installée avec les poids
   (`provenance.installed_card_identity`), et la tâche s'écrit toujours sous NOTRE nom (`canonical_task`) : sous
   celui du Hub, aucun contrat ne la connaît. Garde : `tests_identity_route`, deux contre-épreuves rouges.
-  ⏳ **Son manifeste en attente (30/12, 03:00) est à REJETER** : deux passages du rôle `model`, deux moteurs faux —
+  ~~⏳ **Son manifeste en attente (30/12, 03:00) est à REJETER**~~ : deux passages du rôle `model`, deux moteurs faux —
   `photon`, le seul que la fiche nomme, puis `nemo`, qui lit une archive `.nemo` absente du dépôt. Il porte pourtant la classe `ParakeetForTDT`, présente dans l'environnement « transformers »
-  EXISTANT (5.27.1) : même moteur que Nemotron, aucune librairie de plus. ⏳ Défaut de la route à combler avant de
-  relancer le rôle : sa matière ne dit pas qu'un environnement à part porte la classe du `config.json`.
+  EXISTANT (5.27.1) : même moteur que Nemotron, aucune librairie de plus.
+  ✅ **Route corrigée le 2026-12-30 (`ba5b677c5`)** : un moteur que rien ne sert, ou dont le format manque au dépôt, cède
+  à `transformers` quand un environnement d'exécution porte la classe du `config.json` (`role_utils._engine_from_config`).
+  Rôle rejoué : `transformers`, un composant `model.safetensors`, « Valider » l'accepterait ; la proposition de 03:00 est
+  remplacée. Le « fichiers illisibles sur le Hub » opposé à « Valider » était une panne passagère du Hub.
 - **Nemotron 3.5 ASR** (`huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b`) : installé, manifeste proposé
-  (moteur `transformers`), ⏳ le « Valider » d'un administrateur ; puis le rôle backend. Sa classe demande un
+  (moteur `transformers`), ✅ validé ; ⏳ le rôle backend. Sa classe demande un
   transformers récent : l'environnement « transformers » (5.27.1), pas le venv de référence (4.57.6).
+  ✅ **Second trou de la route (2026-12-30, `b8b80a5ab`)** : rejoué, le rôle avait changé d'avis (`nemo`, le fichier `.nemo`)
+  alors que le catalogue déclarait déjà `transformers`. « Valider » comble les vides et ne remplace rien : l'anatomie d'un
+  moteur se serait posée sous un autre. Le moteur déclaré est désormais un fait posé AVANT l'anatomie, et ce qui était
+  écrit pour un autre moteur tombe avec lui (`role_utils.enforce_established_composition`).
+  ✅ **Troisième trou (même jour)** : le backend proposé donnait un CHEMIN au processeur, qui attend le son ; il attrapait
+  l'exception et n'en rendait que le texte, sans ligne ni fonction. Deux passages du rôle ont buté sur la même phrase.
+  L'essai joint désormais ce que le module journalise en erreur (`backend_proposals._journaled`), et le rôle reçoit le
+  code de la fonction qui a levé.
 - ⏳ Les deux se mesurent ensuite à PLUSIEURS longueurs de passage avant d'être jugés (`WAMA_QUALITE §9bis`,
   « Longueur des passages et silence »), sur les enregistrements qui y sont nommés.

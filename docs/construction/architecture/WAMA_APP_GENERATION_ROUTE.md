@@ -8427,6 +8427,9 @@ cette ligne disait qu'il n'en gardait aucune). Choix par process : décision ouv
 >   interrupteur — a fait le travail en elle-même et VAUT pour lui tant que ces réglages n'ont pas
 >   changé. C'est ce qui garde valables les transcriptions d'avant : sans lui, changer le type de
 >   résumé d'une card nivelée aurait rejoué le nivellement PUIS la transcription entière ;
+>   ✅ sauf quand une étape à rejouer LIT sa sortie et que la card ne la porte pas (2026-12-30, `222cc6812`) : elle se
+>   joue alors pour de vrai (`steps_to_run`, `unkept`). Vécu : 57 cards débruitées d'avant le détachement sautaient le
+>   nivellement, le débruitage échouait, et la transcription écoutait l'original sous une card dite prétraitée ;
 > - **la place d'un fichier de sortie** : `ctx.output_place(ext, nature=, model=, source_name=)`
 >   (dossier de sortie de l'app au domicile de l'utilisateur, nom commun) — écrit dans le composer,
 >   recopié par chaque glu qui rangeait un fichier ; adopté par le composer et le transcriber, la
