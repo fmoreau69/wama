@@ -77,7 +77,7 @@ def check_object3d(launch: bool = True, shot: str = ''):
                 gear = page.locator(f'.wama-card[data-id="{pk}"] .settings-btn[data-id]:visible').first
                 _open_settings(page, gear)
                 shown = page.evaluate(JS_SHOWN)
-                verdicts.append(({'object_unit', 'object_max_faces', 'object_ground', 'object_close'}
+                verdicts.append(({'object_unit', 'object_max_faces', 'object_ground', 'object_close', 'object_remake'}
                                  <= set(shown), f"les réglages d'un objet 3D ({shown})"))
                 verdicts.append((not {'resize_w', 'fps', 'sample_rate', 'object_collision'} & set(shown),
                                  "aucun réglage d'une autre nature, pas de collision pour un GLB"))

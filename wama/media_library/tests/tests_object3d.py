@@ -241,6 +241,96 @@ class ObjectIsPreparedTest(TestCase):
         self.assertGreater(facts['polygons'], 100)
         self.assertEqual([2.0, 2.0], seen['size'][:2])
 
+    def test_a_mesh_is_remade_as_one_closed_skin_that_keeps_size_and_colours(self):
+        """2026-12-30: two boxes that overlap (an inside that shows nothing), one open: one regular closed skin comes out."""
+        import json
+        import struct
+        corners = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+        faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4),
+                 (1, 5, 7), (1, 7, 3)]
+        boxes = [[c for x, y, z in corners for c in (x * 2, y, z)], [c for x, y, z in corners for c in (.5 + x, .5 + y, z)]]
+        content = b''.join(struct.pack('<24f', *box) for box in boxes) + b''.join(struct.pack('<3H', *f) for f in faces)
+        mesh = lambda k, count: {'primitives': [{'attributes': {'POSITION': k}, 'indices': 2 + k, 'material': 0}]}   # noqa: E731
+        document = {
+            'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0, 1]}], 'nodes': [{'mesh': 0}, {'mesh': 1}],
+            'meshes': [mesh(0, 12), mesh(1, 10)], 'buffers': [{'byteLength': len(content)}],
+            'materials': [{'pbrMetallicRoughness': {'baseColorFactor': [1, 0, 0, 1], 'roughnessFactor': .25}}],
+            'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 192}, {'buffer': 0, 'byteOffset': 192, 'byteLength': 72}],
+            'accessors': [{'bufferView': 0, 'byteOffset': 96 * k, 'componentType': 5126, 'count': 8, 'type': 'VEC3',
+                           'min': [min(box[i::3]) for i in range(3)], 'max': [max(box[i::3]) for i in range(3)]}
+                          for k, box in enumerate(boxes)]
+            + [{'bufferView': 1, 'componentType': 5123, 'count': count, 'type': 'SCALAR'} for count in (36, 30)]}
+        head = json.dumps(document).encode()
+        head += b' ' * (-len(head) % 4)
+        glb = (struct.pack('<4sII', b'glTF', 2, 28 + len(head) + len(content)) + struct.pack('<I4s', len(head), b'JSON') + head
+               + struct.pack('<I4s', len(content), b'BIN\0') + content)
+        facts, seen = self._prepared('a.glb', glb, 'glb', remake=True, max_faces=12000)
+        self.assertTrue(facts['closed'])
+        self.assertTrue(6000 < facts['polygons'] < 16000, facts)
+        for expected, size in zip((2.0, 1.5, 1.0), seen['size']):
+            self.assertAlmostEqual(expected, size, delta=0.03)
+        import trimesh
+        made = trimesh.load(str(self.folder / 'made.glb'), force='mesh')
+        self.assertEqual(1, trimesh.Trimesh(made.vertices, made.faces).body_count)
+        import numpy as np
+        shown = np.asarray(made.visual.material.baseColorTexture.convert('RGB')).reshape(-1, 3)
+        red = shown[(shown > 60).any(axis=1)].mean(axis=0)
+        self.assertGreater(red[0], 200)
+        self.assertLess(red[1:].max(), 30)
+
+    def test_what_moves_is_never_remade(self):
+        from wama.common.utils.object3d import Object3dError
+        with self.assertRaisesRegex(Object3dError, 'ne se refait pas'):
+            self._prepared('a.gltf', self._gltf(24, shapes=True), 'glb', remake=True)
+
+    def test_a_skeleton_is_laid_without_touching_the_object_and_moves_its_skin(self):
+        """2026-12-30: the shape is read, its bones come from elsewhere, and they are laid back on the SAME vertices —
+        two objects, one of them moved and mirrored by its node, as a file lays them."""
+        import numpy as np
+        import trimesh
+
+        from wama.common.utils.object3d import Object3dError, read_shape, write_skeleton
+        scene, column = trimesh.Scene(), trimesh.creation.box((.4, 2, .4)).subdivide().subdivide()
+        scene.add_geometry(column, node_name='b')
+        placed = np.diag([-1.0, 1, 1, 1])
+        placed[:3, 3] = 0, 2, 0
+        scene.add_geometry(trimesh.creation.box((.8, .4, .8)), node_name='a', transform=placed)
+        source, made = self.folder / 'still.glb', self.folder / 'rigged.glb'
+        scene.export(source)
+        shape = read_shape(source)
+        up = shape['vertices'][:, 2]
+        self.assertAlmostEqual(3.2, float(np.ptp(up)), places=4)            # metres, height along Z
+        bones = np.stack([np.zeros(len(up), int), np.ones(len(up), int)], 1)
+        high = (up > 0).astype(float)
+        self.assertEqual(3, write_skeleton(
+            source, made, joints=[(0, 0, -1), (0, 0, 0), (0, 0, 1.5)], parents=[-1, 0, 1], names=['root', 'back', 'head'],
+            bones=bones, weights=np.stack([1 - high, high], 1)))
+        document, blob = self._document(made)
+        self.assertEqual(['root', 'back', 'head'], [document['nodes'][k]['name'] for k in document['skins'][0]['joints']])
+        self.assertEqual(sum(len(g.faces) for g in scene.geometry.values()),
+                         sum(document['accessors'][p['indices']]['count'] // 3
+                             for mesh in document['meshes'] for p in mesh['primitives']))
+        def read(number, kind, width):
+            accessor = document['accessors'][number]
+            view = document['bufferViews'][accessor['bufferView']]
+            return np.frombuffer(blob, kind, accessor['count'] * width, view.get('byteOffset', 0)).reshape(-1, width)
+        for mesh in document['meshes']:
+            for part in mesh['primitives']:
+                held = part['attributes']
+                heights = read(held['POSITION'], '<f4', 3)[:, 1]
+                first = read(held['JOINTS_0'], 'u1', 4)[np.arange(len(heights)), read(held['WEIGHTS_0'], '<f4', 4).argmax(1)]
+                self.assertEqual((heights > 0).astype(int).tolist(), first.tolist())
+        with self.assertRaisesRegex(Object3dError, 'déjà un squelette'):
+            read_shape(made)
+
+    @staticmethod
+    def _document(path):
+        import json
+        import struct
+        content = path.read_bytes()
+        size, = struct.unpack_from('<I', content, 12)
+        return json.loads(content[20:20 + size]), content[28 + size:]
+
     def test_the_collision_shape_bears_the_name_unreal_looks_for(self):
         from wama.common.services.ui_smoke import witness_geometry
         facts, _seen = self._prepared('a.obj', witness_geometry('.obj'), 'fbx', collision=True)

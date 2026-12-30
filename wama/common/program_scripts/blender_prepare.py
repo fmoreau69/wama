@@ -27,6 +27,12 @@ LEAST_SHARE = 0.25
 MEMORY_BYTES = 16 * 1024 ** 3
 
 
+#: Le maillage REFAIT (`remade`) : cubes sur la plus grande dimension, faces à quatre côtés quand personne n'en dit le
+#: nombre, part des sommets sous laquelle un morceau détaché est une miette, côté des images où se reporte l'aspect, et
+#: distance à laquelle il se lit sur l'ancienne surface (part de la taille).
+CELLS, QUADS, CRUMB, PICTURE, REACH = 160, 12_000, 0.002, 2048, 0.02
+
+
 class TooFew(Exception):
     pass
 
@@ -224,8 +230,8 @@ def weld(mesh) -> None:
     shape.free()
 
 
-def close_holes() -> None:
-    for obj in shapes():
+def close_holes(objects=None) -> None:
+    for obj in objects or shapes():
         if obj.data.shape_keys:
             continue
         shape = welded(obj.data)
@@ -233,6 +239,221 @@ def close_holes() -> None:
         bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
         shape.to_mesh(obj.data)
         shape.free()
+
+
+def solid_of(mesh, cell: float):
+    """L'objet PLEIN, en cubes de `cell` : tout ce qu'on n'atteint pas du dehors. Rend `(cubes, coin)`. Un maillage
+    fabriqué porte souvent des parois doubles et des pièces cachées : refaites, elles troueraient la surface."""
+    at = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get('co', at)
+    at = at.reshape(-1, 3)
+    corner = at.min(axis=0) - 2 * cell
+    at = ((at - corner) / cell).astype(int)
+    free = np.ones(at.max(axis=0) + 3, dtype=bool)
+    free[tuple(at.T)] = False
+    outside = np.zeros_like(free)
+    for axis in range(3):
+        for end in (0, -1):
+            np.moveaxis(outside, axis, 0)[end] = True
+    outside &= free
+    reached = -1
+    while reached != (reached := int(outside.sum())):
+        for axis in range(3):
+            seen, open_ = np.moveaxis(outside, axis, 0), np.moveaxis(free, axis, 0)
+            for k in range(1, len(seen)):
+                seen[k] |= seen[k - 1] & open_[k]
+            for k in range(len(seen) - 2, -1, -1):
+                seen[k] |= seen[k + 1] & open_[k]
+    return ~outside, corner
+
+
+def skin_of(full, corner, cell: float):
+    """Le maillage des faces de cubes qui séparent le plein du vide."""
+    unit, quads = np.eye(3, dtype=int), []
+    for axis in range(3):
+        step = np.diff(full.astype(np.int8), axis=axis)
+        u, w = (unit[k] for k in range(3) if k != axis)
+        for sign in (1, -1):
+            at = np.argwhere(step == sign)
+            at[:, axis] += 1
+            quad = np.stack([at, at + u, at + u + w, at + w], axis=1)
+            quads.append(quad[:, ::-1] if (sign == 1) != (axis == 1) else quad)
+    corners = np.concatenate(quads).reshape(-1, 3)
+    wide, deep, _high = np.array(full.shape) + 1
+    _keys, first, back = np.unique(corners @ np.array([1, wide, wide * deep]), return_index=True, return_inverse=True)
+    mesh = bpy.data.meshes.new('remade')
+    mesh.from_pydata((corners[first] * cell + corner).tolist(), [], back.reshape(-1, 4).tolist())
+    return mesh
+
+
+def tidy(mesh, size: float) -> None:
+    """Une surface que QuadriFlow accepte : chaque arête à deux faces, ni trou, ni miette détachée."""
+    shape = bmesh.new()
+    shape.from_mesh(mesh)
+    bmesh.ops.remove_doubles(shape, verts=shape.verts, dist=size * 2e-4)
+    bmesh.ops.dissolve_degenerate(shape, edges=shape.edges, dist=size * 2e-4)
+    for _pass in range(4):
+        wrong = {v for e in shape.edges if len(e.link_faces) != 2 for v in e.verts}
+        wrong |= {v for v in shape.verts if not v.is_manifold}
+        if not wrong:
+            break
+        bmesh.ops.delete(shape, geom=list(wrong), context='VERTS')
+        bmesh.ops.holes_fill(shape, edges=[e for e in shape.edges if e.is_boundary], sides=0)
+        bmesh.ops.triangulate(shape, faces=[f for f in shape.faces if len(f.verts) > 4])
+    left, crumbs, least = set(shape.verts), [], CRUMB * len(shape.verts)
+    while left:
+        pile, part = [left.pop()], []
+        while pile:
+            part.append(pile.pop())
+            near = {e.other_vert(part[-1]) for e in part[-1].link_edges} & left
+            left -= near
+            pile.extend(near)
+        if len(part) < least:
+            crumbs += part
+    bmesh.ops.delete(shape, geom=crumbs, context='VERTS')
+    bmesh.ops.recalc_face_normals(shape, faces=shape.faces)
+    shape.to_mesh(mesh)
+    shape.free()
+
+
+def alone(obj) -> None:
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+def shaped(obj, kind: str, **settings) -> None:
+    """Un modificateur, posé et appliqué."""
+    alone(obj)
+    modifier = obj.modifiers.new('shape', kind)
+    for name, value in settings.items():
+        setattr(modifier, name, value)
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+
+
+def carry_look(olds: list, new, size: float) -> None:
+    """Reporte l'aspect des anciens maillages sur le neuf : couleur, rugosité, métal, et le relief fin que ses faces plus
+    grandes ne portent plus. La transparence et la lumière émise ne se reportent pas."""
+    scene = bpy.context.scene
+    scene.render.engine, scene.cycles.device, scene.cycles.samples = 'CYCLES', 'CPU', 1
+    scene.render.threads_mode, scene.render.threads = 'FIXED', min(8, os.cpu_count() or 1)
+    alone(new)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.003)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    def surface_of(material):
+        return next((n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+
+    for obj in olds:
+        if not any(obj.data.materials):
+            plain = bpy.data.materials.new('plain')
+            plain.use_nodes = True
+            obj.data.materials.clear()
+            obj.data.materials.append(plain)
+            if obj.data.color_attributes:
+                tint = plain.node_tree.nodes.new('ShaderNodeVertexColor')
+                tint.layer_name = obj.data.color_attributes[0].name
+                plain.node_tree.links.new(tint.outputs[0], surface_of(plain).inputs['Base Color'])
+
+    def show(what: str) -> None:
+        """Chaque ancienne matière ne montre plus QUE cette grandeur, sans éclairage."""
+        for material in {m for obj in olds for m in obj.data.materials if m and m.node_tree}:
+            nodes, links, surface = material.node_tree.nodes, material.node_tree.links, surface_of(material)
+            shown = nodes.get('shown') or nodes.new('ShaderNodeEmission')
+            shown.name = 'shown'
+            for link in list(shown.inputs['Color'].links):
+                links.remove(link)
+            source = surface.inputs[what] if surface else None
+            if source is not None and source.is_linked:
+                links.new(source.links[0].from_socket, shown.inputs['Color'])
+            else:
+                value = 0.5 if source is None else source.default_value
+                shown.inputs['Color'].default_value = tuple(value) if hasattr(value, '__len__') else (value,) * 3 + (1,)
+            for out in (n for n in nodes if n.type == 'OUTPUT_MATERIAL'):
+                links.new(shown.outputs[0], out.inputs['Surface'])
+
+    look = bpy.data.materials.new('remade')
+    look.use_nodes = True
+    new.data.materials.clear()
+    new.data.materials.append(look)
+    nodes, links, surface = look.node_tree.nodes, look.node_tree.links, surface_of(look)
+    pictures = {}
+    for what in ('Normal', 'Base Color', 'Roughness', 'Metallic'):
+        image = bpy.data.images.new(what.lower().replace(' ', '_'), PICTURE, PICTURE)
+        image.colorspace_settings.name = 'sRGB' if what == 'Base Color' else 'Non-Color'
+        node = pictures[what] = nodes.new('ShaderNodeTexImage')
+        node.image = image
+        nodes.active = node
+        if what != 'Normal':
+            show(what)
+        alone(new)
+        for obj in olds:
+            obj.select_set(True)
+        bpy.ops.object.bake(type='NORMAL' if what == 'Normal' else 'EMIT', use_selected_to_active=True, margin=8,
+                            cage_extrusion=size * REACH, max_ray_distance=size * REACH * 2)
+        image.pack()
+    for what, node in pictures.items():
+        out = node.outputs[0]
+        if what == 'Normal':
+            relief = nodes.new('ShaderNodeNormalMap')
+            links.new(out, relief.inputs['Color'])
+            out = relief.outputs[0]
+        links.new(out, surface.inputs[what])
+
+
+def remade(most: int, dressed: bool) -> str:
+    """Refait l'objet en UNE peau fermée de faces à quatre côtés, régulières, et y reporte son aspect (`dressed`). Rend la
+    raison d'un refus, '' sinon : un objet qui bouge (squelette, formes, animation) y perdrait ce qui le fait bouger."""
+    olds = shapes()
+    if any(o.data.shape_keys or o.find_armature() for o in olds) or bpy.data.actions:
+        return 'moves'
+    whole = bmesh.new()
+    for obj in olds:
+        part = obj.data.copy()
+        part.transform(obj.matrix_world)
+        whole.from_mesh(part)
+    truth = bpy.data.objects.new('truth', bpy.data.meshes.new('truth'))
+    whole.to_mesh(truth.data)
+    whole.free()
+    new = bpy.data.objects.new('remade', truth.data.copy())
+    for obj in (truth, new):
+        bpy.context.scene.collection.objects.link(obj)
+    size = max(truth.dimensions)
+    if not size:
+        return 'not-remade'
+    cell = size / CELLS
+    alone(new)
+    new.data.remesh_voxel_size = cell * 0.7
+    bpy.ops.object.voxel_remesh()
+    if not new.data.vertices:
+        return 'not-remade'
+    new.data = skin_of(*solid_of(new.data, cell), cell)
+    new.data.remesh_voxel_size = cell
+    bpy.ops.object.voxel_remesh()
+    shaped(new, 'SMOOTH', factor=0.5, iterations=4)
+    new.data.transform(Matrix.Scale(100 / size, 4))      # QuadriFlow échoue sur un objet très petit
+    tidy(new.data, 100)
+    try:
+        done = bpy.ops.object.quadriflow_remesh(target_faces=max(most // 2, 50) if most else QUADS, use_mesh_symmetry=False)
+    except RuntimeError:
+        done = set()
+    if 'FINISHED' not in done or not new.data.polygons:
+        return 'not-remade'
+    new.data.transform(Matrix.Scale(size / 100, 4))
+    close_holes([new])                                   # QuadriFlow en laisse parfois un (VICTOR : 48 arêtes)
+    pressed = {'target': truth, 'wrap_method': 'NEAREST_SURFACEPOINT'}
+    shaped(new, 'SHRINKWRAP', **pressed)                 # sur la vraie surface, d'où les cubes l'avaient écarté
+    shaped(new, 'SMOOTH', factor=0.5, iterations=1)
+    shaped(new, 'SHRINKWRAP', **pressed)
+    shaped(new, 'SMOOTH', factor=0.1, iterations=1)      # deux points plaqués au même endroit rouvriraient la peau
+    bpy.ops.object.shade_smooth()
+    if dressed and any(any(o.data.materials) or o.data.color_attributes for o in olds):
+        carry_look(olds, new, size)
+    for obj in [o for o in bpy.context.scene.objects if o is not new]:
+        bpy.data.objects.remove(obj)
+    return ''
 
 
 def is_closed() -> bool:
@@ -283,8 +504,12 @@ def prepare(job: dict) -> dict:
         move_everything(Matrix.Rotation(-np.pi / 2, 4, 'X'))
     if job.get('close'):
         close_holes()
+    if job.get('remake'):
+        refused = remade(int(job.get('max_faces') or 0), job['output_format'] in ('glb', 'fbx', 'usdz'))
+        if refused:
+            return {'error': refused}
     try:
-        kept = lighten(int(job['max_faces'])) if job.get('max_faces') else 0
+        kept = lighten(int(job['max_faces'])) if job.get('max_faces') and not job.get('remake') else 0
     except TooFew as exc:
         return {'error': 'too-few-faces', 'fewest': exc.args[0]}
     if not shapes():                    # des faces sans étendue : la soudure n'en laisse aucune

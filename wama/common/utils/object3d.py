@@ -187,8 +187,17 @@ def _checked(path: str, fmt: str) -> None:
         raise Object3dError(_NO_SURFACE)
 
 
+#: Pourquoi un maillage ne se refait pas (`blender_prepare.remade`), dit à l'utilisateur.
+_NOT_REMADE = {
+    'moves': "Le maillage de cet objet ne se refait pas : il porte un squelette, des formes ou une animation, qui y seraient "
+             "perdus.",
+    'not-remade': "Le maillage de cet objet n'a pas pu être refait : sa forme est trop fine ou trop morcelée. Il se convertit "
+                  "sans cette option.",
+}
+
+
 def prepare_object(input_path, output_path, output_format: str = '', *, unit: str = '', max_faces: int = 0,
-                   ground: bool = False, close: bool = False, collision: bool = False,
+                   ground: bool = False, close: bool = False, collision: bool = False, remake: bool = False,
                    timeout: int = 600) -> dict:
     """Met `input_path` en état et l'écrit dans `output_path`. Une archive (`ARCHIVE`) est lue avec les images
     rangées à côté de l'objet, et un OBJ couché y est remis debout (`blender_prepare.lies_down`).
@@ -196,7 +205,8 @@ def prepare_object(input_path, output_path, output_format: str = '', *, unit: st
     `unit` : l'unité d'un fichier qui ne dit pas la sienne ('' : celle d'usage). `max_faces` : allège à ce
     nombre de faces environ (les maillages à formes, un visage, sont laissés entiers). `ground` : posé au
     sol, centré. `close` : trous bouchés. `collision` : une enveloppe convexe par maillage, au nom
-    qu'attend Unreal.
+    qu'attend Unreal. `remake` : le maillage refait en une peau fermée de faces à quatre côtés (`max_faces` en dit alors le
+    nombre), l'aspect reporté dessus ; l'intérieur de l'objet n'y est plus.
 
     Rend `{polygons, closed, size (mètres : largeur, hauteur, profondeur), unit (de la sortie, '' si le
     format dit la sienne), kept_faces, dropped_images, collisions}`. Lève `Object3dError` (à montrer) ou
@@ -228,15 +238,81 @@ def prepare_object(input_path, output_path, output_format: str = '', *, unit: st
             'output': str(made), 'output_format': written,
             'output_units': 1 / UNIT_METRES[out_unit] if out_unit else 1.0,
             'max_faces': int(max_faces or 0), 'ground': bool(ground), 'close': bool(close),
-            'collision': bool(collision)}, timeout=timeout)
+            'collision': bool(collision), 'remake': bool(remake)}, timeout=timeout)
         if facts.get('error') == 'too-few-faces':
             raise Object3dError(f"Cet objet ne s'allège pas à {max_faces} faces : son corps ou son visage porte "
                                 f"des formes animées, qu'on garde entières. Au moins {str(facts.get('fewest'))[:12]}.")
+        if facts.get('error') in _NOT_REMADE:
+            raise Object3dError(_NOT_REMADE[facts['error']])
         if facts.get('error'):
             raise Object3dError(_NO_SURFACE)
         facts = _told(facts)
         session.take(made.name, target)
     return {**facts, 'unit': out_unit}
+
+
+def outer_surface(input_path, output_path, timeout: int = 300) -> int:
+    """Écrit dans `output_path` (.npy) les points de la surface d'un GLB qui se VOIT du dehors, centrée, hauteur en Z.
+    Rend leur nombre. C'est ce que le banc des objets recale (`object_bench`)."""
+    return int(_played('blender_surface.py', input_path, output_path, timeout).get('points') or 0)
+
+
+def outer_views(input_path, output_path, matrix, timeout: int = 300) -> int:
+    """Écrit dans `output_path` (.npy) les photos d'un GLB vu de tout autour (N × côté × côté × RVB), l'objet centré puis
+    placé par `matrix` (4 × 4, hauteur en Z, sa diagonale ramenée à 1). Rend leur nombre."""
+    matrix = [list(map(float, row)) for row in matrix]
+    return int(_played('blender_surface.py', input_path, output_path, timeout, matrix=matrix).get('views') or 0)
+
+
+#: Pourquoi un objet ne reçoit pas de squelette (`blender_skeleton`), dit à l'utilisateur.
+_NOT_ARTICULATED = {
+    'moves': "Cet objet a déjà un squelette ou une animation : lui en donner un autre le casserait.",
+    'no-surface': _NO_SURFACE,
+}
+
+
+def read_shape(input_path, timeout: int = 300) -> dict:
+    """La surface d'un GLB sans squelette : `{vertices, faces}` (mètres, hauteur en Z), l'ordre des sommets étant celui
+    qu'attend `write_skeleton`. Lève `Object3dError` si l'objet bouge déjà ou n'a pas de surface."""
+    import tempfile
+
+    import numpy as np
+    with tempfile.TemporaryDirectory() as folder:
+        made = Path(folder) / 'shape.npz'
+        _played('blender_skeleton.py', input_path, made, timeout)
+        with np.load(made, allow_pickle=False) as shape:
+            return dict(shape)
+
+
+def write_skeleton(input_path, output_path, *, joints, parents, names, bones, weights, timeout: int = 300) -> int:
+    """Pose un squelette sur un GLB et l'écrit dans `output_path`, le reste de l'objet inchangé. Rend le nombre d'os.
+
+    `joints` (os × 3), `parents` (−1 pour la racine), `names` ; `bones` et `weights` (sommets × influences) : quels os
+    tirent chaque sommet de `read_shape`, et combien."""
+    import numpy as np
+    given = {'joints': np.asarray(joints, np.float64), 'parents': np.asarray(parents, np.int64),
+             'names': np.asarray(names, dtype=str), 'bones': np.asarray(bones, np.int64),
+             'weights': np.asarray(weights, np.float32)}
+    return int(_played('blender_skeleton.py', input_path, output_path, timeout, given).get('bones') or 0)
+
+
+def _played(script: str, input_path, output_path, timeout: int, arrays: dict | None = None, **asked) -> dict:
+    """Un passage du script `script` sur un GLB, sa sortie posée à `output_path`. `arrays` : des tableaux qu'il lit."""
+    import numpy as np
+
+    from .blender_host import blender_session
+    _checked(str(input_path), 'glb')
+    with blender_session() as session:
+        alone, made = session.folder / 'source.glb', session.folder / f'made{Path(output_path).suffix}'
+        shutil.copyfile(input_path, alone)
+        if arrays:
+            asked['arrays'] = str(session.folder / 'arrays.npz')
+            np.savez(asked['arrays'], **arrays)
+        facts = session.run(SCRIPT.with_name(script), {'input': str(alone), 'output': str(made), **asked}, timeout=timeout)
+        if facts.get('error'):
+            raise Object3dError(_NOT_ARTICULATED.get(facts['error'], _NO_SURFACE))
+        session.take(made.name, Path(output_path))
+    return facts
 
 
 def _told(facts: dict) -> dict:

@@ -149,6 +149,7 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     object_max_faces = models.IntegerField(null=True, blank=True)
     object_ground    = models.BooleanField(default=False, db_default=False)
     object_close     = models.BooleanField(default=False, db_default=False)
+    object_remake    = models.BooleanField(default=False, db_default=False)      # 2026-12-30, migration 0023
     object_collision = models.BooleanField(default=False, db_default=False)
     # Post-traitement cross-app (enhancer inline) — appliqué APRÈS la conversion.
     upscale        = models.CharField(max_length=8, blank=True, default=NONE)
@@ -176,7 +177,7 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
                       'video_bitrate', 'video_maxrate', 'video_bit_depth', 'fps', 'gif_fps',
                       'gif_width', 'audio_bitrate', 'sample_rate', 'bit_depth', 'channels',
                       'normalize', 'object_unit', 'object_max_faces', 'object_ground',
-                      'object_close', 'object_collision')
+                      'object_close', 'object_remake', 'object_collision')
     #: Lues dans la déclaration des post-traitements (`format_router.CROSS_APP_OPTIONS`).
     CHAMPS_CROSS_APP = cross_app_fields()
 

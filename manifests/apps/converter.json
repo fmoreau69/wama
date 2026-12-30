@@ -930,6 +930,21 @@
                   "imports": []
                 }
               },
+              "name": "object_remake"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
               "name": "object_collision"
             },
             {
@@ -4249,6 +4264,82 @@
             "auto_combines": false,
             "cap_from": null,
             "chip": true,
+            "chip_label": "Maillage refait",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "object3d",
+            "help": "Une seule peau fermée, en faces régulières à quatre côtés, facile à retoucher : pour un objet fabriqué d'après photo ou scanné. Environ 24 000 faces, ou le nombre demandé ci-dessus. Couleurs et matières sont reportées, pas la transparence ; l'intérieur disparaît. Pas pour un objet animé.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-border-all",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Refaire un maillage propre",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "object_remake",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": {
+              "equals": "3d",
+              "field": "media_type"
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": true,
             "chip_label": "Au sol",
             "choices": null,
             "contexts": [
@@ -5084,6 +5175,7 @@
             "normalize",
             "object_unit",
             "object_max_faces",
+            "object_remake",
             "object_ground",
             "object_close",
             "object_collision",
@@ -5144,7 +5236,9 @@
             "object_collision": "toggle — Une enveloppe simple autour de chaque pièce, au nom qu'Unreal reconnaît (UCX_). (n'agit que si media_type = \"3d\" et output_format = \"fbx\")",
             "object_ground": "toggle — Poser au sol, centré (n'agit que si media_type = \"3d\")",
             "object_max_faces": "number — Vide = inchangé. Un visage ou un corps animable garde toutes ses faces. [4–None] (n'agit que si media_type = \"3d\")",
+            "object_remake": "toggle — Une seule peau fermée, en faces régulières à quatre côtés, facile à retoucher : pour un objet fabriqué d'après photo ou scanné. Environ 24 000 faces, ou le nombre demandé ci-dessus. Couleurs et matières sont reportées, pas la transparence ; l'intérieur disparaît. Pas pour un objet animé. (n'agit que si media_type = \"3d\")",
             "object_unit": "select — Pour un STL, un OBJ ou un PLY, qui ne disent pas la leur (d'usage : le millimètre pour le STL, le mètre pour les deux autres). GLB et FBX disent la leur. (choix : auto | mm | cm | m | in) (n'agit que si media_type = \"3d\") (défaut : 'auto')",
+            "one_card": "bool (défaut : False)",
             "output_format": "select — Format de sortie",
             "pdf_dpi": "number — La taille de la page : une image de 1 500 px fait 10 pouces à 150 ppp. [72–600] (n'agit que si media_type = \"image\" et output_format = \"pdf\") (défaut : 150)",
             "png_compress": "number — 0 = la plus rapide, 9 = le fichier le plus léger. Sans perte dans tous les cas. [0–9] (n'agit que si media_type = \"image\" et output_format = \"png\") (défaut : 6)",

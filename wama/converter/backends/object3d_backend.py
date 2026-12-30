@@ -23,4 +23,5 @@ def convert_object3d(input_path: str, output_path: str, output_format: str,
         max_faces=options.get('object_max_faces') or 0,
         ground=bool(options.get('object_ground')),
         close=bool(options.get('object_close')),
+        remake=bool(options.get('object_remake')),
         collision=bool(options.get('object_collision')) and output_format == 'fbx'))

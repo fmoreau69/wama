@@ -287,6 +287,11 @@ PARAMS = [
     Param(name="object_max_faces", group="object3d", type="number", label="Alléger à (faces)",
           icon="fa-feather", min=4, show_if=OBJ3D, contexts=ITEM_BATCH,
           help="Vide = inchangé. Un visage ou un corps animable garde toutes ses faces."),
+    Param(name="object_remake", group="object3d", type="toggle", label="Refaire un maillage propre",
+          icon="fa-border-all", show_if=OBJ3D, contexts=ITEM_BATCH, chip=True, chip_label="Maillage refait",
+          help="Une seule peau fermée, en faces régulières à quatre côtés, facile à retoucher : pour un objet fabriqué "
+               "d'après photo ou scanné. Environ 24 000 faces, ou le nombre demandé ci-dessus. Couleurs et matières "
+               "sont reportées, pas la transparence ; l'intérieur disparaît. Pas pour un objet animé."),
     Param(name="object_ground", group="object3d", type="toggle", label="Poser au sol, centré",
           icon="fa-arrow-down", show_if=OBJ3D, contexts=ITEM_BATCH, chip=True, chip_label="Au sol"),
     Param(name="object_close", group="object3d", type="toggle", label="Boucher les trous", icon="fa-fill",
