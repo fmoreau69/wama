@@ -446,16 +446,88 @@ def model_api(root: Path, snapshot, budget: int) -> str:
         config = json.loads((Path(snapshot) / 'config.json').read_text(encoding='utf-8'))
     except (OSError, ValueError, TypeError):
         return ''
-    kind = str(config.get('model_type') or '')
-    folder = root / 'models' / kind.replace('-', '_')
-    if not kind or not folder.is_dir():
+    folder = model_folder(root, str(config.get('model_type') or ''))
+    if folder is None:
         return ''
     named = tuple(config.get('architectures') or ())
     parts = [public_api(path, budget // 2) for path in sorted(folder.glob('processing_*.py'))]
     parts += [public_api(path, budget // 2, only=named) for path in sorted(folder.glob('modeling_*.py')) if named]
     api = '\n\n'.join(filter(None, parts))[:budget]
-    returned = returned_material(folder)
-    return '\n\n'.join(filter(None, [api, returned]))
+    return '\n\n'.join(filter(None, [unpublished_material(folder, Path(snapshot)), api, returned_material(folder)]))
+
+
+def model_folder(root: Path, kind: str):
+    """Le dossier du modèle dans sa librairie, ou None : celui de son type, sinon celui dont une configuration
+    DÉCLARE ce type — une famille en range plusieurs (« parakeet_tdt » vit dans `models/parakeet`, 2026-12-30 :
+    le rôle recevait l'API générale de transformers, sans une ligne de son modèle)."""
+    name = kind.replace('-', '_')
+    if not name:
+        return None
+    if (root / 'models' / name).is_dir():
+        return root / 'models' / name
+    typed = re.compile(rf"""model_type\s*(?::\s*\w+\s*)?=\s*['"]{re.escape(kind)}['"]""")
+    # Les dossiers qui portent le début du nom d'abord : la famille se trouve sans lire les centaines d'autres.
+    folders = sorted((p for p in (root / 'models').glob('*') if p.is_dir()),
+                     key=lambda p: (not name.startswith(p.name), -len(p.name), p.name))
+    return next((folder for folder in folders for path in sorted(folder.glob('configuration_*.py'))
+                 if typed.search(_read(path, sys.maxsize))), None)
+
+
+#: Ce qu'un dépôt publie d'ordinaire à côté de ses poids, et ce qui manque sans lui.
+PROCESSOR_FILES = ('processor_config.json', 'preprocessor_config.json')
+
+
+def same_model_settings(snapshot: Path) -> str:
+    """Les réglages que `snapshot` ne publie pas, lus chez un modèle INSTALLÉ dont le `config.json` est le même à
+    l'octet — donc la même architecture : ses valeurs sont les bonnes, rien n'est deviné. Parakeet Ultra porte
+    celui de Parakeet v3, dont `generation_config.json` écarte cinq jetons sans lesquels `generate` lève."""
+    from wama.common.utils.model_locations import installed_snapshots
+    names = [name for name in (*PROCESSOR_FILES, 'generation_config.json', 'tokenizer_config.json')
+             if not (snapshot / name).is_file()]
+    config = _read(snapshot / 'config.json', sys.maxsize)
+    if not config or not names:
+        return ''
+    for repo, folder in installed_snapshots().items():
+        for other in sorted(folder.glob('snapshots/*')):
+            if other == snapshot or _read(other / 'config.json', sys.maxsize) != config:
+                continue
+            found = [f'# {name}\n{_read(other / name, 2000)}' for name in names if (other / name).is_file()]
+            if found:
+                return (f'« {repo} », installé ici, a EXACTEMENT le même config.json et publie ces réglages. Écrire leurs '
+                        "VALEURS dans ton module (jamais le chemin de son dossier : il peut être désinstallé), pour "
+                        "construire l'extracteur et le processeur, et les passer à `generate` (jeton de départ, "
+                        'jetons à écarter) :\n' + '\n\n'.join(found))
+    return ''
+
+
+def unpublished_material(folder: Path, snapshot: Path) -> str:
+    """Ce que le dépôt NE PUBLIE PAS et que le module doit donc construire : le traitement de l'entrée et les
+    réglages de génération. Parakeet Ultra (2026-12-30) ne porte que sa configuration, ses poids et son
+    vocabulaire : `AutoProcessor.from_pretrained` y échoue, deux passages du rôle ont rendu cette même erreur."""
+    import ast
+    said = []
+    if not any((snapshot / name).is_file() for name in PROCESSOR_FILES):
+        built = []
+        for pattern in ('feature_extraction_*.py', 'image_processing_*.py', 'processing_*.py'):
+            for path in sorted(folder.glob(pattern)):
+                text = _read(path, sys.maxsize)
+                built += [f'# {path.name} — class {cls.name}\n{ast.get_source_segment(text, node)}'
+                          for cls in ast.parse(text).body if isinstance(cls, ast.ClassDef)
+                          for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == '__init__']
+        if built:
+            said.append(
+                f"Ni {' ni '.join(PROCESSOR_FILES)} : `AutoProcessor`, `AutoFeatureExtractor` et le `from_pretrained` "
+                'du processeur ÉCHOUENT sur ce dossier. CONSTRUIRE : le vocabulaire par `AutoTokenizer.from_pretrained'
+                "(<dossier>)`, l'extracteur par sa classe avec les valeurs que `config.json` porte (nombre de bandes "
+                'mel : `num_mel_bins`) et ses défauts pour le reste, puis le processeur avec les deux :\n'
+                + '\n\n'.join(built))
+    if not (snapshot / 'generation_config.json').is_file():
+        said.append("Pas de generation_config.json : aucun jeton de départ n'est déclaré. Si `generate` demande "
+                    '`decoder_start_token_id`, le lui passer : un transducteur (TDT, RNN-T) part du jeton BLANC, '
+                    '`model.config.blank_token_id`.')
+    if said and (known := same_model_settings(snapshot)):
+        said.append(known)
+    return ('===== CE QUE LE DÉPÔT DU MODÈLE NE PUBLIE PAS =====\n' + '\n\n'.join(said)) if said else ''
 
 
 #: Budget de ce que la génération REND et de ce que le décodage en fait (`returned_material`).

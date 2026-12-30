@@ -1857,6 +1857,41 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
         self.assertNotIn('unrelated', there)
         self.assertIn('unrelated', whole, 'without a named model, the library as before')
 
+    def test_what_the_repository_does_not_publish_is_told_with_how_to_build_it(self):
+        """2026-12-30 (Parakeet Ultra): its type `parakeet_tdt` lives in `models/parakeet`, and its repository
+        carries neither processor nor generation settings; the role met the same refusal twice.
+        An installed model with the very same configuration gives the values. Counter-checks: another
+        configuration gives nothing; a published processor is not to be built; an unknown type finds no folder."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root, snapshot = Path(tmp) / 'lib', Path(tmp) / 'snapshot'
+            for name, kind in (('aaa', 'aaa'), ('my', 'my_ctc')):
+                (root / 'models' / name).mkdir(parents=True)
+                (root / 'models' / name / f'configuration_{name}.py').write_text(
+                    f'class A:\n    model_type = "{kind}"\n\n\nclass B:\n    model_type = "{kind}_two"\n', encoding='utf-8')
+            (root / 'models' / 'my' / 'feature_extraction_my.py').write_text(
+                'class Ear:\n    def __init__(self, feature_size=80):\n        self.n = feature_size\n', encoding='utf-8')
+            snapshot.mkdir()
+            (snapshot / 'config.json').write_text('{"model_type": "my_ctc_two"}', encoding='utf-8')
+            self.assertEqual('my', self.role.model_folder(root, 'my_ctc_two').name)
+            self.assertIsNone(self.role.model_folder(root, 'nobody'))
+            told = self.role.model_api(root, snapshot, 4000)
+            self.assertIn('feature_size=80', told)
+            self.assertIn('blank_token_id', told)
+            other = Path(tmp) / 'models--org--elder' / 'snapshots' / 'abc'
+            other.mkdir(parents=True)
+            (other / 'generation_config.json').write_text('{"suppress_tokens": [7]}', encoding='utf-8')
+            for config, given in (('{"model_type": "my_ctc_two"}', True), ('{"model_type": "my_ctc_two", "n": 1}', False)):
+                (other / 'config.json').write_text(config, encoding='utf-8')
+                with mock.patch('wama.common.utils.model_locations.installed_snapshots',
+                                return_value={'org/elder': other.parents[1]}):
+                    self.assertEqual(given, '"suppress_tokens": [7]' in self.role.model_api(root, snapshot, 4000))
+            for name in ('preprocessor_config.json', 'generation_config.json'):
+                (snapshot / name).write_text('{}', encoding='utf-8')
+            self.assertEqual('', self.role.model_api(root, snapshot, 4000))
+
     def test_a_library_not_installed_yet_says_so_and_no_library_says_nothing(self):
         from wama.common.models import Library
         Library.objects.create(key='absent-engine', name='absent', is_allowed=True,

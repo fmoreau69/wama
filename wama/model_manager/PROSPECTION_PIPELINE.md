@@ -8554,10 +8554,15 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   la valider : ses segments s'écrivent « la person ne en », et `unload()` lève quand rien n'est chargé. L'essai compare le texte
   des segments au texte rendu (`backend_proposals.garbled_segments`) et décharge deux fois ; le recollage, qui vivait dans le
   seul backend de Kyutai, est au contrat (`speech_to_text_base.words_from_pieces`).
-  🔄 **Proposition de 19 h 53 : à Valider** (relue en entier). Essai passé, cinq segments aux mots entiers ; rejouée à part sur
+  ✅ **Proposition de 19 h 53 validée** à 22 h 35 : le module écrit est le même au caractère près. Relue en entier. Essai passé, cinq segments aux mots entiers ; rejouée à part sur
   50 s de réunion, sur le processeur : langue détectée (« fr »), aucune étiquette `<fr-FR>` dans le texte ni les segments.
-  ⏳ Restent la relance de WAMA après « Valider », puis l'évaluation à plusieurs longueurs de passage (300 s déclarées, 75 s
+  ⏳ Reste l'évaluation à plusieurs longueurs de passage (300 s déclarées, 75 s
   essayées). `supports_streaming` y est vrai pour le modèle ; WAMA ne lui envoie que des fichiers.
+- ✅ **Huitième trou (2026-12-30, Parakeet Ultra, manifeste validé)** : deux passages du rôle butent sur « Can't load feature
+  extractor ». Son type `parakeet_tdt` est rangé dans `models/parakeet`, que le rôle ne trouvait pas (`run_backend.model_folder`) ;
+  et son dépôt ne publie ni processeur ni réglages de génération (`unpublished_material`). Ils se lisent chez un modèle installé
+  dont le `config.json` est identique à l'octet, ici Parakeet v3 (`same_model_settings`). Construit ainsi, sur le processeur :
+  26 s de réunion transcrites en 7 s, l'instant de chaque morceau de mot rendu.
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.
