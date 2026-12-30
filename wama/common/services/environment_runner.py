@@ -400,6 +400,7 @@ def glue_handler(payload: dict, job) -> dict:
     from wama.common.utils.task_skeleton import (LaunchSuperseded, ServiceNotReady,
                                                  set_console_domain)
     close_old_connections()
+    glue = _import(payload['glue'])
 
     def count_load(seconds):
         job.load_s += seconds
@@ -411,7 +412,7 @@ def glue_handler(payload: dict, job) -> dict:
         # Chaque chargement vécu pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`) ; ce
         # qui protège la card borne ses modèles ici aussi (un autre processus : la portée ne traverse pas).
         with protection_context.scope(item), model_loads.window(count_load):
-            result = _import(payload['glue'])(item, ctx) or {}
+            result = glue(item, ctx) or {}
     except LaunchSuperseded:
         raise JobCancelled() from None
     except ServiceNotReady as wait:
@@ -422,6 +423,12 @@ def glue_handler(payload: dict, job) -> dict:
         # La mémoire du calcul est dans CE processus : le squelette, à la fin du process, ne vide que celle
         # du worker (relecture à neuf du 2026-12-28).
         release_cached_vram(sys.exc_info()[1])
+        # Ce qu'une glu garde en mémoire d'un process à l'autre (`glue.forget`, le transcriber) s'oublie ici
+        # aussi : le worker n'efface que la sienne. Une card relancée avec un autre modèle du service y
+        # retrouvait l'ANCIEN, et chaque card y laissait ses segments (relecture à neuf du 2026-12-30).
+        forget = getattr(glue, 'forget', None)
+        if forget is not None:
+            forget(payload['item_id'])
         close_old_connections()
     if isinstance(result, dict) and result.get('fields'):
         try:

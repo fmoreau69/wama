@@ -5963,6 +5963,15 @@ débruitage, génération de texte (une seule note de code).
    s'allume à la demande (moins de 2 min), 19 min d'audio en 35 s et 26 min en 4 min au premier chargement ; erreur par mot 24,9 % (réunion
    `012c`) et 66,7 % (`008a`). Le troisième, bilingue, perdait la moitié de ses mots : défaut de la découpe commune, pas du
    modèle, corrigé pour tous les moteurs (`TRANSCRIBER_CORRECTION §5quater`). ⏳ Ses seize autres lots entrent la nuit.
+   ✅ Rejoué après la correction : 5,3 % au lieu de 50,8 sur l'audio bilingue ; mode propre servi (6 hésitations au lieu de 43 sur `012c`),
+   et le verbatim revient mot pour mot ensuite. Relecture à neuf du 2026-12-30, ce qui valait pour tous est corrigé au commun : langue et
+   temps qu'un moteur ne dit pas, espaces en chinois et japonais, mémoire du service d'un environnement (une card relancée avec un autre
+   modèle y gardait l'ANCIEN, `environment_runner.glue_handler`, `glue.forget`). ⏳ `decision:cohere-borne-de-duree` — relancer le rôle
+   `backend` de Cohere, à revalider, pour des blocs de 5 min au lieu de 30 ? La garde de la carte lui réserve 4 Go (mesurés au chargement) ;
+   un bloc de 26 min en prend 9,2 : carte presque pleine, il peut manquer de mémoire en route. Le contrat des moteurs, qui conseillait
+   30 min, dit désormais la durée où la mémoire a été mesurée. ⏳ Sans effet aujourd'hui, au manifeste : le motif `*.safetensors`
+   désigne d'abord `fp8_scales.safetensors`. ⏳ Le contrôle d'un backend proposé ne suit pas une méthode qui délègue sa lecture
+   (`declared_unread`), ni un modèle rangé dans un dictionnaire (`_reload_refusal`).
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de

@@ -341,6 +341,8 @@ class SpeechSmokeContractTest(SimpleTestCase):
         bounded = ('    REQUIRED_PACKAGES', '    max_audio_seconds = 1200\n    REQUIRED_PACKAGES', 1)
         whole, windows = generating('self.m.generate(audio_path)'), generating('[self.m.generate(w) for w in audio_path]')
         self.assertEqual((True, False), (told(whole, 'errors'), told(whole.replace(*bounded), 'errors')))
+        for written, refused in (('20 * 60', False), ('None', True)):
+            self.assertEqual(refused, told(whole.replace(*bounded).replace('= 1200', f'= {written}'), 'errors'))
         self.assertEqual((False, True), (told(windows, 'errors'), told(windows, 'warnings')))
         self.assertEqual((True, False), (told(TRANSCRIBING, 'warnings'), told(TRANSCRIBING.replace(*bounded), 'warnings')))
 

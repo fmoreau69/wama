@@ -828,8 +828,10 @@ class TranscriptionBrickTest(SimpleTestCase):
     def test_counter_proof_the_probe_only_listens_when_it_decides_something(self):
         self.assertEqual((None, 0), (lambda sent, n: (sent['language'], n))(*self._heard_with(30)),
                          'without a task : as before, a language per passage')
-        self.assertEqual((None, 0), (lambda sent, n: (sent['language'], n))(
-            *self._heard_with(None, ctx=mock.Mock())), 'an engine that hears the whole file decides alone')
+        self.assertEqual((None, 1), (lambda sent, n: (sent['language'], n))(
+            *self._heard_with(None, ctx=mock.Mock())),
+            'an engine that hears the whole file still decides alone ; the probe listens since 2026-12-30, '
+            'to tell an audio that mixes languages')
         self.assertEqual(('de', 0), (lambda sent, n: (sent['language'], n))(
             *self._heard_with(30, ctx=mock.Mock(), language='de')), 'an imposed language is kept')
 

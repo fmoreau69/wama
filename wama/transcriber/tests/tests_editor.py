@@ -553,6 +553,51 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
             self.assertAlmostEqual(40.0, longest(path, mixed, supports_diarization=True, **whole))
             self.assertAlmostEqual(40.0, longest(path, mixed, ENGINE='albert', **whole))
 
+    def test_what_an_engine_leaves_unsaid_is_completed_from_its_text(self):
+        """2026-12-30 : Cohere, FrWhisper and Kyutai do not name the language they chose — no segment nor
+        card had one ; a text without a dated segment was lost for the editor and the SRT. The bar also
+        moves between passes, for an engine that says nothing of its progress."""
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import (TranscriptionResult,
+                                                              TranscriptionSegment)
+        from wama.transcriber import workers
+        said = iter(['Bonjour à tous, nous allons commencer la réunion de ce matin.',
+                     'So the first point is the budget that we discussed last week.', 'Ok', ''])
+        given = []
+
+        def transcribe(audio_path, fallback_language=None, **kwargs):
+            given.append(fallback_language)
+            text = next(said)
+            return TranscriptionResult(True, text, language='' if text else 'ru', segments=[
+                TranscriptionSegment('', 0.0, 0.0, text)] if text == 'Ok' else [])
+        shown = []
+        with tempfile.TemporaryDirectory() as folder:
+            path = f'{folder}/forty.wav'
+            sf.write(path, np.zeros(40 * 8000, dtype='float32'), 8000)
+            with mock.patch.object(workers, '_split_audio_chunks',
+                                   return_value=[(path, 0.0), (path, 40.0), (path, 80.0), (path, 120.0)]):
+                result = workers._transcribe_maybe_chunked(
+                    SimpleNamespace(transcribe=transcribe, max_audio_seconds=30), path, 160.0,
+                    {'multilingual': True, 'fallback_language': 'fr', 'progress_callback': shown.append})
+        self.assertEqual(['fr', 'en', 'en'], [s.language for s in result.segments])
+        self.assertEqual([(0.0, 40.0), (40.0, 80.0), (80.0, 120.0)],
+                         [(s.start_time, s.end_time) for s in result.segments])
+        self.assertEqual(['fr', 'fr', 'en', 'en'], given)
+        self.assertEqual([0.25, 0.5, 0.75], shown)
+        self.assertEqual('en', result.language)
+        named = SimpleNamespace(transcribe=lambda audio_path, **kw: TranscriptionResult(
+            True, 'Bonjour à tous, nous allons commencer.', language='it',
+            segments=[TranscriptionSegment('', 1.0, 2.0, 'Bonjour')]))
+        kept = workers._transcribe_maybe_chunked(named, 'x.wav', 5.0, {})
+        self.assertEqual(('it', [(1.0, 2.0)]),
+                         (kept.language, [(s.start_time, s.end_time) for s in kept.segments]),
+                         'what the engine says is never replaced')
+
     def test_long_audio_is_cut_in_a_pause_not_at_a_fixed_interval(self):
         """2026-10-02: fixed 30 s cuts sliced a word at every limit; LinTO, trained on utterances
         of 30 s at most, needs 30 s passes. A loud signal with ONE pause at 27–27.4 s → the first

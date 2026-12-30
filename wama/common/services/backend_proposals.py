@@ -476,11 +476,11 @@ def unbounded_generation(tree, cls) -> int:
     durée de son entrée (`max_audio_seconds` absent ou None), ou 0. Un moteur qui passe ses fenêtres l'une
     après l'autre (FrWhisper) n'a rien à borner. Cohere Transcribe, 2026-12-29 : None proposé deux fois
     sous « la librairie découpe elle-même » ; une erreur, car un avertissement ne relance pas le rôle."""
-    bound = next((_literal(s.value) for s in cls.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value
+    bound = next((s.value for s in cls.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value
                   and 'max_audio_seconds' in {getattr(t, 'id', '') for t in getattr(s, 'targets', None) or [s.target]}),
                  None)
-    if bound is not None:
-        return 0
+    if bound is not None and not (isinstance(bound, ast.Constant) and bound.value is None):
+        return 0                                 # une valeur calculée (`30 * 60`) borne aussi
     looped = {id(n) for loop in ast.walk(tree)
               if isinstance(loop, (ast.For, ast.While, ast.ListComp, ast.GeneratorExp)) for n in ast.walk(loop)}
     return next((n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and id(n) not in looped

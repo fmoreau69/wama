@@ -219,6 +219,41 @@ def _offset_segments(segments, offset: float):
     return segments or []
 
 
+def _is_remote(backend) -> bool:
+    from wama.common import external_sources
+    return external_sources.is_remote_provider(getattr(backend, 'ENGINE', ''))
+
+
+def _completed(result, audio_path: str, duration: float, kwargs: dict):
+    """Ce que tout moteur doit à la card, complété quand il ne le dit pas (2026-12-30, relecture à neuf de
+    Cohere) : la LANGUE d'un passage — un moteur qui choisit seul sa langue ne la rend pas toujours (Cohere,
+    FrWhisper, Kyutai, VibeVoice) ; elle se lit alors au TEXTE rendu, sinon c'est celle du plan — et le TEMPS
+    d'un texte sans aucun segment daté : un segment sur la durée entendue, comme le fait le moteur NeMo, sans
+    quoi l'éditeur, le SRT et les locuteurs perdent un texte que la card montre."""
+    if result is None or not result.success or not (result.text or '').strip():
+        return result
+    if not result.language:
+        from wama.common.utils.text_language import detect_text_language
+        result.language = (kwargs.get('language') or detect_text_language(result.text)
+                           or kwargs.get('fallback_language') or '')
+    if not any((s.end_time or 0) > (s.start_time or 0) for s in result.segments or []):
+        if not duration:
+            from wama.common.utils.audio_decode import probe_duration_seconds
+            duration = probe_duration_seconds(audio_path)
+        if duration:
+            from wama.common.backends.speech_to_text_base import TranscriptionSegment
+            result.segments = [TranscriptionSegment(speaker_id='', start_time=0.0,
+                                                    end_time=round(float(duration), 2),
+                                                    text=result.text.strip())]
+    return result
+
+
+def _cut_by_language(backend, kwargs: dict) -> bool:
+    """L'audio mêle les langues et `backend` le reçoit pour CELA en passages plus courts que sa borne."""
+    return bool(kwargs.get('multilingual')) and (
+        _longest_pass(backend, kwargs) != getattr(backend, 'max_audio_seconds', None))
+
+
 def _longest_pass(backend, kwargs: dict):
     """La durée (s) du plus long passage que `backend` reçoit d'un bloc ; None = l'audio entier. Sa borne
     déclarée (`max_audio_seconds`), et au plus une phrase (`spoken_language.MIXED_PASS_SECONDS`) quand
@@ -226,11 +261,10 @@ def _longest_pass(backend, kwargs: dict):
     dans la sienne » pour un moteur qui ne lit pas cette option. Deux gardent leur bloc : celui qui
     reconnaît lui-même les locuteurs (il les numéroterait à neuf à chaque phrase ; VibeVoice suit seul les
     langues, 0,07) et un fournisseur distant (chaque passage est un appel, compté à son quota)."""
-    from wama.common import external_sources
     from wama.common.utils.spoken_language import MIXED_PASS_SECONDS
     cap = getattr(backend, 'max_audio_seconds', None)
     if (not kwargs.get('multilingual') or getattr(backend, 'supports_diarization', False)
-            or external_sources.is_remote_provider(getattr(backend, 'ENGINE', ''))):
+            or _is_remote(backend)):
         return cap
     return min(cap or MIXED_PASS_SECONDS, MIXED_PASS_SECONDS)
 
@@ -247,8 +281,8 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
     est transcrite à part, comme un morceau (`_transcribe_kept`), ses temps recollés sur l'axe de
     la SOURCE : la transcription reste datée sous l'aperçu, rien de masqué n'est entendu.
 
-    Limite connue (v1) : coupes à intervalle fixe (sans recouvrement) → un mot à la
-    frontière peut être imparfait ; et la diarisation est indépendante par morceau
+    Limite connue : coupes sans recouvrement, dans la pause la plus calme (`_split_audio_chunks`) → un mot
+    à la frontière peut être imparfait ; et la diarisation est indépendante par morceau
     (les identifiants de locuteurs ne sont pas réconciliés d'un morceau à l'autre).
     """
     if kept:
@@ -258,14 +292,16 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
         # Durée INCONNUE n'est pas « court » (2026-12-28) : 26 min passées d'un bloc à un moteur de 30 s.
         from wama.common.utils.audio_decode import probe_duration_seconds
         duration = probe_duration_seconds(audio_path)
+
+    def heard(path, kw, seconds=0.0):
+        return _completed(backend.transcribe(audio_path=path, **kw), path, seconds, kw)
     if not cap or not duration or duration <= cap:
-        return backend.transcribe(audio_path=audio_path, **kwargs)
+        return heard(audio_path, kwargs, duration)
 
     # Les morceaux : des copies de LECTURE, dans le dossier de travail commun (retiré même sur erreur).
     from wama.common.utils.work_dir import work_dir
     with work_dir('transcriber_chunks') as tmp:
-        passes = [((lambda path: lambda kw: backend.transcribe(audio_path=path, **kw))(cpath),
-                   offset, 1.0)
+        passes = [((lambda path: lambda kw: heard(path, kw))(cpath), offset, 1.0)
                   for cpath, offset in _split_audio_chunks(audio_path, cap, str(tmp))]
         return _transcribe_passes(kwargs, passes)
 
@@ -295,6 +331,10 @@ def _transcribe_passes(kwargs: dict, passes):
     merged, texts, lang, done = [], [], '', 0.0
     for transcribe, offset, share in passes:
         if base_progress:
+            # Les passages FINIS d'abord : un moteur qui ne rend pas son avancement (Cohere, NeMo) laissait la
+            # barre immobile, et l'arrêt demandé, lu ici, sans effet, sur des centaines de passages (2026-12-30).
+            if done:
+                base_progress(done / total)
             # Progression de CE passage [0,1] → sa fenêtre du total.
             kwargs['progress_callback'] = (
                 lambda before, share: lambda r: base_progress(
@@ -312,7 +352,7 @@ def _transcribe_passes(kwargs: dict, passes):
         lang = lang or (r.language or '')
         for seg in r.segments:           # la langue de CE passage, si le moteur ne l'a pas posée
             seg.language = seg.language or r.language or None
-        if 'fallback_language' in kwargs and r.language:
+        if 'fallback_language' in kwargs and r.language and r.text:   # un silence n'a pas de langue
             kwargs['fallback_language'] = r.language
         merged.extend(_offset_segments(r.segments, offset))
         if r.text:
@@ -589,8 +629,12 @@ def language_plan(audio_path: str, backend, *, mode: str = 'auto', duration: flo
     if mode == 'multi':
         return 'multi', None, fallback
     if mode == 'auto' and len(heard) >= 2:
-        say(f"Plusieurs langues entendues ({', '.join(heard)}) : chaque passage "
-            "est transcrit dans la sienne.")
+        if _is_remote(backend):          # son bloc reste long (`_longest_pass`) : ne pas promettre
+            say(f"Plusieurs langues entendues ({', '.join(heard)}) : ce modèle distant reçoit l'audio "
+                "par longs blocs, une des langues peut manquer.", level='warning')
+        else:
+            say(f"Plusieurs langues entendues ({', '.join(heard)}) : chaque passage "
+                "est transcrit dans la sienne.")
         return 'multi', None, fallback
     return 'single', (fallback if in_passes else None), fallback
 
@@ -624,9 +668,15 @@ def _run_state(t) -> dict:
     return _RUNS.setdefault(t.pk, {})
 
 
+def _forget_run(transcript_id: int) -> None:
+    """La mémoire de CE processus s'oublie — aussi dans le service d'un environnement, après chaque glu
+    (`environment_runner.glue_handler`, qui lit `glue.forget`)."""
+    _RUNS.pop(transcript_id, None)
+
+
 def _release_run(transcript_id: int) -> None:
     """Fin de LIVRAISON : la mémoire du processus s'oublie et le message d'étape s'efface."""
-    _RUNS.pop(transcript_id, None)
+    _forget_run(transcript_id)
     cache.set(f"transcriber_status_msg_{transcript_id}", '', timeout=3600)
 
 
@@ -965,7 +1015,9 @@ def _transcribe_step(t, ctx):
         try:
             from wama.model_manager.services.eta_estimator import record_run
             eta = transcriber_eta_key_size(t, engine=backend.name)
-            if eta:
+            # Une phrase à la fois, un moteur est jusqu'à six fois plus lent : cette durée-là n'est pas sa
+            # vitesse, que lisent le tirage « auto » et l'attente annoncée de toutes les cards (2026-12-30).
+            if eta and not _cut_by_language(backend, transcribe_kwargs):
                 record_run(
                     eta[0], size=eta[1], unit=eta[2],
                     process_seconds=time.time() - _t_proc0,
@@ -1234,6 +1286,8 @@ PROCESSES = {'level': _level_step, 'denoise': _denoise_step, 'transcribe': _tran
              'import': _import_step, 'align': _align_step, 'diarize': _diarize_step,
              FUSION_KEY: fusion_step(_keep_best_version),
              'summarize': _summarize_step, 'coherence': _coherence_step}
+for _glue in PROCESSES.values():
+    _glue.forget = _forget_run
 
 
 # `enrich_transcript` (le résumé « à la demande ») RETIRÉE le 2026-11-02 — R206 : la même glu que

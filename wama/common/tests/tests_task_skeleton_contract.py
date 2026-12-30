@@ -1004,6 +1004,16 @@ def _glue_seen_there(element, ctx):
     return {'label': 'rendu ailleurs', 'models': ['flux:essai']}
 
 
+def _glue_that_keeps_memory(element, ctx):
+    KEPT_THERE[element.pk] = 'segments'
+    return {'label': 'rendu ailleurs'}
+
+
+#: What `_glue_that_keeps_memory` leaves in the process that runs it, and how it forgets it.
+KEPT_THERE = {}
+_glue_that_keeps_memory.forget = lambda pk: KEPT_THERE.pop(pk, None)
+
+
 def _glue_whose_element_is_stopped(element, ctx):
     """The user presses ⏹ while the glue runs over there (`begin_processing` leaves no task)."""
     type(element).objects.filter(pk=element.pk).update(status='PENDING')
@@ -1129,6 +1139,15 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
                 self.assertEqual(item.pk, SEEN_THERE['item'])
                 self.assertIn((50.0, 'à mi-chemin'), written, 'the progress did not reach the card')
                 self.assertEqual('SUCCESS', item.status)
+
+    def test_what_a_glue_keeps_over_there_is_forgotten_with_it(self):
+        """2026-12-30 : only the worker forgot — the service kept the segments of every card, and the model
+        of the former launch."""
+        app, model = next(iter(_adopters()))
+        KEPT_THERE['other'] = 'kept'
+        item = self._run(app, model, _glue_that_keeps_memory)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual({'other': 'kept'}, KEPT_THERE)
 
     def test_a_model_loaded_over_there_reaches_the_worker(self):
         """The max duration of a step does not count the load (decision of 2026-12-22), wherever

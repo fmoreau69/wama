@@ -87,6 +87,36 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
         self.assertEqual(('single', 'fr', 'fr'), plan, 'an unsure window of the intro does not vote')
         self.assertEqual([], said)
 
+    def test_a_remote_model_is_not_said_to_follow_each_passage(self):
+        """2026-12-30 : it keeps its long block (each pass is a call counted to its quota)."""
+        for engine, promised in (('', True), ('albert', False)):
+            said = []
+            with mock.patch.object(spoken_language, 'probe_languages',
+                                   return_value=[('en', 0.95), ('fr', 0.95)] * 2):
+                plan = workers.language_plan(
+                    'talk.mp3', SimpleNamespace(max_audio_seconds=1500, ENGINE=engine), duration=300.0,
+                    say=lambda text, level=None: said.append(text))
+            self.assertEqual('multi', plan[0])
+            self.assertEqual(promised, 'dans la sienne' in said[0], said)
+
+    def test_every_listening_of_a_task_gets_the_plan_whisper_included(self):
+        """2026-12-30 : outside the transcriber, only a bounded engine asked for the plan — Whisper kept one
+        language of a mixed audio. Without a task (`ctx`) or with a given language : as before."""
+        from wama.common.utils import whisper_utils
+        ctx = SimpleNamespace(ensure_model=lambda key: None, console=lambda text, level=None: None)
+        engine = mock.Mock(max_audio_seconds=None)
+        with mock.patch('wama.transcriber.backends.manager.get_backend', return_value=engine), \
+                mock.patch('wama.transcriber.backends.manager.TranscriberBackendManager.model_for_request',
+                           return_value=''), \
+                mock.patch.object(workers, 'language_plan', return_value=('multi', None, 'fr')), \
+                mock.patch.object(workers, '_transcribe_maybe_chunked') as heard:
+            heard.return_value = mock.Mock(success=True, segments=[], text='x', language='fr')
+            for key in (None, 'transcriber:whisper'):
+                for given, planned in (({'ctx': ctx}, True), ({}, False),
+                                       ({'ctx': ctx, 'language': 'en'}, False)):
+                    whisper_utils.transcribe_audio('talk.mp3', model_key=key, duration=60.0, **given)
+                    self.assertEqual(planned, 'multilingual' in heard.call_args.args[3], (key, given))
+
     def test_the_plan_reaches_the_engine_as_its_options(self):
         self.assertEqual({'language': 'fr'}, workers.language_options(('single', 'fr', 'fr')))
         self.assertEqual({'fallback_language': 'fr'}, workers.language_options(('single', None, 'fr')))

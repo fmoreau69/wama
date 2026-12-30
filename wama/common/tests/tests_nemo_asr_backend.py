@@ -26,6 +26,15 @@ class WordsToSegmentsTest(SimpleTestCase):
         self.assertEqual(['On est une association ?', 'Donc il faut.'], [s.text for s in segs])
         self.assertEqual((0.0, 2.58), (segs[0].start_time, segs[0].end_time))
 
+    def test_scripts_without_spaces_are_joined_as_they_are_written(self):
+        """2026-12-30 (Cohere, ja/zh : its words come piece by piece)."""
+        from wama.common.backends.speech_to_text_base import segments_from_words
+        for pieces, text in ((('今日', 'は', '、', '会議'), '今日は、会議'),
+                             (('我们', '用', 'WAMA', 'today'), '我们用 WAMA today'),
+                             (('오늘', '회의'), '오늘 회의')):
+            words = [{'word': p, 'start': i * 0.1, 'end': i * 0.1 + 0.1} for i, p in enumerate(pieces)]
+            self.assertEqual([text], [s.text for s in segments_from_words(words)])
+
     def test_counter_check_without_sentence_ends_the_pause_alone_decides(self):
         from wama.common.backends.speech_to_text_base import segments_from_words
         segs = segments_from_words(self.WORDS)

@@ -21,6 +21,7 @@ from abc import abstractmethod
 from dataclasses import dataclass, field
 from typing import List, Optional
 import logging
+import re
 
 from wama.common.backends.base import BaseModelBackend
 
@@ -85,6 +86,18 @@ MAX_SEGMENT_SECONDS = 12.0
 PAUSE_SECONDS = 0.5
 
 
+#: Écritures sans espace entre les mots (chinois, japonais) : leurs morceaux se recollent tels quels.
+_UNSPACED = re.compile(r'[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]')
+
+
+def _joined(words: List[dict]) -> str:
+    text = ''
+    for word in (w['word'] for w in words):
+        glued = text and word and _UNSPACED.match(text[-1]) and _UNSPACED.match(word[0])
+        text += word if glued or not text else f' {word}'
+    return text.strip()
+
+
 def segments_from_words(words: List[dict], speaker_id: str = '',
                         max_seconds: float = MAX_SEGMENT_SECONDS,
                         pause_seconds: float = PAUSE_SECONDS,
@@ -108,7 +121,7 @@ def segments_from_words(words: List[dict], speaker_id: str = '',
             current.append(word)
     return [TranscriptionSegment(speaker_id=speaker_id, start_time=group[0]['start'],
                                  end_time=group[-1]['end'],
-                                 text=' '.join(w['word'] for w in group).strip(), words=group)
+                                 text=_joined(group), words=group)
             for group in groups]
 
 
@@ -166,7 +179,8 @@ class SpeechToTextBackend(BaseModelBackend):
     # notamment aux moteurs génératifs (VibeVoice ≈ 60 min de budget tokens).
     # ⚠ À DÉCLARER par tout moteur. Une librairie qui découpe elle-même n'est « illimitée » (None) que si
     # elle calcule ses morceaux l'un après l'autre ; passés en UN lot à `generate`, leur mémoire croît
-    # avec la durée : déclarer alors 1800, le worker découpe au-delà et recolle les temps (mesuré le
+    # avec la durée : déclarer alors la durée pour laquelle `recommended_vram_gb` a été mesuré, 300 à défaut —
+    # la garde de la carte ne réserve pas davantage. Le worker découpe au-delà et recolle les temps (mesuré le
     # 2026-12-29, Cohere Transcribe : 5,2 Go pour 5 min, 9,2 pour 26 ; rien ne reste d'un passage à l'autre).
     max_audio_seconds: Optional[float] = None
 

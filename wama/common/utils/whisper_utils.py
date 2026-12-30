@@ -51,6 +51,24 @@ class WhisperResult:
     segments: List[WhisperSegment] = field(default_factory=list)
 
 
+def _heard(backend, audio_path: str, kwargs: dict, language, duration: float, kept, ctx):
+    """L'écoute par la règle du transcriber, reprise telle quelle : le plan des langues quand une tâche
+    écoute (`ctx`) sans langue donnée, le découpage — au-delà de ce que le moteur accepte, ou phrase par
+    phrase quand l'audio mêle les langues — et la coupe de la card."""
+    from wama.transcriber.workers import (_transcribe_maybe_chunked, language_options,
+                                          language_plan)
+    planned = not language and ctx is not None
+    if not duration and (planned or getattr(backend, 'max_audio_seconds', None)):
+        from wama.common.utils.audio_decode import probe_duration_seconds
+        duration = probe_duration_seconds(audio_path)
+    if planned:
+        kwargs.update(language_options(language_plan(
+            audio_path, backend, duration=float(duration or 0), kept=kept,
+            ensure_model=ctx.ensure_model,
+            say=lambda text, level=None: ctx.console(text, level=level))))
+    return _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs, kept=kept)
+
+
 def transcribe_audio(
     audio_path: str,
     model_name: str = DEFAULT_MODEL,
@@ -88,9 +106,9 @@ def transcribe_audio(
                          `TaskContext.kept_ranges`) : seules ces plages sont entendues, par la
                          route du transcriber sous une coupe (`workers._transcribe_maybe_chunked`), et les
                          segments rendus sont sur l'axe de la SOURCE. None : le fichier entier.
-        ctx:             Le contexte de la tâche qui écoute (`TaskContext`) : sans `language`, un
-                         moteur qui transcrit par PASSAGES (Qwen3-ASR, Canary) reçoit alors le plan
-                         des langues du transcriber (`workers.language_plan` : la sonde écoute tout
+        ctx:             Le contexte de la tâche qui écoute (`TaskContext`) : sans `language`, le
+                         moteur reçoit alors le plan des langues du transcriber, Whisper compris
+                         depuis le 2026-12-30 (`workers.language_plan` : la sonde écoute tout
                          l'audio, son modèle demandé à la route) — sinon chaque passage redétecte
                          la sienne (2026-12-24 : la 1re tranche d'une chanson française rendue en
                          anglais). None : comme avant, une langue par passage.
@@ -116,29 +134,12 @@ def transcribe_audio(
         wanted = TranscriberBackendManager.model_for_request(backend, model_key)
         if not (backend.load(wanted) if wanted else backend.load()):
             raise RuntimeError(f"Chargement du modèle « {model_key} » impossible")
-        # Le découpage d'un audio plus long que le moteur ne l'accepte, et la coupe de la card : la
-        # règle du transcriber, reprise telle quelle (un moteur illimité — Whisper — passe en direct).
-        from wama.transcriber.workers import (_transcribe_maybe_chunked, language_options,
-                                              language_plan)
-        if not duration and getattr(backend, 'max_audio_seconds', None):
-            from wama.common.utils.audio_decode import probe_duration_seconds
-            duration = probe_duration_seconds(audio_path)
-        if not language and ctx is not None and getattr(backend, 'max_audio_seconds', None):
-            kwargs.update(language_options(language_plan(
-                audio_path, backend, duration=float(duration or 0), kept=kept,
-                ensure_model=ctx.ensure_model,
-                say=lambda text, level=None: ctx.console(text, level=level))))
-        res = _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs,
-                                        kept=kept)
+        res = _heard(backend, audio_path, kwargs, language, duration, kept, ctx)
     else:
         backend = get_backend('whisper')
         if not backend.load(model_name):        # no-op si déjà chargé avec ce modèle
             raise RuntimeError(f"Chargement du modèle Whisper '{model_name}' impossible")
-        if kept:
-            from wama.transcriber.workers import _transcribe_maybe_chunked
-            res = _transcribe_maybe_chunked(backend, audio_path, 0.0, kwargs, kept=kept)
-        else:
-            res = backend.transcribe(audio_path, **kwargs)
+        res = _heard(backend, audio_path, kwargs, language, duration, kept, ctx)
     if not res.success:
         raise RuntimeError(res.error or 'Transcription échouée')
 

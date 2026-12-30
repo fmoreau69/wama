@@ -122,6 +122,32 @@ class FourProcessesTest(_Pipeline):
         self.assertEqual(JOB_SUCCESS, PIPELINE.card_state(item))
         self.assertIsNone(process_runs.line(item), 'a pipeline card has no « main » line')
 
+    def test_a_listening_cut_by_language_teaches_no_speed(self):
+        """2026-12-30 : a sentence at a time an engine is up to six times slower ; the « auto » draw and the
+        announced wait of every card read that speed."""
+        for cut, learned in ((True, 0), (False, 1)):
+            with mock.patch.object(workers, '_cut_by_language', return_value=cut), \
+                    mock.patch.object(workers, 'transcriber_eta_key_size',
+                                      return_value=('transcriber:whisper', 60.0, 'audio_sec')), \
+                    mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
+                self._run('transcribe')
+            speeds = [c for c in record.call_args_list if c.args and c.args[0] == 'transcriber:whisper']
+            self.assertEqual(learned, len(speeds), cut)
+        from types import SimpleNamespace
+        mixed = {'multilingual': True}
+        self.assertTrue(workers._cut_by_language(SimpleNamespace(max_audio_seconds=1800), mixed))
+        self.assertFalse(workers._cut_by_language(SimpleNamespace(max_audio_seconds=1800), {}))
+        self.assertFalse(workers._cut_by_language(
+            SimpleNamespace(max_audio_seconds=1500, ENGINE='albert'), mixed))
+
+    def test_each_step_forgets_what_it_kept_in_the_service_of_an_environment(self):
+        """`environment_runner.glue_handler` reads `glue.forget` : without it, a card started again with
+        another model of the service was heard by the former one."""
+        for key, glue in workers.PROCESSES.items():
+            workers._RUNS[-1] = {'backend_name': 'former'}
+            glue.forget(-1)
+            self.assertNotIn(-1, workers._RUNS, key)
+
     def test_the_coherence_check_leaves_proposals_on_the_segments_and_never_touches_the_text(self):
         """2026-12-04 : the check returned one corrected text nobody could apply. Its passages are
         proposals placed at the TIME of the segment that holds them, the quality band reads the same

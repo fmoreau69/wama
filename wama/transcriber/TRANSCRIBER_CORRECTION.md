@@ -257,8 +257,8 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   30 s RÉPARTIES sur tout l'audio** (modèle `tiny`, CPU). Une fenêtre ne vote que si elle est sûre
   (p ≥ 0,7 — bruit, rires, parole superposée ne votent pas). Deux langues entendues → comme
   « plusieurs » ; une seule → comme « une seule ». Sonde en échec → comportement d'avant.
-- **plusieurs** : Whisper passe en mode `multilingual` de faster-whisper (langue redécidée par
-  fenêtre de 30 s) ; les moteurs par passages redétectent à chaque passage (comme avant).
+- **plusieurs** : tout moteur local entend des passages de 10 s au plus depuis le 2026-12-29 (plus bas) ;
+  Whisper y garde le mode `multilingual` de faster-whisper, les autres redétectent à chaque passage.
 - **une seule** : Whisper décide seul, comme avant ; les moteurs par passages reçoivent **la même
   langue pour tous** (celle de la sonde) — un passage bruité ne fait plus traduire Canary.
 - **Chaque segment porte sa langue** (`TranscriptionSegment.language` → `segments_json`).
@@ -328,8 +328,15 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   Un audio d'UNE langue garde son bloc : rien n'y change. Deux gardent aussi le leur : VibeVoice, qui reconnaît les
   locuteurs (il les numéroterait à neuf à chaque phrase) et suit seul les langues (8,5 % sur seed336), et un modèle
   distant, dont chaque passage serait un appel compté. Le prix : un moteur rapide met 1,5 à 6 fois plus longtemps
-  (Fluid Speech 7 → 46 s pour 5 min).
-- ⏳ `decision:renoter-les-audios-bilingues` — rejouer les notes FLEURS-CS prises avec l'ancien bloc ? 249 cards d'évaluation
+  (Fluid Speech 7 → 46 s pour 5 min). Mesuré sur ces deux lectures seulement, aucune réunion réelle qui mêle les langues.
+- ✅ **Complété le 2026-12-30** (relecture à neuf) : un moteur qui ne dit pas la langue qu'il a choisie (Cohere, FrWhisper,
+  Kyutai, VibeVoice) la reçoit du TEXTE de chaque passage (`workers._completed`) — segments, card, résumé et mesure des
+  nombres n'en avaient aucune ; un texte sans segment daté en reçoit un, sur la durée entendue ; la barre avance et l'arrêt se
+  lit à chaque passage ; cette écoute lente n'apprend plus sa VITESSE au modèle (tirage « auto », attente annoncée) ; la
+  console ne promet plus « chaque passage dans la sienne » à un modèle distant. Le composer et le describer reçoivent le
+  même plan, Whisper compris (`whisper_utils._heard`).
+- ✅ `decision:renoter-les-audios-bilingues` (accord de Fabien, 2026-12-29 ; campagne lancée dans la nuit) — rejouer les
+  notes FLEURS-CS prises avec l'ancien bloc : 249 cards d'évaluation
   (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et Cohere), 4 h 25 de calcul à l'ancienne découpe, davantage à la
   neuve. Sans cela, les tableaux du 29/09 ci-dessus et les notes de ces lots sous-estiment tous ces moteurs face à Cohere, noté
   avec la neuve, et à VibeVoice.
