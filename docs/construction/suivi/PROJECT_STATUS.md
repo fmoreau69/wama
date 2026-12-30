@@ -675,8 +675,9 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
   entrée du menu (« Mon RAG »), rien pour une autre. Chaque page du menu, ouverte, ne marque que ce qu'elle déclare.
 - **Deux briques inscrites** : `catalog_header`, `catalog_grid` (pièce `common/_catalog_grid.html`, Backends la première). Pas encore marquées.
 - **L'assistant** désigne une page par la clé qu'il lui connaît (`journal`, `licenses`, `scene:licenses`) ; un nom sans page est refusé.
-- **Les six rouges de la reprise** : quatre corrigés (les menus de l'en-tête passent par le clavier commun ; trois gardes en retard) ; le
-  volet de la page Langues l'était par `59cbc59d4` ; reste la touche écrite à la main dans `brick-segment-list.js`, dont la correction attend dans `lot-tools`.
+- **Les six rouges de la reprise, soldés** : les menus de l'en-tête passent par le clavier commun, trois gardes en retard corrigées ; la page
+  Langues l'était par `59cbc59d4`. La touche écrite à la main de `brick-segment-list.js` (`49d4700ff`) en cachait d'autres dans
+  `wama-timeline.js` : retirées, l'infobulle lit le registre, et les boutons copier / coller d'une piste y ont leur cible.
 - **Preuves** : photo de 67 pages avant/après (apps, pages d'édition et cards identiques) ; neuf contre-épreuves rouges ; au navigateur
   `common.panel_layout` 33/33, `common.centre_layout` 64/64, `common.page_controls` 43/43. ⚠ Ce dernier rougit de cinq gestes dans un worktree
   sans `media/` : « Mes fichiers » y est vide, donc sans flèche. Des fichiers témoins pour le compte de test suffisent.
@@ -685,6 +686,8 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
     imbriquer l'assistant sous « Détail de l'élément » n'est pas dit comme fait, et un volet épinglé n'est pas à son bord au rechargement.
     À régler avec l'étape ②, dont c'est le scénario ;
   - ⏳ `tests_catalog_heading` : le titre « Outils de l'assistant » est comparé sans son apostrophe échappée (la garde, pas la page) ;
+  - ⏳ le scénario de la zone de temps (`check_preview_time_zone`) est en retard sur elle : il n'attend pas les boutons « avant » / « après »,
+    et `TimeZoneScenarioTest` relève une forme de piste que le serveur ne rend plus à l'identique (`bars`, `shade_by`) ;
   - ⏳ `tests_domain_page` : des instruments de `ui_smoke.py` lisent les cards hors du volet montré.
 
 ## §PALIER — 2026-12-30 (nuit), « DEUX VERSIONS CÔTE À CÔTE ; WAMA NE DÉGRADE PLUS PARAKEET » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 « Valider » le manifeste de Nemotron 3.5 ASR, puis son backend et celui de Parakeet Ultra

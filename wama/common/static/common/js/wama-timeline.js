@@ -649,9 +649,9 @@
         var Clip = global.WamaClipboard, clipBtns = {};
         if (cfg.copy && Clip && cfg.tracks) {
             [['copy', 'fa-copy', 'Copier les automations de la card — la plage choisie, sinon toutes les '
-              + 'pistes entières (Ctrl+C)'],
+              + 'pistes entières'],
              ['paste', 'fa-paste', 'Coller les automations copiées sur les pistes des mêmes réglages, au même '
-              + 'instant (Ctrl+V) — Maj+clic : à la tête de lecture (Ctrl+Maj+V)']].forEach(function (one, i) {
+              + 'instant — Maj+clic : à la tête de lecture']].forEach(function (one, i) {
                 if (one[0] === 'paste' && !cfg.act) return;
                 var b = clipBtns[one[0]] = button('card-' + one[0], one[1], one[2], 'Tout');
                 b.hidden = true;
@@ -976,11 +976,11 @@
                 // (`cfg.copy`), coller la pose comme un geste (`cfg.act`, `paste`).
                 if (clipKindOf(track) && cfg.copy) {
                     tool('copy', 'fa-copy', 'Copier l’automation de « ' + track.label + ' » — la plage choisie, '
-                         + 'sinon toute la piste (Alt+C)', function () { copyLanes([row]); });
+                         + 'sinon toute la piste', function () { copyLanes([row]); });
                     if (cfg.act) {
                         tool('paste', 'fa-paste', 'Coller sur « ' + track.label + ' » au même instant que la copie, '
-                             + 'les valeurs ramenées à la plage de ce réglage (Alt+V) — Maj+clic : à la tête de '
-                             + 'lecture (Alt+Maj+V)', function (b, e) { pasteOn([row], !!(e && e.shiftKey)); });
+                             + 'les valeurs ramenées à la plage de ce réglage — Maj+clic : à la tête de '
+                             + 'lecture', function (b, e) { pasteOn([row], !!(e && e.shiftKey)); });
                     }
                 }
                 tool('undo', HISTORY_ICONS.undo, 'Défaire le dernier geste de « ' + track.label + ' »',
@@ -1959,8 +1959,8 @@
                    (lanesHost ? ' · pistes : clic = choisir un segment et s’y placer, sa case ou Ctrl+clic = '
                                 + 'en choisir plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '') +
                    (axisLine || mini ? ' · vue d’ensemble : glisser la fenêtre la déplace, tirer un de ses bords la redimensionne' : '') +
-                   (Object.keys(clipBtns).length ? ' · automations : copier (Ctrl+C la card, Alt+C la piste — la plage '
-                                                   + 'choisie, sinon tout), coller (Ctrl+V, Alt+V — Maj : à la tête de lecture)' : '');
+                   (Object.keys(clipBtns).length ? ' · automations : copier celles de la card ou d’une piste (la plage '
+                                                   + 'choisie, sinon tout), les coller (Maj : à la tête de lecture)' : '');
 
         return {
             load: load,

@@ -763,13 +763,13 @@ def page_controls_config(request=None) -> dict:
         for key in keys:
             priorities.setdefault(key, found)
     groups = []
-    for brick in (b for b in BRICKS.values() if b.is_page):
+    for brick in (b for b in BRICKS.values() if b.is_page or b.also_at):
         # Une brique de page ne reçoit aucune option : ses touches liées à une option n'y sont pas.
         shortcuts = offered(keys_of(brick, account_keys))
         if not shortcuts:
             continue
         present = ('always' if always_there(brick)
-                   else ', '.join(selectors.get(brick.key, [])) or brick.found_by)
+                   else ', '.join(selectors.get(brick.key, [])) or brick.found_by or brick.also_at)
         if present:
             groups.append({'brick': brick.key, 'title': brick.name, 'present': present,
                            'items': shortcut_rows(brick.key, shortcuts, priorities.get(brick.key, []))})
@@ -783,7 +783,7 @@ def page_controls_config(request=None) -> dict:
     # Celles des briques de PAGE et de ce qu'elles CONTIENNENT (2026-12-08 : l'aperçu et la
     # visionneuse lisent le magnéto sous le nom du transport — son réglage doit arriver au clavier
     # commun, comme l'aide le dit) ; une surface donne les siennes, son préréglage compris.
-    on_pages = {key for b in BRICKS.values() if b.is_page for key in (b.key, *b.contained())}
+    on_pages = {key for b in BRICKS.values() if b.is_page or b.also_at for key in (b.key, *b.contained())}
     page_keys = {key: table for key, table in account_keys.items() if key in on_pages}
     if page_keys:
         config['keys'] = page_keys

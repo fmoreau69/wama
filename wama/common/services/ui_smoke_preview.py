@@ -1521,6 +1521,12 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                                                "[data-timeline=\"card-copy\"], #wamaZoneProbe "
                                                "[data-timeline=\"card-paste\"]')).filter(b => !b.hidden).length")
                     check('' if shown_clip == 0 else f"copier / coller montrés sans piste de réglage ({shown_clip})")
+                    # La touche d'un bouton vient du registre au survol (`UIBrick.also_at`, 2026-12-30), une fois.
+                    tip = page.evaluate("() => { const b = document.querySelector('#wamaZoneProbe "
+                                        "[data-timeline=\"card-copy\"]'); b.dispatchEvent(new PointerEvent("
+                                        "'pointerover', { bubbles: true })); return b.title; }")
+                    check('' if tip.endswith('(Ctrl+C)') and tip.count('Ctrl+C') == 1
+                          else f"infobulle de « Copier » sans la touche du registre ({tip})")
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
                     check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
                           else 'la ligne complète manque, ou n’est pas au-dessus de la piste principale')

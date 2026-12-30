@@ -693,6 +693,10 @@ class UIBrick:
     #: l'assistant la trouve (`utils/volet.own_pages`). Vide pour une brique que n'importe quelle page
     #: peut montrer (le lecteur de démonstrations) : elle n'est alors la brique d'aucune page.
     routes: tuple = ()
+    #: Une brique de SURFACE qu'un script de la page de base monte AUSSI hors des surfaces (2026-12-30 — la
+    #: ligne de temps, dans la zone temporelle d'une card) : le sélecteur qui dit qu'elle y est. L'aide de la
+    #: page et les infobulles disent alors ses touches (`utils/volet.page_controls_config`).
+    also_at: str = ''
     #: Ce que LIT une brique de page : rien ne circule jusqu'à elle (`consumes` reste vide), elle
     #: lit ce que DÉCLARE l'app qui la monte — `'app.<facette>'` (`builtin.app.APP_FACETS`) ou le
     #: manifeste d'un autre kind de l'app (`'pipeline'`). Décision du 19/10 : pas de type
@@ -2601,7 +2605,7 @@ register_brick(UIBrick(
                 "que la piste d'une ligne permet (2026-11-29, `cfg.act` : la page les pose) — dont "
                 "COPIER et COLLER une automation (2026-12-13, `cfg.copy` : le presse-papier commun, "
                 "`wama-clipboard.js`).",
-    script='common/js/surfaces/brick-media-timeline.js',
+    script='common/js/surfaces/brick-media-timeline.js', also_at='[data-time-zone]',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
     consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(48, 16),
     shortcuts=(Shortcut(('KeyC',), "prendre / quitter l'outil Bornes", 'page', option='boundaries',
@@ -2627,9 +2631,10 @@ register_brick(UIBrick(
                         'la tête de lecture', 'brick', targets=('[data-timeline="card-paste"]', ''),
                         names=('card_paste', 'card_paste_head')),
                Shortcut(('Alt+c',), "copier l'automation de la piste en main", 'brick',
-                        names=('lane_copy',)),
+                        targets=('[data-lane-tool="copy"]',), names=('lane_copy',)),
                Shortcut(('Alt+v', 'Alt+Shift+v'), "coller sur la piste en main : au même instant / à la "
-                        "tête de lecture", 'brick', names=('lane_paste', 'lane_paste_head')))))
+                        "tête de lecture", 'brick', targets=('[data-lane-tool="paste"]', ''),
+                        names=('lane_paste', 'lane_paste_head')))))
 
 register_brick(UIBrick(
     key='playback_writing', name='Écriture à la lecture',

@@ -2210,7 +2210,7 @@ class PageControlsTest(TestCase):
         # Celles d'une brique MÈRE sont celles de ses filles, chacune à sa ligne (2026-12-24).
         mothers = set(MOTHER_BRICKS.values())
         self.assertFalse(mothers & {key for _where, keys in page_groups() for key in keys})
-        with_keys = {b.key for b in BRICKS.values() if b.is_page and keys_of(b)} - mothers
+        with_keys = {b.key for b in BRICKS.values() if (b.is_page or b.also_at) and keys_of(b)} - mothers
         self.assertIn('item_preview', with_keys)
         self.assertEqual(with_keys, set(groups), 'une brique de page à raccourcis, introuvable sur la page')
         self.assertEqual('#actions-section', groups['inspector_panel']['present'])
@@ -2345,6 +2345,7 @@ class PageControlsTest(TestCase):
                    for t in s.to_dict()['targets']}
         self.assertIn(('media_transport', '[data-transport="play"]', 'Espace'), targets)
         self.assertIn(('image_boxes', '.wama-image-tools [data-tool="add"]', 'N'), targets)
+        self.assertIn(('media_timeline', '[data-lane-tool="copy"]', 'Alt+C'), targets)
         for _brick, selector, _label in targets:
             # Le sélecteur nomme un attribut ou une classe que le code de la page pose vraiment.
             marks = re.findall(r'data-[\w-]+="([\w-]+)"|\.([\w-]+)', selector)
@@ -2352,7 +2353,7 @@ class PageControlsTest(TestCase):
         # Toute CHAÎNE du code (une infobulle passe aussi en argument : `button('play', …, titre)`),
         # commentaires exclus (`mecanismes_scan.code_only`).
         from wama.common.services.mecanismes_scan import code_only
-        hand_written = re.compile(r"['\"`][^'\"`\n]*(\(Échap\)|\(Espace\)|\(Ctrl\+|Alt\+L|\(←\)|\(→\)"
+        hand_written = re.compile(r"['\"`][^'\"`\n]*(\(Échap\)|\(Espace\)|\(Ctrl\+|\(Alt\+|Alt\+L|\(←\)|\(→\)"
                                   r"|\(N\)|\(F\)|\(C\)|\(Début\))")
         for rel in ('common/js/surfaces/brick-image-boxes.js', 'common/js/surfaces/brick-card-history.js',
                     'common/js/surfaces/brick-segment-list.js', 'common/js/wama-transport.js',
@@ -2361,6 +2362,17 @@ class PageControlsTest(TestCase):
             self.assertIsNone(found, f'{rel} : une touche écrite à la main ({found and found.group(0)})')
         controls = self._js('common/js/wama-page-controls.js')
         self.assertIn("document.addEventListener('pointerover', annotate, true);", controls)
+        # A SURFACE brick a script of the base page also mounts elsewhere (the timeline, in the time zone of a
+        # card, 2026-12-30) : the page is served its keys, else its buttons would have lost theirs for good.
+        from wama.common.utils.volet import page_controls_config
+        served = {g['brick']: g for g in page_controls_config()['shortcuts']}
+        elsewhere = [b for b in BRICKS.values() if b.also_at]
+        self.assertTrue(elsewhere)
+        for brick in elsewhere:
+            self.assertFalse(brick.is_page, brick.key)
+            self.assertEqual(brick.also_at, served[brick.key]['present'])
+            named = {t['selector'] for row in served[brick.key]['items'] for t in row['targets']}
+            self.assertLessEqual({'[data-timeline="card-copy"]', '[data-lane-tool="paste"]'}, named)
 
     def test_the_assistant_describes_a_page_and_resets_its_layout(self):
         from wama.common.utils.user_settings import get_user_app_setting, save_user_app_settings
