@@ -234,6 +234,13 @@ def _completed(result, audio_path: str, duration: float, kwargs: dict):
         return result
     if not result.language:
         from wama.common.utils.text_language import detect_text_language
+        if kwargs.get('multilingual'):
+            # Un bloc qui mêle les langues (VibeVoice garde le sien) : chaque segment se lit à SON texte ; trop
+            # court pour en juger, il suit le précédent. Une seule langue pour tous serait fausse.
+            previous = None
+            for segment in result.segments or []:
+                segment.language = segment.language or detect_text_language(segment.text) or previous
+                previous = segment.language
         result.language = (kwargs.get('language') or detect_text_language(result.text)
                            or kwargs.get('fallback_language') or '')
     if not any((s.end_time or 0) > (s.start_time or 0) for s in result.segments or []):
@@ -246,12 +253,6 @@ def _completed(result, audio_path: str, duration: float, kwargs: dict):
                                                     end_time=round(float(duration), 2),
                                                     text=result.text.strip())]
     return result
-
-
-def _cut_by_language(backend, kwargs: dict) -> bool:
-    """L'audio mêle les langues et `backend` le reçoit pour CELA en passages plus courts que sa borne."""
-    return bool(kwargs.get('multilingual')) and (
-        _longest_pass(backend, kwargs) != getattr(backend, 'max_audio_seconds', None))
 
 
 def _longest_pass(backend, kwargs: dict):
@@ -303,7 +304,9 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
     with work_dir('transcriber_chunks') as tmp:
         passes = [((lambda path: lambda kw: heard(path, kw))(cpath), offset, 1.0)
                   for cpath, offset in _split_audio_chunks(audio_path, cap, str(tmp))]
-        return _transcribe_passes(kwargs, passes)
+        result = _transcribe_passes(kwargs, passes)
+        result.by_sentence = cap != getattr(backend, 'max_audio_seconds', None)
+        return result
 
 
 def _transcribe_passes(kwargs: dict, passes):
@@ -328,7 +331,7 @@ def _transcribe_passes(kwargs: dict, passes):
     base_progress = kwargs.pop('progress_callback', None)
     base_partial = kwargs.pop('on_partial', None)
     total = sum(share for _, _, share in passes) or 1.0
-    merged, texts, lang, done = [], [], '', 0.0
+    merged, texts, lang, done, by_sentence = [], [], '', 0.0, False
     for transcribe, offset, share in passes:
         if base_progress:
             # Les passages FINIS d'abord : un moteur qui ne rend pas son avancement (Cohere, NeMo) laissait la
@@ -354,13 +357,15 @@ def _transcribe_passes(kwargs: dict, passes):
             seg.language = seg.language or r.language or None
         if 'fallback_language' in kwargs and r.language and r.text:   # un silence n'a pas de langue
             kwargs['fallback_language'] = r.language
+        by_sentence = by_sentence or r.by_sentence
         merged.extend(_offset_segments(r.segments, offset))
         if r.text:
             texts.append(r.text)
             if base_partial:
                 base_partial('\n'.join(texts))
     return TranscriptionResult(success=True, text='\n'.join(texts),
-                               language=dominant_language(merged, fallback=lang), segments=merged)
+                               language=dominant_language(merged, fallback=lang), segments=merged,
+                               by_sentence=by_sentence)
 
 
 def _transcribe_kept(backend, audio_path: str, kwargs: dict, kept):
@@ -1017,7 +1022,7 @@ def _transcribe_step(t, ctx):
             eta = transcriber_eta_key_size(t, engine=backend.name)
             # Une phrase à la fois, un moteur est jusqu'à six fois plus lent : cette durée-là n'est pas sa
             # vitesse, que lisent le tirage « auto » et l'attente annoncée de toutes les cards (2026-12-30).
-            if eta and not _cut_by_language(backend, transcribe_kwargs):
+            if eta and not result.by_sentence:
                 record_run(
                     eta[0], size=eta[1], unit=eta[2],
                     process_seconds=time.time() - _t_proc0,

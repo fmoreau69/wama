@@ -590,6 +590,17 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual(['fr', 'fr', 'en', 'en'], given)
         self.assertEqual([0.25, 0.5, 0.75], shown)
         self.assertEqual('en', result.language)
+        self.assertTrue(result.by_sentence)
+        # A block kept whole (VibeVoice) : each segment is read at its own text, a short one follows.
+        spoken = [TranscriptionSegment('A', 0.0, 4.0, 'Bonjour à tous, nous allons commencer la réunion.'),
+                  TranscriptionSegment('B', 4.0, 5.0, 'Oui.'),
+                  TranscriptionSegment('A', 5.0, 9.0, 'So the first point is the budget that we discussed.')]
+        whole = workers._transcribe_maybe_chunked(
+            SimpleNamespace(max_audio_seconds=3300, supports_diarization=True,
+                            transcribe=lambda audio_path, **kw: TranscriptionResult(
+                                True, ' '.join(s.text for s in spoken), segments=spoken)),
+            'x.wav', 9.0, {'multilingual': True, 'fallback_language': 'fr'})
+        self.assertEqual((['fr', 'fr', 'en'], False), ([s.language for s in whole.segments], whole.by_sentence))
         named = SimpleNamespace(transcribe=lambda audio_path, **kw: TranscriptionResult(
             True, 'Bonjour à tous, nous allons commencer.', language='it',
             segments=[TranscriptionSegment('', 1.0, 2.0, 'Bonjour')]))

@@ -412,7 +412,7 @@ def glue_handler(payload: dict, job) -> dict:
         # Chaque chargement vécu pendant la glu s'ajoute au travail, que le worker sonde (`Job.load_s`) ; ce
         # qui protège la card borne ses modèles ici aussi (un autre processus : la portée ne traverse pas).
         with protection_context.scope(item), model_loads.window(count_load):
-            result = glue(item, ctx) or {}
+            result = ctx.learnable(glue(item, ctx))
     except LaunchSuperseded:
         raise JobCancelled() from None
     except ServiceNotReady as wait:

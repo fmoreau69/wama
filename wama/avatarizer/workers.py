@@ -412,11 +412,14 @@ def _animate(job, ctx):
                 words, turns, lang = None, None, (job.language or 'fr')
                 text = (job.text_content or '').strip()
                 _console(job.user_id, "Avatar 3D : transcription de l'audio (mots datés)…", 'info')
+                from wama.common.utils.task_skeleton import ServiceNotReady
                 from wama.common.utils.whisper_utils import transcribe_audio
                 try:
                     heard = transcribe_audio(audio_path, language=(job.language or None),
-                                             word_timestamps=True)
+                                             word_timestamps=True, ctx=ctx)
                     heard_words = [w for seg in (heard.segments or []) for w in (seg.words or [])]
+                except ServiceNotReady:
+                    raise                   # la route installe la sonde des langues : la tâche attend
                 except Exception as exc:
                     if not text:
                         raise

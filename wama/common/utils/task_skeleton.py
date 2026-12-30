@@ -223,6 +223,9 @@ class TaskContext:
         #: Les modèles que la glu du process EN COURS a nommés (`ensure_model`) — ceux de SA ligne
         #: d'exécution (2026-12-01 : chaque ligne portait le modèle de la card, nivellement compris).
         self.step_models = []
+        #: Le process EN COURS a travaillé à une allure qui n'est pas celle de son modèle (une écoute coupée
+        #: phrase par phrase, 2026-12-30) : sa durée ne s'apprend pas (`learnable`). Posé par la brique.
+        self.unusual_pace = False
         #: Le process EN COURS emploie-t-il le modèle de la card ? Posé par le squelette, lu par
         #: `_failure` : un échec nomme les modèles du process qui a échoué, par la règle de sa ligne.
         self.step_uses_card_model = True
@@ -480,6 +483,13 @@ class TaskContext:
         self.step = step
         self._window = (float(start_pct), float(end_pct))
         self.step_models = []
+        self.unusual_pace = False
+
+    def learnable(self, res) -> dict:
+        """Le retour d'une glu, sans son ETA quand sa durée ne s'apprend pas (`unusual_pace`) — ici comme
+        dans le service d'un environnement."""
+        res = res or {}
+        return {**res, 'eta': None} if self.unusual_pace and res.get('eta') else res
 
     def reset_progress(self) -> None:
         """Barre de la CARD remise à zéro (un échec relançable) — hors de toute part de process :
@@ -2411,8 +2421,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     elsewhere = (environment_runner.model_environment(resolved_key)
                                  if spec is None or pipeline.employs_card_model(spec) else '')
                     with model_loads.window() as lived:
-                        res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere
-                               else glue(item, ctx)) or {}
+                        res = ctx.learnable(environment_runner.run_glue(elsewhere, glue, item, ctx)
+                                            if elsewhere else glue(item, ctx))
                 except WAITS:
                     # Une ATTENTE n'est pas un échec, même d'un process optionnel : la tâche
                     # revient (2026-10-18 — un modèle qu'un résumé tire s'installait, et la card

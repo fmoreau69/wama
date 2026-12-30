@@ -189,7 +189,7 @@ def _anchored_on_listening(turns: List[dict], audio_path: str, audio_end, ctx) -
         try:
             heard = transcribe_audio(audio_path, model_key=DEFAULT_MODEL_KEY, vad_filter=False,
                                      language=language_to_align(turns, '') or None,
-                                     duration=audio_end or 0)
+                                     duration=audio_end or 0, ctx=ctx)
         finally:
             MemoryManager.unload_model(DEFAULT_MODEL_KEY)
     except ServiceNotReady:

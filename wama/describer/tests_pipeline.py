@@ -75,7 +75,7 @@ class _Cards(TestCase):
         self.heard.append(kwargs)
         return WhisperResult(text='hello everyone', language='en', duration=1.0)
 
-    def _track(self, path, asr_model=None, console=None, user=None):
+    def _track(self, path, asr_model=None, console=None, user=None, ctx=None):
         self.heard.append({'model_key': asr_model, 'user': user})
         return 'hello from the track'
 

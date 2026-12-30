@@ -159,19 +159,19 @@ def _transcribe_step(item, ctx):
             heard = write_kept(item.input_file.path, kept, os.path.join(folder, 'kept.wav'),
                                rate=16000, channels=1)
             text = transcribe_speech(heard, key, user=item.user, console=ctx.console,
-                                     duration=total_length(kept))
+                                     duration=total_length(kept), ctx=ctx)
     elif nature_of(item) == 'video':
         from .backends.video_backend import has_audio, transcribe_track
         if not has_audio(item.input_file.path):
             ctx.console("Vidéo sans piste son : rien à transcrire.")
             return {'fields': {'transcript': ''}, 'label': 'sans piste son',
                     'output_fingerprint': _fingerprint('')}
-        text = transcribe_track(item.input_file.path, key, ctx.console, user=item.user,
+        text = transcribe_track(item.input_file.path, key, ctx.console, user=item.user, ctx=ctx,
                                 **({'kept': kept} if kept else {}))
     else:
         from .backends.audio_backend import transcribe_speech
         text = transcribe_speech(item.input_file.path, key, user=item.user, console=ctx.console,
-                                 duration=_duration(item))
+                                 duration=_duration(item), ctx=ctx)
     words = len((text or '').split())
     ctx.console(f"{words} mots transcrits")
     return {'fields': {'transcript': text or ''}, 'label': f'{words} mots', 'models': [key],

@@ -66,7 +66,12 @@ def _heard(backend, audio_path: str, kwargs: dict, language, duration: float, ke
             audio_path, backend, duration=float(duration or 0), kept=kept,
             ensure_model=ctx.ensure_model,
             say=lambda text, level=None: ctx.console(text, level=level))))
-    return _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs, kept=kept)
+    if ctx is not None:                    # l'arrêt demandé se lit pendant l'écoute, passage par passage
+        kwargs['progress_callback'] = lambda ratio: ctx.check_current()
+    result = _transcribe_maybe_chunked(backend, audio_path, float(duration or 0), kwargs, kept=kept)
+    if ctx is not None and getattr(result, 'by_sentence', False):   # absent d'un worker pas encore relancé
+        ctx.unusual_pace = True            # cette durée n'est la vitesse ni du modèle ni de l'étape
+    return result
 
 
 def transcribe_audio(

@@ -343,6 +343,8 @@ class SpeechSmokeContractTest(SimpleTestCase):
         self.assertEqual((True, False), (told(whole, 'errors'), told(whole.replace(*bounded), 'errors')))
         for written, refused in (('20 * 60', False), ('None', True)):
             self.assertEqual(refused, told(whole.replace(*bounded).replace('= 1200', f'= {written}'), 'errors'))
+            self.assertEqual(refused, told(TRANSCRIBING.replace(*bounded).replace('= 1200', f'= {written}'),
+                                           'warnings'))
         self.assertEqual((False, True), (told(windows, 'errors'), told(windows, 'warnings')))
         self.assertEqual((True, False), (told(TRANSCRIBING, 'warnings'), told(TRANSCRIBING.replace(*bounded), 'warnings')))
 

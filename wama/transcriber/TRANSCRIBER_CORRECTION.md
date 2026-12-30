@@ -257,7 +257,7 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   30 s RÉPARTIES sur tout l'audio** (modèle `tiny`, CPU). Une fenêtre ne vote que si elle est sûre
   (p ≥ 0,7 — bruit, rires, parole superposée ne votent pas). Deux langues entendues → comme
   « plusieurs » ; une seule → comme « une seule ». Sonde en échec → comportement d'avant.
-- **plusieurs** : tout moteur local entend des passages de 10 s au plus depuis le 2026-12-29 (plus bas) ;
+- **plusieurs** : tout moteur local, sauf VibeVoice, entend des passages de 10 s au plus depuis le 2026-12-29 (plus bas) ;
   Whisper y garde le mode `multilingual` de faster-whisper, les autres redétectent à chaque passage.
 - **une seule** : Whisper décide seul, comme avant ; les moteurs par passages reçoivent **la même
   langue pour tous** (celle de la sonde) — un passage bruité ne fait plus traduire Canary.
@@ -333,8 +333,14 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   Kyutai, VibeVoice) la reçoit du TEXTE de chaque passage (`workers._completed`) — segments, card, résumé et mesure des
   nombres n'en avaient aucune ; un texte sans segment daté en reçoit un, sur la durée entendue ; la barre avance et l'arrêt se
   lit à chaque passage ; cette écoute lente n'apprend plus sa VITESSE au modèle (tirage « auto », attente annoncée) ; la
-  console ne promet plus « chaque passage dans la sienne » à un modèle distant. Le composer et le describer reçoivent le
-  même plan, Whisper compris (`whisper_utils._heard`).
+  console ne promet plus « chaque passage dans la sienne » à un modèle distant. VibeVoice garde son bloc : la langue s'y lit
+  segment par segment. Les autres apps qui écoutent (composer, describer, avatarizer, seconde écoute de l'aligneur) reçoivent le
+  même plan, Whisper compris, et leur vitesse n'apprend rien non plus d'une écoute découpée (`whisper_utils._heard`,
+  `TaskContext.unusual_pace`).
+- ⏳ `decision:duree-max-d-une-ecoute-decoupee` — chaque passage FINI doit-il reculer la durée max d'une étape ? Elle vaut
+  400 % de la durée prévue, 15 min au moins (règle de Fabien, 2026-12-22), et la prévision est celle du bloc entier. Calculé,
+  jamais vu : un moteur six fois plus lent phrase par phrase (Fluid Speech, 0,15 s de calcul par seconde d'audio) serait arrêté
+  au-delà d'environ 1 h 38 d'un audio qui mêle les langues, et la transcription perdue. Un passage fini prouve que la tâche vit.
 - ✅ `decision:renoter-les-audios-bilingues` (accord de Fabien, 2026-12-29 ; campagne lancée dans la nuit) — rejouer les
   notes FLEURS-CS prises avec l'ancien bloc : 249 cards d'évaluation
   (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et Cohere), 4 h 25 de calcul à l'ancienne découpe, davantage à la

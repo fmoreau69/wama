@@ -1009,6 +1009,15 @@ def _glue_that_keeps_memory(element, ctx):
     return {'label': 'rendu ailleurs'}
 
 
+def _glue_at_an_unusual_pace(element, ctx):
+    ctx.unusual_pace = True
+    return {'label': 'rendu ailleurs', 'eta': ('contract:unusual', 60.0, 'audio_sec')}
+
+
+def _glue_at_its_own_pace(element, ctx):
+    return {'label': 'rendu ailleurs', 'eta': ('contract:unusual', 60.0, 'audio_sec')}
+
+
 #: What `_glue_that_keeps_memory` leaves in the process that runs it, and how it forgets it.
 KEPT_THERE = {}
 _glue_that_keeps_memory.forget = lambda pk: KEPT_THERE.pop(pk, None)
@@ -1148,6 +1157,17 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
         item = self._run(app, model, _glue_that_keeps_memory)
         self.assertEqual('SUCCESS', item.status)
         self.assertEqual({'other': 'kept'}, KEPT_THERE)
+
+    def test_a_duration_that_is_not_the_pace_of_the_model_is_not_learned(self):
+        """2026-12-30 (a listening cut by sentence) : said over there, held here ; counter-proof : an
+        ordinary glue teaches its duration."""
+        app, model = next(iter(_adopters()))
+        for glue, learned in ((_glue_at_an_unusual_pace, 0), (_glue_at_its_own_pace, 1)):
+            with mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
+                item = self._run(app, model, glue)
+            self.assertEqual('SUCCESS', item.status)
+            self.assertEqual(learned, len([c for c in record.call_args_list
+                                           if c.args and c.args[0] == 'contract:unusual']), glue.__name__)
 
     def test_a_model_loaded_over_there_reaches_the_worker(self):
         """The max duration of a step does not count the load (decision of 2026-12-22), wherever

@@ -20,11 +20,12 @@ def _noop(*_a, **_k):
 
 
 def transcribe_speech(input_path: str, asr_model: str = None, user=None, console=None,
-                      duration: float = 0.0) -> str:
+                      duration: float = 0.0, ctx=None) -> str:
     """Le texte parlé d'un fichier audio (ou de la piste son extraite d'une vidéo) — l'étape
     `transcribe` du pipeline (`function_specs.PIPELINE`). `asr_model` : la clé de catalogue
-    retenue (« auto » / None = Whisper large-v3, le chemin d'avant). Lève si la transcription
-    échoue."""
+    retenue (« auto » / None = Whisper large-v3, le chemin d'avant). `ctx` : la tâche qui écoute —
+    un audio qui mêle les langues s'entend alors phrase par phrase (`transcribe_audio`). Lève si la
+    transcription échoue."""
     from wama.common.utils.auto_model import is_auto
     console = console or _noop
     if is_auto(asr_model):
@@ -33,7 +34,7 @@ def transcribe_speech(input_path: str, asr_model: str = None, user=None, console
         console(f"Transcription audio avec {asr_model}…")
     from wama.common.utils.whisper_utils import transcribe_audio as _transcribe
     return _transcribe(input_path, model_name='large-v3', model_key=asr_model, user=user,
-                       duration=duration).text
+                       duration=duration, ctx=ctx).text
 
 
 def describe_audio(input_path: str, options: dict = None,

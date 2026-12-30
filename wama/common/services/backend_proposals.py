@@ -461,8 +461,8 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
     if contract[1] == 'SpeechToTextBackend' and (whole := unbounded_generation(tree, cls)):
         errors.append(f"donne tout l'enregistrement à generate() d'un coup (ligne {whole}) sans borner sa durée : même "
                       "découpé par la librairie, le lot grossit la mémoire avec la durée — déclarer "
-                      "max_audio_seconds (1800 à défaut de mesure), le worker découpe au-delà et recolle les temps")
-    elif contract[1] == 'SpeechToTextBackend' and attrs.get('max_audio_seconds') is None:
+                      "max_audio_seconds (la durée où sa mémoire est mesurée, 300 à défaut), le worker découpe au-delà et recolle les temps")
+    elif contract[1] == 'SpeechToTextBackend' and not has_duration_bound(cls):
         warnings.append("max_audio_seconds = None (aucune borne) : un enregistrement de plusieurs heures passe d'un "
                         "seul tenant — juste si les morceaux se calculent l'un après l'autre, sinon la "
                         "mémoire croît avec la durée : à mesurer avant de valider")
@@ -471,16 +471,21 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
     return {'ok': not errors, 'errors': errors, 'warnings': warnings, 'class_name': cls.name}
 
 
+def has_duration_bound(cls) -> bool:
+    """La classe borne-t-elle la durée de son entrée ? Une valeur calculée (`30 * 60`) borne aussi."""
+    bound = next((s.value for s in cls.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value
+                  and 'max_audio_seconds' in {getattr(t, 'id', '') for t in getattr(s, 'targets', None) or [s.target]}),
+                 None)
+    return bound is not None and not (isinstance(bound, ast.Constant) and bound.value is None)
+
+
 def unbounded_generation(tree, cls) -> int:
     """La ligne d'un `generate()` appelé HORS de toute boucle par une transcription qui ne borne pas la
     durée de son entrée (`max_audio_seconds` absent ou None), ou 0. Un moteur qui passe ses fenêtres l'une
     après l'autre (FrWhisper) n'a rien à borner. Cohere Transcribe, 2026-12-29 : None proposé deux fois
     sous « la librairie découpe elle-même » ; une erreur, car un avertissement ne relance pas le rôle."""
-    bound = next((s.value for s in cls.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value
-                  and 'max_audio_seconds' in {getattr(t, 'id', '') for t in getattr(s, 'targets', None) or [s.target]}),
-                 None)
-    if bound is not None and not (isinstance(bound, ast.Constant) and bound.value is None):
-        return 0                                 # une valeur calculée (`30 * 60`) borne aussi
+    if has_duration_bound(cls):
+        return 0
     looped = {id(n) for loop in ast.walk(tree)
               if isinstance(loop, (ast.For, ast.While, ast.ListComp, ast.GeneratorExp)) for n in ast.walk(loop)}
     return next((n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and id(n) not in looped

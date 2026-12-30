@@ -352,15 +352,16 @@ def describe_frames_with(model: str, frames: list, progress=None, console=None,
 
 
 def transcribe_track(file_path: str, asr_model: str = None, console=None, user=None,
-                     kept=None) -> str:
+                     kept=None, ctx=None) -> str:
     """Le texte parlé de la piste son d'une vidéo — l'étape `transcribe` du pipeline pour une
     vidéo. La piste est extraite (16 kHz mono), puis transcrite par le modèle retenu
     (`audio_backend.transcribe_speech`). Une piste illisible ou une transcription en échec rend
     '' : la description se fait alors sans le son, comme avant le pipeline.
 
     `kept` (2026-12-01) : les plages que la card GARDE — l'extraction n'en prend que le son, bout à
-    bout, par l'écriture commune du son gardé (`audio_decode.write_kept`)."""
+    bout, par l'écriture commune du son gardé (`audio_decode.write_kept`). `ctx` : la tâche qui écoute."""
     console = console or _noop
+    from wama.common.utils.task_skeleton import ServiceNotReady
     from wama.common.utils.work_dir import work_dir
 
     try:
@@ -382,8 +383,10 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
             else:
                 duration = get_video_duration(file_path)
             return transcribe_speech(temp_audio, asr_model, user=user, console=console,
-                                     duration=duration)
+                                     duration=duration, ctx=ctx)
 
+    except ServiceNotReady:
+        raise                       # la route installe la sonde des langues : la tâche attend
     except Exception as e:
         logger.warning(f"Audio processing failed: {e}")
         console(f"Avertissement : piste son non transcrite ({e})")

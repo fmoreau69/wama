@@ -103,19 +103,50 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
         """2026-12-30 : outside the transcriber, only a bounded engine asked for the plan — Whisper kept one
         language of a mixed audio. Without a task (`ctx`) or with a given language : as before."""
         from wama.common.utils import whisper_utils
-        ctx = SimpleNamespace(ensure_model=lambda key: None, console=lambda text, level=None: None)
+        ctx = SimpleNamespace(ensure_model=lambda key: None, console=lambda text, level=None: None,
+                              check_current=mock.Mock(), unusual_pace=False)
         engine = mock.Mock(max_audio_seconds=None)
         with mock.patch('wama.transcriber.backends.manager.get_backend', return_value=engine), \
                 mock.patch('wama.transcriber.backends.manager.TranscriberBackendManager.model_for_request',
                            return_value=''), \
                 mock.patch.object(workers, 'language_plan', return_value=('multi', None, 'fr')), \
                 mock.patch.object(workers, '_transcribe_maybe_chunked') as heard:
-            heard.return_value = mock.Mock(success=True, segments=[], text='x', language='fr')
+            heard.return_value = mock.Mock(success=True, segments=[], text='x', language='fr',
+                                           by_sentence=True)
             for key in (None, 'transcriber:whisper'):
                 for given, planned in (({'ctx': ctx}, True), ({}, False),
                                        ({'ctx': ctx, 'language': 'en'}, False)):
                     whisper_utils.transcribe_audio('talk.mp3', model_key=key, duration=60.0, **given)
                     self.assertEqual(planned, 'multilingual' in heard.call_args.args[3], (key, given))
+            self.assertTrue(ctx.unusual_pace, 'a listening cut by sentence teaches no speed')
+            whisper_utils.transcribe_audio('talk.mp3', duration=60.0, ctx=ctx)
+            heard.call_args.args[3]['progress_callback'](0.5)
+            ctx.check_current.assert_called_once_with()
+
+    def test_every_listening_in_the_code_gives_its_task(self):
+        """2026-12-30 : an app that forgot its `ctx` kept one language of a mixed audio, said nowhere."""
+        import ast
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+        silent, seen = [], 0
+        for root in ('wama', 'wama_lab', 'wama_data'):
+            for path in (Path(settings.BASE_DIR) / root).rglob('*.py'):
+                parts = path.parts
+                if 'vendor' in parts or 'tests' in path.name or any(re.search(r'_\d\d$', p) for p in parts):
+                    continue
+                source = path.read_text(encoding='utf-8', errors='replace')
+                if 'transcribe_audio' not in source or path.name == 'whisper_utils.py':
+                    continue
+                aliases = {'transcribe_audio'} | set(re.findall(r'transcribe_audio as (\w+)', source))
+                for node in ast.walk(ast.parse(source)):
+                    if isinstance(node, ast.Call) and getattr(node.func, 'id', '') in aliases:
+                        seen += 1
+                        if 'ctx' not in {k.arg for k in node.keywords}:
+                            silent.append(f'{path.name}:{node.lineno}')
+        self.assertEqual([], silent)
+        self.assertGreater(seen, 3, 'the callers are read')
 
     def test_the_plan_reaches_the_engine_as_its_options(self):
         self.assertEqual({'language': 'fr'}, workers.language_options(('single', 'fr', 'fr')))

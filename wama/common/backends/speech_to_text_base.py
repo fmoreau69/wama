@@ -66,6 +66,9 @@ class TranscriptionResult:
     language: str = ''
     segments: List[TranscriptionSegment] = field(default_factory=list)
     error: Optional[str] = None
+    # Entendu une phrase à la fois parce que l'audio mêle les langues : une durée qui n'est pas la vitesse du
+    # moteur (posé par le worker, `_transcribe_maybe_chunked`).
+    by_sentence: bool = False
 
     def to_dict(self) -> dict:
         return {
