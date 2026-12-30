@@ -4622,12 +4622,31 @@ MECHANISMS = (
               "`FREE_MIN` de disque libre. Un POSTE d'acquisition envoie de même, par son jeton (`/api/v1/takes/`, "
               "`wama_data/relay.py`) ; un monde déclare la sorte de source qu'il sait lire (`register_kind`). "
               "Chaque réponse donne l'heure de WAMA, l'axe commun : le départ d'une source est dans le nom de "
-              "son fichier (`began_at`)",
+              "son fichier (`began_at`). Les instants d'une source ne sont jamais modifiés",
               'wama/common/services/live_takes.py', 'docs/construction/suivi/ROADMAP.md',
               annexes=('wama/common/take_views.py', 'wama/common/static/common/js/wama-live-take.js',
                        'wama/common/static/common/js/wama-live-sources.js',
                        'wama/common/tests/tests_live_takes.py'),
               depends_on=('media_capture', 'gathered_files', 'new_item_card')),
+    # Ajoutés le 2026-12-30 (Fabien : « on accepte toutes sortes de contrôleurs et de périphériques d'acquisition. C'est incrémental »).
+    Mechanism('devices', "Registre des périphériques et contrôleurs",
+              "Un appareil n'est pas du code : c'est une LIGNE (`Device`), qui dit s'il s'enregistre, commande, ou les deux, "
+              "et par quelles VOIES il arrive. Seule une voie (`Way`) est du code, écrite une fois : navigateur, LSL, RTMaps, "
+              "petit programme sur le PC, fichier. Le pilote d'un appareil reste sur le PC où il est branché. Chaque monde "
+              "inscrit les siens (`register_way`, `register_device`) ; la page, l'outil `list_devices` et le bouton "
+              "« Appareil » de l'onglet « En direct » en dérivent",
+              'wama/common/devices.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama_data/devices.py', 'wama/common/tests/tests_devices.py'),
+              depends_on=('live_takes',)),
+    Mechanism('sending_computers', "Postes qui envoient à WAMA : leur clé, où ils en sont, quoi faire",
+              "Une clé par poste, qui ne sait QU'ENVOYER (ni lire, ni lancer, ni effacer) et se retire seule ; l'étape que le "
+              "poste dit (`Progress`) s'affiche à l'onglet « En direct » avec le geste qui lève ce qui bloque (`ADVICE`). Le même "
+              "suivi sert un relais copié sur un PC (`relay_start.py`, qui s'installe seul) et l'écoute que WAMA mène "
+              "lui-même en se connectant à l'adresse du PC (`lsl_direct.py`)",
+              'wama/common/services/sending_computers.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama/api/v1/authentication.py', 'wama/common/static/common/js/wama-sending-computers.js',
+                       'wama_data/lsl_direct.py', 'wama_data/relay_start.py', 'wama_data/relay_kits.py'),
+              depends_on=('live_takes', 'devices')),
     Mechanism('assembly_process', "Assemblage de pistes prises ensemble (process commun)",
               "Les fichiers qu'une card porte côte à côte deviennent UN fichier, sans réencodage, dans le "
               "conteneur le plus simple qui les porte : le média lui-même pour une source, une vidéo avec "
@@ -4638,6 +4657,14 @@ MECHANISMS = (
               "vidéos liées)",
               'wama/common/services/assembly_process.py', 'docs/construction/suivi/ROADMAP.md',
               annexes=('wama/common/tests/tests_assembly_process.py',)),
+    Mechanism('montage_process', "Montage d'images et de vidéos à la suite (process commun)",
+              "Les images et les vidéos d'une card deviennent UNE vidéo, dans son ordre : même cadre pour toutes, durée "
+              "choisie pour une photo, passage d'un plan au suivant, ce que la card masque ou réordonne suivi "
+              "(`media_cut.card_kept`), silence pour un plan muet. Une app le reçoit en le nommant dans son pipeline "
+              "(`COMMON_PROCESSES`) et en déclarant ses réglages sous les noms `MONTAGE_PARAMS`. L'assemblage, lui, garde "
+              "côte à côte des pistes prises ensemble",
+              'wama/common/services/montage_process.py', 'docs/construction/suivi/ROADMAP.md',
+              annexes=('wama/common/tests/tests_montage_process.py',), depends_on=('assembly_process',)),
     Mechanism('card_menu', "Menu contextuel de card/lot + débordement « … »",
               "Clic droit = la liste COMPLÈTE des actions (+ celles de la SÉLECTION MULTIPLE) ; "
               "le « … » de la rangée = le DÉBORDEMENT SEUL, au-delà des 6 actions nominales "
