@@ -8550,6 +8550,10 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   valider : la card n'aurait qu'un bloc de cinq minutes. L'essai refuse un segment de plus de 40 s, et le rôle reçoit ce que
   `generate` rend et le code de `decode` (`run_backend.returned_material`) : `decode(output.sequences,
   durations=output.durations)` rend l'instant de chaque morceau de mot, mesuré sur l'extrait de l'essai.
+  ✅ **Septième trou (même jour)** : la proposition de 19 h 25 a de vrais temps, mais prend ces morceaux pour des mots. ⛔ Ne pas
+  la valider : ses segments s'écrivent « la person ne en », et `unload()` lève quand rien n'est chargé. L'essai compare le texte
+  des segments au texte rendu (`backend_proposals.garbled_segments`) et décharge deux fois ; le recollage, qui vivait dans le
+  seul backend de Kyutai, est au contrat (`speech_to_text_base.words_from_pieces`).
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.

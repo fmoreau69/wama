@@ -47,7 +47,7 @@ from role_utils import (  # noqa: E402
     LONG_WRITE_NUM_CTX, add_llm_arguments, call_llm, local_llm_guard, resolve_model, write_output)
 
 PROMPT = (Path(__file__).parent / 'prompts' / 'backend.txt').read_text(encoding='utf-8')
-CONTRACT_CHARS = 9000
+CONTRACT_CHARS = 11500
 BASE_CHARS = 7000
 NEIGHBOUR_CHARS = 7000
 MODEL_CHARS = 16000

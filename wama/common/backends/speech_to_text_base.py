@@ -101,6 +101,21 @@ def _joined(words: List[dict]) -> str:
     return text.strip()
 
 
+def words_from_pieces(pieces: List[dict], join=''.join) -> List[dict]:
+    """Recolle en MOTS les BOUTS de mots horodatés qu'une librairie rend (`{'word', 'start', 'end'}` : « ' person' »,
+    « 'ne' »), avant `segments_from_words` : un mot commence à chaque bout précédé d'une espace (ou de `▁`, sa
+    marque chez SentencePiece). `join` : ce qui rend le texte d'un mot depuis ses bouts, si la librairie a le sien.
+    Donnés tels quels aux segments, ils s'écrivaient « person ne » (Nemotron 3.5 ASR, 2026-12-30)."""
+    groups = []
+    for piece in pieces:
+        if not groups or piece['word'].startswith((' ', '▁')):
+            groups.append([])
+        groups[-1].append(piece)
+    words = [{'word': join([p['word'] for p in group]).replace('▁', ' ').strip(),
+              'start': group[0]['start'], 'end': group[-1]['end']} for group in groups]
+    return [word for word in words if word['word']]
+
+
 def segments_from_words(words: List[dict], speaker_id: str = '',
                         max_seconds: float = MAX_SEGMENT_SECONDS,
                         pause_seconds: float = PAUSE_SECONDS,

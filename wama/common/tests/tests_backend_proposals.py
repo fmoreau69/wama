@@ -298,6 +298,30 @@ class SpeechSmokeContractTest(SimpleTestCase):
         with mock.patch.object(bp, 'transcribed_long', return_value='la suite est perdue'):
             self.assertEqual('la suite est perdue', self._smoke('Bonjour à tous.', [(0.0, 1.5, 'x')]).get('error'))
 
+    def test_the_segments_say_the_text_that_was_heard(self):
+        """2026-12-30 (Nemotron 3.5 ASR) : times given per PIECE of word, taken for words — the correction page
+        would have read « la person ne ». Counter-check: the same words, cut otherwise, pass."""
+        from wama.common.backends.speech_to_text_base import segments_from_words, words_from_pieces
+        pieces = [{'word': w, 'start': i * 0.25, 'end': i * 0.25 + 0.2}
+                  for i, w in enumerate([' ', 'bon', 'jour', ' à', '▁', 'tous', '.'])]
+
+        def told(words):
+            return self._smoke('Bonjour à tous.', [(s.start_time, s.end_time, s.text)
+                                                   for s in segments_from_words(words)])
+        self.assertIn('words_from_pieces', told(pieces).get('error', ''))
+        joined = words_from_pieces(pieces)
+        self.assertEqual([('bonjour', 0.0), ('à', 0.75), ('tous.', 1.0)],
+                         [(w['word'], round(w['start'], 2)) for w in joined])
+        self.assertTrue(told(joined)['ok'])
+
+    def test_unloading_with_nothing_loaded_does_not_raise(self):
+        raising = TRANSCRIBING.replace('        self._loaded = False\n\n    def transcribe', (
+            '        if self._loaded:\n            import gc\n        self._loaded = False\n        gc.collect()\n\n'
+            '    def transcribe'))
+        self.assertNotEqual(TRANSCRIBING, raising)
+        with mock.patch.object(sys.modules[__name__], 'TRANSCRIBING', raising):
+            self.assertIn("'gc'", self._smoke('Bonjour à tous.', [(0.0, 1.5, 'Bonjour à tous.')])['error'])
+
     def test_no_text_fails(self):
         res = self._smoke('', [])
         self.assertFalse(res['ok'])

@@ -1014,6 +1014,7 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
                 cut_short = (transcribed_long(backend, clip.file.path, reference, language, Path(tmp))
                              if getattr(result, 'success', False) else '')
             backend.unload()
+            backend.unload()     # plus rien de chargé : le gestionnaire décharge aussi après un chargement manqué
         except Exception as e:
             return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
@@ -1042,7 +1043,27 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
                                        f'avec la parole')
     if out['ok'] and cut_short:
         out.update(ok=False, error=cut_short)
+    if out['ok'] and (garbled := garbled_segments(text, segments, language)):
+        out.update(ok=False, error=garbled)
     return out
+
+
+#: Écart admis (WER) entre le texte rendu et celui de ses segments : les mêmes mots, à la découpe près.
+SMOKE_SPEECH_SEGMENT_DRIFT = 0.05
+
+
+def garbled_segments(text: str, segments, language) -> str:
+    """Ce que l'essai reproche au texte des SEGMENTS, ou '' : c'est lui que lisent la page de correction, les
+    sous-titres et la comparaison des moteurs. Nemotron 3.5 ASR (2026-12-30) rend l'instant de bouts de mots ;
+    pris pour des mots, ses segments disaient « la person ne en », le texte de la card restant juste."""
+    from .text_metrics import word_error_rate
+    written = ' '.join(s.text or '' for s in segments)
+    drift = word_error_rate(text, written, language).rate
+    if drift is None or drift <= SMOKE_SPEECH_SEGMENT_DRIFT:
+        return ''
+    return (f'le texte des segments (« {" ".join(written.split())[:60]}… ») n\'est pas celui rendu (« {text[:60]}… ») — '
+            'la librairie donne l\'instant de BOUTS de mots : les recoller par `words_from_pieces` du contrat avant '
+            '`segments_from_words`')
 
 
 #: L'extrait LONG que l'essai de transcription rejoue : au moins deux coupes d'une librairie qui découpe

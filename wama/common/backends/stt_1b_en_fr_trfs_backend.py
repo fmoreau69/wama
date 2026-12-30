@@ -26,7 +26,8 @@ VRAM recommandée ≈ 3.2 Go (voir manifeste).
 import logging
 from pathlib import Path
 
-from .speech_to_text_base import SpeechToTextBackend, TranscriptionResult, segments_from_words
+from .speech_to_text_base import (SpeechToTextBackend, TranscriptionResult, segments_from_words,
+                                  words_from_pieces)
 from wama.common.utils.model_components import component_paths
 
 logger = logging.getLogger(__name__)
@@ -173,14 +174,7 @@ class KyutaiSttBackend(SpeechToTextBackend):
         tokenizer = self._processor.tokenizer
         silent = set(tokenizer.all_special_ids) | {self._model.config.pad_token_id,
                                                   self._model.config.bos_token_id}
-        words, pieces = [], []
-
-        def close():
-            text = tokenizer.convert_tokens_to_string([p for _, p in pieces]).strip()
-            if text:
-                words.append({'word': text, 'start': round(pieces[0][0], 2),
-                              'end': round(pieces[-1][0] + frame_seconds, 2)})
-
+        pieces = []
         for index, token_id in enumerate(token_ids):
             if token_id in silent:
                 continue
@@ -188,13 +182,8 @@ class KyutaiSttBackend(SpeechToTextBackend):
             if piece is None:
                 continue
             at = max(0.0, index * frame_seconds - delay_seconds)
-            if piece.startswith('▁') and pieces:
-                close()
-                pieces = []
-            pieces.append((at, piece))
-        if pieces:
-            close()
-        return words
+            pieces.append({'word': piece, 'start': round(at, 2), 'end': round(at + frame_seconds, 2)})
+        return words_from_pieces(pieces, join=tokenizer.convert_tokens_to_string)
 
     def transcribe(
         self,
