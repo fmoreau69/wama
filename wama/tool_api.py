@@ -1072,8 +1072,8 @@ def get_page_bricks(user, page: str) -> dict:
     is kept per account and per page: the padlock of the header makes it editable, then freezes it.
 
     Args:
-        page: the page key — an application ('transcriber', 'anonymizer'…), 'common' for the
-              journal and calendar, 'card' for the CARDS of every queue (their parts: input,
+        page: the page key — an application ('transcriber', 'anonymizer'…), a page of the account
+              menu by the key open_page knows ('journal', 'licenses', 'rag'…), 'card' for the CARDS of every queue (their parts: input,
               settings, output, state, actions, steps, preview) — or a correction page as '<app>.<key>' ('transcriber.correct',
               'anonymizer.review', 'composer.score').
 
@@ -1086,8 +1086,8 @@ def get_page_bricks(user, page: str) -> dict:
         title) and "arrangement": how they are laid out now, place by place (arrange_page_brick changes it), "layout", "gestures"} or {"error"}. A shortcut with a `part` is
         INHERITED from the brick it names (the preview contains the transport): its keys are
         that brick's — set them with set_brick_keys on the `part`, not on the brick listing it.
-        A brick with "own_page": true is on ITS page of this application only (the Studio canvas,
-        a Lab player, a scene): say its keys for that page, not for the others.
+        A brick with "own_page": true is on THIS page only (the Studio canvas, a Lab player, a
+        scene): say its keys for that page, not for the others.
     """
     # La brique COMMUNE (`common/utils/volet.page_bricks`) : le registre des briques et les
     # textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`) — aucune
@@ -1098,7 +1098,7 @@ def get_page_bricks(user, page: str) -> dict:
     found = page_bricks(page, user)
     if found:
         return {**found, **arrangement(page, user)}
-    return {'error': f"Page inconnue : « {page} » (une app, 'common', ou '<app>.<clé>')."}
+    return {'error': f"Page inconnue : « {page} » (une app, une page du menu, ou '<app>.<clé>')."}
 
 
 @tool_effect(WRITE)
@@ -1194,7 +1194,7 @@ def reset_page_layout(user, page: str) -> dict:
     changes. The page shows it when reloaded.
 
     Args:
-        page: the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
+        page: the page key (as for get_page_bricks): an application, a menu page, or '<app>.<key>'.
 
     Returns:
         {"page", "message"} or {"error"}.
@@ -1308,11 +1308,12 @@ def share_page_layout(user, page: str, scope: str = 'private') -> dict:
     if refusal := _signed_in_refusal(user, "Partage"):
         return refusal
     from wama.common.services.page_layouts import LayoutRefused, mine, share_page
+    from wama.common.utils.volet import layout_home
     try:
         share_page(user, str(page or ''), str(scope or 'private'))
     except LayoutRefused as exc:
         return {'error': str(exc)}
-    row = mine(user, page)
+    row = mine(user, layout_home(page)['page'])
     return {'page': page, 'layout': row.pk if row else None, 'message': "Portée enregistrée."}
 
 
@@ -1350,7 +1351,7 @@ def remove_page_brick(user, page: str, brick: str) -> dict:
     removed brick back.
 
     Args:
-        page:  the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
+        page:  the page key (as for get_page_bricks): an application, a menu page, or '<app>.<key>'.
         brick: the brick key as get_page_bricks lists it ('entry_card', 'queue',
                'item_preview'…) — every copy of it on the page — or one panel id.
 
@@ -1381,7 +1382,7 @@ def add_page_brick(user, page: str, brick: str) -> dict:
     has something for it (get_page_bricks lists them in "addable").
 
     Args:
-        page:  the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
+        page:  the page key (as for get_page_bricks): an application, a menu page, or '<app>.<key>'.
         brick: the brick key ('entry_card', 'media_timeline', 'card_versions'…) or the id of a
                removed panel (get_page_bricks, "removed").
 
@@ -1412,7 +1413,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
     panel along in 'move', 'nest', 'superpose' and 'pin': to take it alone, call 'unnest' first.
 
     Args:
-        page:    the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
+        page:    the page key (as for get_page_bricks): an application, a menu page, or '<app>.<key>'.
         gesture: 'move' (to a `zone`, or above / below `target`), 'insert' (between the two
                  neighbours of `target`, 'a,b': side by side, or one under the other), 'nest' (inside `target`, on its `side`), 'unnest'
                  (out of its composition or tabs, one level), 'shift' (`index` -1 / 1 among its

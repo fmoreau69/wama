@@ -66,7 +66,7 @@ def _live(user, page: str):
     if layout.pop('chosen', None):
         return home, None        # un agencement CHOISI est celui d'un autre : sa page n'en a pas
     layout['frozen'] = True
-    return home, (layout if kept_unless_default(page, home['declaration'], layout) else None)
+    return home, (layout if kept_unless_default(home['page'], home['declaration'], layout) else None)
 
 
 def _publish(user, page: str):
@@ -76,6 +76,7 @@ def _publish(user, page: str):
     from wama.common.models import PageLayout
     from wama.common.utils.volet import page_identity
     home, layout = _live(user, page)
+    page = home['page']
     row = mine(user, page)
     if layout is None:
         if row is None:

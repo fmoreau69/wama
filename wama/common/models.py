@@ -1285,7 +1285,7 @@ class PageLayout(ScopedVisibility):
     (`access_requests.request_promotion`, un administrateur valide) et le rend SYSTÈME — `owner`
     vide, l'auteur gardé dans `source`. Le plus récemment validé d'une page est son défaut
     (`volet.default_layout`) ; une page qu'un compte a disposée n'est jamais écrasée."""
-    #: La page : la clé de son volet (`volet.page_key`) ou d'une surface (`<app>.<clé>`).
+    #: La page : la clé de son volet (`volet.page_key_of`) ou d'une surface (`<app>.<clé>`).
     page = models.CharField(max_length=96, db_index=True)
     #: Le nom dit dans une demande et une notification (« Agencement de … »).
     name = models.CharField(max_length=160)

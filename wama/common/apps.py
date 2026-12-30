@@ -240,7 +240,7 @@ class CommonConfig(AppConfig):
                  tone='info', access='account', url_name='common:journal', order=30,
                  description="Tout ce que vous avez produit, dans toutes les applications.")
             page('rag', section='mine', label='Mon RAG', icon='fa-book-open-reader',
-                 tone='success', access='account', url_name='common:rag', order=40)
+                 tone='success', access='account', url_name='common:rag', order=40, centre=('entry_card',))
             page('memories', section='mine', label='Mes souvenirs', icon='fa-brain',
                  tone='warning', access='account', url_name='common:memories', order=50)
             # Les DISCUSSIONS avec l'assistant (registre `discussions`, 2026-12-23) : celles du menu

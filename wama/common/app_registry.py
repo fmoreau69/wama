@@ -1562,7 +1562,7 @@ _ACCOUNT_PAGES: dict = {}
 def register_account_page(key: str, *, section: str, label: str, icon: str, access: str,
                           url_name: str = '', surface: str = '', tone: str = '',
                           color: str = '', order: int = 50, menu: bool = True,
-                          description: str = '', adds: tuple = ()) -> None:
+                          description: str = '', adds: tuple = (), centre: tuple = ()) -> None:
     """Déclare une page du COMPTE. Idempotent, comme `register_surface`.
 
     `url_name` OU `surface` (jamais les deux) : la route de la page, ou la surface déclarée à
@@ -1570,8 +1570,14 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
     l'icône (`info`, `warning`…) ou `color` : une couleur CSS. `order` : rang dans sa section.
     `menu=False` : ouvrable par l'assistant, sans entrée dans le menu du compte (la cloche a sa
     propre place dans l'en-tête). `description` : ce que l'assistant lit pour choisir la page. `adds` : le « + » de
-    son titre (`common/additions.py`), pour une page sans registre qui le déclare.
+    son titre (`common/additions.py`), pour une page sans registre qui le déclare. `centre` : ce que la
+    brique mère « Zone centrale » CONTIENT sur cette page, par les clés de `volet.CENTRE_BRICKS` — les
+    briques que son gabarit marque ; rien : le centre de la page ne s'arrange pas.
     """
+    from wama.common.utils.volet import CENTRE_BRICKS
+    unknown = set(centre) - {kind for kind, _h in CENTRE_BRICKS}
+    if unknown:
+        raise ValueError(f"{key!r} : {sorted(unknown)} n'est pas une brique du centre (`volet.CENTRE_BRICKS`)")
     if section not in ACCOUNT_SECTIONS:
         raise ValueError(f"section {section!r} inconnue pour {key!r} "
                          f"(attendu : {', '.join(ACCOUNT_SECTIONS)})")
@@ -1585,7 +1591,8 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
     _ACCOUNT_PAGES[key] = {'key': key, 'section': section, 'label': label, 'icon': icon,
                            'access': access, 'url_name': url_name, 'surface': surface,
                            'tone': tone, 'color': color, 'order': order, 'menu': menu,
-                           'description': description, 'adds': tuple(adds)}
+                           'description': description, 'adds': tuple(adds),
+                           'centre': tuple(centre)}
 
 
 def account_pages() -> list:

@@ -22,6 +22,9 @@ from django.test import RequestFactory, TestCase
 from wama.common.context_processors import volet_defaut
 from wama.common.utils.volet import SECTIONS, VOLET_AUCUN, VOLET_DEFAUT, volet
 
+#: The page key of the journal (`volet.page_key_of`) : a page that is no application, with a side panel.
+SIDE_PAGE = 'common-journal'
+
 MARQUEURS = {
     'medias': 'id="media-section"',
     'parametres': 'id="settings-section"',
@@ -539,7 +542,7 @@ class PanelBricksTest(TestCase):
         from wama.common.utils.user_settings import clear_user_app_settings
         from wama.common.utils.volet import LAYOUT_SETTING
         # Le réglage se lit aussi du CACHE, que l'annulation de la base entre deux tests ne vide pas.
-        for page in ('common', 'transcriber'):
+        for page in (SIDE_PAGE, 'transcriber'):
             clear_user_app_settings(self.account, page, [LAYOUT_SETTING])
         self.client.force_login(self.account)
 
@@ -691,13 +694,13 @@ class PanelBricksTest(TestCase):
         self.assertNotContains(page, self.GRID_JS)
         self.assertNotContains(page, 'wama-panel-column')
         config = page.context['panel_layout']()
-        self.assertEqual(('common', False), (config['page'], config['arranged']))
+        self.assertEqual((SIDE_PAGE, False), (config['page'], config['arranged']))
 
     def test_an_arranged_panel_is_kept_for_this_account_and_this_page(self):
         from django.contrib.auth import get_user_model
 
         from wama.common.utils.volet import layout_of
-        response = self._post('common', {'slots': {'settings': {'x': 0, 'y': 0, 'w': 1, 'h': 6,
+        response = self._post(SIDE_PAGE, {'slots': {'settings': {'x': 0, 'y': 0, 'w': 1, 'h': 6,
                                                                 'zone': 'panel'}}, 'row_height': 11.5,
                                          'frozen': False, 'docked': {'bottom': [['actions']]}})
         self.assertEqual(200, response.status_code, response.content)
@@ -709,28 +712,28 @@ class PanelBricksTest(TestCase):
         self.assertEqual({'x': 0, 'y': 0, 'w': 1, 'h': 6, 'zone': 'panel'},
                          config['layout']['slots']['settings'])
         other = get_user_model().objects.create_user(username='volet_other', password='x')
-        self.assertFalse(layout_of(other, 'common')['stored'], 'un autre compte garde le sien')
+        self.assertFalse(layout_of(other, SIDE_PAGE)['stored'], 'un autre compte garde le sien')
         self.assertFalse(layout_of(self.account, 'transcriber')['stored'], 'une autre page aussi')
 
     def test_a_frozen_panel_without_gesture_is_the_panel_of_before(self):
-        self.assertEqual(200, self._post('common', {'slots': None, 'frozen': True}).status_code)
+        self.assertEqual(200, self._post(SIDE_PAGE, {'slots': None, 'frozen': True}).status_code)
         page = self._open_page()
         self.assertFalse(page.context['panel_layout']()['arranged'])
         self.assertNotContains(page, self.GRID_JS)
 
     def test_the_rule_of_the_surfaces_validates_the_panel(self):
-        too_wide = self._post('common', {'slots': {'settings': {'x': 0, 'y': 0, 'w': 2, 'h': 3,
+        too_wide = self._post(SIDE_PAGE, {'slots': {'settings': {'x': 0, 'y': 0, 'w': 2, 'h': 3,
                                                                 'zone': 'panel'}}})
         self.assertEqual(400, too_wide.status_code, 'la colonne du volet a une colonne')
-        unknown_edge = self._post('common', {'docked': {'side': [['actions']]}})
+        unknown_edge = self._post(SIDE_PAGE, {'docked': {'side': [['actions']]}})
         self.assertEqual(400, unknown_edge.status_code, 'un bord inconnu est refusé')
-        dropped = self._post('common', {'slots': {'nowhere': {'x': 0, 'y': 0, 'w': 1, 'h': 3,
+        dropped = self._post(SIDE_PAGE, {'slots': {'nowhere': {'x': 0, 'y': 0, 'w': 1, 'h': 3,
                                                               'zone': 'panel'}}})
         self.assertEqual(200, dropped.status_code)
         self.assertIsNone(dropped.json()['layout']['slots'], 'une section non déclarée est oubliée')
         self.assertEqual(404, self._post('9-not-a-page', {}).status_code)
         self.client.logout()
-        self.assertEqual(403, self._post('common', {}).status_code)
+        self.assertEqual(403, self._post(SIDE_PAGE, {}).status_code)
 
     def test_a_removed_brick_is_kept_with_the_layout_and_comes_back_by_default(self):
         """2026-12-01 (`WAMA_VOLETS §3-ter` marche ①, Fabien : « il faut aussi prévoir qu'il puisse
@@ -743,23 +746,23 @@ class PanelBricksTest(TestCase):
         from wama.common.utils.volet import layout_of
         from wama.tool_api import (TOOL_REGISTRY, get_page_bricks, remove_page_brick,
                                    reset_page_layout)
-        kept = self._post('common', {'frozen': False, 'removed': ['settings', 'settings', 'nowhere'],
+        kept = self._post(SIDE_PAGE, {'frozen': False, 'removed': ['settings', 'settings', 'nowhere'],
                                      'docked': {'bottom': [['settings'], ['actions']]}})
         self.assertEqual(200, kept.status_code, kept.content)
         self.assertEqual(['settings'], kept.json()['layout']['removed'], 'declared, once')
         self.assertEqual({'bottom': [['actions']]}, kept.json()['layout']['docked'])
-        stacked = self._post('common', {'removed': ['settings'], 'docked': {'top': [['settings']]},
+        stacked = self._post(SIDE_PAGE, {'removed': ['settings'], 'docked': {'top': [['settings']]},
                                         'stacks': {'settings': [{'id': 'settings', 'h': 3},
                                                                 {'id': 'info', 'h': 3}]}})
         self.assertEqual({'top': [['settings']]}, stacked.json()['layout']['docked'])
         # Toute la brique composée retirée (la forme du 2026-12-21 ; l'ancienne pile ci-dessus est
         # relue de même) : plus rien à épingler, comme le noyau le fait (revérification).
-        emptied = self._post('common', {'removed': ['settings', 'info'], 'docked': {'top': [['settings']]},
+        emptied = self._post(SIDE_PAGE, {'removed': ['settings', 'info'], 'docked': {'top': [['settings']]},
                                         'nests': {'settings': {'rows': [{'brick': 'settings'},
                                                                         {'brick': 'info'}]}}})
         self.assertEqual({}, emptied.json()['layout']['docked'])
-        self.assertEqual(400, self._post('common', {'removed': 'settings'}).status_code)
-        self.assertEqual(200, self._post('common', {'frozen': True, 'removed': ['info']}).status_code)
+        self.assertEqual(400, self._post(SIDE_PAGE, {'removed': 'settings'}).status_code)
+        self.assertEqual(200, self._post(SIDE_PAGE, {'frozen': True, 'removed': ['info']}).status_code)
         self.assertTrue(self._open_page().context['panel_layout']()['arranged'])
 
         self.assertIs(TOOL_REGISTRY['remove_page_brick'], remove_page_brick)
@@ -806,7 +809,7 @@ class PanelBricksTest(TestCase):
         self.assertIs(TOOL_REGISTRY['arrange_page_brick'], arrange_page_brick)
         load_all()
         played, inserted = 0, set()
-        for page in ['common', *APP_CATALOG, *SURFACES]:
+        for page in [SIDE_PAGE, 'common-rag', *APP_CATALOG, *SURFACES]:
             home = layout_home(page, self.account)
             free = [s.id for s in _arranged_slots(home, home['layout']())
                     if 'movable' not in brick_limits(getattr(s, 'brick', '') or getattr(s, 'kind', ''))]
@@ -907,22 +910,22 @@ class PanelBricksTest(TestCase):
         (head, node), = left_nests().items()
         one, two, *_rest = nest_ids(node)
         left = lambda gesture, brick, **how: arrange_page_brick(                               # noqa: E731
-            self.account, 'common', gesture, brick, **how)['arrangement']['left']
+            self.account, SIDE_PAGE, gesture, brick, **how)['arrangement']['left']
         self.assertIn(f'nest(rows({two},{one},', left('shift', one, index=1))
         self.assertRegex(left('unnest', one), rf'(?<!\(){one}|\({one},nest|,{one},')
         # Taken out then put back anywhere among its sisters, it makes the mother whole again : same name (2026-12-29).
-        mine = lambda: get_page_bricks(self.account, 'common')['groups']                       # noqa: E731
+        mine = lambda: get_page_bricks(self.account, SIDE_PAGE)['groups']                       # noqa: E731
         self.assertEqual([len(nest_ids(node)) - 1], [len(group['bricks']) for group in mine()])
-        self.assertIn('déjà son nom', arrange_page_brick(self.account, 'common', 'rename', two, title='Else')['error'])
+        self.assertIn('déjà son nom', arrange_page_brick(self.account, SIDE_PAGE, 'rename', two, title='Else')['error'])
         for brick in nest_ids(node)[2:]:
             left('unnest', brick)
         self.assertEqual([], mine(), 'one brick left is no longer the mother')
         for brick in (one, *nest_ids(node)[2:]):
             left('nest', brick, target=two, side='bottom')
-        (whole,), (kept,) = mine(), layout_home('common', self.account)['layout']()['nests'].values()
+        (whole,), (kept,) = mine(), layout_home(SIDE_PAGE, self.account)['layout']()['nests'].values()
         self.assertEqual((sorted(nest_ids(node)), node['name']), (sorted(whole['bricks']), kept['name']))
-        reset_page_layout(self.account, 'common')
-        self.assertIn(','.join(nest_ids(node)), get_page_bricks(self.account, 'common')['arrangement']['left'], 'regrouped')
+        reset_page_layout(self.account, SIDE_PAGE)
+        self.assertIn(','.join(nest_ids(node)), get_page_bricks(self.account, SIDE_PAGE)['arrangement']['left'], 'regrouped')
 
     def test_a_page_lets_its_bricks_be_arranged_up_to_the_level_it_says(self):
         """Fabien, 2026-12-24 (`WAMA_VOLETS §3-ter`) : nothing, resize, move, all — declared by the page
@@ -1343,7 +1346,7 @@ class PanelBricksTest(TestCase):
         self.assertEqual([], arranged_pages(author), 'its layout IS the default now')
         reset_layout(arranger, page)
         self.assertEqual([key], layout_home(page, arranger)['layout']()['added'])
-        self.assertEqual([], layout_home('common', other)['layout']()['added'],
+        self.assertEqual([], layout_home(SIDE_PAGE, other)['layout']()['added'],
                          'one page, not its neighbours')
 
     def test_the_layouts_page_shows_what_is_validated_and_warns_who_arranged_the_page(self):
@@ -1527,8 +1530,8 @@ class PanelBricksTest(TestCase):
         self.assertFalse(layout_home(page, plain)['layout']()['stored'],
                          'frozen again without a change: the account follows the default')
 
-        self.assertIsNone(reset_to('common', layout_home('common')['declaration'],
-                                   layout_home('common', plain)['layout']()))
+        self.assertIsNone(reset_to(SIDE_PAGE, layout_home(SIDE_PAGE)['declaration'],
+                                   layout_home(SIDE_PAGE, plain)['layout']()))
         kept = layout_home(page, second)['layout']()
         self.assertTrue(kept['stored'])
         self.assertIsNotNone(reset_to(page, declared, kept))
@@ -1604,18 +1607,70 @@ class PanelBricksTest(TestCase):
         self.assertEqual({'back': ['two', 'x'], 'add': ['added-c', 'added-e'],
                           'here': ['one', 'top', 'added-d'], 'not': ['F']}, got)
 
-    def test_a_page_key_names_the_closest_namespace(self):
-        from django.urls import NoReverseMatch, resolve, reverse
+    def test_every_page_has_its_own_key_and_every_name_of_a_page_finds_it(self):
+        """2026-12-30 (porting of the pages, step 1) — the key was the namespace of the route : every page
+        under `/common/` shared ONE layout, so arranging the licences would have arranged the skills. One key
+        per page, on every page the menus open : an application keeps its name (its kept layouts are still its
+        own), and the key the assistant knows a page by (`open_page`, where the account is) finds the same
+        page. A name no page answers to keeps nothing."""
+        from django.urls import resolve
 
-        from wama.common.utils.volet import page_key
-        request = RequestFactory().get('/')
-        request.resolver_match = resolve(reverse('common:journal'))
-        self.assertEqual('common', page_key(request))
-        try:
-            request.resolver_match = resolve(reverse('wama_lab:cam_analyzer:index'))
-        except NoReverseMatch:
-            return
-        self.assertEqual('cam_analyzer', page_key(request))
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.services.navigation import navigable_pages
+        from wama.common.utils.volet import page_key, page_key_of, page_named, view_of
+        from wama.tool_api import arrange_page_brick, get_page_bricks
+        request, seen = RequestFactory().get('/'), {}
+        for page in navigable_pages(self.account):
+            if page['menu'] == 'home':
+                continue                            # presentations and reports : outside the frame of WAMA
+            with self.subTest(page=page['key']):
+                request.resolver_match = match = resolve(page['url'])
+                key = page_key(request)
+                self.assertTrue(key, 'a page without a key keeps no layout')
+                self.assertEqual(key, page_named(page['key']))
+                self.assertEqual(key, page_named(key))
+                self.assertEqual(match.view_name, view_of(key))
+                self.assertIn(seen.setdefault(key, match.view_name), (match.view_name,), 'one key, one page')
+        self.assertGreater(len(seen), 40)
+        self.assertLessEqual({*APP_CATALOG, 'cam_analyzer', 'model_manager', SIDE_PAGE}, set(seen))
+        self.assertEqual('home', page_key_of('home'))
+        for nobody in ('', 'common', 'common-', 'common-nowhere', 'nowhere', 'scene:nowhere', '9-no'):
+            self.assertEqual('', page_named(nobody), nobody)
+            self.assertIn('error', get_page_bricks(self.account, nobody), nobody)
+            self.assertIn('error', arrange_page_brick(self.account, nobody, 'collapse', 'settings'), nobody)
+        self.assertEqual(404, self._post('common', {}).status_code)
+
+    def test_two_pages_of_one_namespace_are_arranged_apart(self):
+        from django.urls import reverse
+
+        from wama.common.models import PageLayout
+        from wama.common.services.page_layouts import adopt, cards
+        from wama.common.utils.volet import choice_of, layout_home, layout_of, page_identity
+        from wama.tool_api import remove_page_brick, reset_page_layout, share_page_layout
+        self.assertEqual(['settings'], remove_page_brick(self.account, 'licenses', 'settings')['removed'])
+        self.assertEqual(['settings'], layout_of(self.account, 'common-licenses_catalog')['removed'])
+        for sister in ('common-skills_catalog', SIDE_PAGE):
+            self.assertFalse(layout_of(self.account, sister)['stored'], sister)
+        # « Agencements » names the page as the menu does, and opens it.
+        tile, = [t for t in cards(self.account) if t['page'] == 'common-licenses_catalog']
+        self.assertEqual(('Licences', 'Page commune', 'WAMA', reverse('common:licenses_catalog')),
+                         (tile['label'], tile['nature'], tile['app_label'], tile['url']))
+        shown = self.client.get(reverse('common:page_layouts_catalog')).content.decode()
+        self.assertIn('data-f-nature="Page commune"', shown)
+        natures = {page: page_identity(layout_home(page))['nature']
+                   for page in ('transcriber', 'transcriber.correct', 'cam_analyzer', 'common-scene')}
+        self.assertEqual({'transcriber': "Page d'app", 'transcriber.correct': "Page d'édition",
+                          'cam_analyzer': "Page d'app", 'common-scene': 'Page commune'}, natures)
+        self.assertEqual('Constellation', page_identity(layout_home('common-scene'))['label'])
+        # Shared, chosen, reset by the name the assistant knows : kept under the key of the page, else the page
+        # would never show the one, nor leave the other.
+        shared = share_page_layout(self.account, 'licenses', 'private')['layout']
+        self.assertEqual('common-licenses_catalog', PageLayout.objects.get(pk=shared).page)
+        adopt(self.account, shared)
+        self.assertEqual(shared, choice_of(self.account, layout_home('licenses')))
+        reset_page_layout(self.account, 'licenses')
+        self.assertIsNone(choice_of(self.account, layout_home('licenses')))
+        self.assertFalse(layout_of(self.account, 'common-licenses_catalog')['stored'])
 
     def test_a_page_with_its_own_layout_does_not_get_this_one(self):
         from django.urls import NoReverseMatch, reverse
@@ -1741,7 +1796,45 @@ class CentreBricksTest(TestCase):
                 continue
         return out
 
+    def test_the_centre_of_a_page_contains_what_the_page_says(self):
+        """2026-12-30 (porting of the pages, step 1) — every page was given the four bricks of a queue. The
+        central zone CONTAINS what the page declares : a queue page its queue, a page of the menu what its
+        entry says (`register_account_page(centre=…)`), any other nothing. And every page of the menus, opened,
+        marks only bricks it declares, and marks each of them : a mark without a slot is not arranged, a slot
+        without a mark is a brick the assistant would move without it being there."""
+        import re
+
+        from django.urls import reverse
+
+        from wama.common.app_registry import APP_CATALOG, account_pages, register_account_page
+        from wama.common.utils.volet import CENTRE_BRICKS, QUEUE_BRICKS, centre_kinds, left_slots, page_key_of
+        self.assertEqual(self.KINDS, list(QUEUE_BRICKS))
+        for app in APP_CATALOG:
+            self.assertEqual(QUEUE_BRICKS, centre_kinds(app), app)
+        for page in ('', 'home', 'cam_analyzer', 'common-scene', 'nowhere'):
+            self.assertEqual((), centre_kinds(page), page)
+        with self.assertRaises(ValueError):
+            register_account_page('probe', section='mine', label='x', icon='x', access='account',
+                                  url_name='x', centre=('item_preview',))
+        mark, left = re.compile(r'data-wama-brick="(\w+)"'), {slot.kind for slot in left_slots()}
+        opened, declaring = 0, 0
+        for page in account_pages():
+            key = page_key_of(page['url_name'])
+            if key in APP_CATALOG:
+                continue
+            with self.subTest(page=key):
+                self.assertEqual(page['centre'], centre_kinds(key))
+                self.assertLessEqual(set(page['centre']), {kind for kind, _h in CENTRE_BRICKS})
+                response = self.client.get(reverse(page['url_name']))
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(set(page['centre']), set(mark.findall(response.content.decode())) - left)
+                opened += 1
+                declaring += bool(page['centre'])
+        self.assertGreater(opened, 30)
+        self.assertGreaterEqual(declaring, 1, 'a page that declares its centre : else nothing is measured')
+
     def test_the_centre_bricks_are_declared_once_per_domain(self):
+        from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import BRICKS, GRID_COLUMNS
         from wama.common.utils.app_modes import APP_MODES, get_domains, has_domain_tabs
         from wama.common.utils.volet import PANEL_SLOTS, centre_slots, declaration
@@ -1753,7 +1846,7 @@ class CentreBricksTest(TestCase):
                          'le volet, puis le centre')
         tabbed = [app for app in APP_MODES if has_domain_tabs(app)]
         self.assertTrue(tabbed, 'au moins une app à onglets de domaine')
-        for app in APP_MODES:
+        for app in set(APP_MODES) & set(APP_CATALOG):
             slots = centre_slots(app)
             domains = [d['id'] for d in get_domains(app)] if app in tabbed else ['']
             self.assertEqual([f'{k}-{d}' if d else k for d in domains for k in self.KINDS],
@@ -1765,11 +1858,16 @@ class CentreBricksTest(TestCase):
     def test_every_zone_of_a_page_is_a_mother_brick_that_contains_what_it_carries(self):
         """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.5 ; Fabien, 2026-12-21 : « les briques mères sont les
         volets et la zone centrale »). One mother brick per zone of the layout, and none contains a brick its
-        zone does not carry, nor misses one — the list is READ from the slots, never written twice."""
+        zone does not carry, nor misses one — the list is READ from the slots, never written twice. The central
+        zone contains what a page may declare there (2026-12-30) : a page carries a part of it, in its order,
+        and every one of its bricks is a brick of the registry with a starting height."""
         from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import BRICKS, MOTHER_BRICKS, SIDE_ZONES
-        from wama.common.utils.volet import _why_not, declaration
+        from wama.common.utils.volet import CENTRE_BRICKS, _why_not, centre_kinds, declaration
         self.assertEqual({'grid', *SIDE_ZONES}, set(MOTHER_BRICKS))
+        self.assertEqual(tuple(kind for kind, _h in CENTRE_BRICKS), BRICKS[MOTHER_BRICKS['grid']].contains)
+        for kind, _h in CENTRE_BRICKS:
+            self.assertTrue(BRICKS[kind].is_page, kind)
         for page in APP_CATALOG:
             for zone, mother in MOTHER_BRICKS.items():
                 # An OPTIONAL tab of a side panel (`dock`, the palette) is beside what the panel contains.
@@ -1777,7 +1875,8 @@ class CentreBricksTest(TestCase):
                                         if s.zone == zone and not getattr(s, 'dock', ''))
                 carried.pop('', None)                    # the head block, each page's own
                 # A mother INSIDE a zone (« Mes fichiers », 2026-12-28) is carried by its daughters.
-                parts = [key for part in BRICKS[mother].contains for key in ((part,) if part in carried else BRICKS[part].contains or (part,))]
+                contains = [k for k in BRICKS[mother].contains if zone != 'grid' or k in centre_kinds(page)]
+                parts = [key for part in contains for key in ((part,) if part in carried else BRICKS[part].contains or (part,))]
                 self.assertEqual(parts, list(carried), f'{page} : {zone}')
                 self.assertTrue(BRICKS[mother].is_page)
                 self.assertIn('Toujours là', _why_not(None, mother), 'nothing to add')
@@ -1805,7 +1904,7 @@ class CentreBricksTest(TestCase):
         self.assertEqual({'left'}, {s.zone for s in slots})
         self.assertEqual([BRICKS[s.id].name for s in slots], [s.title for s in slots])
         self.assertEqual([0] + [s.y + s.h for s in slots[:-1]], [s.y for s in slots], 'one under the other')
-        for page in (*(app for app, _path in self._apps()), 'common'):
+        for page in (*(app for app, _path in self._apps()), SIDE_PAGE):
             self.assertEqual(list(slots), [s for s in declaration(page).slots if s.zone == 'left'], page)
         html = self.client.get(next(path for _app, path in self._apps())).content.decode()
         bar = html[html.index('id="filemanager-sidebar"'):html.index('id="wama-right-panel"')]
@@ -1898,10 +1997,10 @@ class CentreBricksTest(TestCase):
         from wama.common.utils.volet import _arranged_slots, layout_changes, layout_home, layout_mark
         from wama.common.surfaces import clean_layout
         from wama.tool_api import arrange_page_brick
-        home = layout_home('common', self.account)
+        home = layout_home(SIDE_PAGE, self.account)
         slots = _arranged_slots(home, home['layout']())
         said = lambda: play([s.to_dict() for s in slots], home['layout']())['said']            # noqa: E731
-        do = lambda gesture, brick, **how: arrange_page_brick(self.account, 'common', gesture, brick, **how)  # noqa: E731
+        do = lambda gesture, brick, **how: arrange_page_brick(self.account, SIDE_PAGE, gesture, brick, **how)  # noqa: E731
         self.assertEqual('brick_palette', said()['left_panel'], 'where the page puts it')
         self.assertNotIn('error', do('pin', 'assistant', side='left_panel'))
         kept = home['layout']()
@@ -2381,17 +2480,14 @@ class PageControlsTest(TestCase):
         # 2026-12-08) : les briques de surface des versions et de l'historique (`card_bricks`).
         for key in set(filter(None, bricks.values())) - set(card_bricks().values()):
             self.assertTrue(BRICKS[key].is_page, key)
-        named = {b['key'] for b in page_bricks('common')['bricks']}
+        named = {b['key'] for b in page_bricks(SIDE_PAGE)['bricks']}     # a page whose centre declares nothing
         # …et celles que la page de base charge partout (la visionneuse ; le menu de card depuis le
         # 2026-12-08, déclaré au registre).
         everywhere = {k for k, b in BRICKS.items() if always_there(b)}
         self.assertTrue({'media_viewer', 'card_menu'} <= everywhere)
-        # …et celles qui ont LEUR page sous `common/` (une scène, le réglage des touches, 2026-12-08).
-        from wama.common.utils.volet import own_page
-        own = {k for k, b in BRICKS.items() if own_page(b) == 'common'}
         # …et celles du volet gauche, sur toute page elles aussi (2026-12-24).
         left = {slot.brick for slot in left_slots()}
-        self.assertEqual(set(filter(None, bricks.values())) | left | everywhere | own, named)
+        self.assertEqual(set(filter(None, bricks.values())) | left | everywhere, named)
 
     def test_the_served_copies_match_the_sources(self):
         from pathlib import Path

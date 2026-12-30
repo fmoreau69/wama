@@ -3027,11 +3027,12 @@ def check_panel_layout(page_hook=None):
     from playwright.sync_api import sync_playwright
 
     from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.utils.volet import page_key_of
 
     token, uid = _test_session_key(), _test_account_id()
     if not (token and uid):
         raise SkipScenario("aucun compte de test disponible")
-    key = 'common'                       # la clé de page du journal (`volet.page_key`)
+    key = page_key_of('common:journal')
     verdicts = []
 
     def verdict(ok, text):

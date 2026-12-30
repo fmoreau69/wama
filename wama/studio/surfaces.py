@@ -11,6 +11,6 @@ register_brick(UIBrick(
     key='studio_canvas', name='Canevas du Studio',
     description="Le canevas où se compose un pipeline : des nœuds posés depuis le catalogue, reliés "
                 "port à port. Sa page à elle.",
-    mount='studio/index.html', found_by='#studioCanvas',
+    mount='studio/index.html', found_by='#studioCanvas', routes=('studio:index',),
     shortcuts=(Shortcut(('Escape',), 'abandonner le lien en cours (même en saisie)', 'page',
                         handled_by='studio/js/wama-studio.js'),)))

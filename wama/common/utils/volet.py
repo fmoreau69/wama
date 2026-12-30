@@ -51,6 +51,11 @@ file et la file d'une page d'app sont des briques de la MÊME disposition — la
 à côté de la colonne du volet, comme sur une surface. Les pièces communes qui les rendent les
 marquent (`data-wama-brick`) ; une app à plusieurs domaines (onglets) en a un jeu par domaine
 (`centre_slots`). Une seule disposition par page et par compte, donc une seule route.
+
+UNE CLÉ PAR PAGE, UN CENTRE DÉCLARÉ (2026-12-30, `WAMA_VOLETS §3-ter`, portage des pages) : la brique
+mère « Zone centrale » contient ce que la PAGE déclare (`centre_kinds`) — une page de file, les
+briques de la file ; une page du menu, ce que dit sa déclaration (`register_account_page(centre=…)`) ;
+une autre, rien. Et chaque page a sa clé (`page_key_of`), donc sa disposition.
 """
 from __future__ import annotations
 
@@ -58,6 +63,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 # Clés = ce que `base.html` sait rendre. `actif` est DÉRIVÉE, jamais écrite à la main.
 SECTIONS = ('tete', 'medias', 'parametres', 'actions')
@@ -168,10 +174,11 @@ def card_bricks() -> dict:
             if slot.brick in BRICKS and not BRICKS[slot.brick].is_page}
 
 
-#: Les briques du CENTRE d'une page d'app (étape ④), par leur clé au registre des briques
+#: Les briques que le CENTRE d'une page peut contenir (étape ④), par leur clé au registre des briques
 #: (`surfaces.BRICKS`, qui porte leur nom et le gabarit qui les monte), dans l'ordre où les pages
 #: les rendent le plus souvent — le module les empile dans l'ordre de LA page — et leur hauteur de
-#: départ en rangées. Ce qui suit son contenu (`PanelSlot.fit`) se lit de la NATURE de hauteur de la
+#: départ en rangées. Lesquelles une page contient, c'est elle qui le déclare (`centre_kinds`).
+#: Ce qui suit son contenu (`PanelSlot.fit`) se lit de la NATURE de hauteur de la
 #: brique au registre (`UIBrick.height`, 2026-12-19) : la card, la progression et la barre suivent
 #: leur contenu ; la file défile (elle a une hauteur qu'on règle, elle s'allonge sans fin). La pièce
 #: commune qui monte chacune pose la marque `data-wama-brick="<clé>"`.
@@ -180,7 +187,12 @@ CENTRE_BRICKS = (
     ('global_progress', 4),
     ('toolbar', 4),
     ('queue', 48),
+    ('catalog_header', 4),
+    ('catalog_grid', 48),
 )
+
+#: Ce que contient le centre d'une page de FILE — toute app du catalogue —, un jeu par domaine.
+QUEUE_BRICKS = ('entry_card', 'global_progress', 'toolbar', 'queue')
 
 
 #: Les briques que la page « DIRECT » REÇOIT (2026-11-28, `CARD_DESIGN §11.8` exigence 6), par leur
@@ -198,19 +210,31 @@ def direct_bricks() -> list:
     return [key for key in DIRECT_BRICKS if key in BRICKS and key in centre]
 
 
+def centre_kinds(page: str) -> tuple:
+    """Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
+    des briques (2026-12-30) : les briques de la file pour une app du catalogue ; pour une page du
+    menu, ce qu'elle déclare (`app_registry.register_account_page(centre=…)`) ; rien pour une autre.
+    Lu de la clé seule, sans requête : la page, sa palette et l'assistant disent la même chose."""
+    from wama.common.app_registry import APP_CATALOG, account_page_of
+    if page in APP_CATALOG:
+        return QUEUE_BRICKS
+    return (account_page_of(view_of(page)) or {}).get('centre') or ()
+
+
 def centre_slots(page: str) -> tuple:
-    """Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
-    (onglets de l'imager, de l'enhancer — `<kind>-<domaine>`), sinon un seul. Toute la largeur de
-    la grille, l'une sous l'autre."""
+    """Les emplacements du centre de la page `page`, un par brique qu'il contient (`centre_kinds`) : un
+    jeu par domaine quand l'app en a plusieurs (onglets de l'imager, de l'enhancer —
+    `<kind>-<domaine>`), sinon un seul. Toute la largeur de la grille, l'une sous l'autre."""
     from wama.common.surfaces import BRICKS, GRID_COLUMNS, brick_height
     from wama.common.utils.app_modes import get_domains, has_domain_tabs
     domains = get_domains(page) if page and has_domain_tabs(page) else [{}]
+    kinds, heights = centre_kinds(page), dict(CENTRE_BRICKS)
     out, y = [], 0
     for domain in domains:
         key = domain.get('id', '')
         label = domain.get('label') or key
-        for kind, h in CENTRE_BRICKS:
-            title = BRICKS[kind].name
+        for kind in kinds:
+            title, h = BRICKS[kind].name, heights[kind]
             fit = brick_height(kind) == 'content'
             out.append(PanelSlot(f'{kind}-{key}' if key else kind, '', y, h, x=0, w=GRID_COLUMNS,
                                  zone='grid', kind=kind, domain=key, fit=fit,
@@ -320,15 +344,60 @@ def save_brick_opacity(user, value) -> int:
     return percent
 
 
-def page_key(request) -> str:
-    """La page dont on garde la disposition du volet : l'espace de noms de sa route — le plus
-    proche : l'app (`cam_analyzer` sous `wama_lab`), ou `common` pour le journal et le calendrier —,
-    à défaut le nom de sa vue ; '' si rien ne la nomme."""
-    match = getattr(request, 'resolver_match', None)
-    if match is None:
-        return ''
-    key = match.namespaces[-1] if match.namespaces else (match.url_name or '')
+def page_key_of(view: str) -> str:
+    """La clé de la page que sert la route `view` (`common:journal`) — une clé par page (2026-12-30) : la
+    page `index` d'un espace de noms a le nom de cet espace, le plus proche (`transcriber`,
+    `cam_analyzer` sous `wama_lab`) ; toute autre y ajoute sa route (`common-journal`) ; sans espace de
+    noms, le nom de la vue (`home`). '' si rien ne la nomme."""
+    *spaces, name = (view or '').split(':')
+    key = name if not spaces else spaces[-1] if name == 'index' else f'{spaces[-1]}-{name}' if name else ''
     return key if PAGE_KEY.match(key) else ''
+
+
+def page_key(request) -> str:
+    """La clé de la page demandée (`page_key_of`), sous laquelle se garde sa disposition ; '' si rien ne
+    la nomme."""
+    match = getattr(request, 'resolver_match', None)
+    return page_key_of(':'.join((*match.namespaces, match.url_name or ''))) if match is not None else ''
+
+
+@lru_cache(maxsize=2)
+def _views_by_key(resolver) -> dict:
+    """`{clé de page: route}` de toutes les routes nommées de `resolver` — lues une fois par processus."""
+    out = {}
+
+    def walk(patterns, spaces):
+        for entry in patterns:
+            if hasattr(entry, 'url_patterns'):
+                walk(entry.url_patterns, (*spaces, entry.namespace) if entry.namespace else spaces)
+            elif entry.name:
+                view = ':'.join((*spaces, entry.name))
+                out.setdefault(page_key_of(view), view)
+
+    walk(resolver.url_patterns, ())
+    out.pop('', None)
+    return out
+
+
+def view_of(page: str) -> str:
+    """La route de la page de clé `page` — l'inverse de `page_key_of` ; '' si aucune ne la sert."""
+    from django.urls import get_resolver
+    return _views_by_key(get_resolver()).get(page, '')
+
+
+def page_named(name: str) -> str:
+    """La clé de la page que `name` désigne : une clé de page, ou celle que l'assistant connaît d'une page
+    (`navigation.navigable_pages`, par `open_page` ou celle où se trouve le compte) — une entrée du menu
+    (`journal`, `licenses`), une scène (`scene:licenses`). '' si aucune page servie ne porte ce nom : une
+    disposition ne se garde que pour une page."""
+    from wama.common.app_registry import APP_CATALOG, account_pages
+    from wama.common.scenes import get_scene
+    if name in APP_CATALOG or view_of(name):
+        return name
+    scene = get_scene(name[len('scene:'):]) if name.startswith('scene:') else None
+    if scene is not None:
+        return page_key_of(scene.page_url_name or 'common:scene')
+    return next((page_key_of(p['url_name']) for p in account_pages() if p['key'] == name), '')
 
 
 def layout_of(user, key: str, read: tuple | None = None) -> dict:
@@ -619,12 +688,12 @@ def always_there(brick) -> bool:
     return brick.is_page and brick.mount.endswith('.js') and not brick.found_by
 
 
-def own_page(brick) -> str:
-    """La clé de page (`page_key`) d'une brique qui a SA page (`found_by`, 2026-12-08) : le dossier
-    de son gabarit, celui de l'app qui la sert (`studio/index.html` → `studio`, une scène de
-    `common/` → `common`) ; '' pour une autre. Lue par l'assistant (`page_bricks`), qui sinon ne la
-    voyait sur aucune page (revérification du 2026-12-08)."""
-    return brick.mount.split('/', 1)[0] if brick.is_page and brick.found_by else ''
+def own_pages(brick) -> tuple:
+    """Les clés des pages d'une brique qui a SA page (`found_by`, 2026-12-08), lues des routes qu'elle
+    déclare (`UIBrick.routes`) ; () pour une autre. Lues par l'assistant (`page_bricks`), qui sinon ne la
+    voyait sur aucune page (revérification du 2026-12-08). Jusqu'au 2026-12-30 c'était le dossier de son
+    gabarit : une page n'a plus la clé de son dossier."""
+    return tuple(page_key_of(view) for view in brick.routes)
 
 
 def page_groups() -> list:
@@ -750,11 +819,11 @@ def page_bricks(page: str, user=None) -> dict | None:
     2026-10-29 ; « l'interface d'une page » jusqu'au 2026-12-06, le mot étant gardé depuis pour
     l'interface d'une APPLICATION, choix de Fabien) : ses briques — nom, rôle, raccourcis, lus au
     registre — et comment on la réorganise (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP` : les textes
-    que la page montre). `page` : la clé d'une page (`page_key` — l'app, ou `common`) ou celle d'une surface (`<app>.<clé>`).
-    None si rien ne la nomme. Les briques d'une page d'APP : celles du centre, les sections du
-    volet qui en portent une et la visionneuse ; d'une autre page : le volet et la visionneuse. Et
-    celles qui ont LEUR page dans cette app (`own_page`), marquées `own_page`."""
-    from wama.common.app_registry import APP_CATALOG, app_identity
+    que la page montre). `page` : la clé d'une page ou d'une entrée du menu (`page_named`), ou celle d'une
+    surface (`<app>.<clé>`).
+    None si rien ne la nomme. Les briques d'une page : celles que son centre CONTIENT (`centre_kinds`),
+    les sections des volets qui en portent une et la visionneuse. Et celles dont c'est LA page
+    (`own_pages`), marquées `own_page`."""
     from types import SimpleNamespace
 
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
@@ -763,11 +832,10 @@ def page_bricks(page: str, user=None) -> dict | None:
     # Les raccourcis se disent tels que la page les RÉSOUT (2026-11-15) : le préréglage d'une
     # surface, puis le réglage de `user` — ce que montre l'aide « ? » de la page elle-même.
     account_keys = user_keymap(user)
-    page = (page or '').strip()
     home = layout_home(page, user)
     if home is None:
         return None
-    surface = home['surface']
+    page, surface = home['page'], home['surface']
     signed_in = user is not None and getattr(user, 'is_authenticated', False)
     layout = home['layout']() if signed_in else {}
     if surface is not None:
@@ -777,15 +845,15 @@ def page_bricks(page: str, user=None) -> dict | None:
     else:
         keys = [slot.brick for slot in home['declaration'].slots if home['declaration'].nests]     # une card
         if not keys:
-            keys = ([kind for kind, _h in CENTRE_BRICKS] if page in APP_CATALOG else [])
+            keys = list(centre_kinds(page))
             keys += [slot.brick for slot in PANEL_SLOTS + left_slots() if slot.brick]
             keys += [key for key, brick in BRICKS.items() if always_there(brick)]
-        kind, label = 'page', app_identity(page).get('label') or page
+        kind, label = 'page', page_identity(home)['label']
         resolved = lambda k: offered(keys_of(k, account_keys))                      # noqa: E731
-    # Les briques qui ont LEUR page dans cette app (`own_page` : le canevas du Studio, un lecteur du
-    # Lab, une scène) : sur cette page seulement, avec les briques de toutes les pages
+    # Les briques dont c'est LA page (`own_pages` : le canevas du Studio, un lecteur du Lab, une
+    # scène) : sur cette page seulement, avec les briques de toutes les pages
     # (`page_groups`) — leurs priorités se lisent dans CE groupe, jamais contre les autres.
-    own = [] if surface is not None else [k for k, b in BRICKS.items() if own_page(b) == page]
+    own = [] if surface is not None else [k for k, b in BRICKS.items() if page in own_pages(b)]
     own_groups = [group for _where, group in page_groups() if group[0] in own]
     # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
     # dit ce qui manque, et que la palette (`add_brick`) ou « Par défaut » le ramène ; et celles
@@ -847,7 +915,7 @@ def reset_layout(user, page: str) -> bool:
     if home is None:
         return False
     # L'agencement CHOISI aussi (`chosen_layout`) : « Par défaut » rend le défaut de la page.
-    clear_user_app_settings(user, home['app'], [home['setting'], f'{CHOICE_SETTING_PREFIX}{page}', DENSITY_FIRST])
+    clear_user_app_settings(user, home['app'], [home['setting'], f"{CHOICE_SETTING_PREFIX}{home['page']}", DENSITY_FIRST])
     return True
 
 
@@ -894,8 +962,9 @@ def changes_to_default(home: dict) -> tuple:
 
 def page_identity(home: dict) -> dict:
     """Comment une page se NOMME, pour qui lit ses dispositions (la page « Agencements ») :
-    `{kind, label, app_label, url}` — l'identité de son app (`app_identity`) ; pour une page
-    d'édition, sa surface et la nature de média qu'elle se réserve ; `url` pour une page qui s'ouvre
+    `{kind, nature, label, app_label, url}` — l'identité de son app (`app_identity`) ; pour une page
+    d'édition, sa surface et la nature de média qu'elle se réserve ; pour une page qui n'est pas celle
+    d'une app, son entrée du menu et sa section (`_common_identity`) ; `url` pour une page qui s'ouvre
     seule ('' pour une page d'édition, qu'on ouvre depuis sa card). `home` : `layout_home`."""
     from django.urls import NoReverseMatch, reverse
 
@@ -903,21 +972,42 @@ def page_identity(home: dict) -> dict:
     from wama.common.utils.output_formats import NATURE_LABELS
     surface = home['surface']
     identity = app_identity(home['surface'].app if surface is not None else home['app'])
+    label, app_label, view = identity['label'], identity['label'], identity['url_name']
+    common = surface is None and not identity['declared']
+    if common:
+        view = view_of(home['page'])
+        label, app_label = _common_identity(view, label)
     url = ''
-    if surface is None and identity.get('url_name'):
+    if surface is None and view:
         try:
-            url = reverse(identity['url_name'])
+            url = reverse(view)
         except NoReverseMatch:
             url = ''
-    label = identity['label']
     if surface is not None:
         # Deux pages d'édition d'une app peuvent porter le même nom, une par nature de média
         # (`Surface.only`) : la nature les départage, dite comme partout (`NATURE_LABELS`).
         natures = [NATURE_LABELS[v] for v in (surface.only or {}).values() if v in NATURE_LABELS]
         label = f"{label} · {surface.label}" + (f" ({', '.join(natures).lower()})"
                                                 if natures else '')
-    return {'kind': 'surface' if surface is not None else 'page', 'label': label,
-            'app_label': identity['label'], 'url': url}
+    nature = "Page d'édition" if surface is not None else 'Page commune' if common else "Page d'app"
+    return {'kind': 'surface' if surface is not None else 'page', 'nature': nature, 'label': label,
+            'app_label': app_label, 'url': url}
+
+
+def _common_identity(view: str, fallback: str) -> tuple:
+    """`(nom, où la ranger)` d'une page qui n'est pas celle d'une app : son entrée du menu et la section
+    de celle-ci ; à défaut la brique dont c'est la page (une scène), sinon le nom de sa route — rangée sous
+    l'app de son espace de noms, ou WAMA."""
+    from wama.common.app_registry import ACCOUNT_SECTIONS, account_page_of, app_identity
+    from wama.common.surfaces import BRICKS
+    entry = account_page_of(view)
+    if entry is not None:
+        return entry['label'], ACCOUNT_SECTIONS[entry['section']]['label']
+    *spaces, name = view.split(':')
+    owner = app_identity(spaces[-1]) if spaces else {'declared': False}
+    brick = next((b.name for b in BRICKS.values() if view in b.routes), '')
+    return (brick or (app_identity(name)['label'] if spaces else fallback),
+            owner['label'] if owner['declared'] else 'WAMA')
 
 
 def origin_changes(home: dict, raw: dict) -> list:
@@ -1276,14 +1366,13 @@ GESTURE_NEEDS = {
 
 def _arranged_slots(home: dict, current: dict) -> list:
     """Les emplacements que le compte dispose sur la page `home` : ceux qu'elle déclare et ceux des
-    briques qu'il a ajoutées. Une page sans file (le journal) n'a que ceux du volet : ses briques du
-    centre, déclarées pour toute page, n'y sont pas rendues."""
-    from wama.common.app_registry import APP_CATALOG
-    from wama.common.surfaces import SIDE_ZONES, page_slots
+    briques qu'il a ajoutées. Le centre d'une page sans file (le journal) ne déclare que ce qu'il
+    contient (`centre_kinds`)."""
+    from wama.common.surfaces import page_slots
     found = home['declaration']
     if home['surface'] is not None:
         return list(page_slots(found.with_added(current.get('added'))))
-    return [s for s in found.slots if s.zone in SIDE_ZONES or found.nests or home['page'] in APP_CATALOG]
+    return list(found.slots)
 
 
 def arrangement(page: str, user) -> dict:
@@ -1437,10 +1526,12 @@ def palette(page: str, user) -> dict | None:
 
 
 def layout_home(page: str, user=None) -> dict | None:
-    """OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key` :
-    l'app, `common`) ou une surface (`<app>.<clé>`) : `{'page', 'declaration', 'surface', 'app',
-    'setting', 'layout', 'default'}`, `layout()` lisant celle de `user`. None si rien ne nomme cette
-    page. UNE aiguille pour les briques d'une page (`page_bricks`), son écriture (`keep_layout`),
+    """OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key`,
+    ou la clé de son entrée du menu : `page_named`), les cards (`CARD_PAGE`) ou une surface
+    (`<app>.<clé>`) : `{'page', 'declaration', 'surface', 'app',
+    'setting', 'layout', 'default'}`, `page` sa clé, `layout()` lisant celle de `user`. None si aucune
+    page servie ne porte ce nom : rien ne se garde pour une page qui n'existe pas.
+    UNE aiguille pour les briques d'une page (`page_bricks`), son écriture (`keep_layout`),
     « Par défaut » (`reset_layout`), le
     retrait d'une brique (`remove_brick`), son ajout (`add_brick`) et la palette — revérification du 2026-12-01 : elle était écrite
     trois fois."""
@@ -1455,11 +1546,12 @@ def layout_home(page: str, user=None) -> dict | None:
         return {'page': page, 'declaration': surface, 'surface': surface, 'app': surface.app,
                 'setting': _layout_setting(surface), 'layout': lambda: _layout_of(surface, user),
                 'default': lambda: default_layout(page, surface)}
-    if not PAGE_KEY.match(page):
+    from wama.common.utils.card_layout import CARD_PAGE, starting_layout
+    page = page if page == CARD_PAGE else page_named(page)
+    if not page:
         return None
     declared = declaration(page)
     if declared.nests:                              # les cards : un geste part de ce que l'écran montre
-        from wama.common.utils.card_layout import starting_layout
         read = lambda: starting_layout(user)                                         # noqa: E731
     else:
         read = lambda: layout_of(user, page)                                         # noqa: E731

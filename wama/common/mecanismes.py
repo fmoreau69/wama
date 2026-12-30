@@ -3924,7 +3924,9 @@ MECHANISMS = (
               "change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction "
               "(`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par "
               "un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, "
-              "une page : Mon atelier › Agencements)",
+              "une page : Mon atelier › Agencements). 2026-12-30 : une clé PAR PAGE (`page_key_of`, "
+              "l'espace de noms de la route la partageait entre trente pages) et un centre qui contient "
+              "ce que la page DÉCLARE (`centre_kinds` : la file d'une app, `centre=` d'une entrée du menu)",
               'wama/common/utils/volet.py', 'docs/construction/ui/WAMA_VOLETS.md §8',
               annexes=('wama/common/panel_views.py',
                        'wama/common/services/page_layouts.py',

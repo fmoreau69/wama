@@ -689,6 +689,10 @@ class UIBrick:
     #: la portent. Elle partage sa page avec les briques que la page de base charge partout
     #: (`utils/volet.page_groups`), pas avec celles des pages d'application.
     found_by: str = ''
+    #: … et les ROUTES de sa page (2026-12-30), par leur nom (`studio:index`) : ce qui dit sur quelle page
+    #: l'assistant la trouve (`utils/volet.own_pages`). Vide pour une brique que n'importe quelle page
+    #: peut montrer (le lecteur de démonstrations) : elle n'est alors la brique d'aucune page.
+    routes: tuple = ()
     #: Ce que LIT une brique de page : rien ne circule jusqu'à elle (`consumes` reste vide), elle
     #: lit ce que DÉCLARE l'app qui la monte — `'app.<facette>'` (`builtin.app.APP_FACETS`) ou le
     #: manifeste d'un autre kind de l'app (`'pipeline'`). Décision du 19/10 : pas de type
@@ -2871,6 +2875,24 @@ register_brick(UIBrick(
     mount='common/_new_item_card_v4.html',
     declarations=('app.ports', 'app.modes', 'app.capabilities')))
 
+# 2026-12-30 (`WAMA_VOLETS §3-ter`, portage des pages, étape ①) : les deux pièces d'un CATALOGUE que
+# les pages rendent déjà au-dessus et au-dessous du filtre — qui est, lui, la brique `toolbar`.
+register_brick(UIBrick(
+    key='catalog_header', name='En-tête de catalogue',
+    description="Le titre et l'icône de la page, ceux de son entrée du menu, son « + » quand elle ajoute "
+                "quelque chose, et, pour un registre, son actualisation et sa constellation.",
+    mount='common/_catalog_header.html',
+    declarations=('app',)))
+
+# Sa hauteur suit son contenu, comme la card d'entrée : c'est la page qui défile. Celle de la file
+# (`scroll`) mettrait un défilement dans le défilement.
+register_brick(UIBrick(
+    key='catalog_grid', name='Catalogue',
+    description="Les tuiles d'une page catalogue, en mosaïque ou en ligne selon le réglage du compte ; un "
+                "clic montre la fiche de la tuile dans le volet droit.",
+    mount='common/_catalog_grid.html',
+    declarations=('app',)))
+
 register_brick(UIBrick(
     key='inspector_panel', name='Inspecteur',
     description="La sélection d'une card (clic, clavier) et, dans le volet, les ACTIONS de "
@@ -3183,6 +3205,8 @@ register_brick(UIBrick(
     description="Une scène de PROXIMITÉ en 3D (`WAMA_SCENES_3D`) — utilisateurs, licences, "
                 "modèles : des étoiles qu'on choisit, filtre et cherche. Sa page à elle.",
     mount='common/constellation.html', found_by='.wc-stage',
+    # Celle de toute scène, et celle de la scène qui garde son adresse (`Scene.page_url_name`).
+    routes=('common:scene', 'accounts:user-constellation'),
     shortcuts=(Shortcut(('Escape',), "ne plus choisir d'étoile (même dans la recherche)", 'page',
                         handled_by='common/js/wama-constellation.js'),)))
 
@@ -3191,6 +3215,6 @@ register_brick(UIBrick(
     description="Sur la page des briques, la touche qu'un compte donne à une action : une COUCHE du "
                 "clavier commun, ouverte tant qu'une touche est attendue — la frappe suivante "
                 "devient la touche, aucune brique n'est actionnée.",
-    mount='common/ui_bricks.html', found_by='[data-key-settings]',
+    mount='common/ui_bricks.html', found_by='[data-key-settings]', routes=('common:ui_bricks_catalog',),
     shortcuts=(Shortcut(('Escape',), "annuler : l'action garde sa touche", 'layer',
                         handled_by='common/js/wama-key-settings.js'),)))

@@ -50,7 +50,7 @@ register_brick(UIBrick(
                 "de dessus et la mini-carte : lecture, image par image, lecture arrière et "
                 "shuttle J/K/L (la pièce commune `WamaShuttle`). Sa page à elle ; ses touches ne "
                 "valent que quand les commandes de lecture sont affichées.",
-    mount='cam_analyzer/index.html', found_by='#playbackControls',
+    mount='cam_analyzer/index.html', found_by='#playbackControls', routes=('wama_lab:cam_analyzer:index',),
     layers=('boxes', 'contours', 'labels', 'confidence', 'track', *(layer.key for layer in CAM_LAYERS)),
     shortcuts=(Shortcut(('Space',), 'lecture / pause', 'page',
                         handled_by=PLAYER_SCRIPT, names=('toggle',)),

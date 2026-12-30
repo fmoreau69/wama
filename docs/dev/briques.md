@@ -4617,23 +4617,27 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
 
 ### Déclaration du volet par la page
 
-Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, imbriquées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : l'AGENCEMENT d'une page — ce qu'un compte y change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction (`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, une page : Mon atelier › Agencements)
+Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, imbriquées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : l'AGENCEMENT d'une page — ce qu'un compte y change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction (`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, une page : Mon atelier › Agencements). 2026-12-30 : une clé PAR PAGE (`page_key_of`, l'espace de noms de la route la partageait entre trente pages) et un centre qui contient ce que la page DÉCLARE (`centre_kinds` : la file d'une app, `centre=` d'une entrée du menu)
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (52) :
+- **API publique** (56) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True, header: bool=True, left: bool=True, footer: bo…` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
-  - `centre_slots(page: str) -> tuple` — Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
+  - `centre_kinds(page: str) -> tuple` — Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
+  - `centre_slots(page: str) -> tuple` — Les emplacements du centre de la page `page`, un par brique qu'il contient (`centre_kinds`) : un
   - `left_slots() -> tuple` — Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
   - `left_nests() -> dict` — Les compositions que le volet GAUCHE porte d'origine, sur toute page (2026-12-28) : ses briques mères
   - `declared_nests(declared) -> dict` — Les compositions dont part toute page qui porte le volet gauche — page d'app ou d'édition ; {} pour une
   - `declaration(page: str) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
   - `brick_opacity(user) -> int` — L'opacité des briques de ce compte, cadenas fermé (0 à 100) ; `DEFAULT_OPACITY` sans compte ou sans
   - `save_brick_opacity(user, value) -> int` — Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100.
-  - `page_key(request) -> str` — La page dont on garde la disposition du volet : l'espace de noms de sa route — le plus
+  - `page_key_of(view: str) -> str` — La clé de la page que sert la route `view` (`common:journal`) — une clé par page (2026-12-30) : la
+  - `page_key(request) -> str` — La clé de la page demandée (`page_key_of`), sous laquelle se garde sa disposition ; '' si rien ne
+  - `view_of(page: str) -> str` — La route de la page de clé `page` — l'inverse de `page_key_of` ; '' si aucune ne la sert.
+  - `page_named(name: str) -> str` — La clé de la page que `name` désigne : une clé de page, ou celle que l'assistant connaît d'une page
   - `layout_of(user, key: str, read: tuple | None=None) -> dict` — La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
   - `lets_arrange(declared, level: str) -> bool` — La page `declared` laisse-t-elle faire ce que demande le niveau `level` (`surfaces.ARRANGE_LEVELS`),
   - `beyond_level(page: str, declared, layout: dict) -> str` — Le niveau que demande la disposition `layout` et que la page ne laisse pas (`surfaces.ARRANGE_LEVELS`), dit
@@ -4652,7 +4656,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
-  - `own_page(brick) -> str` — La clé de page (`page_key`) d'une brique qui a SA page (`found_by`, 2026-12-08) : le dossier
+  - `own_pages(brick) -> tuple` — Les clés des pages d'une brique qui a SA page (`found_by`, 2026-12-08), lues des routes qu'elle
   - `page_groups() -> list` — Les PAGES où des briques de page se retrouvent ensemble, `[(où, [clés])]` (2026-12-08) — ce
   - `page_controls_config(request=None) -> dict` — Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
   - `page_bricks(page: str, user=None) -> dict | None` — Les BRIQUES d'une page, telles que l'assistant les dit (`tool_api.get_page_bricks`,
@@ -4673,7 +4677,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `arrangement(page: str, user) -> dict` — Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
   - `arrange_brick(user, page: str, gesture: str, brick: str, target: str='', **how) -> dict` — JOUE un geste d'agencement sur la page `page` (ou la surface `<app>.<clé>`) pour `user`
   - `palette(page: str, user) -> dict | None` — La PALETTE des briques d'une page (2026-12-05, `WAMA_VOLETS §3-ter`, décision du 2026-12-01 :
-  - `layout_home(page: str, user=None) -> dict | None` — OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key` :
+  - `layout_home(page: str, user=None) -> dict | None` — OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key`,
 
 ### Entrée de file (card seule OU lot)
 

@@ -527,8 +527,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   Infos, Paramètres et Actions sont chacun un panneau de la disposition commune : on les réordonne,
   on les retaille, on les empile, on les épingle à un bord de la zone centrale (Paramètres en bas,
   sur toute la largeur, par exemple), et la disposition se garde par compte et PAR PAGE (la clé de
-  page est l'espace de noms le plus proche de sa route : l'app, ou `common` pour le journal et le
-  calendrier).
+  page était l'espace de noms de sa route, `common` pour le journal et le calendrier ; depuis le
+  2026-12-30, une clé par page : `common-journal`, `volet.page_key_of`).
   - **Le rendu par défaut ne change pas** : tant que le compte n'a rien disposé, le volet reste
     celui d'avant et la grille n'est même pas chargée. Le cadenas du titre du volet (« Modifier la
     disposition du volet ») la monte ; figée sans geste, la disposition redevient au rechargement
@@ -982,7 +982,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
           hérite) ; l'encart « lecture seule » devient une **couche NON BLOQUANTE** du clavier
           commun (`modal: false`, `wama-keys.js`) — affiché, il prend Échap avant l'inspecteur et
           laisse à la page ce qu'il ne prend pas (une couche ordinaire aurait avalé ↑/↓) ;
-        - **l'assistant voit les briques qui ont leur page** : `volet.own_page` (le dossier de
+        - **l'assistant voit les briques qui ont leur page** : `volet.own_page` (devenu `own_pages` le
+          2026-12-30 : les routes que la brique déclare, `UIBrick.routes` ; c'était le dossier de
           leur gabarit, la clé de page de l'app qui la sert) ; `page_bricks` les liste sur cette
           page seule, marquées `own_page`, avec les priorités de LEUR groupe (`page_groups`) ;
         - **la page des briques dit le NOM** de la brique d'où vient une touche héritée
@@ -4589,16 +4590,20 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   gabarits communs que leur app, et `surfaces_gen` écrit leurs surfaces. Les fenêtres modales (une quinzaine
   écrites en gabarit) ne sont pas dans ce relevé : rien n'est décidé pour elles.
 
-  **Ce qui bloque, et qui se règle AVANT de marquer une seule pièce :**
-    1. **la clé d'une page.** `page_key` (`volet.py`) rend l'espace de noms de la route : toutes les pages `/common/…`
-       partagent UNE disposition (`common`), celles d'`accounts` aussi, comme les trois pages du model manager et les
-       deux du Studio. Sans gêne tant que seuls les volets s'y rangent ; dès que le centre y entre, ranger les licences
-       rangerait les skills. Il faut une clé par page, la disposition gardée aujourd'hui sous l'espace de noms restant
-       lue tant que la page n'a pas la sienne. ⚠ La forme est contrainte : `PAGE_KEY` refuse `:`, et un `.` désigne
-       déjà une surface (`layout_home`) — `common-licenses`, par exemple ;
-    2. **le centre est le même pour toute page.** `centre_slots` rend toujours les quatre briques d'une file. Une page doit
-       dire SA forme (file, catalogue) dans une déclaration, jamais dans son gabarit ;
-    3. **la nature de hauteur** de la grille d'un catalogue : `content`, celle de la card d'entrée — elle suit son contenu
+  **Ce qui bloquait, réglé AVANT de marquer une seule pièce** (✅ étape ①, 2026-12-30, sans effet visible) :
+    1. ✅ **la clé d'une page.** `page_key` rendait l'espace de noms de la route : toutes les pages `/common/…`
+       partageaient UNE disposition, celles d'`accounts` aussi, comme les trois pages du model manager et les deux du
+       Studio. Une clé par page (`volet.page_key_of`) : la page `index` d'un espace de noms en garde le nom (les apps, le
+       Studio, le Lab : leurs dispositions restent les leurs), toute autre y ajoute sa route (`common-licenses_catalog`).
+       L'ancienne clé partagée n'est PAS relue (décision de Fabien, 2026-12-30 ; aucune disposition n'était gardée sous
+       elle). `page_named` accepte aussi le nom que l'assistant connaît d'une page (`licenses`, `scene:licenses`) et ne
+       garde rien pour une page qui n'existe pas ;
+    2. ✅ **ce que la brique mère « Zone centrale » CONTIENT, la page le déclare** (`volet.centre_kinds`) — `centre_slots`
+       donnait à toute page les quatre briques d'une file. Une app du catalogue : sa file, un jeu par domaine
+       (`QUEUE_BRICKS`) ; une page du menu : son entrée (`register_account_page(centre=…)`, « Mon RAG » et sa card
+       d'entrée) ; une autre : rien. Jamais dans le gabarit : chaque page du menu, ouverte, ne marque que ce qu'elle
+       déclare, et le marque tout entier (`test_the_centre_of_a_page_contains_what_the_page_says`) ;
+    3. ✅ **la nature de hauteur** (inscrite avec la brique `catalog_grid`) de la grille d'un catalogue : `content`, celle de la card d'entrée — elle suit son contenu
        et la page défile. PAS celle de la file, qui est `scroll` avec une hauteur qu'on règle : la copier donnerait un
        défilement dans le défilement ;
     4. **une page n'est pas trois pièces.** `wama-panel-layout.js` ne prend que le PREMIER élément d'un même type et d'un
@@ -4611,10 +4616,13 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   **Le filtre est déjà une brique** : `_filter_bar.html` n'est qu'une façade de `_toolbar.html`, inscrite sous `toolbar` et
   décrite comme « celle des registres et des catalogues ». Il ne lui manque que la marque dans son enveloppe `registre`.
   Quatre catalogues n'ont pas ce filtre : classeurs, entrées, formats, fonctions (celle-ci a sa recherche à elle). Donc
-  DEUX briques à inscrire : l'en-tête et la grille.
+  DEUX briques à inscrire : l'en-tête et la grille. ✅ **Inscrites le 2026-12-30** : `catalog_header` et `catalog_grid`.
+  La pièce commune de la grille est `common/_catalog_grid.html` : les attributs de son conteneur, posés DANS la balise que
+  la page ouvre (un `include` n'enveloppe pas de contenu) ; la page Backends est la première à s'en servir. Aucune des deux
+  n'est encore MARQUÉE : une marque sans brique déclarée monterait une grille vide.
 
-  **Ordre proposé** : ① les quatre points ci-dessus, sans effet visible ; ② la grille d'un catalogue en pièce commune, puis
-  la marque sur les pages les plus simples — en-tête, filtre, une grille (backends, thèmes, registres, documentation,
+  **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② 🔚 la pièce commune de la grille sur
+  les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages les plus simples — en-tête, filtre, une grille (backends, thèmes, registres, documentation,
   agencements, briques UI, pipelines, sources) —, un seul scénario ; ③ les catalogues à plusieurs parties, puis les six à
   leur façon ; ④ les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
   ⑥ le Studio.

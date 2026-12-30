@@ -3401,7 +3401,7 @@ class LayoutInterfaceTest(SimpleTestCase):
 
         from wama.common.surfaces import (BRICK_HEIGHTS, BRICKS, SURFACES, brick_height, load_all,
                                           register_brick)
-        from wama.common.utils.volet import PANEL_SLOTS, centre_slots
+        from wama.common.utils.volet import CENTRE_BRICKS, PANEL_SLOTS, centre_kinds, centre_slots
         load_all()
         self.assertEqual({'content', 'fill', 'scroll'}, {b.height for b in BRICKS.values()},
                          'the three natures are in use')
@@ -3415,8 +3415,16 @@ class LayoutInterfaceTest(SimpleTestCase):
         for found in SURFACES.values():
             for slot in found.slots:
                 self.assertEqual(BRICKS[slot.brick].height, slot.to_dict()['height'], slot.id)
-        # The centre bricks are the same for every page, only their domains vary : read with none.
-        for slot in (*PANEL_SLOTS, *centre_slots('')):
+        # A page declares which bricks its centre contains (2026-12-30) : read on one that would hold them all.
+        from unittest import mock
+        with mock.patch('wama.common.utils.volet.centre_kinds', return_value=tuple(k for k, _h in CENTRE_BRICKS)):
+            centre = centre_slots('')
+        self.assertEqual([k for k, _h in CENTRE_BRICKS], [slot.kind for slot in centre])
+        self.assertEqual((), centre_kinds(''))
+        # The grid of a catalogue follows its content, like the entry card : the PAGE scrolls (a grid that
+        # scrolls inside it would be the queue's nature, a scroll in a scroll).
+        self.assertEqual(['queue'], [slot.kind for slot in centre if not slot.fit])
+        for slot in (*PANEL_SLOTS, *centre):
             self.assertEqual(brick_height(slot.brick or slot.kind), slot.to_dict()['height'], slot.id)
             if slot.kind:
                 self.assertEqual(brick_height(slot.kind) == 'content', slot.fit, slot.id)
@@ -9044,32 +9052,32 @@ class BrickCompositionTest(SimpleTestCase):
     def test_the_assistant_tells_a_brick_with_its_own_page_on_that_page_only(self):
         """Revérification of 2026-12-08 : the assistant (`page_bricks`) listed the bricks of every
         page and the app pages, never a brick that has ITS page (the Studio canvas, a Lab player, a
-        scene) — its keys were said by the « ? » of its page and by nobody else. It is said on the
-        page of its application (`own_page`), and nowhere else."""
-        from django.urls import URLPattern, URLResolver, get_resolver
-
-        from wama.common.utils.volet import own_page, page_bricks
-
-        def namespaces(resolver, inherited=()):
-            for pattern in resolver.url_patterns:
-                if isinstance(pattern, URLResolver):
-                    yield from namespaces(pattern, inherited + ((pattern.namespace,) if pattern.namespace else ()))
-                elif isinstance(pattern, URLPattern) and inherited:
-                    yield inherited[-1]
-        page_keys = set(namespaces(get_resolver()))
-        own = {k: own_page(b) for k, b in self._bricks().items() if own_page(b)}
+        scene) — its keys were said by the « ? » of its page and by nobody else. It is said on ITS
+        page (`own_pages`, the routes it declares since 2026-12-30 : it was the folder of its template,
+        one key for thirty pages), and nowhere else. A brick a template mounts on its own page declares
+        its routes ; every scene is on a page of the constellation."""
+        from wama.common.scenes import SCENES
+        from wama.common.utils.volet import own_pages, page_bricks, page_key_of, view_of
+        bricks = self._bricks()
+        for key, brick in bricks.items():
+            self.assertEqual(bool(brick.found_by) and brick.mount.endswith('.html'), bool(brick.routes), key)
+            for route in brick.routes:
+                self.assertEqual(route, view_of(page_key_of(route)), f'{key} : a route WAMA serves')
+        self.assertTrue(SCENES)
+        for scene in SCENES.values():
+            self.assertIn(page_key_of(scene.page_url_name or 'common:scene'), own_pages(bricks['constellation']))
+        own = {(k, page) for k, b in bricks.items() for page in own_pages(b)}
         self.assertTrue(own, 'the rule measures nothing without a brick that has its own page')
-        for key, page in own.items():
-            with self.subTest(brick=key):
-                self.assertIn(page, page_keys, 'its page key is the namespace of a served route')
+        for key, page in sorted(own):
+            with self.subTest(brick=key, page=page):
                 said = page_bricks(page)
                 entry = next((b for b in said['bricks'] if b['key'] == key), None)
                 self.assertIsNotNone(entry)
                 self.assertTrue(entry['own_page'])
                 self.assertTrue(entry['shortcuts'], 'its keys are said')
-                # Counterproof : another page does not list it.
-                other = next(p for p in sorted(page_keys) if p != page and page_bricks(p))
-                self.assertNotIn(key, [b['key'] for b in page_bricks(other)['bricks']])
+                # Counterproof : another page of the same namespace does not list it, nor an app page.
+                for other in ('common-journal', 'studio-pipelines_catalog', 'transcriber'):
+                    self.assertNotIn(key, [b['key'] for b in page_bricks(other)['bricks']])
 
     def test_the_help_and_the_assistant_read_the_inherited_keys(self):
         from wama.common.utils.volet import page_bricks, page_controls_config

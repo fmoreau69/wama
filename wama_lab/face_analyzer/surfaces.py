@@ -22,6 +22,7 @@ register_brick(UIBrick(
     description="La vidéo d'une analyse faciale en direct ou enregistrée, avec ses commandes : "
                 "lecture et plein écran. Sa page à elle.",
     mount='face_analyzer/video.html', found_by='#videoPlayer',
+    routes=('wama_lab:face_analyzer:video', 'wama_lab:face_analyzer:video_session'),
     shortcuts=(Shortcut(('Space',), 'lecture / pause', 'page',
                         handled_by=PLAYER_KEYS_SCRIPT, names=('toggle',)),
                Shortcut(('KeyF',), 'plein écran', 'page',

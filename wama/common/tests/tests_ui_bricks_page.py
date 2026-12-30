@@ -159,6 +159,8 @@ class PageBrickTest(TestCase):
 
     PAGE_BRICKS = ('entry_card', 'global_progress', 'inspector_panel', 'media_viewer', 'queue',
                    'toolbar',
+                   # 2026-12-30 : the two pieces of a catalogue page, around the filter (a `toolbar`).
+                   'catalog_header', 'catalog_grid',
                    # 2026-10-29 : les sections du volet, chacune sa brique (`volet.PANEL_SLOTS`).
                    'item_preview', 'item_details', 'settings_panel', 'assistant_panel',
                    # 2026-12-08 : le menu de card, chargé par la page de base (clavier déclaré).

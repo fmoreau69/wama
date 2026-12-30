@@ -91,8 +91,7 @@
   `data-f-app`, `data-f-flavor`, `data-f-famille` = les trois facettes déclarées par la vue.
   Chaque facette est AUSSI visible en badge : une facette qu'on ne voit pas sur la carte
   n'explique pas ce qu'elle filtre (leçon des pages registres).{% endcomment %}
-  <div class="wama-cat-grid" id="backendsGrid" style="--cat-card-min: 340px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='backendsGrid' min=340 inspecte=True %}>
     {% for a in inv.apps %}{% for e in a.entries %}
     <div class="wama-cat-card" data-id="{{ e.app }}:{{ e.name }}"
          data-f-app="{{ e.app }}" data-f-flavor="{{ e.flavor }}" data-f-famille="{{ e.kind }}">

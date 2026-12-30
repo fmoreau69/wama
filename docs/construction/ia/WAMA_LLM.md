@@ -59,6 +59,7 @@ et la méta-app.
 | composer | `prompt` | generative | — | oui | music |
 | imager | `prompt` | generative | — | oui | lu sur `output_type` |
 | imager | `negative_prompt` | generative | — | non | — |
+| studio | `subject` | concept | — | oui | cutout |
 <!-- /WAMA:FAITS(prompt_targets) -->
 
 Ce que la table ne dit pas :
@@ -3452,7 +3453,8 @@ parfaitement aligné avec le fonctionnement de WAMA ; on ne réinvente rien ».
    `adopt_page_layout`, lus de la famille `common/services/page_layouts.py` ; les trois qui
    écrivent demandent l'accord, comme `manage_registry_entry` (`share_page_layout` ne le demandait
    pas : relevé à la revérification du jour), et rendent le numéro de l'agencement sous `layout`.
-   - L'INTERFACE d'une page (une app, `common`, ou une surface `<app>.<clé>`) : ses briques — nom,
+   - L'INTERFACE d'une page (une app, une page du menu par la clé qu'`open_page` lui connaît — chacune a
+     la sienne depuis le 2026-12-30, elles partageaient `common` —, ou une surface `<app>.<clé>`) : ses briques — nom,
      rôle, raccourcis, lus au registre `surfaces.BRICKS` — et comment la réorganiser, par les
      textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`, servis aussi à
      la barre de page) : aucune description d'interface écrite pour l'assistant.

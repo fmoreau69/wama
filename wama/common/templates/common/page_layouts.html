@@ -75,13 +75,13 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
          {% if row.pk %}data-pk="{{ row.pk }}"{% endif %} data-page="{{ row.page }}" data-tile="{{ row.tile }}"
          {% if row.replaces %}data-replaces="1"{% endif %}
          data-f-provenance="{{ row.group }}"
-         data-f-nature="{% if row.kind == 'surface' %}Page d'édition{% else %}Page d'app{% endif %}"
+         data-f-nature="{{ row.nature }}"
          data-f-app="{{ row.app_label }}" data-f-portée="{{ row.scope_label|default:private_label }}"
          {% for c in row.changes %}data-f-{{ c.facet }}="{{ c.names|join:', ' }}" {% endfor %}>
       <h4>{{ row.label }}
         <span class="wama-cat-badge">{% if row.chosen %}Choisi{% elif row.tile == 'system' %}{% if row.serving %}Par défaut{% else %}Remplacé{% endif %}{% elif row.promotion_pending %}Proposé{% elif row.scope_label %}{{ row.scope_label }}{% else %}{{ row.provenance|capfirst }}{% endif %}</span></h4>
       <div class="wama-cat-desc">
-        {% if row.tile == 'arranged' %}Votre {% if row.kind == 'surface' %}page d'édition, ouverte depuis une card{% else %}page de l'app{% endif %}.
+        {% if row.tile == 'arranged' %}Votre {{ row.nature|lower }}{% if row.kind == 'surface' %}, ouverte depuis une card{% endif %}.
           {% if row.default_validated %}Son défaut est un agencement validé.{% endif %}
           {% if row.outdated %}Elle a changé depuis que vous l'avez partagée ou proposée&nbsp;: partager ou proposer à nouveau envoie l'agencement du moment.{% endif %}
         {% elif row.tile == 'saved' %}Tiré de votre page, rétablie depuis&nbsp;: « Choisir » le lui rend.
