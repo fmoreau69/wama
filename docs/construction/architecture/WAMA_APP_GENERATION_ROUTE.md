@@ -3264,9 +3264,9 @@ le passé.*
   **Surface outils courante** (couche factuelle auto-générée, ROADMAP §16.9 ①) :
 
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
-- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **244** — transverses : 165 · surfaces hors catalogue : 45 · apps de WAMA : 34
-- Outils décrits (`tool_descriptions()`, dérivé) : **244/244**
-- Arguments documentés (types/choix/bornes/défauts) : **886**
+- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **249** — transverses : 170 · surfaces hors catalogue : 45 · apps de WAMA : 34
+- Outils décrits (`tool_descriptions()`, dérivé) : **249/249**
+- Arguments documentés (types/choix/bornes/défauts) : **892**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :
@@ -11055,8 +11055,8 @@ de mots et une piste d'oculométrie).
 > - *Deux apps* : l'Editor (média seul : image, vidéo, son ; ses calques, ses effets, sa coupe, un
 >   montage rapide) puis le Monteur / Movie Maker, qui en hérite (« si on veut les réunir
 >   ultérieurement, on pourra toujours le faire, le code est principalement commun »). Le document
->   reste au Writer. ⏳ Fabien repose la question le 2026-12-30 (une seule app, et le son au Composer ?) :
->   `ROADMAP §34.2 bis`, `decision:editor-perimetre`.
+>   reste au Writer. → **Révisé par Fabien le 2026-12-30** : UNE app, l'Editor, un seul domaine image et vidéo, montage et régie
+>   en modes ; le son au Composer (`ROADMAP §34`).
 > - *Les effets* : voir le résultat EN DIRECT en réglant un effet, dans la page d'édition et
 >   idéalement l'aperçu ; « le plus rapide est le mieux », quitte à un système universel qui dégrade
 >   la qualité le temps que le traitement s'applique (les médias PROXY des logiciels de montage).

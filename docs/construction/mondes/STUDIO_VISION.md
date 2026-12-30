@@ -59,14 +59,15 @@ comme depuis n'importe quelle file.
 Conséquences :
 - L'app **« Monteur »** est **automatiquement un nœud du studio** (via `APP_CATALOG`/`studio-nodes`)
   **et** utilisable **standalone** (sa page). File/batch/inspecteur/card = offerts par la coque commune.
-- ⏳ Il vient APRÈS l'app Editor, dont il hérite (décision du 2026-12-01) : dossier au `ROADMAP §34`.
+- 🔄 → **C'est l'app Editor elle-même** (Fabien, 2026-12-30 ; le 2026-12-01 il devait en hériter) : née au bac à sable avec son premier process,
+  « Montage » (images et vidéos à la suite) ; dossier au `ROADMAP §34`.
 - **Un seul Monteur, avec des MODES** (pas deux apps d'emblée) :
   - mode **clip musical** (piloté rythme : BPM + dynamique, moteur de `MusicVideoGenerator`) ;
   - mode **narratif** (court-métrage / documentaire scientifique : scénario, storyboard, voix off, B-roll).
   Le noyau est partagé (ingestion rushs, timeline/séquencement, transitions, rendu FFmpeg). La
   différence = la **logique de pilotage** = un **mode** (entrées/réglages déclarés via `app_modes`).
   - ⏳ mode **régie** (idée de Fabien du 2026-12-29, acceptée comme mode le 2026-12-30) : plusieurs caméras, un montage projeté
-    pendant la prise ; étude au `ROADMAP §32.8`. Le nom de l'app et sa réunion avec l'Editor : `ROADMAP §34.2 bis` (`decision:editor-perimetre`).
+    pendant la prise ; étude au `ROADMAP §32.8`. C'est un mode de l'Editor (`ROADMAP §34`).
 - L'« **environnement à part** » du documentaire = une **page d'édition dédiée par mode**
   (timeline beat-sync vs éditeur scénario/storyboard), déclarée via la capacité
   **`edit_page={route,label,icon}`** (par mode). **On ne scinde en deux apps que si/quand le noyau

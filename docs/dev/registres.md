@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**31 registres**, par ordre alphabétique de libellé.
+**32 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -358,6 +358,17 @@ La DÉCLARATION que la pipeline de prompts consomme : quel champ est un prompt, 
 - **Citable dans une doc** : `WAMA:FAIT(pronunciations/<clé>/<champ>)`
 
 Comment la voix dit un terme : une orthographe à dire (tout moteur), ou des phonèmes (Kokoro). Le texte affiché n'est jamais touché. Le fichier du dépôt est le lexique système ; l'entrée d'un compte passe devant pour lui, se partage, se copie, et un administrateur la rend système.
+
+### Périphériques et contrôleurs
+
+- **Clé** : `devices` — Dérivé à chaque affichage — toujours à jour
+- **Source** : `common/devices.py` (ce qu'un navigateur tient) et les appareils qu'un MONDE pousse au démarrage (`register_way`, `register_device`)
+- **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/devices/`
+- **Doc** : [docs/construction/mondes/WAMA_VISION_COMPLET.md §11.4](../construction/mondes/WAMA_VISION_COMPLET.md)
+- **Citable dans une doc** : `WAMA:FAIT(devices/<clé>/<champ>)`
+
+Ce que WAMA enregistre ou laisse commander, et par quelle voie ses données arrivent. Le pilote d'un appareil s'installe sur le PC où il est branché, jamais dans WAMA : un appareil de plus est une ligne, une voie de plus est du code.
 
 ### Schémas de conteneur (WAMA Data)
 

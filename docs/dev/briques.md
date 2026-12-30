@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**313 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**316 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -3194,7 +3194,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
 
 - **Domicile** : `wama/common/services/backend_proposals.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : BACKENDS PROPOSÉS par le rôle `backend` (marche B2) — contrôles, résolution simulée, smoke, puis le geste « Valider » qui ÉCRIT le module dans `wama/common/backends/`.
-- **API publique** (42) :
+- **API publique** (43) :
   - `backends_dir() -> Path`
   - `outputs_dir() -> Path`
   - `contract_for_task(task: str) -> tuple` — (module, classe) du contrat qu'un backend écrit pour `task` doit implémenter.
@@ -3217,6 +3217,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
   - `off_scale_progress(progress) -> list` — Les valeurs qu'un rappel de progression a reçues et qui ne sont PAS un pourcentage (0-100) —
   - `failure_text(error, module: str='', code: str='') -> str` — Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
   - `smoke_speech_clip()` — `(SystemAsset de parole, chemin de sa référence | None)` de l'extrait du smoke, ou
+  - `garbled_segments(text: str, segments, language) -> str` — Ce que l'essai reproche au texte des SEGMENTS, ou '' : c'est lui que lisent la page de correction, les
   - `transcribed_long(backend, clip_path, reference, language, folder: Path) -> str` — Ce que l'essai reproche à la transcription d'un extrait LONG, ou '' : la SUITE y est-elle ? Cohere
   - `bounded_memory(budget_gb: float)` — Borne l'espace d'adresses du processus à ce qu'il tient + `budget_gb` le temps du bloc, puis
   - `restored_long(backend, clip_path, folder: Path, module: str='', code: str='') -> dict` — La restauration d'un extrait LONG (`SMOKE_RESTORE_LONG_SECONDS`) par le chemin de la porte
@@ -4637,12 +4638,12 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
-  - `centre_kinds(page: str) -> tuple` — Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
-  - `centre_slots(page: str) -> tuple` — Les emplacements du centre de la page `page`, un par brique qu'il contient (`centre_kinds`) : un
+  - `centre_kinds(page: str, user=None) -> tuple` — Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
+  - `centre_slots(page: str, user=None) -> tuple` — Les emplacements du centre de la page `page`, un par brique qu'il contient (`centre_kinds`) : un
   - `left_slots() -> tuple` — Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
   - `left_nests() -> dict` — Les compositions que le volet GAUCHE porte d'origine, sur toute page (2026-12-28) : ses briques mères
   - `declared_nests(declared) -> dict` — Les compositions dont part toute page qui porte le volet gauche — page d'app ou d'édition ; {} pour une
-  - `declaration(page: str) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
+  - `declaration(page: str, user=None) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
   - `brick_opacity(user) -> int` — L'opacité des briques de ce compte, cadenas fermé (0 à 100) ; `DEFAULT_OPACITY` sans compte ou sans
   - `save_brick_opacity(user, value) -> int` — Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100.
   - `page_key_of(view: str) -> str` — La clé de la page que sert la route `view` (`common:journal`) — une clé par page (2026-12-30) : la
@@ -4801,6 +4802,18 @@ Clic droit = la liste COMPLÈTE des actions (+ celles de la SÉLECTION MULTIPLE)
 
 - **Domicile** : `wama/common/static/common/js/wama-card-menu.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 
+### Montage d'images et de vidéos à la suite (process commun)
+
+Les images et les vidéos d'une card deviennent UNE vidéo, dans son ordre : même cadre pour toutes, durée choisie pour une photo, passage d'un plan au suivant, ce que la card masque ou réordonne suivi (`media_cut.card_kept`), silence pour un plan muet. Une app le reçoit en le nommant dans son pipeline (`COMMON_PROCESSES`) et en déclarant ses réglages sous les noms `MONTAGE_PARAMS`. L'assemblage, lui, garde côte à côte des pistes prises ensemble
+
+- **Domicile** : `wama/common/services/montage_process.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : Le process « Montage » d'une card — commun à toute app dont la card reçoit plusieurs images et vidéos à montrer l'une après l'autre (2026-12-30, l'Editor d'abord ; `ROADMAP §34`) : elles deviennent UNE vidéo, dans l'ordre de la card.
+- **API publique** (4) :
+  - `frame_of(chosen: str, first: tuple, still: bool) -> tuple` — Le cadre `(largeur, hauteur)` : celui qui est choisi (« 1920x1080 »), sinon celui du premier plan — une photo est
+  - `passages(durations, wanted: float) -> list` — La durée de chaque passage d'un plan au suivant — pure : jamais plus de la moitié du plus court des deux, sinon deux
+  - `montage_graph(shots, frame: tuple, *, fit: str='contain', rate: float=_RATE, transition: str='', seconds: float=0.0, sound: bool=True) -> tuple` — Les arguments ffmpeg du montage, entrées comprises, et sa durée — pure. `shots` : `[{path, still, seconds, kept, sound}]`,
+  - `montage_step(output: str='output_file')` — La GLU du process au contrat du squelette : les plans de la card en une vidéo (ou l'image seule, mise au cadre).
+
 ### Métronome (outil, et sa brique)
 
 Fait ENTENDRE les temps d'un axe — un outil à part entière, autonome, utilisable partout où il y a une ligne de temps (2026-12-06, Fabien : « une brique fonctionnelle autonome dans le commun […] des pulsations cardiaques […] un rythme de signal dans le monde data ») : clics programmés sur l'horloge du son (Web Audio) ; la SOURCE de ses temps (une grille posée sur l'axe, choisie par sa clé, ou le tempo réglé) ; le SON (clic, bois, bip, battement de cœur, fichier de la médiathèque) ; la DIVISION dans les deux sens (un temps sur n, ×2/×3/×4) ; le niveau ; son, division et niveau gardés d'une page à l'autre. UN panneau de réglage (`panel`), ouvert par trois portes : la flèche à côté du bouton de tout transport (`menu`), le menu de la zone temporelle, la brique de surface `metronome` (posable sur toute page qui a une ligne de temps — `UIBrick.fits_axis`). Il ne connaît aucun média : il lit l'axe
@@ -4841,6 +4854,21 @@ Un clic sur la cloche ouvre ses notifications SANS quitter la page (2026-10-13) 
   - `notification_payload(notification, user) -> dict` — La notification telle que le panneau la rend : texte, état, style, gestes.
   - `notification_list(user, *, unread_only: bool=False, limit: int=20, only=None) -> dict` — Les notifications de `user`, les plus récentes d'abord : `{'unread', 'total', 'items'}`.
 
+### Postes qui envoient à WAMA : leur clé, où ils en sont, quoi faire
+
+Une clé par poste, qui ne sait QU'ENVOYER (ni lire, ni lancer, ni effacer) et se retire seule ; l'étape que le poste dit (`Progress`) s'affiche à l'onglet « En direct » avec le geste qui lève ce qui bloque (`ADVICE`). Le même suivi sert un relais copié sur un PC (`relay_start.py`, qui s'installe seul) et l'écoute que WAMA mène lui-même en se connectant à l'adresse du PC (`lsl_direct.py`)
+
+- **Domicile** : `wama/common/services/sending_computers.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : Les POSTES qui envoient des prises à WAMA (2026-12-30, `ROADMAP §32.8`) : leur clé, et où ils en sont.
+- **API publique** (7) :
+  - `issue(user, name: str, software: str, here: bool=False)` — Un poste de plus. Rend `(ligne, clé)` ; la clé ne se relit plus ensuite.
+  - `bearer_of(key: str)` — Le poste qui porte cette clé, ou None. Un compte fermé n'envoie plus rien.
+  - `note(computer, said) -> dict` — Ce qu'un poste dit de lui. Rend `{stop}` : la personne a demandé la fin (WAMA qui écoute s'y plie ; un relais lancé
+  - `described(computer) -> dict`
+  - `computers_of(user) -> list`
+  - `ask_stop(user, pk) -> bool`
+  - `forget(user, pk) -> bool` — Retire le poste : sa clé ne vaut plus rien. Ses prises restent.
+
 ### Preview unifiée
 
 Registre d'adaptateurs par modèle : la preview des cards vient du commun, pas des apps ; un MIME `model/…` ouvre la visionneuse 3D commune (`wama-3d-viewer.js`, three vendorisé), chargée À LA DEMANDE par l'importmap — sans importmap, téléchargement (2026-09-13, §17ter trou 2). Les faces entre Entrée et Sortie sont les PROCESS du pipeline de la card, DÉRIVÉES de ce qu'il déclare (`_process_faces`, 2026-10-12 — elles se déclaraient à la main, `register(faces=)`, R119) : libellé du process, résultat lisible (`ProcessSpec.result`, un texte) ou fichiers (`outputs`), rendu par le TYPE du port de sortie — des `detections` dessinées sur l'entrée par `WamaPreviewOverlay` (boîtes, libellés, confiance : des options d'AFFICHAGE de la surcouche, 2026-11-28 — les COUCHES déclarées au choix du compte depuis le 2026-12-19, mécanisme `overlay_layers` ; la face PENDANT porte les détections de son image en donnée, `publish_partial(overlay=)`) ; une face qui montre ce que montre déjà une autre n'est pas une étape de plus. La dernière face qui montre l'entrée est la référence de Comparer, ouvert aux VIDÉOS synchronisées (2026-10-05). La modale porte les mêmes faces d'où qu'on l'ouvre (volet, vignette de card), suit la face PENDANT en direct avec ses vues — par le MÊME suiveur que le volet (`followDuring`) —, et son PLEIN ÉCRAN est elle-même agrandie (la surcouche image seule ne sert plus qu'aux galeries sans élément). Depuis le 2026-10-12 : la face Entrée se lit, comme la Sortie, dans les clés canoniques du detail (`source_file`, sinon `source_text`) sous la règle des ports (travail, sinon prompt, jamais référence) ; UNE fabrique de face fichier (`file_face`, texte d'un .docx extrait) sert les cards ET le filemanager ; un texte inline voyage sous la seule clé `content` ; une card ouvre son entrée par le geste commun `.preview-media-link` (geste nocturne `<app>.preview`). Depuis le 2026-10-13, UNE brique front (`media-preview.js`, `WamaMediaPreview`) porte tout l'aperçu : rendu en ligne (cards, volet, fenêtre de sélection), bascule des faces COMMUNE au volet et à la visionneuse (`sidesBar`, Pendant compris — le volet en avait sa copie), Comparer (`compareFaces`, `compareView` ; fichier par fichier pour une sortie multiple, titré par ses deux fichiers), suiveur Pendant, visionneuse, et UNE navigation : une séquence (les cards de la file, les fichiers d'un dossier du gestionnaire, une galerie) puis les fichiers d'une sortie multiple — ←/→ fichier par fichier puis élément voisin, ↑/↓ d'élément en élément, face gardée, volet resynchronisé à la fermeture ; le volet et le gestionnaire de fichiers en sont consommateurs (geste nocturne `common.preview_navigation`). Depuis le soir du 2026-10-13, la FORME d'un résultat de process se déclare (`ProcessSpec.result_format`) : markdown mis en forme, RAPPORT de cohérence (score coloré, version proposée en regard du texte vérifié), tours de PAROLE (`segments`, le locuteur dans sa couleur) ; la face « Évaluation » (mesure contre la référence, `result_evaluation`) vient APRÈS la Sortie (`sides.after`) ; la visionneuse offre les TÉLÉCHARGEMENTS que l'app déclare (`export_formats`) et compte les mots de toute face texte — ce que portaient les modales propres du describer et du transcriber, retirées (R125, R126). Depuis le 2026-10-20, la CARD suit la face PENDANT comme le volet et la visionneuse — le describer y écrivait seul son texte partiel, le transcriber le recopiait dans le panneau de Speak (R158, R162). Depuis le 2026-11-18, l'aperçu de CHAQUE card est l'AFFICHEUR DE FACES commun (`mountCardFaces`), posé par UN hôte (`common/_card_preview.html`, cards réelles et générateur) : l'Entrée dès qu'elle existe, la face Pendant suivie, la Sortie, les onglets des faces — l'hôte n'était posé qu'une fois la sortie produite, avec un hôte d'attente à part (`data-card-during`, retiré) ; une face PARTITION y est la face « Partition » de la visionneuse (`renderInline`, partout où une face se montre). Depuis le 2026-10-28, la VIGNETTE d'un fichier est une brique (`tileHtml` : l'image, la 1ʳᵉ image d'une vidéo, sinon l'icône de la famille du type), décidée par le type que le serveur résout — lue par la grille d'une sortie multiple, la fenêtre de sélection et la médiathèque, qui l'écrivaient chacune et dont la dernière décidait par la nature de l'onglet (R183). Le même jour, l'AFFICHEUR DE FACES d'un élément devient commun (`faceViewer` : face par défaut, Pendant suivi puis Sortie, onglets, Comparer, double-clic vers la visionneuse) — le volet le portait seul pour son hôte unique ; il l'emprunte, et chaque ligne de job de l'échange de l'assistant le monte sous sa barre (geste `common.preview_chat_job`). Depuis le 2026-11-05, une VIDÉO de l'aperçu suit l'AXE de temps commun (`playOnAxis` : la vidéo seule, les deux de Comparer sur le même axe — l'ancien `syncVideos` retiré), l'horloge passe d'une face à l'autre par l'axe, la visionneuse passe à l'axe les touches du magnéto (Espace, J/K/L, Début/Fin) et la surcouche dessine l'image PRÉSENTÉE (`requestVideoFrameCallback`) — précision mesurée par `common.preview_sync`. 2026-11-19 (Fabien : « l'aperçu ouvert en modale ne garde pas les sélections de l'aperçu de la card ») : un aperçu EN LIGNE qui ouvre la visionneuse (double-clic sur la card, `faceViewer.open` du volet et de l'échange) lui passe ce qu'il tient — position, lecture en cours, audio écouté d'une partition (`_heldBy`, `_openHeld`) —, le passage que la visionneuse fait déjà d'une face à l'autre ; l'horloge d'un hôte se lit au lecteur audio COMMUN avant tout `<audio>` du DOM (`_hostMedia`). 2026-12-24 (ordonnanceur de lot, `ROUTE §10.6` 4.5) : l'aperçu d'une card AVANCE à chaque fin d'étape — le côté réservé `latest` rend la face de la dernière étape finie et à jour de la chaîne (`_latest_side`, lue de `AppPipeline.up_to_date`), une card en cours la demande au lieu de son Entrée, et le point d'état d'une étape qui passe au vert (`data-s`) la fait redemander (`faceViewer.advance`) ; une face choisie à la main reste, ses onglets se complètent (geste `common.preview_step_end`)
@@ -4853,7 +4881,7 @@ Registre d'adaptateurs par modèle : la preview des cards vient du commun, pas d
 
 ### Prise de sources en direct (caméras, écran, micros)
 
-Une app DÉCLARE les sources qu'elle enregistre (`live_sources` d'`APP_CATALOG`, des sortes de `live_takes.KINDS`) et sa card d'entrée les offre, sans une ligne chez elle : sources ajoutées, nommées, vues avant la prise (`wama-live-sources.js`), enregistrées ensemble, un fichier par source. Rien n'attend la fin pour être à l'abri (`wama-live-take.js`) : un morceau par seconde, gardé sur le poste (OPFS) ET envoyé dans l'ordre ; le réseau tombe, l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous `FREE_MIN` de disque libre. Un POSTE d'acquisition envoie de même, par son jeton (`/api/v1/takes/`, `wama_data/relay.py`) ; un monde déclare la sorte de source qu'il sait lire (`register_kind`). Chaque réponse donne l'heure de WAMA, l'axe commun : le départ d'une source est dans le nom de son fichier (`began_at`)
+Une app DÉCLARE les sources qu'elle enregistre (`live_sources` d'`APP_CATALOG`, des sortes de `live_takes.KINDS`) et sa card d'entrée les offre, sans une ligne chez elle : sources ajoutées, nommées, vues avant la prise (`wama-live-sources.js`), enregistrées ensemble, un fichier par source. Rien n'attend la fin pour être à l'abri (`wama-live-take.js`) : un morceau par seconde, gardé sur le poste (OPFS) ET envoyé dans l'ordre ; le réseau tombe, l'enregistrement continue ; la page se ferme, la prise se reprend à la visite suivante. La prise finie est DÉSIGNÉE sur le port de travail de la card (`designateInto`) : une card, ses fichiers à leur rang (`gathered_files`, `keeps_files`). S'arrête en le disant sous `FREE_MIN` de disque libre. Un POSTE d'acquisition envoie de même, par son jeton (`/api/v1/takes/`, `wama_data/relay.py`) ; un monde déclare la sorte de source qu'il sait lire (`register_kind`). Chaque réponse donne l'heure de WAMA, l'axe commun : le départ d'une source est dans le nom de son fichier (`began_at`). Les instants d'une source ne sont jamais modifiés
 
 - **Domicile** : `wama/common/services/live_takes.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Une PRISE en direct écrite sur le serveur PENDANT qu'elle a lieu, par petits paquets (2026-12-28, Fabien : « la méthode habituelle des buffers avec écriture par paquets », « l'acquisition doit être locale sur le pc distant + streaming vers WAMA pour être sûr de ne rien perdre » ; `ROADMAP §32.8`).
@@ -4897,6 +4925,22 @@ Les rapports servis à `/reports/<slug>/` (évaluations de modèles, analyses) s
   - `reports_for(app_key: str) -> list` — Les rapports qui parlent de l'app (sa clé de déclaration) : `[{slug, label, date, url}]`.
   - `rebuild_reports_reading(metric: str) -> list` — Régénère les rapports qui lisent cette échelle (`REPORTS[…]['reads']`, par leur `builder`),
   - `reports_evaluating(model_keys) -> dict` — Les rapports qui évaluent chacun de ces modèles : `{clé: [{slug, label, date, url,
+
+### Registre des périphériques et contrôleurs
+
+Un appareil n'est pas du code : c'est une LIGNE (`Device`), qui dit s'il s'enregistre, commande, ou les deux, et par quelles VOIES il arrive. Seule une voie (`Way`) est du code, écrite une fois : navigateur, LSL, RTMaps, petit programme sur le PC, fichier. Le pilote d'un appareil reste sur le PC où il est branché. Chaque monde inscrit les siens (`register_way`, `register_device`) ; la page, l'outil `list_devices` et le bouton « Appareil » de l'onglet « En direct » en dérivent
+
+- **Domicile** : `wama/common/devices.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : Les PÉRIPHÉRIQUES et les CONTRÔLEURS (2026-12-30, `WAMA_VISION_COMPLET §11.4`, `ROADMAP §32.8`). Fabien : *« Oui un seul registre »*, puis *« on accepte toutes sortes de contrôleurs et de périphériques d'acquisition […] Comment faire en sorte que l'ajout d'un nouvel élément soit universel ? Par exemple, un driver d'un périphérique exotique sur le pc source »*.
+- **API publique** (8) :
+  - `class Way` — Une voie : comment des données arrivent, et ce que la personne fait. `ready` à faux : la voie est prévue, WAMA ne la
+  - `class Device`
+  - `register_way(way: Way) -> Way` — Idempotent.
+  - `register_device(device: Device) -> Device` — Idempotent. Une voie inconnue ou un rôle inconnu est refusé ici : la fiche mentirait.
+  - `state_of(device: Device) -> str`
+  - `entries() -> dict` — `{clé: fiche}` — le registre, sa page et l'outil de l'assistant.
+  - `connections() -> list` — Ce que l'onglet « En direct » propose de plus que le navigateur : les voies qui se branchent depuis lui.
+  - `list_devices(user, query: str='') -> dict` — List the devices and controllers WAMA can record or be driven by (cameras, microphones, EEG, eye trackers, simulators,
 
 ### Repli des volets latéraux par leur frontière
 
@@ -6732,7 +6776,7 @@ Passerelle générique (token+session) sur TOOL_REGISTRY : lister/exécuter, gat
 
 - **Domicile** : `wama/api/v1/views.py`
 - **Module** : WAMA REST API v1 — Views
-- **API publique** (9) :
+- **API publique** (10) :
   - `class ListToolsView(APIView)` — GET /api/v1/tools/
   - `class RunToolView(APIView)` — POST /api/v1/tools/run/
   - `class AssistantChatView(APIView)` — POST /api/v1/assistant/chat/
@@ -6742,6 +6786,7 @@ Passerelle générique (token+session) sur TOOL_REGISTRY : lister/exécuter, gat
   - `takes(request)`
   - `take_packet(request, take, rank)`
   - `take_finish(request, take)`
+  - `take_progress(request)` — Un poste dit où il en est : `{phase, said?, code?, streams?}`. Rend `{stop}`.
 
 ### Runner générique du studio
 

@@ -10234,7 +10234,7 @@ développeur CALCULÉES à la lecture (`common/dev_docs.py`) — un amorçage, p
 
 | # | pièce | état |
 |---|---|---|
-| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->31<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
+| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->32<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
 | ② | **Marquage des sections** de la doc de construction — par SECTION, pas par paragraphe (le coût connu de DITA) : `<!-- WAMA:SECTION(audience=developpeur,utilisateur; type=guide; nature=constat; etat=✅) -->` sur la ligne qui suit le titre ; une sous-section sans balise hérite. `type` ∈ tutoriel · guide · reference · explication (Diátaxis). **Double vérification** (Fabien) : `nature=constat` ⇒ ✅, `nature=intention` ⇒ 🔄 ou ⏳ — `check_docs` refuse les incohérences (`common/doc_sections.py`) | 🔄 livré le 2026-09-11 (syntaxe validée par Fabien) : marquage, contrôle, extraction ; pilote : `AGENTS.md §Trois docs` ; les docs de fond seront marqués à la révision (§25.2) |
 | ③ | **Plans des docs dérivées** : un plan déclaré dans `docs_catalog.py` (étapes `Excerpt` = section marquée de la doc de construction, `Facts` = bloc calculé depuis un registre) → `.md` écrit par `doc_facts`, lisible hors WAMA (`common/doc_plans.py`). Refusé : source ou section introuvable, section non marquée pour ce public | 🔄 livré le 2026-09-11 ; pilote `docs/dev/registres.md` (« Les registres de WAMA ») |
 | ④ | **Confrontation doc → doc** | ✅ **gratuite** : la dérivation étant MÉCANIQUE, une source modifiée change le fichier produit et `doc_facts --check` le voit. Une empreinte des sources ne servirait que si un humain ou un modèle réécrivait le texte |
@@ -12157,7 +12157,7 @@ formats et qualités.
 - **32.3 Instruments 3D jouables, méta-instrument virtuel** ⏳ → vision §6.5 : instruments virtuels
   qui montrent le jeu (contrôleur MIDI ou corporel), contrôle par le corps, les mains, les yeux, la
   tête ; casque de réalité virtuelle ou projection. Domicile à décider.
-- **32.4 Gestionnaire de périphériques et de contrôleurs externes** ⏳ → vision §11.4 : équipements
+- **32.4 Gestionnaire de périphériques et de contrôleurs externes** 🔄 (registre écrit le 2026-12-30, §32.8) → vision §11.4 : équipements
   du PC de l'utilisateur (clavier, souris, contrôleur MIDI, carte son, caméras, micros, contrôleurs
   3D et corporels) ; une voie directe pour la plupart, LSL et RTMaps comme options de flux. ↔ La
   page de gestion des CONTRÔLEURS évoquée au §31.7.
@@ -12217,7 +12217,7 @@ formats et qualités.
     le couloir Albert de `critique` étant indisponible, `gpt-oss-120b`, `qwen4` local — le mieux classé ; arbitre
     `qwen-3.8-27b`). Quatre questions ouvertes, son avis, puis ce que la confrontation au code en laisse :
     ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-registre-appareils ») : *« Oui un seul registre, c'était ce qui était
-    prévu avec tri/filtre/recherche comme les autres pages registre »* ; le rôle (source, commande, les deux) est porté par la piste. ⏳ à écrire.
+    prévu avec tri/filtre/recherche comme les autres pages registre »* ; le rôle (source, commande, les deux) est porté par la piste. ✅ Écrit le 2026-12-30 : bloc « Brancher un appareil » ci-dessous.
     Unanime. Le rôle sur la piste et non sur l'appareil répond au clavier MIDI, qui s'enregistre ET commande. Reste à
     vérifier qu'un appareil garde un identifiant stable d'une visite à l'autre dans le navigateur.
     ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-flux-du-poste ») : oui, l'import d'abord, *« le flux streaming se fera
@@ -12225,8 +12225,8 @@ formats et qualités.
     Unanime. L'outil habituel enregistre, WAMA importe et aligne ; un relais au poste, s'il s'écrit un jour, parle le
     protocole du serveur de flux de ②, jamais un format à lui. ⚠ Avis NON suivi, écrit ici le 2026-12-30 (relevé par une
     relecture) : le relais du 2026-12-29 a son format, le journal `.wlive`, et son envoi par paquets. Raison : une copie sur le
-    disque du poste AVANT l'envoi, qu'aucun serveur de flux ne fait. ⏳ `decision:recorder-journal-wlive` — le garder (recommandé) ?
-    `.rec` et `.wdat` se lisent déjà, `.xdf` (LSL) est à écrire. Le décalage réel entre un enregistreur tiers et une prise du navigateur n'est pas mesuré.
+    disque du poste AVANT l'envoi, qu'aucun serveur de flux ne fait. ✅ Gardé, accord de Fabien le 2026-12-30 (ex-question
+    « recorder-journal-wlive »). `.rec`, `.wdat` et `.xdf` se lisent. Le décalage réel entre un enregistreur tiers et une prise du navigateur n'est pas mesuré.
     ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-monde ») : *« plutôt Transversal »*, à déplacer plus tard s'il le faut
     (*« c'est uniquement de l'agencement »*). Son idée pour un menu qui s'allonge : un sous-menu par monde (médias, données, labo, transversal).
     Unanime pour « Données » (la finalité est l'acquisition, `WAMA_MANIFEST_SPEC §1.1`). ⚠ L'arbitre craint une file
@@ -12264,9 +12264,9 @@ formats et qualités.
     récupère les flux de données au fil de l'expérimentation […] il n'y a rien à arrêter […] Les timestamps appartiennent à
     la source […] il faudra surtout s'assurer qu'on ne perd jamais la synchro »*) :
     · *le relais du poste* (`wama_data/relay.py`, un fichier, Python seul) écrit chaque échantillon sur le disque du poste,
-      puis envoie ce fichier à WAMA avec le jeton du compte (`/api/v1/takes/`) : une coupure ne perd rien, la suite repart
-      seule. Il va en direct et ignore le proxy du poste, qui l'empêchait d'atteindre WAMA. WAMA ne peut pas écouter LSL
-      lui-même : ses annonces ne passent pas la frontière de WSL2 ;
+      puis envoie ce fichier à WAMA avec la clé du poste (`/api/v1/takes/`) : une coupure ne perd rien, la suite repart
+      seule. Il va en direct et ignore le proxy du poste, qui l'empêchait d'atteindre WAMA. ~~WAMA ne peut pas écouter LSL
+      lui-même~~ (faux, mesuré le 2026-12-30) : ses ANNONCES ne passent pas la frontière de WSL2, une adresse donnée, si ;
     · *le journal* `.wlive` (`core/live_log.py`, lecteur `sources/wlive.py`) ne fait que s'allonger ; le `.wdat`, une base, s'écrit
       d'un coup au ▶ (`take_assembly.py`, par `containers.write` tel quel), et se refait depuis le journal ;
     · *l'axe est l'heure de WAMA*. Chaque réponse la donne (`Wama-Time`) ; le poste et la page en déduisent l'écart de leur
@@ -12276,7 +12276,7 @@ formats et qualités.
       ce qui ne peut pas être placé juste se DIT au ▶ (départ inconnu, autre horloge, horloge remise à l'heure, date isolée) ;
     · *rien à arrêter* : l'onglet « En direct » montre ce que WAMA reçoit ; quand plus rien n'arrive, la prise se « Reprend », et
       s'ajoute à la caméra que la card tient déjà. Rejoué au navigateur par `<app>.live_data` (poste simulé, 40 s de retard,
-      coupé sans prévenir). ⏳ Jamais essayé avec un vrai poste d'acquisition.
+      coupé sans prévenir ; depuis le 2026-12-30, un vrai flux LSL trouvé par son adresse). ⏳ Jamais essayé avec un vrai appareil.
     · *limites connues* (trois relectures à neuf) : ⏳ l'horloge de la page n'est mesurée qu'au départ, la dérive d'une caméra sur
       des heures n'est ni mesurée ni dite ; ⏳ un relais relancé ouvre une autre prise, ce que l'ancien n'avait pas envoyé s'importe
       depuis son journal ; ⏳ une horloge remise à l'heure en pleine prise est dite, pas réparée, et sous une demi-seconde elle se lit
@@ -12295,6 +12295,11 @@ formats et qualités.
     (`TemporalReferential` : un `offset`), donc le `.wdat` porte l'instant corrigé et GARDE celui de la source dans la colonne `source_time`
     — la fonction (`pulses.retime`) et la colonne sont celles du Studio ; le journal du poste n'est jamais modifié. Une demi-heure à 1 kHz :
     5 s et 12 Mo de plus.
+    🔴 **RÉVISÉ le 2026-12-30 par Fabien** : *« Il n'y a pas à modifier les timestamps d'entrée, sinon, on perd complètement la synchro. Le cas
+    d'usage est uniquement quand on a pas de timestamp synchronisé à la source. »* Ce qui précède corrigeait dès qu'une dérive se mesurait, même
+    pour un poste seul. ✅ La règle écrite (`live_log`, `take_assembly.py`) : l'instant de la source ne bouge jamais. Un poste seul, ou des postes
+    accordés entre eux, gardent leurs instants tels quels ; un poste dont l'horloge s'écarte de celle des AUTRES leur est ramené, ses instants gardés
+    dans `source_time` ; un échantillon que rien ne date l'est à son arrivée, et c'est dit.
     Fabien, 2026-12-29 : *« comment faire pour s'assurer que la synchronisation est correcte au fil des enregistrements sans
     surcharger les ressources ? »* Réponse et recommandation : bloc « Tenir la synchronisation » ci-dessous.
     ✅ Décidé par Fabien le 2026-12-29 (ex-question « recorder-logiciel-des-flux ») : *« les 2, LSL et RTMaps »*. Les deux
@@ -12305,9 +12310,28 @@ formats et qualités.
       Le Python du poste doit être antérieur à 3.12 (le pont importe `imp`) et avoir numpy. 2026-12-30 : Fabien regarde s'il peut mettre
       un RTMaps en version d'exécution, la licence de développement n'étant pas renouvelée ;
     · *LSL* (`wama_data/relay_lsl.py`) : écoute tout ce qui se diffuse. LSL date à l'horloge de l'ordinateur qui ÉMET : une prise par
-      émetteur, que « Reprendre » réunit dans une card. ⚠ Éprouvé contre une doublure écrite d'après la source de `pylsl`, jamais avec un vrai flux.
-    ✅ 2026-12-30 : les fichiers se téléchargent sur « Formats de données », une archive par logiciel, avec l'adresse de WAMA et le lien vers
-    le jeton (`relay_kits.py`).
+      émetteur, que « Reprendre » réunit dans une card. ~~Jamais avec un vrai flux~~ : joué le 2026-12-30 avec `pylsl` 1.20.1, sous Windows et sous Linux.
+    ✅ 2026-12-30 : les fichiers se téléchargent sur « Formats de données » et dans l'onglet « En direct », une archive par logiciel, avec
+    l'adresse de WAMA et la clé du poste (`relay_kits.py`).
+    ✅ **BRANCHER UN APPAREIL, le 2026-12-30** (Fabien : *« Si LSL est déjà installé sur les PC source connectés à WAMA, pourquoi installer un
+    relai ? »* ; *« qu'à l'ajout de la card, les téléchargements et installations soient proposés à l'utilisateur pour le guider […] que wama suive
+    l'avancée »* ; *« on accepte toutes sortes de contrôleurs et de périphériques d'acquisition. C'est incrémental. Comment faire en sorte que
+    l'ajout d'un nouvel élément soit universel ? »*) :
+    · *LSL sans rien installer sur le PC de l'appareil* (`wama_data/lsl_direct.py`) : on donne l'adresse de ce PC, WAMA montre les flux qu'il
+      diffuse et les enregistre. Le relais reste pour garder une copie SUR ce PC : réseau figé 20 s, l'écoute directe
+      ne perd rien ; connexion rompue, elle perd ce qui est émis pendant la rupture (mesuré) ;
+    · *le relais s'installe seul* : un dossier téléchargé, un double-clic (`relay_start.py`) ; il prépare son Python à part, prend `pylsl` (proxy
+      dans `proxy.txt`), et sa fenêtre montre les erreurs. Une page web ne peut pas ouvrir un terminal sur le PC de la personne : le double-clic
+      est le geste le plus court possible ;
+    · *WAMA suit chaque poste* (`common/services/sending_computers.py`) : pas encore lancé, installe, écoute (avec les comptes par flux), arrêté,
+      sans nouvelles ; et le geste qui lève ce qui bloque. L'assistant fait de même (compétence `prompt_skills/assistant-acquisition.md`,
+      outils `find_lsl_streams`, `listen_to_lsl`, `list_acquisition_computers`, `stop_acquisition`, `list_devices`) ;
+    · *le registre* (`common/devices.py`, page « Périphériques et contrôleurs ») : un appareil est une LIGNE, une voie (navigateur, LSL, RTMaps,
+      petit programme, fichier) est du code écrit une fois. Le pilote d'un appareil exotique reste sur son PC, WAMA ne reçoit que des mesures ;
+      s'il n'a ni LSL ni RTMaps, une dizaine de lignes autour de `relay.py` suffisent. ⏳ Voies à écrire, dites « à écrire » sur la page : MIDI,
+      manettes et boîtiers USB lus par le navigateur ;
+    · *preuves* : scénario `<app>.live_data` vert au navigateur sur un serveur isolé ; le lanceur joué pour de vrai sous Windows (3 781 mesures
+      et 8 repères reçus, aucun illisible). ⏳ Jamais avec un vrai casque ou oculomètre ; un pare-feu du PC peut fermer LSL (TCP 16572 à 16603) : dit à l'écran.
     ✅ *Relu à neuf le 2026-12-30* (Fabien : *« J'ai des doutes concernant LSL et RTMaps »* — fondés). Corrigé, chaque point gardé par un test :
     · un émetteur LSL redémarré DÉPLAÇAIT toute la prise d'avant : elle finissait d'envoyer en mesurant l'horloge de la suivante (même
       défaut au redémarrage d'un diagramme RTMaps). Une horloge par prise (`SenderClock`), figée à la fin du diagramme (`hold`) ;
@@ -12326,11 +12350,10 @@ formats et qualités.
     ⏳ *Reste, relevé et non traité* : un paquet LSL à cheval sur le redémarrage de l'émetteur part entier dans la prise neuve ; un flux RTMaps ne dit pas de quel composant il vient, les noms ne se rapprochent donc pas d'un `.rec` ;
     RTMaps en pause, en relecture ou à une autre vitesse n'est pas reconnu ; les premiers repères d'un flux LSL apparu entre deux recherches
     (10 s) peuvent manquer sans être dits ; le débit d'un casque à électrodes ou d'un son n'est pas mesuré.
-    ⏳ `decision:recorder-jeton-du-poste` — le poste porte le jeton du compte ENTIER, en clair si l'adresse est en `http://`. En faire un jeton qui ne
-    sait qu'envoyer une prise (recommandé avant un poste partagé) ?
-    ⏳ Relier les imports du monde Data : RTMaps `.rec` se lit (`wama_data/sources/rtmaps.py`) ; le lecteur LSL `.xdf`
-    reste à écrire (`sources/tabular.py`, en-tête). ⏳ `decision:librairie-pyxdf` — autoriser `pyxdf` 1.18.0 (BSD-2, ne demande que numpy), la
-    librairie du format, par la route des librairies ? Elle lit le fichier ; l'horloge resterait à la correction de WAMA.
+    ✅ Accordé par Fabien et écrit le 2026-12-30 (ex-question « recorder-jeton-du-poste ») : une clé par poste, qui ne sait qu'ENVOYER une prise ; elle
+    se retire seule, WAMA n'en garde que l'empreinte (`api/v1/authentication.py::SendOnlyKey`, modèle `SendingComputer`).
+    ✅ Les imports du monde Data : RTMaps `.rec` (`wama_data/sources/rtmaps.py`) et, le 2026-12-30, LSL `.xdf` (`sources/xdf.py`) par `pyxdf` 1.18.0,
+    installée par la route avec l'accord de Fabien (ex-question « librairie-pyxdf ») ; l'écart des horloges reste à côté des instants.
     ✅ Décidé par Fabien le 2026-12-29 (ex-question « data-registres-page ») : UNE page pour les entrées et sorties du monde Data, avec
     tri, filtres et recherche, et pas de manifeste par format : « Formats de données » (`wama_data/formats.py`, menu WAMA), les
     trois registres réunis par extension ; l'assistant la lit par `list_data_formats`.
@@ -12348,9 +12371,14 @@ formats et qualités.
       fichier au temps écoulé à l'heure de WAMA — au ▶ et non à l'arrêt (un fichier filmé par la page n'annonce pas sa durée, il faut le
       parcourir), ce qui demande de garder l'heure de fin avec la prise ; ⏳ un repère commun (éclair et bip) au début et à la fin d'une longue
       prise, le seul contrôle qui voit TOUTE la chaîne, retard de la caméra compris ;
-    · *Recommandation* : corriger d'office, mais dans le PLACEMENT (un décalage et une pente à côté du flux), jamais dans les
-      instants de la source ; seulement quand la dérive dépasse son erreur de mesure et reste régulière ; le dire sur la card. Un saut
-      d'horloge reste dit, pas corrigé.
+    · *Règle* (Fabien, 2026-12-30, remplace la recommandation d'ici) : les instants de la source ne se touchent pas ; ne se ramène aux autres
+      qu'un poste dont l'horloge n'est pas accordée à la leur. Un saut d'horloge reste dit, pas corrigé ;
+    · **Essai à faire avec des webcams** (Fabien, 2026-12-30 : *« une ou plusieurs webcams et des caméras sur port HDMI ou USB-C avec adaptateur. Ce
+      serait un bon test pour jauger les problèmes de synchro »*) ⏳ : (1) dans le Recorder, ajouter toutes les caméras et un micro ; (2) les
+      pointer vers un même écran qui affiche un chronomètre au millième ; (3) ▶, un éclair et un bip (un clap de mains filmé
+      par toutes suffit), dix minutes, un second éclair et bip, arrêt ; (4) lire l'écart entre caméras au premier repère (le DÉPART) et au second (la
+      DÉRIVE). Un adaptateur HDMI
+      ajoute son propre retard, que seul le repère révèle ; un second écart différent du premier est une dérive, ou des images perdues.
   - **Plusieurs caméras et un montage projeté en direct** (idée de Fabien, 2026-12-29 : boîtier d'acquisition Blackmagic, chaque
     flux enregistré et synchronisé, *« le montage virtuel se ferait depuis l'application Movie Maker en mode live »* ; étude, rien de construit) :
     · *Le principe* : le direct n'écrit pas une vidéo, il écrit la LISTE DES COUPES (à tel instant, telle caméra) sur l'axe commun. Chaque
@@ -12370,8 +12398,9 @@ formats et qualités.
       reçoit ensuite (a) et (b) sans rien changer au Monteur.
     ✅ Décidé par Fabien le 2026-12-30 (ex-question « monteur-mode-direct ») : *« D'accord pour […] le Monteur mode Régie »* — le direct est un MODE
     de l'app de montage, qui déclare `live_sources` comme le Recorder. *« mais Monteur est français »* : le nom et le périmètre de cette app
-    sont au §34 (`decision:editor-perimetre`).
-    ⏳ `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b).
+    sont au §34 : c'est l'**Editor** (décidé le 2026-12-30).
+    ⏳ `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b). Fabien, 2026-12-30 : *« je n'ai pas encore de boîtier »* ; l'essai
+    avec des webcams (ci-dessus) passe avant.
   - *Ordre retenu* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
     (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
     page se faisant après, donc modifiable. ② Un serveur de flux par la route `library` : MediaMTX (MIT ; reçoit
@@ -12744,22 +12773,31 @@ trouvée : mesure locale).
 
 ---
 
-## 34. App **Editor** (média : image, vidéo, son) — dossier de création (ouvert le 2026-12-04, demande de Fabien) 💡
+## 34. App **Editor** (image et vidéo) — dossier de création (ouvert le 2026-12-04, demande de Fabien) 🔄
 
-> ⏳ `decision:editor-perimetre` — une seule app **Editor** pour l'image et la vidéo, montage et régie compris, et le montage du son
-> dans le Composer ? Faits, avis du concile et recommandation : §34.2 bis.
+> ✅ Décidé par Fabien le 2026-12-30 (ex-question « editor-perimetre ») : *« d'accord pour l'Editor en un seul domaine »*, image et vidéo
+> ensemble — *« une image peut être utilisée dans un montage vidéo en picture in picture ou en diaporama vidéo. Autant ne pas multiplier les apps
+> pour rien »* ; montage et régie en sont des modes ; *« l'audio va au Composer et les documents au Writer »*. Le nom : il hésite (*« Editor seul
+> pourrait aller, mais il n'est pas généraliste »*) ; proposition de la session, suivie faute d'avis contraire : garder **Editor**, sous-titré
+> « image et vidéo ».
+>
+> 🔄 **Première marche le même jour** : l'app naît au bac à sable de `manifests/app_drafts/editor.json` avec UN process commun, « Montage »
+> (`common/services/montage_process.py`) : les images et les vidéos d'une card se suivent en une vidéo, au même cadre, avec un passage (fondu, noir,
+> glissement, volet), la durée d'une photo au choix, les coupes et l'ordre de la card suivis, le son des vidéos gardé. Une image seule est mise au
+> cadre et reste une image. ⏳ Ensuite, dans cet ordre : le process « Sortie » commun (format, qualité) ; incrustation (*picture in picture*) et
+> plusieurs lignes de temps ; effets et couleurs (§34.2) ; mode régie (`§32.8`) ; mode clip musical (`STUDIO_VISION`).
 
 > Fabien : « on a le projet d'ajouter des plugins et librairies d'effets qui combleront les manques via
 > l'app Editor. Je veux bien que tu consignes tout ça pour ne rien oublier à la création de l'app Editor. »
 >
-> **Rien n'est construit.** Ce dossier RASSEMBLE : une décision vit là où elle a été prise, et ce dossier y
+> Ce dossier RASSEMBLE : une décision vit là où elle a été prise, et ce dossier y
 > renvoie. À lire en entier avant d'écrire le manifeste de l'app. ⚠ L'« Editor » d'octobre (documents) est
 > devenu le **Writer** (§21) : ici, il ne s'agit que de médias.
 
 ### 34.1 Ce qui est décidé (domicile : `WAMA_APP_GENERATION_ROUTE.md` §10.7.6, 2026-12-01)
 
-- Deux apps : l'Editor (calques, effets, coupe, montage rapide), puis le Monteur / Movie Maker, qui en hérite
-  (`STUDIO_VISION`). Le document reste au Writer.
+- ~~Deux apps : l'Editor (calques, effets, coupe, montage rapide), puis le Monteur / Movie Maker, qui en hérite~~ → UNE app
+  (Fabien, 2026-12-30, en tête). Le document reste au Writer, le montage du son va au Composer.
 - Un **effet** est une FONCTION du catalogue, déclarée une fois. Une card d'effet, sans fichier, s'ajoute dans
   n'importe quelle app ; ses ports disent ce qu'elle traite (image, vidéo, son) ; elle agit sur une card, ou sur
   tout ce qui est sous elle dans un lot.
@@ -12791,7 +12829,7 @@ trouvée : mesure locale).
 Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
 pas par elle qu'on les reprendra.
 
-### 34.2 bis Une app ou deux, et le son (Fabien, 2026-12-30)
+### 34.2 bis Une app ou deux, et le son (Fabien, 2026-12-30 ; décidé le jour même, voir la tête du §34)
 
 > *« faut-il que l'Editor prenne l'ensemble ? […] L'Editor pourrait alors être le même pour image et vidéo en 1 seul domaine. Et de la
 > même façon que j'envisage une app de montage, j'envisage une app de montage/mixage audio. Mais peut-être qu'il faut le faire
@@ -12843,5 +12881,5 @@ pas par elle qu'on les reprendra.
    vérifiée d'abord.
 4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).
 5. Le relevé des traitements communs à inscrire au registre des fonctions, demandé le 2026-12-01.
-6. L'app naîtra au bac à sable par la route d'une app de zéro (`ROUTE` §10.5) : sa mise en service demande la
+6. ✅ L'app est née au bac à sable le 2026-12-30 (`editor_01`) par la route d'une app de zéro (`ROUTE` §10.5) : sa mise en service demande la
    promotion d'une app, qui n'existe pas encore (§29, étape 5).

@@ -36,7 +36,7 @@
 
 | Module | Rôle | Flux | État | Briques | Testées | Conso. int/ext | Doc |
 |---|---|---|---|---|---|---|---|
-| **Importer** | Lit une source et rend un référentiel temporel interrogeable | fichiers + manifeste `dataset` → référentiel, écrit en `.wdat` | ✅ | 9/9 | 3 | 22/4 | §6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies |
+| **Importer** | Lit une source et rend un référentiel temporel interrogeable | fichiers + manifeste `dataset` → référentiel, écrit en `.wdat` | ✅ | 9/9 | 3 | 24/4 | §6.6, §6.6bis, §9bis.1, §9quater.2, §9duodecies, §9terdecies |
 | **Référentiel temporel** | Aligne des flux à cadences incommensurables | référentiel → échantillons, `segments`, vue décimée, cadres typés | 🔶 | 2/2 | 2 | 5/0 | §2, §3, §9quater.7 |
 | **Connector** | Branche une base existante comme source | base SQLite (`.trip` externe, `.wdat` natif) → référentiel | 🔶 | 4/4 | 1 | 4/0 | §6.2, §9quater.2, §9terdecies |
 | **Explorer** | Explore un dataset en table et en graphe — c'est aussi l'INTERFACE du Calculator : la vue tableur est le lieu où l'on ajoute une colonne calculée et où l'on voit le résultat | référentiel → vues table/graphe + colonnes calculées | 🔶 | 3/3 | 2 | 8/0 | §7, §9quater.6, §9quater.7 |
@@ -777,7 +777,7 @@ Enfin, les vidéos sont bien rattachées avec un **offset négatif sub-seconde**
 | nom | rôle | origine BIND |
 |---|---|---|
 | **Recorder** | enregistrement depuis LSL, RTMaps, ROS — et caméras, micros, écran (une app à lui, Fabien, 2026-12-28 : `ROADMAP §32.8`) | — |
-| **Importer** | LSL `.xdf`, RTMaps `.rec`, rosbag `.ros`, dataframes `.dt`, fichiers `.xlsx/.csv/.txt` | `rec2trip` (pynd) |
+| **Importer** | LSL `.xdf` (✅ 2026-12-30, `sources/xdf.py`), RTMaps `.rec`, rosbag `.ros`, dataframes `.dt`, fichiers `.xlsx/.csv/.txt` | `rec2trip` (pynd) |
 | **Exporter** | export tables complètes / table personnalisée | BIND_GUI (implémenté) |
 | **Connector** | connexion à une base SQLite | `.trip` |
 | **Explorer** | exploration table / graphe | — |

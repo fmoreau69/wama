@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**102** décision(s) en attente.
+**98** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -129,13 +129,9 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:licence-web-de-la-police` — TT Norms reste nommée, servie seulement par un poste qui l'a (Fabien se renseigne sur une licence web)
   - `decision:vitrine-instance-ou-site` — La présentation est-elle une page de l'instance (l'accueil des visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas…
   - `decision:vitrine-ouvrir-une-app` — « Ouvrir » une app depuis sa card : son onglet Direct (il faut un compte), ou l'app PUBLIÉE à sa propre adresse (WAMA_VOLETS §3-ter, dont…
-  - `decision:recorder-journal-wlive` — le garder (recommandé) ? .rec et .wdat se lisent déjà, .xdf (LSL) est à écrire. Le décalage réel entre un enregistreur tiers et une prise…
-  - `decision:recorder-jeton-du-poste` — le poste porte le jeton du compte ENTIER, en clair si l'adresse est en http://. En faire un jeton qui ne sait qu'envoyer une prise…
-  - `decision:librairie-pyxdf` — autoriser pyxdf 1.18.0 (BSD-2, ne demande que numpy), la librairie du format, par la route des librairies ? Elle lit le fichier ; l'horloge…
-  - `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b)
+  - `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b). Fabien, 2026-12-30 : « je n'ai pas encore de boîtier » ; l'essai avec des webcams…
   - `decision:bibliographer-connecteurs` — troisième famille de connecteurs
   - `decision:bibliographer-lecture-fine-des-pdf` — lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger)
-  - `decision:editor-perimetre` — une seule app Editor pour l'image et la vidéo, montage et régie compris, et le montage du son dans le Composer ? Faits, avis du concile et…
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
   - `decision:editor-card-effet` — La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (ROUTE §10.7.6). Revue par Fabien le 2026-12-05 : toute card…
   - `decision:editor-librairies-effets` — Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle scout cherche, la route installe, licence vérifiée d'abord
@@ -501,7 +497,7 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
   perdus sert aux `.rec` et au direct (`core/numbering.py`).
 - **Preuves** : 1 454 tests du périmètre et des gardes transverses, 41 contre-épreuves rouges, 80 000 horloges simulées. ⚠ Les corrections de la seconde relecture ne sont pas
   relues à neuf ; la page « Formats de données » n'a pas été vue servie ; aucun vrai poste, aucun vrai flux.
-- ⏳ `decision:recorder-jeton-du-poste`, `decision:librairie-pyxdf`, `decision:recorder-journal-wlive`, `decision:regie-boitier`. Restent aussi le registre des appareils, le dossier
+- ✅ Tranché le soir même (§PALIER de la nuit) : le jeton du poste, `pyxdf`, le journal du poste, le registre des appareils. Restent `decision:regie-boitier` (pas encore de boîtier), le dossier
   distant, le Data Analyzer, le repère éclair + bip, et juger `recorder_01` puis le promouvoir.
 
 ## §PALIER — 2026-12-30, « CAM ANALYZER : LA CAMPAGNE RELUE À NEUF, QUATRE SESSIONS DE TRAVAIL RETIRÉES » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers) — 🔚 Fabien choisit entre l'originale et la copie
@@ -654,3 +650,19 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ⏳ **Vu en route** : la caméra de référence qui règle l'inclinaison des autres change pour peu de chose, et tout bouge avec elle (même endroit, levier 2).
 - **Preuves** : 152 tests du périmètre et trois contre-épreuves rouges pour le plan de sol ; essai neutre identique à la référence, quatre témoins négatifs pour les
   leviers. Pas de relecture à neuf.
+
+## §PALIER — 2026-12-30 (nuit), « LES INSTANTS DE LA SOURCE NE BOUGENT PLUS, LSL SANS RELAIS, BRANCHER UN APPAREIL, L'EDITOR NAÎT » — ✅ commité, non poussé, 1 migration additive — 🔴 relancer WAMA (web + workers) — 🔚 l'essai avec des webcams, juger `recorder_01` et `editor_01`
+
+- ✅ **Le temps** (`7846a9df9`) : un instant donné par la source n'est jamais modifié. Seul un poste dont l'horloge s'écarte de celle des autres leur est ramené,
+  ses instants gardés dans `source_time`. Cela remplace la correction d'office écrite le matin (`dc980b780`).
+- ✅ **L'acquisition** (`3516b1d53`) : LSL écouté à l'adresse du PC, sans rien y installer ; le relais s'installe d'un double-clic et montre ses erreurs ; WAMA dit
+  où en est chaque poste et le geste suivant ; une clé par poste qui ne sait qu'envoyer ; le registre des périphériques et contrôleurs
+  (`/common/devices/`) ; le lecteur `.xdf` ; la compétence de l'assistant. Détail : `ROADMAP §32.8`, « Brancher un appareil ».
+- ✅ **L'Editor** (`56b15b9a8`) : un domaine, image et vidéo ; né au bac à sable (`editor_01`) avec le process commun « Montage ». Suite : `ROADMAP §34`.
+- **Librairies** : `pylsl` 1.20.1 et `pyxdf` 1.18.0 installées par la route, autorisées par la session (`--allow`) ; le système de Windows n'est pas touché.
+- **Preuves** : tests du périmètre et gardes transverses verts, hors les rouges ci-dessous ; onze contre-épreuves rouges, dont trois d'abord vertes (gardes aveugles, corrigées) ; au
+  navigateur, sur un serveur isolé : le branchement d'un appareil, sur ordinateur et téléphone, et six des sept gestes de l'Editor ; un vrai montage (vidéo + photo,
+  fondu) ; le lanceur joué sous Windows. Pas de relecture à neuf. ⏳ Jamais avec un vrai appareil.
+- ⏳ **Vus en route, présents sans ce travail, NON corrigés** : `tests_character_creation` (brouillon `modeler`, réglage `foreground_ratio`), `ApprovalMarkTest`
+  (`decide_account_review`), `NoDecisionReadsADjangoFlagTest` (`model_manager/services/draw_snapshot.py:265`),
+  `EveryCreatorTakesAnAddressTest.test_an_address_the_card_keeps…`.
