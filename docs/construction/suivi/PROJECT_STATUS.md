@@ -630,10 +630,10 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
   suivante, elle, n'a pas été relue à neuf ; une garde la tient sur toutes les pages déclarées, pour deux comptes.
 - **Preuves** : au navigateur, dix-sept catalogues verts (filtre et inspecteur dedans), « Mon RAG » 87/87, journal 75/75, contrôles de page
   43/43 ; contre-épreuves toutes rouges.
-- **Vus en route, présents sans ce travail, NON corrigés** :
-  - ⏳ médiathèque, `media_library.layout` : la brique « classeurs », vide (89 px), prend une taille fausse quand on tire son bord avant d'avoir
-    disposé la page (même rouge sur WAMA en service) ;
-  - ⏳ rouges de tests : `tests_domain_page` (titre, instruments), `tests_process_eta` (describer, imager), `tests_surface_witness` (cinq),
+- **Vus en route, présents sans ce travail** — ✅ corrigés le soir même (`f6600524e`) :
+  - ✅ médiathèque, `media_library.layout` : la brique « classeurs », vide (89 px), prenait une taille fausse quand on tirait son bord avant d'avoir
+    disposé la page ;
+  - ✅ rouges de tests : `tests_domain_page` (titre, instruments), `tests_process_eta` (describer, imager), `tests_surface_witness` (cinq),
     `tests_page_cost.GroupedAccessDecisionTest` (trois), `tests_touch`, `tests_manifest_losses` (converter), `tests_codegen_lot`,
     `tests_preview_navigation.TimeZoneScenarioTest` ;
   - ⏳ `docs/dev/briques.md` et cinq autres blocs générés sont périmés par le travail en cours d'autres sessions.
@@ -666,3 +666,17 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ⏳ **Vus en route, présents sans ce travail, NON corrigés** : `tests_character_creation` (brouillon `modeler`, réglage `foreground_ratio`), `ApprovalMarkTest`
   (`decide_account_review`), `NoDecisionReadsADjangoFlagTest` (`model_manager/services/draw_snapshot.py:265`),
   `EveryCreatorTakesAnAddressTest.test_an_address_the_card_keeps…`.
+
+## §PALIER — 2026-12-30 (nuit), « PORTAGE DES PAGES EN BRIQUES UI, ÉTAPE ③ » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 étape ④, les pages uniques
+
+- ✅ **Les défauts relevés à l'étape ② sont corrigés** (`f6600524e`).
+- ✅ **Toute page de liste ou de registre a une seule forme** (`289258756`, `596be57bc`, `c569d9561`) : trente-quatre pages sur `common/catalog_page.html`,
+  « Mes modèles », « Applications », la médiathèque, « Mon RAG », les souvenirs et le journal compris. Sections, onglets et tableaux sont devenus des facettes ; seule
+  la source de la donnée varie. Détail, et ce qui reste propre à une page avec sa raison : `WAMA_VOLETS §3-ter`, étape ③.
+- ✅ **Retirés** : R335 (barres, onglets et styles propres à ces pages), R336 (116 déclarations de couleurs, `48445d7f4`).
+- ✅ **Trouvés en route et corrigés** : un fichier d'un dossier connecté se range vraiment en médiathèque depuis l'explorateur ; le « + » du titre sur une page d'app ;
+  le scénario `common.preview_time_zone`, qui ignorait les deux flèches du montage.
+- **Preuves** : 1 099 tests du périmètre et 969 des gardes voisines ; onze contre-épreuves rouges ; au navigateur, sur un serveur isolé, 34 catalogues 285/285, volets 33/33,
+  ajouts 22/22. Pas de relecture à neuf. ⏳ À rejouer après la relance : `media_library.thumbnails` (le serveur isolé n'avait pas les médias).
+- ⏳ **Rouge sur l'arbre, étranger à ce travail** : `tests_theme.HardCodedColourBudgetTest`, 43 couleurs de `common/backends/vendor/pixal3d/index.html`, fichier hors dépôt d'une
+  autre session.
