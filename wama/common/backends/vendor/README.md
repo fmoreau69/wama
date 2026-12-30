@@ -14,6 +14,12 @@ d'un sous-processus, c'est tout.
 | `musetalk` | `TMElyralab/MuseTalk` | `0a89dec` (2025-09-26) | `patches/musetalk_local_2026-09-07.diff` | `musetalk_backend.py` |
 | `codeformer` | `sczhou/CodeFormer` | `b33cc7d` (2025-11-18) | — | `codeformer_backend.py` |
 | `triposr` | `VAST-AI-Research/TripoSR` | `107cefd` (2026-06-04) | `patches/triposr_pymcubes_lazy_rembg.diff` | `image_to_3d_backend.py` |
+| `trellis2` | `microsoft/TRELLIS.2` | `75fbf01` | `patches/trellis2_local.diff` | `trellis2_backend.py` (photo → objet 3D, 2026-12-30) ; requiert quatre extensions CUDA (`cumesh`, `flex_gemm`, `nvdiffrast`, `o_voxel`), construites avec `cuda_toolchain` |
+| `pixal3d` | `TencentARC/Pixal3D` | `f7cf384` | `patches/pixal3d_local.diff` | `pixal3d_backend.py` (photo → objet 3D, bâti sur TRELLIS.2, 2026-12-30) ; mêmes extensions, et `naf` |
+| `naf` | `valeoai/NAF` | `37f2dfc` | `patches/naf_torch_attention.diff` | requis par `pixal3d` (descripteurs de la photo agrandis) ; l'attention de torch y remplace `natten` |
+| `skintokens` | `VAST-AI-Research/SkinTokens` | `273b691` | `patches/skintokens_local.diff` | `skintokens_backend.py` (squelette d'un objet 3D, 2026-12-30) ; son paquet `src` y devient `skintokens` : `naf` a un paquet du même nom |
+| `mapanything` | `facebookresearch/map-anything` | `b9e220c` | — | `mapanything_backend.py` (photos → lieu 3D en mètres, 2026-12-30) ; requiert `uniception` |
+| `uniception` | `castacks/UniCeption` | `802ebc1` (v0.1.7) | `patches/uniception_local_dinov2.diff` | requis par `mapanything` ; son paquet PyPI poserait un dossier `scripts` à la racine du venv |
 | `yue` | `multimodal-art-projection/YuE` | `18a07bb` | — | `yue2_3b_backend.py` (`ENGINE = "yue"`, `VENDORED = True`, l.117/125) |
 | `copisteria` | `kobimusic/copisteria` | `c685f28` (2026-10-29) | — | `copisteria_backend.py` (lecture de partition imprimée, 2026-11-06 ; disposition `src/`) |
 | `benchpdf2md` | `ld-lab-pulsia/benchpdf2md` | `ceab154` (2026-02-25) | — | aucun : c'est le CORRECTEUR du banc de lecture fr-bench-pdf2md, importé par le protocole `ocr` de `model_manager/services/bench.py` (`library.import_vendored`, 2026-12-05) ; requiert `Unidecode` et `html-to-markdown` (PyPI) et `vlmparse` |

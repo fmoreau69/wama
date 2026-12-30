@@ -537,7 +537,7 @@
               "batch",
               "panel"
             ],
-            "default": 256,
+            "default": null,
             "help": "Le détail du volume tiré d’une photo : plus il est fin, plus le fichier est lourd et le calcul long.",
             "icon": "fa-border-all",
             "label": "Finesse du maillage",
@@ -546,9 +546,9 @@
             "stales": [
               "create"
             ],
-            "type": "range",
+            "type": "model_range",
             "min": 64,
-            "max": 512,
+            "max": 1536,
             "step": 32,
             "group": "modele",
             "cap_from": [
@@ -558,6 +558,21 @@
                 "mode": "reads",
                 "param": "resolution",
                 "reason": "Ce modèle a son propre maillage."
+              },
+              {
+                "field": "model",
+                "capability": "max_mesh_resolution"
+              },
+              {
+                "field": "model",
+                "capability": "min_mesh_resolution",
+                "mode": "min"
+              },
+              {
+                "field": "model",
+                "capability": "recommended_mesh_resolution",
+                "mode": "recommended",
+                "label": "Conseillé pour ce modèle :"
               }
             ],
             "line_names": [
@@ -659,6 +674,8 @@
     },
     "models": {
       "catalog_keys": [
+        "huggingface:pixal3d",
+        "huggingface:trellis2",
         "huggingface:triposr",
         "makehuman:makehuman"
       ]
@@ -827,6 +844,14 @@
   "name": "Modeler",
   "projects": [],
   "requires": [
+    {
+      "key": "huggingface:pixal3d",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:trellis2",
+      "kind": "model"
+    },
     {
       "key": "huggingface:triposr",
       "kind": "model"

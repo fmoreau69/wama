@@ -4,6 +4,7 @@
       "inputs_required": [
         "work_image"
       ],
+      "max_mesh_resolution": 512,
       "modalities": [
         "image"
       ],
@@ -12,6 +13,7 @@
         "foreground_ratio"
       ],
       "recommended_foreground_ratio": 0.7,
+      "recommended_mesh_resolution": 256,
       "reconstruction": "plausible",
       "task": "image-to-3d"
     },

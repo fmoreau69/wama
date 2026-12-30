@@ -2018,6 +2018,8 @@ def recall_candidates(sample: str) -> list:
 from .code_bench import (CODE_FIX_OBJECT, CODE_FIX_PROTOCOL, CODE_FIX_TASK, bench_code_fix,  # noqa: E402
                          code_fix_candidates)
 
+from .object_bench import OBJECT_SHAPE_OBJECT, bench_object_shape  # noqa: E402
+
 # Un protocole par FAMILLE de tache. Ajouter une tache = ajouter une entree ici, jamais une
 # commande de plus.
 PROTOCOLS: dict[str, Callable] = {
@@ -2051,6 +2053,8 @@ PROTOCOLS: dict[str, Callable] = {
     # Le CODE des modèles de langue, arbitre = la garde d'un correctif de WAMA rejoué dans un arbre
     # jetable (M7, 2026-12-21) — cf. `code_bench`.
     CODE_FIX_TASK: bench_code_fix,
+    # La FORME d'un objet fait d'une photo, arbitre = l'objet photographié — cf. `object_bench`.
+    ModelTask.IMAGE_TO_3D.value: bench_object_shape,
 }
 
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
@@ -2085,16 +2089,16 @@ def protocol_task(protocol: str) -> str:
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
 RECORDING = ('detect-recall', 'detect-boxes', 'detect-speed', ModelTask.UPSCALE.value,
              ModelTask.DENOISE.value, 'depth-order', 'depth-metric', ModelTask.OCR.value,
-             ModelTask.TRANSLATION.value, CODE_FIX_TASK)
+             ModelTask.TRANSLATION.value, CODE_FIX_TASK, ModelTask.IMAGE_TO_3D.value)
 SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
             'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value,
-            CODE_FIX_TASK)
+            CODE_FIX_TASK, ModelTask.IMAGE_TO_3D.value)
 #: Protocoles jugés contre une VÉRITÉ (vraies boîtes, image d'origine, profondeur mesurée) — leur
 #: tableau dit une qualité ; les autres comparent des coûts ou des sorties (la vitesse range sa
 #: mesure, mais sans vérité : `RECORDING` ne le dit pas).
 GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
                 'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value,
-                CODE_FIX_TASK)
+                CODE_FIX_TASK, ModelTask.IMAGE_TO_3D.value)
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 #: Protocoles qui peuvent mesurer un modèle DISTANT : la clé et le profil de confidentialité d'un
@@ -2123,7 +2127,7 @@ REPLAY = {RECALL_OBJECT: 'detect-recall', BOXES_OBJECT: 'detect-boxes',
           UPSCALE_OBJECT: ModelTask.UPSCALE.value, DENOISE_OBJECT: ModelTask.DENOISE.value,
           DEPTH_ORDER_OBJECT: 'depth-order', DEPTH_METRIC_OBJECT: 'depth-metric',
           OCR_TESTS_OBJECT: ModelTask.OCR.value, TRANSLATION_OBJECT: ModelTask.TRANSLATION.value,
-          CODE_FIX_OBJECT: CODE_FIX_TASK}
+          CODE_FIX_OBJECT: CODE_FIX_TASK, OBJECT_SHAPE_OBJECT: ModelTask.IMAGE_TO_3D.value}
 
 
 def recorded_protocol(entry, object_type: str):

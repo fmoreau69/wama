@@ -1,0 +1,323 @@
+diff --git a/src/__init__.py b/skintokens/__init__.py
+similarity index 100%
+rename from src/__init__.py
+rename to skintokens/__init__.py
+diff --git a/src/data/augment.py b/skintokens/data/augment.py
+similarity index 100%
+rename from src/data/augment.py
+rename to skintokens/data/augment.py
+diff --git a/src/data/datapath.py b/skintokens/data/datapath.py
+similarity index 100%
+rename from src/data/datapath.py
+rename to skintokens/data/datapath.py
+diff --git a/src/data/dataset.py b/skintokens/data/dataset.py
+similarity index 100%
+rename from src/data/dataset.py
+rename to skintokens/data/dataset.py
+diff --git a/src/data/order.py b/skintokens/data/order.py
+similarity index 100%
+rename from src/data/order.py
+rename to skintokens/data/order.py
+diff --git a/src/data/sampler.py b/skintokens/data/sampler.py
+similarity index 100%
+rename from src/data/sampler.py
+rename to skintokens/data/sampler.py
+diff --git a/src/data/spec.py b/skintokens/data/spec.py
+similarity index 100%
+rename from src/data/spec.py
+rename to skintokens/data/spec.py
+diff --git a/src/data/transform.py b/skintokens/data/transform.py
+similarity index 100%
+rename from src/data/transform.py
+rename to skintokens/data/transform.py
+diff --git a/src/data/vertex_group.py b/skintokens/data/vertex_group.py
+similarity index 100%
+rename from src/data/vertex_group.py
+rename to skintokens/data/vertex_group.py
+diff --git a/src/model/__init__.py b/skintokens/model/__init__.py
+similarity index 100%
+rename from src/model/__init__.py
+rename to skintokens/model/__init__.py
+diff --git a/src/model/michelangelo/__init__.py b/skintokens/model/michelangelo/__init__.py
+similarity index 100%
+rename from src/model/michelangelo/__init__.py
+rename to skintokens/model/michelangelo/__init__.py
+diff --git a/src/model/michelangelo/get_model.py b/skintokens/model/michelangelo/get_model.py
+similarity index 100%
+rename from src/model/michelangelo/get_model.py
+rename to skintokens/model/michelangelo/get_model.py
+diff --git a/src/model/michelangelo/models/__init__.py b/skintokens/model/michelangelo/models/__init__.py
+similarity index 100%
+rename from src/model/michelangelo/models/__init__.py
+rename to skintokens/model/michelangelo/models/__init__.py
+diff --git a/src/model/michelangelo/models/modules/__init__.py b/skintokens/model/michelangelo/models/modules/__init__.py
+similarity index 100%
+rename from src/model/michelangelo/models/modules/__init__.py
+rename to skintokens/model/michelangelo/models/modules/__init__.py
+diff --git a/src/model/michelangelo/models/modules/checkpoint.py b/skintokens/model/michelangelo/models/modules/checkpoint.py
+similarity index 100%
+rename from src/model/michelangelo/models/modules/checkpoint.py
+rename to skintokens/model/michelangelo/models/modules/checkpoint.py
+diff --git a/src/model/michelangelo/models/modules/distributions.py b/skintokens/model/michelangelo/models/modules/distributions.py
+similarity index 100%
+rename from src/model/michelangelo/models/modules/distributions.py
+rename to skintokens/model/michelangelo/models/modules/distributions.py
+diff --git a/src/model/michelangelo/models/modules/embedder.py b/skintokens/model/michelangelo/models/modules/embedder.py
+similarity index 100%
+rename from src/model/michelangelo/models/modules/embedder.py
+rename to skintokens/model/michelangelo/models/modules/embedder.py
+diff --git a/src/model/michelangelo/models/modules/transformer_blocks.py b/skintokens/model/michelangelo/models/modules/transformer_blocks.py
+similarity index 100%
+rename from src/model/michelangelo/models/modules/transformer_blocks.py
+rename to skintokens/model/michelangelo/models/modules/transformer_blocks.py
+diff --git a/src/model/michelangelo/models/tsal/__init__.py b/skintokens/model/michelangelo/models/tsal/__init__.py
+similarity index 100%
+rename from src/model/michelangelo/models/tsal/__init__.py
+rename to skintokens/model/michelangelo/models/tsal/__init__.py
+diff --git a/src/model/michelangelo/models/tsal/loss.py b/skintokens/model/michelangelo/models/tsal/loss.py
+similarity index 100%
+rename from src/model/michelangelo/models/tsal/loss.py
+rename to skintokens/model/michelangelo/models/tsal/loss.py
+diff --git a/src/model/michelangelo/models/tsal/sal_perceiver.py b/skintokens/model/michelangelo/models/tsal/sal_perceiver.py
+similarity index 100%
+rename from src/model/michelangelo/models/tsal/sal_perceiver.py
+rename to skintokens/model/michelangelo/models/tsal/sal_perceiver.py
+diff --git a/src/model/michelangelo/models/tsal/tsal_base.py b/skintokens/model/michelangelo/models/tsal/tsal_base.py
+similarity index 100%
+rename from src/model/michelangelo/models/tsal/tsal_base.py
+rename to skintokens/model/michelangelo/models/tsal/tsal_base.py
+diff --git a/src/model/michelangelo/utils/__init__.py b/skintokens/model/michelangelo/utils/__init__.py
+similarity index 100%
+rename from src/model/michelangelo/utils/__init__.py
+rename to skintokens/model/michelangelo/utils/__init__.py
+diff --git a/src/model/michelangelo/utils/eval.py b/skintokens/model/michelangelo/utils/eval.py
+similarity index 100%
+rename from src/model/michelangelo/utils/eval.py
+rename to skintokens/model/michelangelo/utils/eval.py
+diff --git a/src/model/michelangelo/utils/misc.py b/skintokens/model/michelangelo/utils/misc.py
+similarity index 100%
+rename from src/model/michelangelo/utils/misc.py
+rename to skintokens/model/michelangelo/utils/misc.py
+diff --git a/src/model/parse_encoder.py b/skintokens/model/parse_encoder.py
+similarity index 100%
+rename from src/model/parse_encoder.py
+rename to skintokens/model/parse_encoder.py
+diff --git a/src/model/skin_vae/attention_processor.py b/skintokens/model/skin_vae/attention_processor.py
+similarity index 100%
+rename from src/model/skin_vae/attention_processor.py
+rename to skintokens/model/skin_vae/attention_processor.py
+diff --git a/src/model/skin_vae/autoencoders/FSQ.py b/skintokens/model/skin_vae/autoencoders/FSQ.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/FSQ.py
+rename to skintokens/model/skin_vae/autoencoders/FSQ.py
+diff --git a/src/model/skin_vae/autoencoders/SimVQ.py b/skintokens/model/skin_vae/autoencoders/SimVQ.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/SimVQ.py
+rename to skintokens/model/skin_vae/autoencoders/SimVQ.py
+diff --git a/src/model/skin_vae/autoencoders/__init__.py b/skintokens/model/skin_vae/autoencoders/__init__.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/__init__.py
+rename to skintokens/model/skin_vae/autoencoders/__init__.py
+diff --git a/src/model/skin_vae/autoencoders/autoencoder_kl_tripo2.py b/skintokens/model/skin_vae/autoencoders/autoencoder_kl_tripo2.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/autoencoder_kl_tripo2.py
+rename to skintokens/model/skin_vae/autoencoders/autoencoder_kl_tripo2.py
+diff --git a/src/model/skin_vae/autoencoders/get_model.py b/skintokens/model/skin_vae/autoencoders/get_model.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/get_model.py
+rename to skintokens/model/skin_vae/autoencoders/get_model.py
+diff --git a/src/model/skin_vae/autoencoders/miche_transformer_blocks.py b/skintokens/model/skin_vae/autoencoders/miche_transformer_blocks.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/miche_transformer_blocks.py
+rename to skintokens/model/skin_vae/autoencoders/miche_transformer_blocks.py
+diff --git a/src/model/skin_vae/autoencoders/skin_fsq_cvae_model.py b/skintokens/model/skin_vae/autoencoders/skin_fsq_cvae_model.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/skin_fsq_cvae_model.py
+rename to skintokens/model/skin_vae/autoencoders/skin_fsq_cvae_model.py
+diff --git a/src/model/skin_vae/autoencoders/vae.py b/skintokens/model/skin_vae/autoencoders/vae.py
+similarity index 100%
+rename from src/model/skin_vae/autoencoders/vae.py
+rename to skintokens/model/skin_vae/autoencoders/vae.py
+diff --git a/src/model/skin_vae/embeddings.py b/skintokens/model/skin_vae/embeddings.py
+similarity index 100%
+rename from src/model/skin_vae/embeddings.py
+rename to skintokens/model/skin_vae/embeddings.py
+diff --git a/src/model/skin_vae/transformers/__init__.py b/skintokens/model/skin_vae/transformers/__init__.py
+similarity index 100%
+rename from src/model/skin_vae/transformers/__init__.py
+rename to skintokens/model/skin_vae/transformers/__init__.py
+diff --git a/src/model/skin_vae/transformers/modeling_outputs.py b/skintokens/model/skin_vae/transformers/modeling_outputs.py
+similarity index 100%
+rename from src/model/skin_vae/transformers/modeling_outputs.py
+rename to skintokens/model/skin_vae/transformers/modeling_outputs.py
+diff --git a/src/model/skin_vae/transformers/tripo2_transformer.py b/skintokens/model/skin_vae/transformers/tripo2_transformer.py
+similarity index 100%
+rename from src/model/skin_vae/transformers/tripo2_transformer.py
+rename to skintokens/model/skin_vae/transformers/tripo2_transformer.py
+diff --git a/src/model/skin_vae_model.py b/skintokens/model/skin_vae_model.py
+similarity index 96%
+rename from src/model/skin_vae_model.py
+rename to skintokens/model/skin_vae_model.py
+index a2b4e88..fa0aa79 100755
+--- a/src/model/skin_vae_model.py
++++ b/skintokens/model/skin_vae_model.py
+@@ -10,18 +10,12 @@ import random
+ import torch
+ import torch.nn.functional as F
+ 
+-from src.rig_package.info.asset import Asset
++from ..rig_package.info.asset import Asset
+ 
+ from .spec import ModelSpec, ModelInput, VaeInput
+ from .skin_vae.autoencoders import SkinFSQCVAEModel
+ 
+-try:
+-    from flash_attn_interface import flash_attn_func # type: ignore
+-except Exception as e:
+-    from flash_attn.flash_attn_interface import flash_attn_func as _flash_attn_func
+-    def flash_attn_func(*args, **kwargs):
+-        res = _flash_attn_func(*args, **kwargs)
+-        return res, None
++from .skin_vae.attention_processor import flash_attn_func
+ 
+ class Perceiver(nn.Module):
+     def __init__(self, channels, out_tokens, num_heads=8):
+diff --git a/src/model/spec.py b/skintokens/model/spec.py
+similarity index 97%
+rename from src/model/spec.py
+rename to skintokens/model/spec.py
+index fbb0e93..624aea7 100755
+--- a/src/model/spec.py
++++ b/skintokens/model/spec.py
+@@ -80,8 +80,8 @@ class ModelSpec(pl.LightningModule, ABC):
+         pass
+     
+     @classmethod
+-    def load_from_system_checkpoint(cls, checkpoint_path: str, strict: bool=True, **kwargs):
+-        ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
++    def load_from_system_checkpoint(cls, checkpoint_path: str, strict: bool=True, places: Optional[Dict]=None, **kwargs):
++        ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+         state_dict = ckpt['state_dict']
+         model_config = kwargs.get('model_config', None)
+         transform_config = kwargs.get('transform_config', None)
+@@ -92,6 +92,9 @@ class ModelSpec(pl.LightningModule, ABC):
+             transform_config = ckpt['hyper_parameters']['transform_config']
+         if tokenizer_config is None:
+             tokenizer_config = ckpt['hyper_parameters']['tokenizer_config']
++        if places:
++            model_config['pretrained_vae'] = places['vae']
++            model_config['llm']['pretrained_model_name_or_path'] = places['llm']
+         new_state_dict = {}
+         for k, v in state_dict.items():
+             k = k.replace("_orig_mod.", "")
+diff --git a/src/model/tokenrig.py b/skintokens/model/tokenrig.py
+similarity index 98%
+rename from src/model/tokenrig.py
+rename to skintokens/model/tokenrig.py
+index ab35e3f..b0ba953 100755
+--- a/src/model/tokenrig.py
++++ b/skintokens/model/tokenrig.py
+@@ -10,8 +10,6 @@ import numpy as np
+ import torch
+ import torch.nn.functional as F
+ 
+-LLM_LOCAL_DIR = Path("models/Qwen3-0.6B")
+-
+ from .skin_vae_model import SkinVAEModel
+ from .skin_vae.autoencoders import SkinFSQCVAEModel
+ from .spec import ModelSpec, ModelInput, VaeInput, TokenRigResult
+@@ -22,14 +20,6 @@ from ..tokenizer.spec import Tokenizer
+ from ..tokenizer.spec import DetokenizeOutput
+ from ..tokenizer.parse import get_tokenizer
+ 
+-try:
+-    from flash_attn_interface import flash_attn_func # type: ignore
+-except Exception as e:
+-    from flash_attn.flash_attn_interface import flash_attn_func as _flash_attn_func
+-    def flash_attn_func(*args, **kwargs):
+-        res = _flash_attn_func(*args, **kwargs)
+-        return res, None
+-
+ class VocabSwitchingLogitsProcessor(LogitsProcessor):
+     def __init__(self, tokenizer: Tokenizer, switch_token_id, eos_token_id, tokens_per_skin, init):
+         # make sure all skin tokens > switch_token_id
+@@ -99,14 +89,12 @@ class TokenRig(ModelSpec):
+         self.hidden_size = _d['hidden_size']
+ 
+         _d['vocab_size'] = self.vocab_size
+-        if LLM_LOCAL_DIR.exists():
+-            _d['pretrained_model_name_or_path'] = str(LLM_LOCAL_DIR)
+         llm_config = AutoConfig.from_pretrained(**_d)
+         self.vocab_size = self.tokenizer.vocab_size + self.vae.vocab_size + 1
+         llm_config.torch_dtype = torch.bfloat16
+         llm_config.pre_norm = True
+         self.llm_config = llm_config
+-        self.transformer = AutoModelForCausalLM.from_config(config=llm_config, attn_implementation="flash_attention_2").to(torch.bfloat16)
++        self.transformer = AutoModelForCausalLM.from_config(config=llm_config, attn_implementation="sdpa").to(torch.bfloat16)
+         
+         self.output_proj = nn.Sequential(
+             nn.Linear(self.mesh_encoder.width, self.hidden_size),
+diff --git a/src/model/utils.py b/skintokens/model/utils.py
+similarity index 100%
+rename from src/model/utils.py
+rename to skintokens/model/utils.py
+diff --git a/src/rig_package/__init__.py b/skintokens/rig_package/__init__.py
+similarity index 100%
+rename from src/rig_package/__init__.py
+rename to skintokens/rig_package/__init__.py
+diff --git a/src/rig_package/info/__init__.py b/skintokens/rig_package/info/__init__.py
+similarity index 100%
+rename from src/rig_package/info/__init__.py
+rename to skintokens/rig_package/info/__init__.py
+diff --git a/src/rig_package/info/asset.py b/skintokens/rig_package/info/asset.py
+similarity index 100%
+rename from src/rig_package/info/asset.py
+rename to skintokens/rig_package/info/asset.py
+diff --git a/src/rig_package/info/voxel.py b/skintokens/rig_package/info/voxel.py
+similarity index 100%
+rename from src/rig_package/info/voxel.py
+rename to skintokens/rig_package/info/voxel.py
+diff --git a/src/rig_package/parser/__init__.py b/skintokens/rig_package/parser/__init__.py
+similarity index 100%
+rename from src/rig_package/parser/__init__.py
+rename to skintokens/rig_package/parser/__init__.py
+diff --git a/src/rig_package/parser/abstract.py b/skintokens/rig_package/parser/abstract.py
+similarity index 100%
+rename from src/rig_package/parser/abstract.py
+rename to skintokens/rig_package/parser/abstract.py
+diff --git a/src/rig_package/parser/bpy.py b/skintokens/rig_package/parser/bpy.py
+similarity index 100%
+rename from src/rig_package/parser/bpy.py
+rename to skintokens/rig_package/parser/bpy.py
+diff --git a/src/rig_package/utils.py b/skintokens/rig_package/utils.py
+similarity index 100%
+rename from src/rig_package/utils.py
+rename to skintokens/rig_package/utils.py
+diff --git a/src/server/__init__.py b/skintokens/server/__init__.py
+similarity index 100%
+rename from src/server/__init__.py
+rename to skintokens/server/__init__.py
+diff --git a/src/server/bpy_server.py b/skintokens/server/bpy_server.py
+similarity index 100%
+rename from src/server/bpy_server.py
+rename to skintokens/server/bpy_server.py
+diff --git a/src/server/spec.py b/skintokens/server/spec.py
+similarity index 100%
+rename from src/server/spec.py
+rename to skintokens/server/spec.py
+diff --git a/src/tokenizer/__init__.py b/skintokens/tokenizer/__init__.py
+similarity index 100%
+rename from src/tokenizer/__init__.py
+rename to skintokens/tokenizer/__init__.py
+diff --git a/src/tokenizer/parse.py b/skintokens/tokenizer/parse.py
+similarity index 100%
+rename from src/tokenizer/parse.py
+rename to skintokens/tokenizer/parse.py
+diff --git a/src/tokenizer/spec.py b/skintokens/tokenizer/spec.py
+similarity index 100%
+rename from src/tokenizer/spec.py
+rename to skintokens/tokenizer/spec.py
+diff --git a/src/tokenizer/tokenizer_part.py b/skintokens/tokenizer/tokenizer_part.py
+similarity index 100%
+rename from src/tokenizer/tokenizer_part.py
+rename to skintokens/tokenizer/tokenizer_part.py

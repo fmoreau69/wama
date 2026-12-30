@@ -119,7 +119,8 @@ nom `onnxruntime`. Le script ne répare pas (des services en marche ont chargé 
 
 ## Diffs appliqués à du code tiers recopié (hors `site-packages`)
 
-`musetalk_local_2026-09-07.diff` et `triposr_pymcubes_lazy_rembg.diff` ne passent pas par
+`musetalk_local_2026-09-07.diff`, `triposr_pymcubes_lazy_rembg.diff` et, depuis le 2026-12-30, `trellis2_local.diff`,
+`pixal3d_local.diff`, `naf_torch_attention.diff`, `skintokens_local.diff` et `uniception_local_dinov2.diff` ne passent pas par
 `apply_patches.py` : ils s'appliquent au code tiers VENDORISÉ (`wama/common/backends/vendor/`).
 Leur domicile — dépôt d'origine, commit épinglé, backend consommateur — est
 **`wama/common/backends/vendor/README.md`** ; il ne se recopie pas ici. ~~⚠ Le diff MuseTalk

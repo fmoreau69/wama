@@ -106,7 +106,7 @@ def cut_out_task(self, image, user_id: int, subject: str = '', model: str = 'aut
 
 
 @shared_task(bind=True)
-def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foreground_ratio: float | None = None,
+def image_to_3d_task(self, image, user_id: int, resolution: int | None = None, foreground_ratio: float | None = None,
                      model: str = 'auto', asset_name: str = ''):
     """Image (chemin RELATIF à MEDIA_ROOT, fourni par le port `image`) → GLB chez l'utilisateur.
 
@@ -124,9 +124,85 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     out, rel = _new_output(user_id, f"{(asset_name or '').strip() or os.path.splitext(os.path.basename(src))[0]}_3d.glb")
     try:
         be.load()
-        run_contract(be, work_image=src, output_path=out, resolution=int(resolution),
+        run_contract(be, work_image=src, output_path=out, resolution=int(resolution) if resolution else None,
                      foreground_ratio=float(foreground_ratio) if foreground_ratio else None)
     finally:
         be.unload()
     logger.info('[studio] image_to_3d %s → %s', image, rel)
     return rel
+
+
+@shared_task(bind=True)
+def add_skeleton_task(self, object, user_id: int, seed: int = 0, model: str = 'auto', asset_name: str = ''):
+    """L'`impl` de `studio.add_skeleton` : l'objet reçu (port `object`), articulé → GLB. Un autre format passe d'abord en
+    GLB, par la mise en état commune."""
+    import tempfile
+
+    from wama.common.backends.manager import run_contract
+    from wama.common.backends.skintokens_backend import TASK
+    from wama.common.utils.object3d import prepare_object
+
+    src = _source_file(object)
+    stem, extension = os.path.splitext(os.path.basename(src))
+    be = _engine_of(self, TASK, model, _owner_of(user_id))
+    out, rel = _new_output(user_id, f"{(asset_name or '').strip() or stem}_rigged.glb")
+    with tempfile.TemporaryDirectory() as folder:
+        if extension.lower() != '.glb':
+            prepare_object(src, os.path.join(folder, 'object.glb'))
+            src = os.path.join(folder, 'object.glb')
+        try:
+            made = run_contract(be, work_object3d=src, output_path=out, seed=int(seed or 0))
+        finally:
+            be.unload()
+    logger.info('[studio] add_skeleton %s → %s (%s os)', object, rel, (made or {}).get('bones'))
+    return rel
+
+
+@shared_task(bind=True)
+def photos_to_place_task(self, user_id: int, photos=None, film=None, frames: int = 60, model: str = 'auto',
+                         asset_name: str = ''):
+    """L'`impl` de `studio.photos_to_place` : les photos reçues (port `photos`, plusieurs liens) et les images tirées du film
+    (port `film`) → le lieu, en GLB. Tout se lit avant de charger le modèle : un film illisible ne coûte pas la carte."""
+    import tempfile
+
+    from wama.common.backends.manager import run_contract
+    from wama.common.backends.mapanything_backend import TASK
+    from wama.common.backends.place_reconstruction_base import PlaceReconstructionBackend
+
+    sources = [_source_file(photo) for photo in ([photos] if isinstance(photos, str) else photos or [])]
+    drawn = max(1, min(int(frames), PlaceReconstructionBackend.MOST_VIEWS - len(sources)))     # le film complète les photos
+    with tempfile.TemporaryDirectory() as folder:
+        views = [*sources, *(_spread_frames(_source_file(film), drawn, folder) if film else ())]
+        if not views:
+            raise ValueError("donnez des photos du lieu, ou un film tourné en s'y déplaçant")
+        be = _engine_of(self, TASK, model, _owner_of(user_id))
+        stem = os.path.splitext(os.path.basename(str(film or sources[0])))[0]
+        out, rel = _new_output(user_id, f"{(asset_name or '').strip() or stem}_place.glb")
+        try:
+            made = run_contract(be, work_image=views[0], other_views=views[1:], output_path=out)
+        finally:
+            be.unload()
+    logger.info('[studio] photos_to_place %d image(s) → %s (%s m)', len(views), rel,
+                ' × '.join(str(side) for side in (made or {}).get('size') or ()))
+    return rel
+
+
+def _spread_frames(film: str, count: int, folder: str) -> list:
+    """`count` images de `film`, réparties sur sa durée, écrites dans `folder` — leurs chemins, dans l'ordre du film. À
+    intervalle RÉGULIER : prendre la plus nette de chaque intervalle dégrade le lieu (mesuré le 2026-12-30, 73 cm d'écart contre 24)."""
+    import cv2
+
+    from wama.common.utils.media_cut import read_frames
+    capture = cv2.VideoCapture(film)
+    total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    wanted = {int((rank + 0.5) * total / count) for rank in range(count)} if total else set()
+    written = []
+    try:
+        for rank, image, _choice in read_frames(capture, lambda index: index in wanted, skip_unreadable=True):
+            written.append(os.path.join(folder, f'{rank:08d}.png'))
+            cv2.imwrite(written[-1], image)
+    finally:
+        capture.release()
+    if not written:
+        raise ValueError(f"film illisible : {os.path.basename(film)}")
+    return written

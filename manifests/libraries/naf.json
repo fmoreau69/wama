@@ -1,0 +1,39 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "einops",
+      "torch"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Valeo.ai",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/valeoai/NAF",
+      "role": "engine",
+      "summary": "Agrandit les descripteurs d'une image à la taille voulue, quel que soit le modèle qui les a lus",
+      "version": "37f2dfc180f2"
+    },
+    "install": {
+      "vendor": {
+        "commit": "37f2dfc180f2de53d98bd601109c0da0dd6b0f43",
+        "engine": "naf",
+        "patch": "patches/naf_torch_attention.diff",
+        "repo": "valeoai/NAF"
+      }
+    }
+  },
+  "description": "Agrandit les descripteurs d'une image (NAF) — dépôt vendorisé, épinglé au commit, correctif local versionné (attention de voisinage en torch seul, au lieu de natten et de ses noyaux à compiler)",
+  "key": "naf",
+  "manifest_kind": "library",
+  "name": "NAF",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:valeoai/NAF@37f2dfc180f2de53d98bd601109c0da0dd6b0f43",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

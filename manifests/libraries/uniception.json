@@ -1,0 +1,41 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "einops",
+      "jaxtyping",
+      "numpy",
+      "torch"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "AirLab (CMU)",
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/castacks/UniCeption",
+      "role": "engine",
+      "summary": "Les briques de réseau (encodeurs, attention entre vues, têtes) dont MapAnything est fait",
+      "version": "802ebc1783d7"
+    },
+    "install": {
+      "vendor": {
+        "commit": "802ebc1783d71bbaa9d139c88d87d062ad18ce62",
+        "engine": "uniception",
+        "patch": "patches/uniception_local_dinov2.diff",
+        "repo": "castacks/UniCeption"
+      }
+    }
+  },
+  "description": "Briques de réseau de MapAnything (UniCeption 0.1.7) — dépôt vendorisé, épinglé au commit : son paquet PyPI poserait un dossier `scripts` à la racine du venv, le nom de celui de WAMA. Correctif local : DINOv2 vient de la copie livrée avec MapAnything, jamais de torch.hub",
+  "key": "uniception",
+  "manifest_kind": "library",
+  "name": "UniCeption",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:castacks/UniCeption@802ebc1783d71bbaa9d139c88d87d062ad18ce62",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

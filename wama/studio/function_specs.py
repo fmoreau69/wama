@@ -19,6 +19,9 @@ média — la même chose nommée deux fois, une par monde. Retiré sur décisio
 pas un type de donnée pour faire entrer un fichier média dans un port (cf. `data_types.py`).
 """
 from wama.common.backends.image_to_3d_backend import FOREGROUND_RATIO, TASK as IMAGE_TO_3D_TASK
+from wama.common.backends.mapanything_backend import TASK as PLACE_TASK
+from wama.common.backends.place_reconstruction_base import PlaceReconstructionBackend
+from wama.common.backends.skintokens_backend import TASK as RIGGING_TASK
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   ParamSpec, PortSpec, register)
 #: Les nœuds INTÉGRÉS du Studio (texte, médiathèque, jeu de données, sortie) s'inscrivent au
@@ -49,7 +52,7 @@ register(FunctionSpec(
     key='studio.image_to_3d',
     name='Image → objet 3D',
     description="Reconstruit un maillage 3D texturé (GLB, pivot de la médiathèque) depuis UNE image "
-                "— détourée d'abord (« Détourer un objet »). Modèle TripoSR (MIT). "
+                "— détourée d'abord (« Détourer un objet »), par le modèle choisi. "
                 "⚠ PLAUSIBLE, pas métrique : les faces occultées sont hallucinées ; un prop de "
                 "simulation, jamais une mesure (§17ter).",
     category=FC.TRANSFORM,
@@ -60,9 +63,9 @@ register(FunctionSpec(
     outputs=[PortSpec('object', '3d', produced_fields=['format', 'polygons'],
                       description='Maillage GLB coloré par sommet, rangé chez l’utilisateur '
                                   '(`users/<uid>/studio/output/`).')],
-    params=[ParamSpec('resolution', 'int', 256, min=64, max=512, unit='voxels',
+    params=[ParamSpec('resolution', 'int', None, min=64, max=1536, unit='voxels',
                       label='Résolution du maillage',
-                      description='Résolution du marching cubes (plus fin = plus de faces, plus lent).'),
+                      description='Le détail du volume (plus fin = plus de faces, plus lent). Vide : celui du modèle.'),
             ParamSpec('foreground_ratio', 'float', FOREGROUND_RATIO, min=0.5, max=1.0,
                       label="Place de l'objet dans le cadre",
                       description="Image détourée seulement. Plus bas : un objet profond vu de trois quarts "
@@ -72,4 +75,49 @@ register(FunctionSpec(
             ParamSpec('model', 'str', 'auto', task=IMAGE_TO_3D_TASK, label='Modèle image → 3D',
                       description="Le modèle qui reconstruit l'objet 3D à partir de l'image.")],
     cost={'vram_gb': 6, 'approx_s': 5},
+))
+
+register(FunctionSpec(
+    key='studio.add_skeleton',
+    name='Donner un squelette',
+    description="Pose un squelette dans un objet 3D immobile (personnage, animal, créature) : le même objet, prêt à être "
+                "animé. Un objet qui a déjà un squelette ou une animation est refusé.",
+    category=FC.TRANSFORM,
+    binding=Binding.APP, app='studio',
+    impl='studio.gpu_tasks:add_skeleton_task',
+    tags=['gpu', '3d', 'animation'],
+    inputs=[PortSpec('object', '3d', description="L'objet à articuler.")],
+    outputs=[PortSpec('rigged', '3d', produced_fields=['format', 'polygons'],
+                      description="Le même objet avec son squelette, en GLB, rangé chez l’utilisateur "
+                                  "(`users/<uid>/studio/output/`).")],
+    params=[ParamSpec('seed', 'int', 0, min=0, label='Graine',
+                      description="Une autre graine donne un autre squelette au même objet."),
+            ParamSpec('model', 'str', 'auto', task=RIGGING_TASK, label='Modèle de squelette',
+                      description="Le modèle qui trouve les os et ce qu'ils tirent.")],
+    cost={'vram_gb': 4, 'approx_s': 150},
+))
+
+register(FunctionSpec(
+    key='studio.photos_to_place',
+    name='Photos → lieu 3D',
+    description="Reconstruit un lieu (une pièce, une rue, un carrefour) en 3D et en mètres, d'après plusieurs photos ou un film "
+                "tourné en s'y déplaçant. Ce qu'aucune image ne montre reste vide. L'échelle est estimée par le modèle, à "
+                "20 ou 30 % près : assez pour composer une scène, pas pour mesurer. Une rue avec des passants ou des "
+                "plaques s'anonymise d'abord.",
+    category=FC.TRANSFORM,
+    binding=Binding.APP, app='studio',
+    impl='studio.gpu_tasks:photos_to_place_task',
+    tags=['vision', 'gpu', '3d', 'reconstruction', 'metric'],
+    inputs=[PortSpec('photos', 'image', cardinality='many', optional=True,
+                     description="Les photos du lieu (JPEG, PNG), qui se recouvrent ; la première donne l'avant."),
+            PortSpec('film', 'video', optional=True, description="Ou un film tourné en se déplaçant dans le lieu.")],
+    outputs=[PortSpec('place', '3d', produced_fields=['format', 'polygons'],
+                      description="Le lieu en GLB, en mètres, une nappe texturée par image, rangé chez l’utilisateur "
+                                  "(`users/<uid>/studio/output/`).")],
+    params=[ParamSpec('frames', 'int', PlaceReconstructionBackend.MOST_VIEWS, min=2, max=PlaceReconstructionBackend.MOST_VIEWS,
+                      label='Images tirées du film',
+                      description="Réparties sur toute sa durée. En dessous de 40, les morceaux du lieu s'ajustent mal entre eux."),
+            ParamSpec('model', 'str', 'auto', task=PLACE_TASK, label='Modèle de reconstruction',
+                      description="Le modèle qui reconstruit le lieu à partir des images.")],
+    cost={'vram_gb': 17, 'approx_s': 180},
 ))

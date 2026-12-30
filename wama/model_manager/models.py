@@ -184,6 +184,13 @@ class ModelTask(models.TextChoices):
     # réglages (âge, corpulence, tenue…) → un personnage 3D complet, squelette et visage compris. Pas
     # `image-to-3d` : rien n'est reconstruit d'une image, et le résultat s'anime. 1er modèle : MakeHuman.
     CHARACTER_CREATION = 'character-creation', 'Création de personnage 3D'
+    # SQUELETTE (2026-12-30, marche ④ du `ROADMAP §17ter.1`) : un objet 3D immobile → le même, articulé. Pas
+    # `character-creation`, qui fabrique une personne : ici l'objet vient d'ailleurs, et peut être un animal.
+    # 1er modèle : SkinTokens.
+    RIGGING = 'rigging', "Squelette d'un objet 3D"
+    # LIEU (2026-12-30, marche ⑥) : des photos d'un lieu → sa forme en mètres. Pas `image-to-3d`, qui invente les faces
+    # cachées d'UN objet : ici rien n'est inventé, et l'échelle compte. 1er modèle : MapAnything.
+    PLACE_RECONSTRUCTION = 'place-reconstruction', "Lieu 3D d'après photos"
     # video
     LIP_SYNC = 'lip-sync', 'Synchronisation labiale'
 
@@ -291,6 +298,9 @@ TASK_TO_PLATFORM_TAGS = {
     ModelTask.PAGE_ORIENTATION:   (None,                           None,        None,        None),
     # Aucun tag de plateforme : `text-to-3d` nomme des modèles à consigne, pas des réglages.
     ModelTask.CHARACTER_CREATION: (None,                           None,        None,        None),
+    ModelTask.RIGGING:            (None,                           None,        None,        None),
+    # Hugging Face range ces modèles sous `image-to-3d`, le tag de l'autre tâche : il ne les distingue pas.
+    ModelTask.PLACE_RECONSTRUCTION: (None,                         None,        None,        None),
     ModelTask.LIP_SYNC:           (None,                           None,        None,        None),
 }
 REFERENCE_PLATFORMS = ('huggingface', 'ultralytics', 'ollama', 'roboflow')
@@ -351,6 +361,8 @@ TASK_TO_MODEL_TYPE = {
     ModelTask.LANGUAGE_IDENTIFICATION: ModelType.SPEECH,
     ModelTask.PAGE_ORIENTATION:   ModelType.VISION,
     ModelTask.CHARACTER_CREATION: ModelType.VISION,
+    ModelTask.RIGGING:            ModelType.VISION,
+    ModelTask.PLACE_RECONSTRUCTION: ModelType.VISION,
     ModelTask.LIP_SYNC:           ModelType.LIPSYNC,
 }
 
@@ -519,6 +531,8 @@ TASK_DEFAULT_INPUTS = {
     ModelTask.PAGE_ORIENTATION:   (('image', 'document'),          ('work_file',),            ()),
     # Aucune entrée : il part de réglages, pas d'un fichier ni d'une consigne.
     ModelTask.CHARACTER_CREATION: (('3d',),                       (),                        ()),
+    ModelTask.RIGGING:            (('3d',),                        ('work_object3d',),        ()),
+    ModelTask.PLACE_RECONSTRUCTION: (('image',),                   ('work_image',),           ()),
     ModelTask.LIP_SYNC:          (('image', 'audio', 'video'),    ('work_image', 'work_audio'), ()),
 }
 

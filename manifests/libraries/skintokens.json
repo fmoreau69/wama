@@ -1,0 +1,47 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "addict",
+      "diffusers",
+      "einops",
+      "lightning",
+      "numpy",
+      "omegaconf",
+      "scipy",
+      "torch",
+      "transformers",
+      "trimesh"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "VAST-AI-Research",
+      "license": "MIT",
+      "repository": "https://github.com/VAST-AI-Research/SkinTokens",
+      "role": "engine",
+      "summary": "Objet 3D immobile → son squelette et ses poids de peau — code lancé par skintokens_backend (attention de torch)",
+      "version": "273b691d3598"
+    },
+    "install": {
+      "vendor": {
+        "commit": "273b691d35989d71cd17ff2895fdc735097b92d1",
+        "engine": "skintokens",
+        "patch": "patches/skintokens_local.diff",
+        "repo": "VAST-AI-Research/SkinTokens"
+      }
+    }
+  },
+  "description": "Donne un squelette à un objet 3D (SkinTokens) — dépôt vendorisé, épinglé au commit, correctif local versionné (paquet renommé, attention de torch, poids lus sans rien exécuter)",
+  "key": "skintokens",
+  "manifest_kind": "library",
+  "name": "SkinTokens",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:VAST-AI-Research/SkinTokens@273b691d35989d71cd17ff2895fdc735097b92d1",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

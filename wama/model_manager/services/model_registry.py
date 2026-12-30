@@ -653,6 +653,8 @@ class ModelRegistry:
         self._discover_score_reading_models()
         self._discover_image_to_3d_models()
         self._discover_character_creation_models()
+        self._discover_rigging_models()
+        self._discover_place_reconstruction_models()
         self._discover_face_analyzer_models()
         self._discover_hand_gesture_models()
         self._discover_turn_end_models()
@@ -2407,14 +2409,14 @@ class ModelRegistry:
 
         Même patron que `_discover_depth_models` : une entrée CONNUE par ligne, scan disque pour
         `is_downloaded`, aucune app importée (le consommateur est la fonction studio
-        `studio.image_to_3d`, substrat — pas une app de file). Une seule entrée : TripoSR
-        (Stability + Tripo, MIT), retenu le 2026-09-13 parmi les candidats du §17ter parce que
-        SEUL sans extension CUDA à compiler (torchmcubes rabattu sur PyMCubes) — TRELLIS
-        (flash-attn, spconv, kaolin), Hunyuan3D-2 (rasterizer custom) et SF3D restent des
-        candidats ; en ajouter un = une ligne ModelInfo ici + un backend qui déclare son moteur.
+        `studio.image_to_3d`, substrat — pas une app de file). TripoSR (Stability + Tripo, MIT),
+        retenu le 2026-09-13 parce que SEUL sans extension CUDA à compiler ; TRELLIS.2 (Microsoft,
+        MIT) le 2026-12-30, la route sachant désormais les construire. En ajouter un = une ligne
+        ModelInfo ici + un backend qui déclare son moteur.
         """
         try:
-            from wama.common.backends.image_to_3d_backend import FOREGROUND_RATIO, MODEL_DIR, TRIPOSR_FILES
+            from wama.common.backends.image_to_3d_backend import (
+                FOREGROUND_RATIO, MODEL_DIR, RESOLUTION, TRIPOSR_FILES)
             from wama.model_manager.services.model_installer import declared_files_present
             root = MODEL_DIR
             self._models['huggingface:triposr'] = ModelInfo(
@@ -2442,11 +2444,101 @@ class ModelRegistry:
                               # Les réglages qu'il LIT (`param_schema.cap_from`, mode `reads`).
                               'params': ['resolution', 'foreground_ratio'],
                               'recommended_foreground_ratio': FOREGROUND_RATIO,
+                              'recommended_mesh_resolution': RESOLUTION, 'max_mesh_resolution': 512,
                               # Déclaré en MÉTADONNÉE, pas en mémoire humaine (§17ter) :
                               'reconstruction': 'plausible'},
             )
+            from wama.common.backends import pixal3d_backend, trellis2_backend
+            for module, backend, code, pin, said in (
+                (trellis2_backend, trellis2_backend.Trellis2Backend, 'microsoft/TRELLIS.2', '75fbf018',
+                 'Single cut-out photo → 3D object with physically based materials (4B flow transformers, sparse '
+                 'voxels), MIT.'),
+                (pixal3d_backend, pixal3d_backend.Pixal3DBackend, 'TencentARC/Pixal3D', 'f7cf3842',
+                 'Single cut-out photo → 3D object with physically based materials, each voxel reading the pixel it '
+                 'projects onto (built on TRELLIS.2), MIT.'),
+            ):
+                self._models[backend.KEY] = ModelInfo(
+                    id=backend.KEY,
+                    name=backend.NAME,
+                    model_type=ModelType.VISION,
+                    source=ModelSource.HUGGINGFACE,
+                    description=said + ' Its texture is baked by nvdiffrast (NVIDIA licence: research and evaluation '
+                                       'only). ⚠ A PLAUSIBLE reconstruction, not a metric one: hidden faces are '
+                                       'hallucinated (§17ter).',
+                    platform_ref=f'huggingface:{module.HF_REPO}',
+                    composition={'runtime': {'engine': backend.ENGINE},
+                                 'components': [{'repo': f'https://github.com/{code}', 'role': 'code', 'pin': pin}]},
+                    vram_gb=backend.recommended_vram_gb,
+                    is_downloaded=declared_files_present(backend.WEIGHTS, backend.FILES),
+                    extra_info={'install_dir': str(backend.WEIGHTS), 'declared_files': backend.FILES,
+                                'size_bytes': sum(f['size'] for f in backend.FILES)},
+                    capabilities={'task': 'image-to-3d', 'modalities': ['image'],
+                                  'inputs_required': ['work_image'],
+                                  'params': ['resolution', 'seed'],
+                                  'recommended_mesh_resolution': backend.RESOLUTION,
+                                  'min_mesh_resolution': min(backend.PIPELINES),
+                                  'max_mesh_resolution': max(backend.PIPELINES),
+                                  'reconstruction': 'plausible'},
+                )
         except Exception as e:
             self.discovery_errors.append(f'image-to-3d: {e}')
+
+    def _discover_rigging_models(self):
+        """Squelette d'un objet 3D (task=rigging, 2026-12-30) — même patron que les autres tâches 3D : une entrée connue
+        par ligne, consommée par la fonction `studio.add_skeleton`."""
+        try:
+            from wama.common.backends.skintokens_backend import (
+                CODE_COMMIT, HF_REPO, MODEL_DIR, MODEL_KEY, SKINTOKENS_FILES, SkinTokensBackend)
+            from wama.model_manager.services.model_installer import declared_files_present
+            self._models[MODEL_KEY] = ModelInfo(
+                id=MODEL_KEY,
+                name='SkinTokens',
+                model_type=ModelType.VISION,
+                source=ModelSource.HUGGINGFACE,
+                description='Static 3D object → the same object with a skeleton and skinning weights (characters, animals, '
+                            'creatures): an autoregressive transformer that writes the bones, then each bone\'s hold on the '
+                            'skin. MIT.',
+                platform_ref=f'huggingface:{HF_REPO}',
+                composition={'runtime': {'engine': SkinTokensBackend.ENGINE},
+                             'components': [{'repo': 'https://github.com/VAST-AI-Research/SkinTokens', 'role': 'code',
+                                             'pin': CODE_COMMIT[:8]}]},
+                vram_gb=SkinTokensBackend.recommended_vram_gb,
+                is_downloaded=declared_files_present(MODEL_DIR, SKINTOKENS_FILES),
+                extra_info={'install_dir': str(MODEL_DIR), 'declared_files': SKINTOKENS_FILES,
+                            'size_bytes': sum(f['size'] for f in SKINTOKENS_FILES)},
+                capabilities={'task': 'rigging', 'modalities': ['3d'], 'inputs_required': ['work_object3d'],
+                              'params': ['seed']},
+            )
+        except Exception as e:
+            self.discovery_errors.append(f'rigging: {e}')
+
+    def _discover_place_reconstruction_models(self):
+        """Lieu 3D d'après photos (task=place-reconstruction, 2026-12-30) — même patron que les autres tâches 3D : une entrée
+        connue par ligne, consommée par la fonction `studio.photos_to_place`."""
+        try:
+            from wama.common.backends.mapanything_backend import (
+                CODE_COMMIT, HF_REPO, MAPANYTHING_FILES, MODEL_DIR, MODEL_KEY, MapAnythingBackend)
+            from wama.model_manager.services.model_installer import declared_files_present
+            self._models[MODEL_KEY] = ModelInfo(
+                id=MODEL_KEY,
+                name='MapAnything (Apache)',
+                model_type=ModelType.VISION,
+                source=ModelSource.HUGGINGFACE,
+                description='Photos of a place → its 3D shape in metres and where each camera stood, in one pass (feed-forward '
+                            'metric reconstruction). Nothing is invented: what no photo shows stays empty. Apache-2.0 weights.',
+                platform_ref=f'huggingface:{HF_REPO}',
+                composition={'runtime': {'engine': MapAnythingBackend.ENGINE},
+                             'components': [{'repo': 'https://github.com/facebookresearch/map-anything', 'role': 'code',
+                                             'pin': CODE_COMMIT[:8]}]},
+                vram_gb=MapAnythingBackend.recommended_vram_gb,
+                is_downloaded=declared_files_present(MODEL_DIR, MAPANYTHING_FILES),
+                extra_info={'install_dir': str(MODEL_DIR), 'declared_files': MAPANYTHING_FILES,
+                            'size_bytes': sum(f['size'] for f in MAPANYTHING_FILES)},
+                capabilities={'task': 'place-reconstruction', 'modalities': ['image'], 'inputs_required': ['work_image'],
+                              'params': [], 'reconstruction': 'metric'},
+            )
+        except Exception as e:
+            self.discovery_errors.append(f'place-reconstruction: {e}')
 
     def _discover_character_creation_models(self):
         """Création de personnage 3D (task=character-creation, 2026-12-26) — MakeHuman, des ÉLÉMENTS (peaux,

@@ -138,14 +138,17 @@ MECHANISMS = (
                        'wama/common/tests/tests_character_creation.py'),
               depends_on=('model_installer',)),
     Mechanism('object3d_prepare', "Mise en état d'un objet 3D",
-              "Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège, le pose au sol, lui joint une "
-              "forme de collision et l'écrit au format demandé, en un passage du Blender de WAMA ; rend ce "
-              "qui a été MESURÉ (taille, faces, volume fermé). Refuse avant d'ouvrir Blender un glTF qui "
+              "Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège ou en refait un maillage "
+              "propre (QuadriFlow, l'aspect reporté), le pose au sol, lui joint une forme de collision et "
+              "l'écrit au format demandé, en un passage du Blender de WAMA ; rend ce qui a été MESURÉ "
+              "(taille, faces, volume fermé). Refuse avant d'ouvrir Blender un glTF qui "
               "désigne d'autres fichiers et un objet sans surface. 1ᵉʳ consommateur : le Converter "
               "(2026-12-27)",
               'wama/common/utils/object3d.py',
               'docs/construction/suivi/ROADMAP.md §17ter.1',
-              annexes=('wama/common/program_scripts/blender_prepare.py',),
+              annexes=('wama/common/program_scripts/blender_prepare.py',
+                       'wama/common/program_scripts/blender_surface.py',
+                       'wama/common/program_scripts/blender_skeleton.py'),
               depends_on=('blender_host', 'media_probe')),
     Mechanism('runtime_side', "Côté d'exécution (qui met une tâche en file)",
               "Tout passe côté WSL, rien côté Windows, sauf les tests à la demande (règle de "
@@ -1045,6 +1048,7 @@ MECHANISMS = (
               # balayage ne résolvait pas avant.
               annexes=('wama/model_manager/management/commands/bench.py',
                        'wama/model_manager/services/code_bench.py',
+                       'wama/model_manager/services/object_bench.py',
                        'wama/model_manager/services/pending_passes.py',
                        'wama/model_manager/management/commands/build_code_bench.py',
                        'wama/model_manager/tests/tests_bench_boxes.py',

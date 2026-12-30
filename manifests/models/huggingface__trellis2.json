@@ -1,0 +1,343 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_image"
+      ],
+      "max_mesh_resolution": 1536,
+      "min_mesh_resolution": 512,
+      "modalities": [
+        "image"
+      ],
+      "params": [
+        "resolution",
+        "seed"
+      ],
+      "recommended_mesh_resolution": 1024,
+      "reconstruction": "plausible",
+      "task": "image-to-3d"
+    },
+    "composition": {
+      "components": [
+        {
+          "pin": "75fbf018",
+          "repo": "https://github.com/microsoft/TRELLIS.2",
+          "role": "code"
+        }
+      ],
+      "runtime": {
+        "engine": "trellis2"
+      }
+    },
+    "extra_info": {
+      "declared_files": [
+        {
+          "origin": {
+            "file": "pipeline.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "pipeline.json",
+          "sha256": "222c359ab1ed9bc6735a640a34f95d47f8681b9bc4aaa101bfb80274676253c6",
+          "size": 4186
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_flow_img_dit_1_3B_64_bf16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/ss_flow_img_dit_1_3B_64_bf16.json",
+          "sha256": "6cdfb636854f60ffcadd8c49244169cd449f34c5ccdb55b5ff7c04678f9c399e",
+          "size": 467
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors",
+          "sha256": "ca01377c485bec418076d38ee80166d32dc776d744f2553b835cba1e97a7abf6",
+          "size": 2584426920
+        },
+        {
+          "origin": {
+            "file": "ckpts/shape_dec_next_dc_f16c32_fp16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/shape_dec_next_dc_f16c32_fp16.json",
+          "sha256": "5f1b856dffce79466fb18f5f0eefc08f08c673b24b3c05b20359c0b6d318a209",
+          "size": 678
+        },
+        {
+          "origin": {
+            "file": "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors",
+          "sha256": "e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581",
+          "size": 948490494
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json",
+          "sha256": "ddbd7a1d34ce9a8e7af2f6ef9ae686d9ab49f69e62dacb98d8409b511cdbd5e2",
+          "size": 458
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+          "sha256": "ec5e0917ef9b7e25ad51dffc7d19687a42019871f94239f2fa7f86264c55b70f",
+          "size": 2584574424
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json",
+          "sha256": "7ebd6d367393f52fee9e92c2b3d727a9026a338549c6a6fa84c7ea122140ffdd",
+          "size": 458
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+          "sha256": "07cd0596f634c5adc1890023d16023afc5eed02fb84b22bb23aff5bf0030fbbd",
+          "size": 2584574424
+        },
+        {
+          "origin": {
+            "file": "ckpts/tex_dec_next_dc_f16c32_fp16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/tex_dec_next_dc_f16c32_fp16.json",
+          "sha256": "22074e4ab5b28e2b72d33a3fe61bf416134b89e12d0fc5c729f37da75da0c4d1",
+          "size": 705
+        },
+        {
+          "origin": {
+            "file": "ckpts/tex_dec_next_dc_f16c32_fp16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/tex_dec_next_dc_f16c32_fp16.safetensors",
+          "sha256": "97ea69addea2ecd9312910f5f548234665eef51c088386180b7cd5b258645e3c",
+          "size": 948458812
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.json",
+          "sha256": "3093796257a62f838d2e5578ac4580ca3b7d88d10b87d348065d3fdfcc4c2077",
+          "size": 458
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors",
+          "sha256": "8371aa1c5d13be79dcd5ddfd2cf3835e902e204dc34427169a1c702828e1a94d",
+          "size": 2584672728
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json",
+          "sha256": "31f4fdad9974930e5e9324ac9dfb6ef7de6b30cea51854ba515ef827a8d353b2",
+          "size": 458
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors",
+            "repo": "microsoft/TRELLIS.2-4B",
+            "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors",
+          "sha256": "580401269059a339b8318ab9ced459a13ba63391721c83a6c383198c29e77686",
+          "size": 2584672728
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_dec_conv3d_16l8_fp16.json",
+            "repo": "microsoft/TRELLIS-image-large",
+            "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+            "source": "huggingface"
+          },
+          "path": "microsoft/TRELLIS-image-large/ckpts/ss_dec_conv3d_16l8_fp16.json",
+          "sha256": "646781293f1cda74720de85d1cef50a957fb4aebd9a4bd014e454e32f2330ac5",
+          "size": 245
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+            "repo": "microsoft/TRELLIS-image-large",
+            "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+            "source": "huggingface"
+          },
+          "path": "microsoft/TRELLIS-image-large/ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+          "sha256": "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a",
+          "size": 147591972
+        },
+        {
+          "origin": {
+            "file": "config.json",
+            "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+            "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+            "source": "huggingface"
+          },
+          "path": "facebook/dinov3-vitl16-pretrain-lvd1689m/config.json",
+          "sha256": "135ecd23e34a70b6fbed8b083fdecb319b7e3a54e3d849258bbe4ddcf1783bb5",
+          "size": 745
+        },
+        {
+          "origin": {
+            "file": "model.safetensors",
+            "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+            "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+            "source": "huggingface"
+          },
+          "path": "facebook/dinov3-vitl16-pretrain-lvd1689m/model.safetensors",
+          "sha256": "dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",
+          "size": 1212559808
+        },
+        {
+          "origin": {
+            "file": "LICENSE.md",
+            "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+            "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+            "source": "huggingface"
+          },
+          "path": "facebook/dinov3-vitl16-pretrain-lvd1689m/LICENSE.md",
+          "sha256": "25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e",
+          "size": 7503
+        }
+      ],
+      "vram_provenance": "declared"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "Single cut-out photo → 3D object with physically based materials (4B flow transformers, sparse voxels), MIT",
+      "license": null,
+      "model_type": "vision",
+      "platform_ref": "huggingface:microsoft/TRELLIS.2-4B",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 15.068835272453725,
+      "ram_gb": 0.0,
+      "vram_gb": 14.0
+    }
+  },
+  "description": "Single cut-out photo → 3D object with physically based materials (4B flow transformers, sparse voxels), MIT. Its texture is baked by nvdiffrast (NVIDIA licence: research and evaluation only). ⚠ A PLAUSIBLE reconstruction, not a metric one: hidden faces are hallucinated (§17ter).",
+  "key": "huggingface:trellis2",
+  "manifest_kind": "model",
+  "name": "TRELLIS.2",
+  "projects": [],
+  "requires": [
+    {
+      "key": "cumesh",
+      "kind": "library"
+    },
+    {
+      "key": "easydict",
+      "kind": "library"
+    },
+    {
+      "key": "flex_gemm",
+      "kind": "library"
+    },
+    {
+      "key": "nvdiffrast",
+      "kind": "library"
+    },
+    {
+      "key": "o_voxel",
+      "kind": "library"
+    },
+    {
+      "key": "opencv-python",
+      "kind": "library"
+    },
+    {
+      "key": "plyfile",
+      "kind": "library"
+    },
+    {
+      "key": "torch",
+      "kind": "library"
+    },
+    {
+      "key": "transformers",
+      "kind": "library"
+    },
+    {
+      "key": "trimesh",
+      "kind": "library"
+    },
+    {
+      "key": "zstandard",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:trellis2",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

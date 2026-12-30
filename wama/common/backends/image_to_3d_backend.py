@@ -64,6 +64,8 @@ _UPRIGHT = [1, 2, 0]
 #: 2026-12-30 contre la vraie surface de cinq objets sous deux angles : écart moyen 1,71 % à 0,70, 1,93 % à 0,85. Un objet
 #: PROFOND vu de trois quarts sort écrasé à 0,85 ; un objet haut et FIN (trépied) y perd ses pieds au-dessous (`ROADMAP §17ter.1`).
 FOREGROUND_RATIO = 0.70
+#: Le côté du volume que les marching cubes parcourent, quand personne ne l'a réglé — celui de `run.py` en amont.
+RESOLUTION = 256
 
 
 def _vendored_tsr():
@@ -132,7 +134,7 @@ class TripoSRBackend(ImageTo3DBackend):
             pass
 
     # ── Métier ─────────────────────────────────────────────────────────────────────────
-    def reconstruct_object(self, work_image, output_path, other_views=None, resolution=256, seed=0,
+    def reconstruct_object(self, work_image, output_path, other_views=None, resolution=None, seed=0,
                            progress_callback=None, foreground_ratio: Optional[float] = None,
                            remove_background: bool = False) -> dict:
         """Le contrat (`image_to_3d_base`) : UNE photo, et rien de tiré au hasard (`seed` sans effet).
@@ -148,6 +150,7 @@ class TripoSRBackend(ImageTo3DBackend):
         import torch
 
         (image_path,) = self.views(work_image, other_views)
+        side = int(resolution or RESOLUTION)
         told = progress_callback or (lambda percent: None)
         self.load()
         told(20)
@@ -167,10 +170,15 @@ class TripoSRBackend(ImageTo3DBackend):
         with torch.no_grad():
             scene_codes = self._model([image], device=self._device)
         told(60)
-        meshes = self._model.extract_mesh(scene_codes, True, resolution=int(resolution))
+        meshes = self._model.extract_mesh(scene_codes, True, resolution=side)
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         mesh = meshes[0]
         mesh.vertices = mesh.vertices[:, _UPRIGHT]
+        # Le modèle peint en couleurs d'écran (sRGB) ; un GLB attend ses couleurs de sommets en lumière LINÉAIRE. Écrites
+        # telles quelles, tout lecteur les éclaircissait : un renard orange sortait crème (vu le 2026-12-30).
+        screen = mesh.visual.vertex_colors[:, :3] / 255.0
+        light = np.where(screen <= 0.04045, screen / 12.92, ((screen + 0.055) / 1.055) ** 2.4)
+        mesh.visual.vertex_colors[:, :3] = np.rint(light * 255)
         mesh.export(output_path)                                  # trimesh → GLB par l'extension
         told(100)
-        return {'path': str(output_path), 'employed': {'resolution': int(resolution), 'foreground_ratio': framed}}
+        return {'path': str(output_path), 'employed': {'resolution': side, 'foreground_ratio': framed}}

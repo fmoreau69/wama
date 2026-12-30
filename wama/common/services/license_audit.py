@@ -108,6 +108,7 @@ _CATALOGUE = {
     # ── Ajoutées le 2026-11-13 (registre des licences revu rétroactivement, demande de Fabien) ──
     'fair-noncommercial-research': (NON_COMMERCIAL, True),  # FAIR NC Research (Meta, PLM de perception_models)
     's-lab-1.0':              (NON_COMMERCIAL, True),  # S-Lab License 1.0 (NTU, CodeFormer) — non commerciale
+    'nvidia-source-code':     (NON_COMMERCIAL, True),  # Nvidia Source Code License 1-Way Commercial (nvdiffrast) — recherche et évaluation (2026-12-30)
     'polyform-noncommercial': (NON_COMMERCIAL, True),  # PolyForm Noncommercial 1.0.0
     'lgpl':                   (COPYLEFT_FAIBLE, True), # LGPL sans version dite (même famille que 2.1 et 3.0)
     'mit-cmu':                (PERMISSIVE, True),      # MIT-CMU (SPDX)
@@ -152,6 +153,7 @@ _ALIAS = {
     'the unlicense': 'unlicense', 'sam license': 'sam-license', 'sam': 'sam-license',
     'fair noncommercial research': 'fair-noncommercial-research',
     's-lab license 1.0': 's-lab-1.0', 's-lab 1.0': 's-lab-1.0',
+    'nvidia source code license': 'nvidia-source-code',
     'polyform noncommercial': 'polyform-noncommercial', 'python style': 'psf-2.0',
     # Graphies lues dans les métadonnées des dépendances installées (2026-11-15, `transitives`).
     'new bsd': 'bsd-3-clause', '3-clause bsd': 'bsd-3-clause', 'revised bsd': 'bsd-3-clause',

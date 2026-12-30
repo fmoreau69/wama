@@ -89,6 +89,15 @@ MODEL_PATHS = {
         # `files` (2026-10-18, `TRIPOSR_FILES`). Retenu vs TRELLIS / Hunyuan3D-2 / SF3D parce que
         # SEUL sans extension CUDA à compiler (marching cubes rabattu sur PyMCubes, wheel pip).
         'triposr': AI_MODELS_DIR / "models" / "vision" / "triposr",
+        # TRELLIS.2 (2026-12-30) : seize Go de trois dépôts du Hub, l'encodeur DINOv3 compris
+        # (`trellis2_backend.TRELLIS2_FILES`, pilote `files`).
+        'trellis2': AI_MODELS_DIR / "models" / "vision" / "trellis2",
+        # Pixal3D (2026-12-30) : bâti sur TRELLIS.2, ses propres poids (`pixal3d_backend.PIXAL3D_FILES`).
+        'pixal3d': AI_MODELS_DIR / "models" / "vision" / "pixal3d",
+        # SkinTokens (2026-12-30) : le squelette d'un objet 3D (`skintokens_backend.SKINTOKENS_FILES`).
+        'skintokens': AI_MODELS_DIR / "models" / "vision" / "skintokens",
+        # MapAnything (2026-12-30) : un lieu en 3D d'après ses photos, poids Apache (`mapanything_backend.MAPANYTHING_FILES`).
+        'mapanything': AI_MODELS_DIR / "models" / "vision" / "mapanything",
         # MakeHuman (2026-12-26) : peaux, vêtements, coiffures et formes du visage des personnages 3D,
         # en archives DÉCLARÉES (`mpfb_backend.MAKEHUMAN_FILES`), installées par le pilote `files`.
         'makehuman': AI_MODELS_DIR / "models" / "vision" / "makehuman",

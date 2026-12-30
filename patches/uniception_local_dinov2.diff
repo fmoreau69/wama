@@ -1,0 +1,33 @@
+diff --git a/uniception/models/encoders/dinov2.py b/uniception/models/encoders/dinov2.py
+index df5204a..5c64d1e 100644
+--- a/uniception/models/encoders/dinov2.py
++++ b/uniception/models/encoders/dinov2.py
+@@ -85,21 +85,13 @@ class DINOv2Encoder(UniCeptionViTEncoderBase):
+             },
+         }
+ 
+-        # Load the pretrained DINOv2 model from torch hub
+-        print(f"Loading pretrained {DINO_MODELS[self.with_registers][self.version]} from torch hub")
+-        try:  # Requires internet access
+-            self.model = torch.hub.load(
+-                "facebookresearch/dinov2",
+-                DINO_MODELS[self.with_registers][self.version],
+-                force_reload=torch_hub_force_reload,
+-                pretrained=torch_hub_pretrained if pretrained_checkpoint_path is None else False,
+-            )
+-        except:  # Load from cache
+-            self.model = torch.hub.load(
+-                "facebookresearch/dinov2",
+-                DINO_MODELS[self.with_registers][self.version],
+-                pretrained=torch_hub_pretrained if pretrained_checkpoint_path is None else False,
+-            )
++        # WAMA: the network comes from the copy MapAnything ships with its code, pinned with it, never from the main branch
++        # of facebookresearch/dinov2 through torch.hub. It is built empty: the checkpoint of the whole model fills it.
++        if torch_hub_pretrained and pretrained_checkpoint_path is None:
++            raise ValueError("DINOv2 is built empty here: its weights come with the model that uses it")
++        from mapanything.models.external.dinov2.hub import backbones
++
++        self.model = getattr(backbones, DINO_MODELS[self.with_registers][self.version])(pretrained=False)
+ 
+         del (
+             self.model.mask_token

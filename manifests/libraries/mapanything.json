@@ -1,0 +1,51 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "einops",
+      "huggingface_hub",
+      "hydra-core",
+      "numpy",
+      "omegaconf",
+      "opencv-python",
+      "safetensors",
+      "torch",
+      "torchvision",
+      "trimesh"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Meta Reality Labs, CMU",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/facebookresearch/map-anything",
+      "role": "engine",
+      "summary": "Photos d'un lieu → sa forme 3D en mètres et la place de chaque appareil — code lancé par mapanything_backend",
+      "version": "b9e220cd778b"
+    },
+    "install": {
+      "vendor": {
+        "commit": "b9e220cd778b8559e8a868a553bc6890e684ae94",
+        "engine": "mapanything",
+        "repo": "facebookresearch/map-anything"
+      }
+    }
+  },
+  "description": "Reconstruit un lieu à l'échelle d'après ses photos (MapAnything) — dépôt vendorisé, épinglé au commit, sans correctif ; ses vues d'affichage (rerun) ne sont pas chargées",
+  "key": "mapanything",
+  "manifest_kind": "library",
+  "name": "MapAnything",
+  "projects": [],
+  "requires": [
+    {
+      "key": "uniception",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:facebookresearch/map-anything@b9e220cd778b8559e8a868a553bc6890e684ae94",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

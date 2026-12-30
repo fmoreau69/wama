@@ -1,0 +1,335 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_image"
+      ],
+      "max_mesh_resolution": 1536,
+      "min_mesh_resolution": 1024,
+      "modalities": [
+        "image"
+      ],
+      "params": [
+        "resolution",
+        "seed"
+      ],
+      "recommended_mesh_resolution": 1024,
+      "reconstruction": "plausible",
+      "task": "image-to-3d"
+    },
+    "composition": {
+      "components": [
+        {
+          "pin": "f7cf3842",
+          "repo": "https://github.com/TencentARC/Pixal3D",
+          "role": "code"
+        }
+      ],
+      "runtime": {
+        "engine": "pixal3d"
+      }
+    },
+    "extra_info": {
+      "declared_files": [
+        {
+          "origin": {
+            "file": "pipeline.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "pipeline.json",
+          "sha256": "1647217de06e32477702d14895e826fea73497d94537b809a53637f13482a237",
+          "size": 4068
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_flow_img_dit_1_3B_64_bf16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/ss_flow_img_dit_1_3B_64_bf16.json",
+          "sha256": "2b3ef4c63b72a3de8adf745bd9d9d36b7960bdd7ba3740a6fa4d18fea6c475dd",
+          "size": 503
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors",
+          "sha256": "6d0147bb347eb61fa81c304cc68c7fd69d447e91870357a549b47e1d0fd77242",
+          "size": 5359822584
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_dec_conv3d_16l8_fp16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/ss_dec_conv3d_16l8_fp16.json",
+          "sha256": "646781293f1cda74720de85d1cef50a957fb4aebd9a4bd014e454e32f2330ac5",
+          "size": 245
+        },
+        {
+          "origin": {
+            "file": "ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+          "sha256": "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a",
+          "size": 147591972
+        },
+        {
+          "origin": {
+            "file": "ckpts/shape_dec_next_dc_f16c32_fp16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/shape_dec_next_dc_f16c32_fp16.json",
+          "sha256": "5f1b856dffce79466fb18f5f0eefc08f08c673b24b3c05b20359c0b6d318a209",
+          "size": 678
+        },
+        {
+          "origin": {
+            "file": "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors",
+          "sha256": "e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581",
+          "size": 948490494
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json",
+          "sha256": "2f7b736e8535aae96e7c41e8d123c24a14ee809fc25bea76eeac72643d21b997",
+          "size": 535
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+          "sha256": "63569838c1da93f010e2fa805b202ecf802cc758830230abac202a81b70e5b45",
+          "size": 5546764048
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json",
+          "sha256": "f47fca56311959a643e8cfd2750229a2c53cbab0027406d8426cd564ce4fb5bc",
+          "size": 535
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+          "sha256": "3e6d1df0e62bc5bc863320d1d63d6b996235eef4abb8b851e878c88f316369f1",
+          "size": 5546764048
+        },
+        {
+          "origin": {
+            "file": "ckpts/tex_dec_next_dc_f16c32_fp16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/tex_dec_next_dc_f16c32_fp16.json",
+          "sha256": "22074e4ab5b28e2b72d33a3fe61bf416134b89e12d0fc5c729f37da75da0c4d1",
+          "size": 705
+        },
+        {
+          "origin": {
+            "file": "ckpts/tex_dec_next_dc_f16c32_fp16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/tex_dec_next_dc_f16c32_fp16.safetensors",
+          "sha256": "97ea69addea2ecd9312910f5f548234665eef51c088386180b7cd5b258645e3c",
+          "size": 948458812
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json",
+          "sha256": "f18455729d08d2ce7ef809f947ffa47f6f468b3bcf8a86473e8c326e80128ac2",
+          "size": 535
+        },
+        {
+          "origin": {
+            "file": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors",
+            "repo": "TencentARC/Pixal3D",
+            "revision": "b0cb2e1b794cab9aa0ac38a95d794a4d9337437f",
+            "source": "huggingface"
+          },
+          "path": "ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors",
+          "sha256": "65df179ad02f9e92bc18335d7861fadd95f268e6249217352468dd83cb79d1d0",
+          "size": 5546960656
+        },
+        {
+          "origin": {
+            "file": "config.json",
+            "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+            "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+            "source": "huggingface"
+          },
+          "path": "facebook/dinov3-vitl16-pretrain-lvd1689m/config.json",
+          "sha256": "135ecd23e34a70b6fbed8b083fdecb319b7e3a54e3d849258bbe4ddcf1783bb5",
+          "size": 745
+        },
+        {
+          "origin": {
+            "file": "model.safetensors",
+            "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+            "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+            "source": "huggingface"
+          },
+          "path": "facebook/dinov3-vitl16-pretrain-lvd1689m/model.safetensors",
+          "sha256": "dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",
+          "size": 1212559808
+        },
+        {
+          "origin": {
+            "file": "LICENSE.md",
+            "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+            "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+            "source": "huggingface"
+          },
+          "path": "facebook/dinov3-vitl16-pretrain-lvd1689m/LICENSE.md",
+          "sha256": "25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e",
+          "size": 7503
+        },
+        {
+          "origin": {
+            "file": "naf_release.pth",
+            "release": "valeoai/NAF:model",
+            "source": "github"
+          },
+          "path": "naf_release.pth",
+          "sha256": "c096c1ab2217a5c3ac136365f721685e2201379cb69d509cfb0261183847c98f",
+          "size": 2664431
+        }
+      ],
+      "vram_provenance": "declared"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "Single cut-out photo → 3D object with physically based materials, each voxel reading the pixel it projects onto (built on TRELLIS.2), MIT",
+      "license": null,
+      "model_type": "vision",
+      "platform_ref": "huggingface:TencentARC/Pixal3D",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 23.525294759310782,
+      "ram_gb": 0.0,
+      "vram_gb": 18.0
+    }
+  },
+  "description": "Single cut-out photo → 3D object with physically based materials, each voxel reading the pixel it projects onto (built on TRELLIS.2), MIT. Its texture is baked by nvdiffrast (NVIDIA licence: research and evaluation only). ⚠ A PLAUSIBLE reconstruction, not a metric one: hidden faces are hallucinated (§17ter).",
+  "key": "huggingface:pixal3d",
+  "manifest_kind": "model",
+  "name": "Pixal3D",
+  "projects": [],
+  "requires": [
+    {
+      "key": "cumesh",
+      "kind": "library"
+    },
+    {
+      "key": "easydict",
+      "kind": "library"
+    },
+    {
+      "key": "einops",
+      "kind": "library"
+    },
+    {
+      "key": "flex_gemm",
+      "kind": "library"
+    },
+    {
+      "key": "nvdiffrast",
+      "kind": "library"
+    },
+    {
+      "key": "o_voxel",
+      "kind": "library"
+    },
+    {
+      "key": "opencv-python",
+      "kind": "library"
+    },
+    {
+      "key": "plyfile",
+      "kind": "library"
+    },
+    {
+      "key": "torch",
+      "kind": "library"
+    },
+    {
+      "key": "transformers",
+      "kind": "library"
+    },
+    {
+      "key": "trimesh",
+      "kind": "library"
+    },
+    {
+      "key": "zstandard",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:pixal3d",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

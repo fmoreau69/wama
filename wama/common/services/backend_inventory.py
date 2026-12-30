@@ -763,6 +763,12 @@ TASK_CONTRACTS = {
     # 2026-12-27 : une ou plusieurs photos d'un objet → son maillage (`ROADMAP §17ter.1`, marche ②), écrit avant
     # le deuxième moteur. LIANT : le seul modèle de la tâche au catalogue, TripoSR, est servi par une classe du contrat.
     'image-to-3d': ('image_to_3d_base', 'ImageTo3DBackend', True),
+    # 2026-12-30 : un objet 3D immobile → le même avec un squelette (marche ④). LIANT, comme les autres tâches 3D : un
+    # moteur hors contrat pourrait refaire l'objet au lieu de l'articuler.
+    'rigging': ('rigging_base', 'RiggingBackend', True),
+    # 2026-12-30 : des photos d'un lieu → ce lieu en mètres (marche ⑥). LIANT : un moteur d'`image-to-3d` y inventerait ce
+    # qu'aucune photo ne montre.
+    'place-reconstruction': ('place_reconstruction_base', 'PlaceReconstructionBackend', True),
     # RESTAURATION AUDIO (2026-12-02) : le contrat des deux moteurs de l'enhancer (Resemble,
     # DeepFilterNet) et de tout modèle `audio-enhance` qui arrive par la route (Voice Isolator).
     # LIANT depuis le 2026-12-03, après mesure du catalogue (la règle de l'en-tête de cette table) :

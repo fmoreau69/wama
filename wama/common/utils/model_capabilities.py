@@ -235,6 +235,10 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     "recommended_steps":    "int — nombre de pas recommandé par l'éditeur",
     "recommended_guidance": "float — guidage (CFG) recommandé ; 1.0 = sans guidage",
     #: Photo → objet 3D (2026-12-30) : la place de l'objet dans l'image que CE modèle attend, mesurée ou publiée.
+    #: Sa finesse aussi : le côté du volume qu'il remplit, en cases (TripoSR 64 à 512, TRELLIS.2 512 à 1536).
+    "recommended_mesh_resolution": "int — côté du volume 3D conseillé par l'éditeur, en cases ; celui qui s'applique sans réglage",
+    "min_mesh_resolution": "int — plus petit côté du volume 3D que le modèle remplit",
+    "max_mesh_resolution": "int — plus grand côté du volume 3D que le modèle remplit",
     "recommended_foreground_ratio": "float — part du cadre à donner à l'objet (0,5 à 1) ; celle qui s'applique sans réglage",
     #: La TEMPÉRATURE d'échantillonnage (2026-10-21, Fabien : « une notion générale aux modèles
     #: IA quels que soient leur type ») — tout modèle qui TIRE sa sortie la lit : conversation,

@@ -215,6 +215,19 @@ class VendorInstallTest(TestCase):
         self.assertEqual("VALUE = 43\n", (self.clone / 'engine.py').read_text())
         self.assertEqual([], install_library('fake_engine', apply=True)['plan']['actions'])
 
+    def test_a_patch_that_renames_a_file_explains_its_old_name(self):
+        """2026-12-30 (SkinTokens, whose package had the name of another engine's): the old names, gone from the clone,
+        were read as hand-made changes."""
+        (self.root / 'patches' / 'fake_local.diff').write_text(
+            'diff --git a/other.py b/renamed.py\nsimilarity index 100%\nrename from other.py\nrename to renamed.py\n',
+            encoding='utf-8', newline='\n')
+        Library.objects.filter(key='fake_engine').update(is_allowed=True)
+        res = install_library('fake_engine', apply=True)
+        self.assertTrue(res['ok'], res.get('error'))
+        self.assertTrue((self.clone / 'renamed.py').is_file())
+        (self.clone / 'engine.py').write_text('MINE = 1\n', encoding='utf-8')
+        self.assertEqual(['engine.py'], install_library('fake_engine', apply=True)['plan']['state']['local_changes'])
+
     def test_a_hand_made_line_under_an_old_patch_still_blocks(self):
         Library.objects.filter(key='fake_engine').update(is_allowed=True)
         for name in ('engine.py', 'other.py'):
@@ -495,7 +508,8 @@ class VendoredEnginesCorpusTest(TestCase):
     """Les moteurs vendorisés sont DÉCLARÉS au corpus, et leur déclaration tient."""
 
     ENGINES = {'musetalk': 'musetalk_backend.py', 'codeformer': 'codeformer_backend.py',
-               'triposr': 'image_to_3d_backend.py', 'mpfb': 'mpfb_backend.py'}
+               'triposr': 'image_to_3d_backend.py', 'mpfb': 'mpfb_backend.py', 'trellis2': 'trellis2_backend.py',
+               'pixal3d': 'pixal3d_backend.py', 'mapanything': 'mapanything_backend.py'}
 
     def test_each_vendored_engine_has_a_valid_authored_manifest(self):
         base = Path(settings.BASE_DIR)

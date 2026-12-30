@@ -1,0 +1,135 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_object3d"
+      ],
+      "modalities": [
+        "3d"
+      ],
+      "params": [
+        "seed"
+      ],
+      "task": "rigging"
+    },
+    "composition": {
+      "components": [
+        {
+          "pin": "273b691d",
+          "repo": "https://github.com/VAST-AI-Research/SkinTokens",
+          "role": "code"
+        }
+      ],
+      "runtime": {
+        "engine": "skintokens"
+      }
+    },
+    "extra_info": {
+      "declared_files": [
+        {
+          "origin": {
+            "file": "experiments/articulation_xl_quantization_256_token_4/grpo_1400.ckpt",
+            "repo": "VAST-AI/SkinTokens",
+            "revision": "79736cad0fd84de384d5eede659b4ebd24effe33",
+            "source": "huggingface"
+          },
+          "path": "experiments/articulation_xl_quantization_256_token_4/grpo_1400.ckpt",
+          "sha256": "f4e4706a11cfb520cdde65156a0358545e4fbf8f36237aca01ea5e79d5cb5692",
+          "size": 1131603979
+        },
+        {
+          "origin": {
+            "file": "experiments/skin_vae_2_10_32768/last.ckpt",
+            "repo": "VAST-AI/SkinTokens",
+            "revision": "79736cad0fd84de384d5eede659b4ebd24effe33",
+            "source": "huggingface"
+          },
+          "path": "experiments/skin_vae_2_10_32768/last.ckpt",
+          "sha256": "4843f49e58afff88345806b94ca82e6cc9d8def6e7432e2853c677b154de0ed4",
+          "size": 487311745
+        },
+        {
+          "origin": {
+            "file": "config.json",
+            "repo": "Qwen/Qwen3-0.6B",
+            "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+            "source": "huggingface"
+          },
+          "path": "Qwen/Qwen3-0.6B/config.json",
+          "sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd",
+          "size": 726
+        }
+      ],
+      "vram_provenance": "declared"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "Static 3D object → the same object with a skeleton and skinning weights (characters, animals, creatures): an autoregressive transformer that writes the bones, then each bone's hold on the skin",
+      "license": null,
+      "model_type": "vision",
+      "platform_ref": "huggingface:VAST-AI/SkinTokens",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 1.5077334363013506,
+      "ram_gb": 0.0,
+      "vram_gb": 4.0
+    }
+  },
+  "description": "Static 3D object → the same object with a skeleton and skinning weights (characters, animals, creatures): an autoregressive transformer that writes the bones, then each bone's hold on the skin. MIT.",
+  "key": "huggingface:skintokens",
+  "manifest_kind": "model",
+  "name": "SkinTokens",
+  "projects": [],
+  "requires": [
+    {
+      "key": "diffusers",
+      "kind": "library"
+    },
+    {
+      "key": "einops",
+      "kind": "library"
+    },
+    {
+      "key": "omegaconf",
+      "kind": "library"
+    },
+    {
+      "key": "scipy",
+      "kind": "library"
+    },
+    {
+      "key": "torch",
+      "kind": "library"
+    },
+    {
+      "key": "transformers",
+      "kind": "library"
+    },
+    {
+      "key": "trimesh",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:skintokens",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

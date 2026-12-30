@@ -1,0 +1,87 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "cumesh",
+      "easydict",
+      "flex_gemm",
+      "naf",
+      "numpy",
+      "nvdiffrast",
+      "o_voxel",
+      "opencv-python",
+      "pillow",
+      "plyfile",
+      "safetensors",
+      "torch",
+      "torchvision",
+      "tqdm",
+      "transformers",
+      "trimesh",
+      "zstandard"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Tencent ARC",
+      "license": "MIT",
+      "repository": "https://github.com/TencentARC/Pixal3D",
+      "role": "engine",
+      "summary": "Photo → objet 3D à matières, fidèle à la photo — code lancé par pixal3d_backend (attention de torch)",
+      "version": "f7cf38429b0b"
+    },
+    "install": {
+      "vendor": {
+        "commit": "f7cf38429b0bd264f1995f0f8743a88b1c728b94",
+        "engine": "pixal3d",
+        "patch": "patches/pixal3d_local.diff",
+        "repo": "TencentARC/Pixal3D"
+      }
+    }
+  },
+  "description": "Une photo détourée → objet 3D à matières, chaque pixel reporté dans le volume (Pixal3D) — dépôt vendorisé, épinglé au commit, correctif local versionné (aucun détourage chargé)",
+  "key": "pixal3d",
+  "manifest_kind": "library",
+  "name": "Pixal3D",
+  "projects": [],
+  "requires": [
+    {
+      "key": "easydict",
+      "kind": "library"
+    },
+    {
+      "key": "plyfile",
+      "kind": "library"
+    },
+    {
+      "key": "zstandard",
+      "kind": "library"
+    },
+    {
+      "key": "cumesh",
+      "kind": "library"
+    },
+    {
+      "key": "flex_gemm",
+      "kind": "library"
+    },
+    {
+      "key": "nvdiffrast",
+      "kind": "library"
+    },
+    {
+      "key": "o_voxel",
+      "kind": "library"
+    },
+    {
+      "key": "naf",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:TencentARC/Pixal3D@f7cf38429b0bd264f1995f0f8743a88b1c728b94",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

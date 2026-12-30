@@ -152,6 +152,83 @@ class UpscaleBenchTest(TestCase):
         self.assertNotEqual(whole, ResultEvaluation.objects.get().reference_sha256)
 
 
+def _car(length=4.0, seed=0):
+    """Points on a car-like shape (a body, a cabin set back): no symmetry front to back, height along Z."""
+    rng, points = np.random.default_rng(seed), []
+    for size, centre in (((length, 1.8, .8), (0, 0, .4)), ((length / 2, 1.5, .7), (length / 6, 0, 1.15))):
+        face = rng.uniform(-.5, .5, (60000, 3))
+        axis = rng.integers(0, 3, 60000)
+        face[np.arange(60000), axis] = rng.choice((-.5, .5), 60000)
+        points.append(face * size + centre)
+    return np.concatenate(points)
+
+
+class ObjectShapeBenchTest(TestCase):
+    """2026-12-30: a known object is photographed, the model makes it again, what is SEEN of both is compared."""
+
+    @staticmethod
+    def _turned(points, degrees, scale=1.0):
+        cos, sin = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+        return points @ np.array([[cos, -sin, 0], [sin, cos, 0], [0, 0, 1]]).T * scale + 3
+
+    def test_size_and_orientation_are_not_errors_proportions_are(self):
+        from wama.model_manager.services.object_bench import surface_gap
+        truth = _car()
+        for degrees in (0, 35, 180):
+            with self.subTest(turned=degrees):
+                gap = surface_gap(self._turned(_car(seed=1), degrees, 0.2), truth, 35)
+                self.assertLess(gap['far'] / gap['points'], 0.02)
+        flattened = surface_gap(_car(length=3.0, seed=1), truth, 35)
+        self.assertGreater(flattened['far'] / flattened['points'], 0.3)
+
+    def test_the_note_keeps_each_photo_and_the_model_plays_with_its_own_settings(self):
+        import json
+
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services import bench, object_bench
+        row = AIModel.objects.create(model_key='huggingface:object-x', name='x', model_type='vision', source='huggingface',
+                                     is_downloaded=True, capabilities={'task': 'image-to-3d'})
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        entries = []
+        for name in ('a', 'b'):
+            for kind in ('png', 'glb'):
+                open(os.path.join(folder, f'{name}.{kind}'), 'wb').close()
+            np.save(os.path.join(folder, f'{name}.npy'), _car())
+            entries.append({'image': f'{name}.png', 'object': f'{name}.glb', 'surface': f'{name}.npy', 'azimuth': 35})
+        sample = os.path.join(folder, 'reference.json')
+        with open(sample, 'w', encoding='utf-8') as handle:
+            json.dump({'name': 'objects_x', 'entries': entries}, handle)
+        made, played, placed = iter((self._turned(_car(seed=1), 35, 0.2), _car(length=3.0, seed=1))), [], []
+
+        def photographed(path, to, matrix):
+            """The bad object shows darker: only the pictures tell the two apart here."""
+            placed.append((os.path.basename(path), np.asarray(matrix)))
+            np.save(to, np.full((8, 4, 4, 3), 90 if len(placed) == 3 else 200, np.uint8))
+        engine = mock.MagicMock()
+        with mock.patch('wama.common.backends.manager.backend_instance_for_key', return_value=engine), \
+                mock.patch('wama.common.backends.manager.run_contract', side_effect=lambda _b, **given: played.append(given)), \
+                mock.patch('wama.common.utils.object3d.outer_surface', side_effect=lambda _o, to: np.save(to, next(made))), \
+                mock.patch('wama.common.utils.object3d.outer_views', side_effect=photographed), \
+                mock.patch.object(bench, '_quality_metric', return_value=_MeanAbsMetric()), \
+                mock.patch('wama.common.services.resource_governor.gpu_safe_mode', return_value=False):
+            measured = bench.run_bench('image-to-3d', sample, record=True)[0]
+        self.assertIsNone(measured['error'])
+        self.assertNotIn('resolution', played[0])
+        note = ResultEvaluation.objects.get(object_type=object_bench.OBJECT_SHAPE_OBJECT)
+        self.assertEqual((row.pk, 'lower'), (note.object_id, note.direction))
+        self.assertEqual({'a.png', 'b.png'}, set(note.detail['per_item']))
+        self.assertEqual(('lpips', 0), (note.metric, note.detail['per_item']['a.png'][0]))
+        self.assertGreater(note.detail['per_item']['b.png'][0], 0)
+        self.assertEqual(['object.glb', 'a.glb', 'object.glb', 'b.glb'], [name for name, _matrix in placed])
+        # The object came back five times smaller and turned: its pictures are taken once it stands like the true one.
+        found, truth = (matrix for _name, matrix in placed[:2])
+        same = truth[0, 0] * 5 * np.array([[np.cos(np.radians(35)), np.sin(np.radians(35))], [-np.sin(np.radians(35)), np.cos(np.radians(35))]])
+        self.assertLess(np.abs(found[:2, :2] - same).max(), 0.03 * found[2, 2])
+        engine.unload.assert_called_once()
+
+
 def _lpips_row():
     """The catalogue row of the instrument, as the discovery writes it (`quality-metric`, engine
     `lpips`) : the common gate resolves the backend from it."""

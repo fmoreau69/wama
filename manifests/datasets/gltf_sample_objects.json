@@ -1,0 +1,48 @@
+{
+  "manifest_kind": "dataset",
+  "key": "gltf_sample_objects",
+  "schema_version": "1.0",
+  "name": "Objets glTF déformés et photographiés",
+  "world": "media",
+  "visibility": "private",
+  "projects": [],
+  "description": "Quinze objets 3D isolés et opaques (véhicules, meubles, vêtements, objets du quotidien, deux animaux), allongés et taillés en coin pour n'exister nulle part ailleurs, leur photo sous deux angles et leur surface visible.",
+  "source": {
+    "type": "url",
+    "ref": "https://github.com/KhronosGroup/glTF-Sample-Assets"
+  },
+  "body": {
+    "source": {
+      "type": "share",
+      "ref": "sources/gltf_sample_objects/v2",
+      "license": "cc-by-4.0",
+      "license_origin": "LICENSE.md de chaque objet au dépôt ; dix des quinze sont en partie CC0-1.0, logos exclus",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "author": "Khronos Group, Microsoft, Cesium, UX3D et auteurs cités par objet",
+      "origin": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+      "state": "published",
+      "splits": {
+        "photos": {
+          "role": "test",
+          "count": 30
+        }
+      },
+      "fingerprint": {
+        "files": 61,
+        "bytes": 150144237,
+        "listing_sha256": "d742bddc94c678039cda53765c27da33a71c9dd417650a7dcfd85e65eb074999"
+      }
+    },
+    "tasks": [
+      "image-to-3d"
+    ],
+    "subjects": [
+      "vehicle",
+      "everyday"
+    ],
+    "personal_data": "none",
+    "benchmarks": [
+      "object_shape_gltf_v2"
+    ]
+  }
+}

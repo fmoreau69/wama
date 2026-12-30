@@ -1,0 +1,127 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_image"
+      ],
+      "modalities": [
+        "image"
+      ],
+      "params": [],
+      "reconstruction": "metric",
+      "task": "place-reconstruction"
+    },
+    "composition": {
+      "components": [
+        {
+          "pin": "b9e220cd",
+          "repo": "https://github.com/facebookresearch/map-anything",
+          "role": "code"
+        }
+      ],
+      "runtime": {
+        "engine": "mapanything"
+      }
+    },
+    "extra_info": {
+      "declared_files": [
+        {
+          "origin": {
+            "file": "config.json",
+            "repo": "facebook/map-anything-apache",
+            "revision": "00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a",
+            "source": "huggingface"
+          },
+          "path": "config.json",
+          "sha256": "65701d09d99ed37a21d295f0d138978b3d584ab3bccdbcb4a2853da212b676c5",
+          "size": 5776
+        },
+        {
+          "origin": {
+            "file": "model.safetensors",
+            "repo": "facebook/map-anything-apache",
+            "revision": "00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a",
+            "source": "huggingface"
+          },
+          "path": "model.safetensors",
+          "sha256": "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201",
+          "size": 4914062480
+        }
+      ],
+      "vram_provenance": "declared"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "Photos of a place → its 3D shape in metres and where each camera stood, in one pass (feed-forward metric reconstruction)",
+      "license": null,
+      "model_type": "vision",
+      "platform_ref": "huggingface:facebook/map-anything-apache",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 4.576582700014114,
+      "ram_gb": 0.0,
+      "vram_gb": 16.5
+    }
+  },
+  "description": "Photos of a place → its 3D shape in metres and where each camera stood, in one pass (feed-forward metric reconstruction). Nothing is invented: what no photo shows stays empty. Apache-2.0 weights.",
+  "key": "huggingface:map-anything-apache",
+  "manifest_kind": "model",
+  "name": "MapAnything (Apache)",
+  "projects": [],
+  "requires": [
+    {
+      "key": "einops",
+      "kind": "library"
+    },
+    {
+      "key": "huggingface_hub",
+      "kind": "library"
+    },
+    {
+      "key": "omegaconf",
+      "kind": "library"
+    },
+    {
+      "key": "opencv-python",
+      "kind": "library"
+    },
+    {
+      "key": "safetensors",
+      "kind": "library"
+    },
+    {
+      "key": "torch",
+      "kind": "library"
+    },
+    {
+      "key": "torchvision",
+      "kind": "library"
+    },
+    {
+      "key": "trimesh",
+      "kind": "library"
+    }
+  ],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:map-anything-apache",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

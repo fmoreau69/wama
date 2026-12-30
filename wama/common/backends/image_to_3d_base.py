@@ -20,19 +20,12 @@ from typing import Callable, Dict, List, Optional
 from .base import BaseModelBackend
 
 
-class ImageTo3DBackend(BaseModelBackend):
-    """Reconstruit un objet depuis ses photos — un modèle `image-to-3d` du catalogue."""
+class SeveralViews:
+    """Un moteur qui lit une photo principale et d'autres vues du MÊME sujet — la règle commune des deux tâches qui en
+    lisent (`image-to-3d`, `place-reconstruction`)."""
 
-    #: Le format que la méthode de travail écrit.
-    OUTPUT_FORMAT = 'glb'
-    #: Combien de photos du même objet le moteur lit ensemble.
+    #: Combien de photos du même sujet le moteur lit ensemble.
     MOST_VIEWS = 1
-    #: Un moteur proposé qui ignorerait les autres vues ne se valide pas (`contract_must_read`).
-    MUST_READ = {'reconstruct_object': ('other_views',)}
-
-    def process(self, **kwargs):
-        """Point d'entrée générique (contrat commun) → délègue à `reconstruct_object()`."""
-        return self.reconstruct_object(**kwargs)
 
     def views(self, work_image: str, other_views: Optional[List[str]] = None) -> List[str]:
         """Les photos à lire, la principale d'abord — ou `ValueError` s'il y en a plus que le moteur n'en lit."""
@@ -42,13 +35,26 @@ class ImageTo3DBackend(BaseModelBackend):
                              'en retirer, ou choisir un modèle qui lit plusieurs vues.')
         return photos
 
+
+class ImageTo3DBackend(SeveralViews, BaseModelBackend):
+    """Reconstruit un objet depuis ses photos — un modèle `image-to-3d` du catalogue."""
+
+    #: Le format que la méthode de travail écrit.
+    OUTPUT_FORMAT = 'glb'
+    #: Un moteur proposé qui ignorerait les autres vues ne se valide pas (`contract_must_read`).
+    MUST_READ = {'reconstruct_object': ('other_views',)}
+
+    def process(self, **kwargs):
+        """Point d'entrée générique (contrat commun) → délègue à `reconstruct_object()`."""
+        return self.reconstruct_object(**kwargs)
+
     @abstractmethod
     def reconstruct_object(
         self,
         work_image: str,
         output_path: str,
         other_views: Optional[List[str]] = None,
-        resolution: int = 256,
+        resolution: Optional[int] = None,
         seed: int = 0,
         progress_callback: Optional[Callable[[int], None]] = None,
     ) -> Dict:
@@ -56,7 +62,7 @@ class ImageTo3DBackend(BaseModelBackend):
 
         `work_image`        : la photo principale, de préférence détourée (PNG à fond transparent) ;
         `other_views`       : d'autres photos du MÊME objet — à lire par `self.views(…)`, qui refuse le surplus ;
-        `resolution`        : la finesse du maillage, dans l'unité du moteur ;
+        `resolution`        : la finesse du maillage — le côté du volume que le moteur remplit ; vide, celle du moteur ;
         `seed`              : la graine d'un moteur qui tire au hasard ; un moteur déterministe l'ignore ;
         `progress_callback` : reçoit un pourcentage (0-100).
 

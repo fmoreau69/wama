@@ -58,6 +58,9 @@ confidentialite d'un compte (`--user`). `--record` range la part de tests manque
     python manage.py bench --task ocr --benchmark ocr_fr_bench_pdf2md_handwritten_v1
     python manage.py bench --task ocr --benchmark ocr_fr_bench_pdf2md_v1 --limit 120 --user <compte>
 
+Pour `image-to-3d`, l'echantillon est une reference d'objets connus et photographies (`services/object_bench.py`) : l'objet
+rendu, recale sur le vrai, se compare a lui vu de tout autour (LPIPS).
+
 Pour `text-generation`, l'echantillon est un fichier TEXTE : le prompt. Le protocole CHARGE
 chaque modele sur l'Ollama hote (rampe VRAM — cf. INFRA §crashs) : lancer un modele a la fois,
 machine sous les yeux ; refuse sous WAMA_GPU_SAFE_MODE.
@@ -106,10 +109,11 @@ class Command(BaseCommand):
                             help="Generation de texte : passes mesurees par modele (defaut 3, "
                                  "apres une passe de chauffe non comptee).")
         parser.add_argument('--record', action='store_true',
-                            help="detect-recall / detect-boxes / upscale / denoise / depth-order / depth-metric : "
+                            help="detect-recall / detect-boxes / upscale / denoise / depth-order / depth-metric / "
+                                 "image-to-3d : "
                                  "range chaque mesure (ResultEvaluation).")
         parser.add_argument('--limit', type=int, default=0,
-                            help="detect-boxes / upscale / denoise : echantillon regulier de N images (0 = tout "
+                            help="detect-boxes / upscale / denoise / image-to-3d : echantillon regulier de N images (0 = tout "
                                  "le jeu) ; "
                                  "detect-speed : idem, 0 = SPEED_SAMPLE images ; "
                                  "depth-order : 0 = DEPTH_ORDER_SAMPLE images ; "
@@ -208,6 +212,8 @@ class Command(BaseCommand):
                 return (x['error'] is not None, -(((x.get('scores') or {}).get('all') or {}).get('rate') or 0))
             if task == 'translation':                   # écart au chrF : plus bas = mieux
                 return (x['error'] is not None, x.get('chrf_gap') if x.get('chrf_gap') is not None else 101)
+            if task == 'image-to-3d':                   # ressemblance tout autour : plus bas = mieux
+                return (x['error'] is not None, x.get('lpips') if x.get('lpips') is not None else 2)
             if task == CODE_FIX_TASK:                   # part de tâches échouées : plus bas = mieux
                 return (x['error'] is not None, x.get('failed_rate') if x.get('failed_rate') is not None else 2)
             if recall:
@@ -235,6 +241,9 @@ class Command(BaseCommand):
                 line += f"  ×{m.get('scale')}  LPIPS {m.get('lpips')}  {m.get('ms_per_frame')} ms/img"
             elif task == 'detect-speed':
                 line += f"  {m.get('ms_per_frame')} ms/img (temps propre)"
+            elif task == 'image-to-3d':
+                line += (f"  LPIPS {m.get('lpips')}  {m.get('s_per_object')} s/objet  (surface hors de place "
+                         f"{m.get('far_rate')}, ecart moyen {m.get('mean_gap')} % de la diagonale)")
             elif task == 'depth-order':
                 line += (f"  paires bien classees {m.get('ordered')} sur {m.get('outputs')}"
                          f"  {m.get('ms_per_frame')} ms/img")
