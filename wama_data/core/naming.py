@@ -55,6 +55,23 @@ TIME_AXES = frozenset(c.lower() for c in TIME_COLUMNS) | {
     'starttimecode', 'endtimecode', 'start', 'end'}
 
 
+def free_name(wanted: str, taken: set, joint: str = '_') -> str:
+    """`wanted`, ou `wanted_2`, `wanted_3`… quand `taken` (qui reçoit le nom rendu) l'a déjà — sans égard à la casse, que
+    SQLite ne distingue pas dans un nom de colonne ou de table."""
+    free, rank = wanted, 2
+    while free.lower() in taken:
+        free, rank = f'{wanted}{joint}{rank}', rank + 1
+    taken.add(free.lower())
+    return free
+
+
+def data_columns(wanted) -> list:
+    """Les noms de colonnes d'un flux lu, dans l'ordre. Une mesure qui s'appelle « time » n'est pas l'axe : l'écrivain ne
+    garderait pas sa colonne ; `SOURCE_TIME` est celle des instants d'avant un recalage."""
+    taken = set()
+    return [free_name(f'{name}_value' if name.lower() in TIME_AXES or name.lower() == SOURCE_TIME else name, taken) for name in wanted]
+
+
 def abbreviate(name: str) -> str:
     """Préfixe minuscule d'un nom de table — `debut_bloc` → `deb`."""
     return (name or '')[:TABLE_PREFIX_LENGTH].lower()

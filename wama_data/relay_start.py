@@ -31,12 +31,13 @@ def _run(*command):
 
 
 def main():
-    if sys.version_info < (3, 9):
-        print('Le Python de ce PC est trop ancien (3.9 au moins) : https://www.python.org/downloads/')
-        return 1
     from relay import Progress
     server, key, proxy = _read('wama.txt'), _read('cle.txt'), _read('proxy.txt')
     tell = Progress(server, key)
+    if sys.version_info < (3, 9):
+        print('Le Python de ce PC est trop ancien (3.9 au moins) : https://www.python.org/downloads/')
+        tell('failed', f'Python {sys.version.split()[0]}', 'python_old')
+        return 1
 
     def stop(text, code):
         print('\nARRÊT : ' + text)

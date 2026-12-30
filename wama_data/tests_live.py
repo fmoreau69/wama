@@ -415,6 +415,17 @@ class RelayTest(Workspace, TestCase):
             self.addCleanup(relay._file.close)
             self.assertEqual((200, {'size': 3}, 12.5), relay.request('T/1/?offset=0', b'abc', 'application/octet-stream'))
 
+    def test_a_wama_that_does_not_answer_never_holds_the_reading_of_the_devices(self):
+        """A step is told between two readings : a short wait, then the same step is not told again at once."""
+        from . import relay
+        tell = relay.Progress('http://wama', 'x')
+        with mock.patch.object(relay, 'ask_wama', side_effect=OSError('réseau')) as asked:
+            said = [tell('listening'), tell('listening'), tell('sending')]
+        self.assertEqual(([False] * 3, 2), (said, asked.call_count))
+        self.assertLessEqual(asked.call_args.args[-1], 5)
+        with mock.patch.object(relay, 'ask_wama', return_value=(200, {'stop': True}, None)):
+            self.assertTrue(tell('done'))
+
     def test_an_address_that_moved_is_said_and_never_followed(self):
         """Followed, a POST becomes a plain read : the list of takes would answer in place of the packet."""
         from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -586,6 +597,8 @@ class LslTest(Connection, SimpleTestCase):
         self.assertEqual((['value'], None, 'events'), (streams[1].columns, streams[1].rate, streams[1].type))
         self.assertTrue(all(relay.started for relay in self.relays))
         self.assertEqual([], listener.stop())
+        listener.tidy()
+        self.assertFalse(any(relay.path.exists() for relay in self.relays), 'what WAMA hears itself and has whole is not kept twice')
 
     def test_a_drift_of_the_sender_is_followed_by_the_clock_and_never_put_in_the_times(self):
         pace = [1.0]
@@ -848,6 +861,14 @@ class DirectLslTest(Connection, SimpleTestCase):
             asked.assert_not_called()
         self.assertEqual('192.168.1.20', lsl_direct.checked(' 192.168.1.20 '))
 
+    def test_the_address_that_was_checked_is_the_one_asked(self):
+        """A name asked again may answer another address, one that would have been turned away."""
+        from . import lsl_direct
+        with mock.patch.object(lsl_direct.socket, 'gethostbyname', side_effect=['10.0.0.5', '127.0.0.1']), \
+                mock.patch.object(lsl_direct.relay_lsl, 'announced', return_value=([ANNOUNCE], '')) as asked:
+            self.assertEqual('10.0.0.5', lsl_direct.streams_at('salle-2')['address'])
+        asked.assert_called_once_with('10.0.0.5')
+
     def test_each_reason_says_what_to_do(self):
         from . import lsl_direct
         for reason in ('unknown', 'quiet', 'silent'):
@@ -1079,10 +1100,10 @@ class ClockTest(Workspace, SimpleTestCase):
         """The same clock, whose pace changes after four minutes."""
         return self._here(min(there, self.OWN + 240)) + max(0.0, there - self.OWN - 240)
 
-    def _computer(self, name, here, own=None, measured=range(0, 601, 10)):
+    def _computer(self, name, here, own=None, measured=range(0, 601, 10), error=0.001):
         own = self.OWN if own is None else own
         clock = [{'clock': [own + s, here(own + s) + (0.0002 if s % 20 else -0.0002),
-                            0.0005 if s == 300 else 0.001]} for s in measured]       # the surest one, far from the start
+                            error / 2 if s == 300 else error]} for s in measured]       # the surest one, far from the start
         samples = [[0, i, own + 1 + i, [float(i)]] for i in range(600)]
         return {'path': str(self._log(f'{name}.wlive', SPEED, *clock, *samples)), 'rel': f'users/1/{name}.wlive', 'name': name,
                 'began': None, 'data': True}
@@ -1153,6 +1174,28 @@ class ClockTest(Workspace, SimpleTestCase):
         gap = found.offset('speed (casque)') + self.OWN + 2001 - found.offset('speed') - self.OWN - 1
         self.assertAlmostEqual(0.0, gap, delta=0.001)
 
+    def test_what_the_reference_does_not_know_of_its_clock_is_not_a_drift_of_the_others(self):
+        """Review of 2026-12-30 : a reference on a slow network, measured to 20 ms ; the other, in step with it, was « brought » by its noise."""
+        def noisy(there):
+            return self._here(there) + 0.018 * (1 - (there - self.OWN) / 300)
+        slow, sure = self._computer('lent', noisy, error=0.02), self._computer('casque', self._here)
+        said, target = [], self.folder / 'bruit.wdat'
+        write_take([slow, sure], target, said.append)
+        self.assertEqual([self.OWN + 1 + i for i in range(600)], list(load(target).get('speed (casque)')._times))
+        self.assertEqual(1, len(said), said)
+
+    def test_a_computer_that_sent_nothing_is_never_the_reference(self):
+        empty = {**self._video('vide', None), 'path': str(self._log('vide.wlive', SPEED, *(
+            {'clock': [s, self.BEGAN + s, 0.001]} for s in range(0, 601, 10)))), 'data': True}
+        target = self.folder / 'premier-vide.wdat'
+        write_take([empty, self._computer('simulateur', self._here)], target, lambda text: None)
+        self.assertEqual([self.OWN + 1 + i for i in range(600)], list(load(target).get('speed')._times))
+
+    def test_without_one_steady_clock_each_is_compared_to_the_time_of_wama_and_said_so(self):
+        _target, said = self._take(self._computer('casque', self._bent), here=self._bent)
+        told = [line for line in said if 'irrégulière' in line]
+        self.assertEqual((2, True), (len(told), all('« WAMA »' in line for line in told)), said)
+
     def test_a_clock_put_right_is_never_the_reference(self):
         target, _said = self._take(self._computer('casque', self._here),
                                    here=lambda there: self.BEGAN + there - self.OWN - 60 * (there > self.OWN + 300))
@@ -1216,6 +1259,9 @@ class ClockTest(Workspace, SimpleTestCase):
         first, second = load(target), load(again)
         self.assertAlmostEqual(first.offset('speed'), second.offset('speed'), places=3)
         self.assertAlmostEqual(100, probe(again).media[0]['offset'], delta=1)
+        said, base = [], {**self._video('essai.wdat', None), 'path': str(target), 'data': True}
+        write_take([base, self._computer('casque', self._here)], self.folder / 'deux.wdat', said.append)
+        self.assertTrue(any('placé par son départ' in line for line in said), said)
 
     def test_a_base_from_elsewhere_enters_a_take_with_all_it_holds(self):
         from .containers import Context, write

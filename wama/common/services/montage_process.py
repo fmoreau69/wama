@@ -6,10 +6,13 @@ réencoder ; « réunir » (`gathered_files`) met bout à bout des fichiers de m
 même forme : chacun est mis au même cadre, une image dure le temps choisi, un plan muet reçoit du silence.
 
   * une image seule reste une image, mise au cadre ; dès qu'il y a une vidéo ou deux fichiers, le résultat est une vidéo ;
-  * ce que la card masque ou réordonne d'une vidéo (`media_cut.card_kept`) est suivi ;
-  * un passage prend sur les deux plans : la durée totale raccourcit d'autant.
+  * ce que la card masque ou réordonne d'une vidéo est suivi, sur les ports que le process déclare (`cut_inputs`) ;
+  * un plan est un nombre ENTIER d'images, son son dure ce temps exact : coupés chacun à sa durée, l'image et le son
+    s'écartaient à chaque plan (mesuré le 2026-12-30 : une demi-seconde au bout de vingt) ;
+  * dans un plan, le son garde l'écart qu'il a avec l'image dans son fichier ;
+  * une transition prend sur les deux plans : la durée totale raccourcit d'autant.
 
-    ProcessSpec(MONTAGE_KEY, …, watched=MONTAGE_PARAMS)      PROCESSES = {MONTAGE_KEY: montage_step('output_file')}
+    ProcessSpec(MONTAGE_KEY, …, watched=MONTAGE_PARAMS, cut_inputs=(<le port>,))      PROCESSES = {MONTAGE_KEY: montage_step('output_file')}
 """
 from __future__ import annotations
 
@@ -24,16 +27,20 @@ MONTAGE_LABEL = 'Montage'
 #: Les réglages que le process lit sur l'élément — ceux qu'une app déclare à son schéma, sous ces noms.
 MONTAGE_PARAMS = ('frame', 'fit', 'image_seconds', 'transition', 'transition_seconds', 'keep_sound')
 
-#: `transition` → le nom du passage de ffmpeg (`xfade`). Une clé absente : la coupe franche.
+#: `transition` → le nom de la transition de ffmpeg (`xfade`). Une clé absente : la coupe franche.
 TRANSITIONS = {'fade': 'fade', 'black': 'fadeblack', 'slide': 'slideleft', 'wipe': 'wipeleft'}
 
 #: Sans vidéo pour le dire : la cadence, et le plus grand côté d'un cadre pris à une photo.
 _RATE = 30.0
 _LONG_SIDE = 1920
 _SOUND_RATE = 48000
-#: Un passage plus court ne se voit pas ; il devient une coupe franche.
+#: Une transition plus courte ne se voit pas ; elle devient une coupe franche.
 _SHORTEST_S = 0.05
 _TIMEOUT_S = 4 * 3600
+#: Un son qui commence après l'image de son plan : le silence qui manque devant s'écrit, le fondu des sons ne compte que ce qu'il reçoit.
+_SILENT_START = 'aresample=async=1:first_pts=0'
+#: Chaque plan, chaque plage gardée ouvre son fichier, tous ensemble : la mémoire suit leur nombre.
+MOST_PIECES = 150
 
 
 def _even(width: float, height: float) -> tuple:
@@ -52,11 +59,17 @@ def frame_of(chosen: str, first: tuple, still: bool) -> tuple:
     return _even(width * scale, height * scale)
 
 
-def passages(durations, wanted: float) -> list:
-    """La durée de chaque passage d'un plan au suivant — pure : jamais plus de la moitié du plus court des deux, sinon deux
-    passages d'un même plan se chevaucheraient."""
-    lengths = [min(float(wanted or 0), a / 2, b / 2) for a, b in zip(durations, durations[1:])]
-    return [round(t, 3) if t >= _SHORTEST_S else 0.0 for t in lengths]
+def frames_in(seconds: float, rate: float) -> int:
+    """Le nombre d'images d'une durée, une au moins — pure."""
+    return max(1, round(float(seconds) * rate))
+
+
+def transition_frames(lengths, wanted: float, rate: float) -> list:
+    """La durée, en images, de chaque transition d'un plan au suivant (`lengths` : celles des plans) — pure : jamais plus de la
+    moitié du plus court des deux, sinon deux transitions d'un même plan se chevaucheraient."""
+    asked = float(wanted or 0) * rate
+    found = [int(min(round(asked), a // 2, b // 2)) for a, b in zip(lengths, lengths[1:])]
+    return [n if n / rate >= _SHORTEST_S else 0 for n in found]
 
 
 def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _RATE, transition: str = '',
@@ -69,13 +82,13 @@ def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _R
         framed = f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}'
     else:
         framed = f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2'
-    same = f'{framed},setsar=1,fps={rate:g},format=yuv420p,settb=AVTB'
+    same = f'{framed},setsar=1,fps=fps={rate:g}:start_time=0,format=yuv420p,settb=AVTB'
     heard = f'aresample={_SOUND_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo'
-    inputs, chains, rank = [], [], 0
+    inputs, chains, lengths, rank = [], [], [], 0
     for index, shot in enumerate(shots):
         length = float(shot['seconds'])
         pieces = [(0.0, length)] if shot['still'] else shot['kept']
-        images = sounds = ''
+        joined, count = '', 0
         for part, (low, high) in enumerate(pieces):
             if shot['still']:
                 inputs += ['-loop', '1', '-framerate', f'{rate:g}', '-t', f'{length:.3f}', '-i', shot['path']]
@@ -84,32 +97,34 @@ def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _R
                 opening, opened = range_input(shot['path'], low, high, 2)
                 inputs += opening
             span = f'start={low - opened:.6f}:end={high - opened:.6f}'
-            # Une image et un son de la même durée, au millième : le plus court des deux est prolongé, sinon chaque plan
-            # suivant se décalerait un peu plus de son son.
-            chains.append(f'[{rank}:v:0]trim={span},setpts=PTS-STARTPTS,{same},tpad=stop=-1:stop_mode=clone,'
-                          f'trim=duration={high - low:.6f}[v{index}_{part}]')
-            images += f'[v{index}_{part}]'
+            # Le plus court des deux est prolongé jusqu'à cette durée : la dernière image tenue, du silence.
+            frames, begun = frames_in(high - low, rate), f'{low - opened:.6f}/TB'
+            chains.append(f'[{rank}:v:0]trim={span},setpts=PTS-{begun},{same},tpad=stop=-1:stop_mode=clone,'
+                          f'trim=end_frame={frames}[v{index}_{part}]')
+            joined, count = joined + f'[v{index}_{part}]', count + frames
             if sound:
-                source = (f'[{rank}:a:0]atrim={span},asetpts=PTS-STARTPTS,{heard},apad' if shot['sound']
+                source = (f'[{rank}:a:0]atrim={span},asetpts=PTS-{begun},{_SILENT_START},{heard},apad' if shot['sound']
                           else f'anullsrc=r={_SOUND_RATE}:cl=stereo,{heard}')
-                chains.append(f'{source},atrim=duration={high - low:.6f}[a{index}_{part}]')
-                sounds += f'[a{index}_{part}]'
+                chains.append(f'{source},atrim=duration={frames / rate:.6f}[a{index}_{part}]')
+                joined += f'[a{index}_{part}]'
             rank += 1
-        chains.append(f'{images}concat=n={len(pieces)}:v=1:a=0,settb=AVTB[v{index}]')
-        if sound:
-            chains.append(f'{sounds}concat=n={len(pieces)}:v=0:a=1[a{index}]')
-    durations = [float(shot['seconds']) for shot in shots]
-    crossed = passages(durations, seconds if transition in TRANSITIONS else 0.0)
-    video, audio, total = 'v0', 'a0', durations[0]
+        chains.append(f'{joined}concat=n={len(pieces)}:v=1:a={int(sound)}[v{index}]' + (f'[a{index}]' if sound else ''))
+        lengths.append(count)
+    crossed = [n / rate for n in transition_frames(lengths, seconds if transition in TRANSITIONS else 0.0, rate)]
+    video, audio, total = 'v0', 'a0', lengths[0] / rate
     for index, wait in enumerate(crossed, 1):
         seen, listened = f'mv{index}', f'ma{index}'
         if wait:
-            chains.append(f'[{video}][v{index}]xfade=transition={TRANSITIONS[transition]}:duration={wait}:offset={total - wait:.3f}[{seen}]')
+            # `xfade` veut deux plans à la même base de temps ; `concat` en rend une autre.
+            chains.append(f'[{video}]settb=AVTB[{seen}a];[v{index}]settb=AVTB[{seen}b];'
+                          f'[{seen}a][{seen}b]xfade=transition={TRANSITIONS[transition]}:duration={wait:.6f}:offset={total - wait:.6f}[{seen}]')
+            if sound:
+                chains.append(f'[{audio}][a{index}]acrossfade=d={wait:.6f}[{listened}]')
+        elif sound:
+            chains.append(f'[{video}][{audio}][v{index}][a{index}]concat=n=2:v=1:a=1[{seen}][{listened}]')
         else:
-            chains.append(f'[{video}][v{index}]concat=n=2:v=1:a=0,settb=AVTB[{seen}]')
-        if sound:
-            chains.append(f'[{audio}][a{index}]' + (f'acrossfade=d={wait}' if wait else 'concat=n=2:v=0:a=1') + f'[{listened}]')
-        video, audio, total = seen, listened, total + durations[index] - wait
+            chains.append(f'[{video}][v{index}]concat=n=2:v=1:a=0[{seen}]')
+        video, audio, total = seen, listened, total + lengths[index] / rate - wait
     maps = ['-map', f'[{video}]'] + (['-map', f'[{audio}]'] if sound else [])
     return [*inputs, '-filter_complex', ';'.join(chains), *maps], round(total, 3)
 
@@ -151,18 +166,15 @@ def _seen_size(path: str, folder: str) -> tuple:
         return image.size
 
 
-def _shots_of(item) -> list:
-    """Les plans de la card, dans son ordre. Lève `ValueError` avec la raison à montrer."""
+def _shots_of(item, ctx) -> list:
+    """Les plans de la card, dans son ordre ; un fichier posé deux fois fait deux plans. Lève `ValueError` avec la raison à montrer."""
     from wama.common.app_registry import category_of_path
-    from wama.common.utils.media_cut import card_kept
+    from wama.common.utils.intervals import total_length
     from wama.common.utils.media_probe import probe_video, stream_layout
-    from wama.common.utils.port_fields import card_inputs
-    shots, ranks = [], {}
-    for port, value in card_inputs(item):
-        path = getattr(value, 'path', '')
-        if not path:
-            continue
-        rank = ranks[port] = ranks.get(port, -1) + 1
+    from wama.common.utils.port_fields import ranked_files
+    shots, first = [], {}
+    for port, rank, value in ranked_files(item):
+        path = value.path
         name, nature = os.path.basename(str(value.name)), category_of_path(path)
         if nature == 'image':
             shots.append({'path': path, 'name': name, 'still': True, 'sound': False, 'kept': []})
@@ -170,14 +182,18 @@ def _shots_of(item) -> list:
         layout = {stream[0] for stream in stream_layout(path)}
         if nature != 'video' or 'v:0' not in layout:
             raise ValueError(f'« {name} » : ni image ni vidéo lisible, le montage ne peut pas la prendre.')
-        cut = card_kept(item, port, rank)
-        length = float(cut.get('kept_duration') or probe_video(path).get('duration') or 0)
+        # Un fichier posé deux fois n'a qu'une piste sur la card : ce qui y est masqué l'est partout.
+        kept = ctx.kept_ranges(port, first.setdefault((port, value.name), rank))
+        length = total_length(kept) if kept else float(probe_video(path).get('duration') or 0)
         if length <= 0:
             raise ValueError(f'« {name} » : sa durée est illisible. La passer d\'abord par le Converter ou le Recorder.')
         shots.append({'path': path, 'name': name, 'still': False, 'sound': 'a:0' in layout, 'seconds': length,
-                      'kept': cut.get('kept') or [[0.0, length]]})
+                      'kept': kept or [[0.0, length]]})
     if not shots:
         raise ValueError("Cette card n'a aucune image ni vidéo à monter.")
+    if (pieces := sum(len(shot['kept']) or 1 for shot in shots)) > MOST_PIECES:
+        raise ValueError(f'{pieces} plans et plages gardées : un montage en prend {MOST_PIECES} au plus. En faire plusieurs, puis '
+                         'les monter ensemble.')
     return shots
 
 
@@ -188,7 +204,7 @@ def montage_step(output: str = 'output_file'):
         from wama.common.utils.ffmpeg_utils import run_ffmpeg
         from wama.common.utils.output_naming import user_file_name
         told = {name: getattr(item, name, None) for name in MONTAGE_PARAMS}
-        shots, fit = _shots_of(item), told['fit'] or 'contain'
+        shots, fit = _shots_of(item, ctx), told['fit'] or 'contain'
         name = user_file_name(own_name(item) or (Path(shots[0]['name']).stem if len(shots) == 1 else 'montage'))
         with tempfile.TemporaryDirectory(prefix='wama_montage_') as folder:
             first = shots[0]
@@ -211,13 +227,17 @@ def montage_step(output: str = 'output_file'):
             arguments, total = montage_graph(shots, frame, fit=fit, rate=rate, transition=told['transition'] or '',
                                              seconds=told['transition_seconds'] or 0, sound=sound)
             ctx.console(f"{len(shots)} plan(s), {frame[0]}×{frame[1]}, {rate:g} images/s, {total:.1f} s")
-            ctx.progress(10)
+            ctx.progress(5)
             rel, path = ctx.output_place('mp4', source_name=f'{name}.mp4')
             try:
                 run_ffmpeg([*arguments, '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p',
-                            *(['-c:a', 'aac', '-b:a', '192k'] if sound else []), '-movflags', '+faststart', path], timeout=_TIMEOUT_S)
+                            *(['-c:a', 'aac', '-b:a', '192k'] if sound else []), '-movflags', '+faststart', path], timeout=_TIMEOUT_S,
+                           progress=lambda part: ctx.progress(5 + round(94 * part)), seconds=total)
             except (OSError, subprocess.SubprocessError) as exc:
                 Path(path).unlink(missing_ok=True)
                 raise ValueError(f"Le montage a échoué ({(getattr(exc, 'stderr', '') or str(exc)).strip()[-200:]}).") from exc
+            except BaseException:                          # arrêté, ou remplacé par un autre lancement
+                Path(path).unlink(missing_ok=True)
+                raise
         return {'fields': {output: rel}, 'output_ref': rel}
     return step

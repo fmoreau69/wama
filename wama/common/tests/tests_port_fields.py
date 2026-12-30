@@ -802,6 +802,19 @@ class TheCommonTableKeepsAPortWithoutColumnTest(TestCase):
         self.assertEqual([{}, {'file': rows[1].file.name, 'tracks': {'cuts': [self.SPLIT]}}],
                          [r.edits for r in rows], 'a row that keeps a file stays, emptied')
 
+    def test_a_file_put_twice_is_there_twice_each_at_the_rank_of_its_row(self):
+        """2026-12-30 : read without its double, a montage lost the shot shown again, and the next one lost its cut."""
+        from wama.common.models import ElementInput
+        from wama.common.services.process_runs import address
+        from wama.common.utils.port_fields import card_inputs, input_rows, ranked_files, store_port_inputs
+        store_port_inputs(self.card, self.port, [self._received('a.bin'), self._received('b.bin')])
+        first, second = (row.file.name for row in input_rows(self.card, self.port))
+        ElementInput.objects.create(**address(self.card), port=self.port, rank=2, file=first, user_id=self.card.user_id)
+        with mock.patch('wama.common.utils.port_fields.table_ports', return_value=(self.port,)):
+            self.assertEqual([(self.port, 0, first), (self.port, 1, second), (self.port, 2, first)],
+                             [(port, rank, value.name) for port, rank, value in ranked_files(self.card)])
+            self.assertEqual([first, second], [value.name for _port, value in card_inputs(self.card)])
+
     def test_a_port_kept_by_a_column_has_a_use_row_without_file_that_no_file_reader_sees(self):
         from wama.common.utils.port_fields import (input_rows, port_edits, port_field, port_files,
                                                    port_value, store_port_edits)

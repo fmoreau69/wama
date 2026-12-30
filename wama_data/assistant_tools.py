@@ -159,7 +159,8 @@ def find_lsl_streams(user, address: str) -> dict:
 @tool_effect(WRITE, approval='Enregistrer des flux LSL')
 def listen_to_lsl(user, address: str, streams: list) -> dict:
     """
-    Start RECORDING LSL streams of a computer. WAMA listens until `stop_acquisition`, or until nothing comes for ten minutes.
+    Start RECORDING LSL streams of a computer. WAMA listens until `stop_acquisition`, or until none of them has been broadcast
+    for ten minutes.
     The recording then waits in the « En direct » tab.
 
     Args:

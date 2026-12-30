@@ -11,9 +11,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..containers import TIME_AXES
 from ..core.live_log import EXTENSION, LiveLog, LogStream, read_log
-from ..core.naming import SOURCE_TIME
+from ..core.naming import SOURCE_TIME, data_columns
 from ..core.pulses import retime
 from ..core.temporal import SignalMeta
 from . import SourceInfo, SourceReader, StreamSpec, register_reader
@@ -21,15 +20,7 @@ from . import SourceInfo, SourceReader, StreamSpec, register_reader
 
 def stream_spec(stream: LogStream, offset: float, name: str = '') -> StreamSpec:
     """Un flux du journal au contrat des lecteurs : ses instants tels que sa source les a donnés, `offset` à part."""
-    # Une mesure qui s'appelle « time » n'est pas l'axe : l'écrivain ne garderait pas sa colonne. `source_time` est
-    # celle des instants d'avant un recalage.
-    names = []
-    for column in stream.columns:
-        wanted = f'{column}_value' if column.lower() in TIME_AXES or column.lower() == SOURCE_TIME else column
-        free, rank = wanted, 2
-        while free.lower() in {n.lower() for n in names}:          # SQLite ne distingue pas la casse
-            free, rank = f'{wanted}_{rank}', rank + 1
-        names.append(free)
+    names = data_columns(stream.columns)
     said = [] if stream.stamped == 'source' else ["daté à la réception : la source ne date pas ses données"]
     if stream.numbered is False:                   # `SignalMeta.losses` : ne pas savoir compter se dit
         said.append("la source ne numérote pas ses données : ce qu'elle a perdu avant le poste est inconnu")

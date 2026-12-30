@@ -1320,7 +1320,8 @@ class AppPipeline:
                     for port, said in port_cuts(item).items()}
             if PRELOADED in item.__dict__:
                 item.__dict__[CUTS_MEMO] = cuts
-        return {port: cuts[port] for port in spec.cut_inputs if port in cuts}
+        from wama.common.utils.media_marks import PLACE_SEP
+        return {key: said for key, said in cuts.items() if key.partition(PLACE_SEP)[0] in spec.cut_inputs}
 
     def node_settings(self, spec: ProcessSpec) -> dict:
         """Ce que règle le NŒUD d'un process ajouté par la card (ROUTE §10.6 3.2bis marche 4) :

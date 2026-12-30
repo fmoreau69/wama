@@ -724,10 +724,11 @@ class MediaCutTest(SimpleTestCase):
                           '-threads', threads, '-ss', '1.500000', '-t', '2.500000', '-i', 'src.mp4'],
                          both[:at])
         self.assertEqual(['-map', '[v]', '-map', '[a]'], both[at + 2:])
-        self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-STARTPTS[v0]',
-                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0]',
-                          '[1:v:0]trim=start=1.000000:end=2.500000,setpts=PTS-STARTPTS[v1]',
-                          '[1:a:0]atrim=start=1.000000:end=2.500000,asetpts=PTS-STARTPTS[a1]',
+        # Both go back by the SAME time, that of the range (2026-12-30).
+        self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-0.000000/TB[v0]',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-0.000000/TB[a0]',
+                          '[1:v:0]trim=start=1.000000:end=2.500000,setpts=PTS-1.000000/TB[v1]',
+                          '[1:a:0]atrim=start=1.000000:end=2.500000,asetpts=PTS-1.000000/TB[a1]',
                           '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]'], both[at + 1].split(';'))
         sound = media_cut.cut_graph('s.wav', [[0, 1]], video=False, audio=True)
         self.assertEqual(['-threads', str(max(2, media_cut._DECODER_THREADS)), '-t', '1.000000', '-i',
@@ -742,6 +743,16 @@ class MediaCutTest(SimpleTestCase):
             with self.assertRaises(media_cut.CutRefused):
                 media_cut.cut_graph('src.mp4', kept, **streams)
 
+    def test_each_file_of_a_port_that_keeps_several_has_its_cut_in_the_photo(self):
+        """2026-12-30 : only the first was there ; masking a passage of the second shot of a montage changed nothing."""
+        from wama.common.utils import media_marks
+        uses = [{'place': place, 'port': port, 'rank': rank, 'rel': place} for place, port, rank in
+                (('work_file', 'work_file', 0), ('work_file.2', 'work_file', 1), ('work_file.3', 'work_file', 3), ('made', None, 0))]
+        cuts = {'work_file': {'hidden': [[1, 2]], 'order': []}, 'work_file.3': {'hidden': [], 'order': [[3, 7]]},
+                'made': {'hidden': [[0, 1]], 'order': []}}
+        with mock.patch.object(media_marks, 'card_uses', return_value=uses), mock.patch.object(media_marks, 'card_cut_said', return_value=cuts):
+            self.assertEqual({'work_file': [[1, 2]], 'work_file.4': cuts['work_file.3']}, media_marks.port_cuts(None))
+
     def test_the_filters_of_the_engine_follow_the_cut_in_the_same_graph(self):
         """ffmpeg refuses `-vf` / `-af` beside a graph : what the engine would filter (size,
         rotation, loudness) follows the joined ranges, and the outputs keep their names."""
@@ -750,8 +761,8 @@ class MediaCutTest(SimpleTestCase):
                                    video_filters=['scale=64:-2', 'hflip'],
                                    audio_filters=['loudnorm'])
         at = both.index('-filter_complex')
-        self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-STARTPTS[v0]',
-                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0]',
+        self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-0.000000/TB[v0]',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-0.000000/TB[a0]',
                           '[v0][a0]concat=n=1:v=1:a=1[cv][ca]',
                           '[cv]scale=64:-2,hflip[v]', '[ca]loudnorm[a]'], both[at + 1].split(';'))
         self.assertEqual(['-map', '[v]', '-map', '[a]'], both[at + 2:])

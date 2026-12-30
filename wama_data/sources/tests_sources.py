@@ -205,7 +205,18 @@ class XdfTest(unittest.TestCase):
         placed = [spec.times[0] + spec.offset for spec in (eeg, button)]
         self.assertAlmostEqual(200.5 + 850.01 - 1050.0, placed[1] - placed[0])
         self.assertIn('varié de 20 ms', button.meta.comments)
-        self.assertIn('jamais mesuré', end.meta.comments)
+        self.assertAlmostEqual(0.5, end.times[0] + end.offset - placed[1], msg='one computer, one clock : measured through its other stream')
+
+    def test_a_computer_has_one_clock_whatever_its_streams_were_measured(self):
+        """Review of 2026-12-30 : each stream had its own gap ; two streams of a computer were moved one against the other."""
+        from .xdf import _clocks
+
+        def one(host, *values):
+            return {'info': {'hostname': [host]}, 'clock_values': list(values)}
+        early, late, bare, again, unknown, other = _clocks([one('pc', 5.0, 5.0), one('pc', 5.2), one('pc'), one('two', 1.0), one('two'), one('')])
+        self.assertEqual([[5.0, 5.0, 5.2]] * 3 + [[1.0]] * 2 + [[]], [early, late, bare, again, unknown, other])
+        restarted = _clocks([one('pc', 5.0), one('pc', 900.0), one('pc')])
+        self.assertEqual([[5.0], [900.0], []], restarted, 'started again, it has two : which one a stream never measured had is unknown')
 
     def test_the_channels_their_units_and_the_texts_are_those_of_the_file(self):
         self._needs_the_library()

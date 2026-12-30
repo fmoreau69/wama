@@ -49,8 +49,9 @@ KITS = {
 STARTER = '''@echo off
 cd /d "%~dp0"
 title Relais WAMA
-where py >nul 2>nul && (py -3 {start} & goto fin)
-where python >nul 2>nul && (python {start} & goto fin)
+rem Windows fournit un faux "python" qui ouvre sa boutique : l'essayer, pas seulement le trouver.
+py -3 -c "" >nul 2>nul && (py -3 {start} & goto fin)
+python -c "" >nul 2>nul && (python {start} & goto fin)
 echo Python manque sur ce PC. La page de telechargement s'ouvre.
 echo Pendant l'installation, cocher "Add python.exe to PATH", puis relancer ce fichier.
 set /p CLE=<cle.txt

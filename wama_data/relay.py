@@ -68,12 +68,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def ask_wama(opener, server, token, path, data, content_type):
+def ask_wama(opener, server, token, path, data, content_type, timeout=30):
     """`(état HTTP, réponse lue, heure de WAMA ou None)`. Lève `OSError` quand le réseau manque."""
     asked = urllib.request.Request(f'{server}/api/v1/takes/{path}', data=data, method='POST', headers={
         'Authorization': f'Token {token}', 'Content-Type': content_type})
     try:
-        with opener.open(asked, timeout=30) as answer:
+        with opener.open(asked, timeout=timeout) as answer:
             status, headers, body = answer.status, answer.headers, answer.read()
     except urllib.error.HTTPError as exc:
         status, headers, body = exc.code, exc.headers, exc.read()
@@ -94,18 +94,24 @@ def direct_opener(proxy=''):
 
 class Progress:
     """Dit à WAMA où ce poste en est, pour que la page guide la personne. Ne gêne jamais l'enregistrement : sans réseau, ou
-    avec le jeton d'un compte au lieu de la clé d'un poste, rien n'est dit. Rend True quand WAMA demande la fin."""
+    avec le jeton d'un compte au lieu de la clé d'un poste, rien n'est dit. Rend True quand WAMA demande la fin.
+
+    Elle se dit entre deux lectures des appareils : sans réponse, elle n'attend que `WAIT_S`, et la même étape ne se redit
+    pas avant `AGAIN_S`."""
+    WAIT_S, AGAIN_S = 5, 20
 
     def __init__(self, server, token, proxy=''):
         self._to = direct_opener(proxy), server.rstrip('/'), token
-        self.status = None
+        self.status, self._unheard = None, ('', 0.0)
 
     def __call__(self, phase, said='', code='', streams=()):
+        if self._unheard[0] == phase and time.monotonic() < self._unheard[1]:
+            return False
         try:
             self.status, answer, _now = ask_wama(*self._to, 'progress/', json.dumps(
-                {'phase': phase, 'said': said, 'code': code, 'streams': list(streams)}).encode('utf-8'), 'application/json')
+                {'phase': phase, 'said': said, 'code': code, 'streams': list(streams)}).encode('utf-8'), 'application/json', self.WAIT_S)
         except (OSError, ValueError) as exc:
-            self.status = exc
+            self.status, self._unheard = exc, (phase, time.monotonic() + self.AGAIN_S)
             return False
         return isinstance(answer, dict) and answer.get('stop') is True
 

@@ -38,7 +38,7 @@
     ],
     "visibility": "public"
   },
-  "description": "Met des images et des vidéos l’une après l’autre, au même cadre, avec un passage, en une vidéo.",
+  "description": "Met des images et des vidéos l’une après l’autre, au même cadre, avec une transition, en une vidéo.",
   "key": "editor.montage",
   "manifest_kind": "function",
   "name": "Editor — monter",

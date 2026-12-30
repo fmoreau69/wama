@@ -303,6 +303,12 @@ class Listener:
                 self.correct(computer)
         return count
 
+    def tidy(self):
+        """Retire les journaux que WAMA a en entier : quand c'est lui qui écoute, ils ne servent plus."""
+        for relay in [c.relay for c in self.computers.values() if c.relay] + self.ended:
+            relay._file.close()
+            relay.path.unlink()
+
     def refused(self):
         """WAMA ne prend plus rien d'aucune prise : jetée sur la page, clé retirée, disque plein."""
         relays = [c.relay for c in self.computers.values() if c.relay]
@@ -325,7 +331,7 @@ def main():
     asked.add_argument('folder', nargs='?', help='dossier de ce poste où tout est gardé')
     asked.add_argument('--token-file', help="fichier qui ne contient que la clé d'envoi (sinon WAMA_TOKEN, sinon demandée)")
     asked.add_argument('--address', nargs='*', default=(), help="adresses des ordinateurs à écouter, quand leurs annonces n'arrivent pas")
-    asked.add_argument('--told', action='store_true', help="WAMA écoute lui-même : la fin se demande sur sa page")
+    asked.add_argument('--told', action='store_true', help="WAMA écoute lui-même : la fin se demande sur sa page, et ce qu'il a reçu ne se garde pas deux fois")
     asked.add_argument('--streams', nargs='*', default=(), help='noms des flux ; sans cela, tous')
     asked.add_argument('--name', default='', help='nom de la prise')
     asked.add_argument('--proxy', default='', help="proxy pour atteindre WAMA, s'il en faut un")
@@ -379,6 +385,10 @@ def main():
     tell('sending', latest[0])
     left = listener.stop()
     print('WAMA a tout ce que ce poste a gardé.' if not left else "WAMA n'a pas tout. Entiers sur ce poste, à importer : " + ', '.join(map(str, left)))
+    if given.told and left:                        # personne ne lit cette fenêtre : la page dit où est la suite
+        failed = failed or "WAMA n'a pas tout reçu. Entier sur son serveur, à importer par un administrateur : " + ', '.join(map(str, left))
+    elif given.told:
+        listener.tidy()
     tell('failed' if failed or left else 'done', failed or latest[0], 'disk' if 'No space' in failed else '')
     return 1 if left else 0
 

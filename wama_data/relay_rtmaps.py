@@ -5,8 +5,8 @@ diagramme lui donne. Se copie sur le poste À CÔTÉ de `relay.py` ; le Python d
 Dans RTMaps Studio, poser un `PythonBridge`, choisir ce fichier (`Python Filename`), puis remplir ses réglages :
   * `wama_streams` — les flux, séparés par des virgules, leur unité entre parenthèses : `vitesse (km/h), volant, gps`.
     Le composant prend une entrée par flux, dans cet ordre ;
-  * `wama_address`, `wama_token_file` (un fichier texte qui ne contient que le jeton du compte : un diagramme se
-    partage, un jeton non), `wama_folder` (où ce poste garde sa copie), `wama_name`.
+  * `wama_address`, `wama_token_file` (le `cle.txt` de l'archive, ou un fichier texte qui ne contient que cette clé :
+    un diagramme se partage, une clé non), `wama_folder` (où ce poste garde sa copie), `wama_name`.
 La prise commence et finit avec le diagramme.
 
 Chaque donnée garde le `timestamp` que RTMaps lui a donné ; l'horloge comparée à celle de WAMA est celle du

@@ -206,6 +206,12 @@ class LiveLog:
         first, last = _best_ends(self.clock)
         return (last[1] - last[0]) - (first[1] - first[0]), first[2] + last[2], last[0] - first[0]
 
+    def error_against(self, read) -> float:
+        """De combien la lecture `read` (l'heure de WAMA -> celle de ce poste) peut se tromper pendant la prise, en secondes : à chacun
+        de ses deux bouts, sa distance à la meilleure mesure, plus l'erreur de celle-ci. Entre les deux, une droite n'en sort pas."""
+        base = self.offset()
+        return max((abs(read(here) - (there + base[0])) + error for there, here, error in _best_ends(self.clock)), default=0.0) if base else 0.0
+
     def apart(self) -> float:
         """Le plus grand écart entre une mesure et la place donnée au journal (`offset`), quand il dépasse leurs erreurs ;
         0 sinon. `drift` compare les deux bouts : une horloge partie puis revenue n'y paraît pas."""

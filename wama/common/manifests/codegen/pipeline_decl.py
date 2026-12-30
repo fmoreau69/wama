@@ -114,7 +114,7 @@ COMMON_PROCESSES = {
         'label': MONTAGE_LABEL,
         'spec': '',
         'glue': "montage_process.montage_step(<sortie déclarée>)(item, ctx)",
-        'does': "les images et les vidéos de la card l'une après l'autre, mises au même cadre, avec le passage choisi, "
+        'does': "les images et les vidéos de la card l'une après l'autre, mises au même cadre, avec la transition choisie, "
                 "en une vidéo ; ses réglages se lisent sur l'élément (`MONTAGE_PARAMS`)",
         'renders': ('wama.common.services.montage_process', 'montage_step', ('output',)),
     },

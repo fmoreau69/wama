@@ -215,7 +215,7 @@
             "default": "",
             "help": "D'un plan au suivant.",
             "icon": "fa-right-left",
-            "label": "Passage",
+            "label": "Transition",
             "name": "transition",
             "section": "settings",
             "stales": [
@@ -255,7 +255,7 @@
             "default": 1,
             "help": "Jamais plus de la moitié du plan le plus court.",
             "icon": "fa-stopwatch",
-            "label": "Durée du passage (s)",
+            "label": "Durée de la transition (s)",
             "name": "transition_seconds",
             "section": "settings",
             "stales": [
@@ -451,7 +451,7 @@
       }
     }
   },
-  "description": "Monte des images et des vidéos : elles se suivent dans l'ordre de la card, mises au même cadre, avec les passages choisis, et deviennent une vidéo. Une image seule est mise au cadre et reste une image.",
+  "description": "Monte des images et des vidéos : elles se suivent dans l'ordre de la card, mises au même cadre, avec les transitions choisies, et deviennent une vidéo. Une image seule est mise au cadre et reste une image.",
   "key": "editor",
   "manifest_kind": "app",
   "name": "Editor",

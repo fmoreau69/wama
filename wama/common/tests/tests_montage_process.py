@@ -14,10 +14,11 @@ from wama.common.utils.media_probe import probe_audio, probe_video, stream_layou
 
 class MontageRuleTest(SimpleTestCase):
 
-    def test_a_passage_never_takes_more_than_half_of_a_shot(self):
-        for durations, wanted, expected in (([4, 4, 4], 1, [1, 1]), ([4, 1, 4], 1, [.5, .5]), ([4, .06, 4], 1, [0, 0]), ([4, 4], 0, [0]), ([4], 1, [])):
-            with self.subTest(durations=durations, wanted=wanted):
-                self.assertEqual(expected, montage.passages(durations, wanted))
+    def test_a_transition_never_takes_more_than_half_of_a_shot(self):
+        for lengths, wanted, expected in (([100, 100, 100], 1, [25, 25]), ([100, 25, 100], 1, [12, 12]), ([100, 2, 100], 1, [0, 0]),
+                                          ([100, 100], 0, [0]), ([100], 1, [])):
+            with self.subTest(lengths=lengths, wanted=wanted):
+                self.assertEqual(expected, montage.transition_frames(lengths, wanted, 25))
 
     def test_the_frame_is_the_chosen_one_else_the_first_shot_and_its_sides_are_even(self):
         for chosen, first, still, expected in (('1080x1920', (640, 480), False, (1080, 1920)), ('', (641, 481), False, (640, 480)),
@@ -45,15 +46,16 @@ class MontageFileTest(SimpleTestCase):
                     *(['-f', 'lavfi', '-i', f'sine=duration={seconds}'] if sound else []), '-pix_fmt', 'yuv420p', self.folder / name])
         return SimpleNamespace(name=name, path=str(self.folder / name))
 
-    def _play(self, *files, cut=None, **settings):
+    def _play(self, *files, cut=None, progress=None, **settings):
         item = SimpleNamespace(name='', _meta=SimpleNamespace(concrete_fields=[SimpleNamespace(name='name')]), **settings)
         self.said = []
 
         def place(extension, *, source_name):
             return source_name, str(self.folder / f'made.{extension}')
-        ctx = SimpleNamespace(console=self.said.append, progress=lambda *a: None, output_place=place)
-        with mock.patch('wama.common.utils.port_fields.card_inputs', return_value=[('work_file', f) for f in files]), \
-                mock.patch('wama.common.utils.media_cut.card_kept', side_effect=lambda item, port, rank: (cut or {}).get(rank, {})):
+        self.done = []
+        ctx = SimpleNamespace(console=self.said.append, progress=progress or self.done.append, output_place=place,
+                              kept_ranges=lambda port, rank: (cut or {}).get(rank, []))
+        with mock.patch('wama.common.utils.port_fields.ranked_files', return_value=[('work_file', i, f) for i, f in enumerate(files)]):
             made = montage.montage_step()(item, ctx)
         return self.folder / f"made{Path(made['output_ref']).suffix}"
 
@@ -73,14 +75,90 @@ class MontageFileTest(SimpleTestCase):
         for probe in (probe_video, probe_audio):
             self.assertAlmostEqual(4.5, float(probe(str(made))['duration']), delta=.12)
 
-    def test_a_passage_shortens_the_whole_and_goes_through_black(self):
+    def _flashing(self, name, seconds, *, at=.4, late=0.0, rate=30):
+        """Dark and silent, but for a flash and a beep at the same moment ; `late` : its sound BEGINS later than its picture."""
+        from wama.common.utils.ffmpeg_utils import run_ffmpeg
+        run_ffmpeg(['-f', 'lavfi', '-i', f"color=black:size=64x48:rate={rate}:duration={seconds},format=rgb24,"
+                    f"drawbox=color=white:t=fill:enable='between(t,{at},{at + .1})'", '-itsoffset', late, '-f', 'lavfi', '-i',
+                    f"aevalsrc='0.8*sin(2*PI*1000*t)*between(t,{at - late},{at - late + .1})':s=48000:d={seconds - late}",
+                    '-pix_fmt', 'yuv420p', self.folder / name])
+        return SimpleNamespace(name=name, path=str(self.folder / name))
+
+    def _apart(self, path):
+        """What separates each beep from its flash, in seconds."""
+        import subprocess
+
+        import numpy as np
+
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+
+        def read(*asked):
+            return subprocess.run([get_ffmpeg_exe(), '-v', 'error', '-i', str(path), *asked, '-'], capture_output=True, check=True).stdout
+
+        def starts(on, step):
+            at = np.flatnonzero(on) * step
+            return [round(float(t), 3) for i, t in enumerate(at) if not i or t - at[i - 1] > .2]
+        light = np.frombuffer(read('-map', '0:v', '-vf', 'fps=100,scale=1:1,format=gray', '-f', 'rawvideo'), np.uint8)
+        sound = np.frombuffer(read('-map', '0:a', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '48000', '-f', 'f32le'), np.float32)
+        loud = np.abs(sound[:len(sound) // 48 * 48]).reshape(-1, 48).max(1)
+        flashes, beeps = starts(light > 128, .01), starts(loud > .2, .001)
+        self.assertEqual(len(flashes), len(beeps))
+        return [abs(b - f) for f, b in zip(flashes, beeps)]
+
+    def test_the_sound_stays_with_its_picture_from_the_first_shot_to_the_last(self):
+        """Review of 2026-12-30 : each shot ended its picture on a whole frame and its sound on its own length ; half a second apart after twenty shots."""
+        shot = self._flashing('a.mp4', 1.013)
+        for case in ({}, {'transition': 'fade', 'transition_seconds': .2}, {'cut': {0: [[.3, .813]] * 12}}):
+            with self.subTest(case=case):
+                apart = self._apart(self._play(*[shot] * (1 if 'cut' in case else 12), **case))
+                self.assertEqual((12, True), (len(apart), max(apart) < .045), apart)
+
+    def test_a_sound_that_begins_after_its_picture_keeps_its_place(self):
+        """What the assembly of a take writes. The cut that every app shares (`cut_graph`) had the same fault : nearly a second."""
+        from wama.common.utils.ffmpeg_utils import run_ffmpeg
+        from wama.common.utils.media_cut import cut_graph
+        late = self._flashing('late.mkv', 3, at=2.0, late=1.5, rate=25)
+        self.assertLess(max(self._apart(late.path)), .045, 'the file itself')
+        for transition in ('', 'fade'):                # two sounds that melt are counted by what they hold : the silence must be there
+            self.assertLess(max(self._apart(self._play(late, late, transition=transition, transition_seconds=.4))), .045, transition)
+        run_ffmpeg([*cut_graph(late.path, [[.5, 2.9]], video=True, audio=True), self.folder / 'cut.mp4'])
+        self.assertLess(max(self._apart(self.folder / 'cut.mp4')), .045)
+
+    def test_what_is_masked_of_a_file_put_twice_is_masked_both_times(self):
+        """The card shows one track per file : its first place holds the cut."""
+        shot, photo = self._video('a.mp4', '160x120', 2, green_from=.9), self._photo('b.png', (160, 120), 'blue')
+        made = self._play(shot, photo, shot, cut={0: [[1, 2]]}, image_seconds=1)
+        self.assertAlmostEqual(3, float(probe_video(str(made))['duration']), delta=.1)
+        self.assertEqual([(0, 1, 0), (0, 0, 1), (0, 1, 0)], [self._color(made, at) for at in (.5, 1.5, 2.5)])
+
+    def test_the_making_is_followed_and_an_end_asked_in_the_middle_leaves_no_file(self):
+        shot = self._video('a.mp4', '640x480', 3, rate=25)
+        self._play(shot)
+        self.assertEqual(sorted(self.done), self.done)
+        self.assertGreater(self.done[-1], 90)
+        (self.folder / 'made.mp4').unlink()
+
+        def ended(value):
+            if value > 5:
+                raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self._play(shot, progress=ended)
+        self.assertFalse((self.folder / 'made.mp4').exists())
+
+    def test_more_shots_than_the_memory_takes_is_said_before_anything_is_made(self):
+        shot = self._video('a.mp4', '160x120', 1)
+        with self.assertRaisesRegex(ValueError, str(montage.MOST_PIECES)):
+            self._play(shot, cut={0: [[0, .1]] * (montage.MOST_PIECES + 1)})
+        self.assertEqual([], self.done)
+
+    def test_a_transition_shortens_the_whole_and_goes_through_black(self):
         files = [self._photo(f'{color}.png', (160, 120), color) for color in ('red', 'blue', 'lime')]
         made = self._play(*files, image_seconds=2, transition='black', transition_seconds=.6)
         self.assertAlmostEqual(4.8, float(probe_video(str(made))['duration']), delta=.1)
         self.assertEqual([(1, 0, 0), (0, 0, 0), (0, 0, 1), (0, 0, 0), (0, 1, 0)], [self._color(made, at) for at in (.5, 1.7, 2.4, 3.1, 4.4)])
 
     def test_what_the_card_hides_of_a_video_is_not_shown_and_its_order_is_kept(self):
-        cut = {0: {'kept': [[2, 3], [0, .5]], 'kept_duration': 1.5}}
+        cut = {0: [[2, 3], [0, .5]]}
         made = self._play(self._video('a.mp4', '160x120', 3, sound=True, green_from=1.9), self._photo('b.png', (160, 120), 'blue'), cut=cut, image_seconds=1)
         self.assertAlmostEqual(2.5, float(probe_video(str(made))['duration']), delta=.12)
         self.assertEqual([(0, 1, 0), (1, 0, 0), (0, 0, 1)], [self._color(made, at) for at in (.5, 1.2, 2)])

@@ -150,12 +150,41 @@ def adapt_path_for_ffmpeg(path: str, ffmpeg_exe: str = None) -> str:
     return path
 
 
-def run_ffmpeg(arguments, timeout: float = 600) -> None:
+def run_ffmpeg(arguments, timeout: float = 600, *, progress=None, seconds: float = 0) -> None:
     """Joue ffmpeg sur ces arguments — chemins absolus adaptés au binaire trouvé, sortie écrasée. Lève
     `subprocess.TimeoutExpired`, `subprocess.CalledProcessError` (son `stderr` dit pourquoi) ou `OSError` :
-    l'appelant sait ce qu'il dit à la personne (2026-12-28 : fichiers réunis, prises en direct)."""
+    l'appelant sait ce qu'il dit à la personne (2026-12-28 : fichiers réunis, prises en direct).
+
+    `progress(part)` est appelé au fil de l'écriture avec la part faite (0 à 1) d'une sortie de `seconds`
+    (2026-12-30) ; ce qu'il lève — une tâche remplacée, arrêtée — arrête ffmpeg."""
     import subprocess
     exe = get_ffmpeg_exe()
     arguments = [adapt_path_for_ffmpeg(a, exe) if os.path.isabs(a) else a for a in map(str, arguments)]
-    subprocess.run([exe, '-hide_banner', '-loglevel', 'error', '-y', *arguments],
-                   check=True, capture_output=True, text=True, timeout=timeout)
+    command = [exe, '-hide_banner', '-loglevel', 'error', '-y', *arguments]
+    if progress is None or not seconds:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
+        return
+    import tempfile
+    import threading
+    late = threading.Event()
+    with tempfile.TemporaryFile('w+', encoding='utf-8', errors='replace') as told:
+        with subprocess.Popen([command[0], '-nostdin', '-progress', 'pipe:1', *command[1:]], stdout=subprocess.PIPE,
+                              stderr=told, text=True) as running:
+            watch = threading.Timer(timeout, lambda: (late.set(), running.kill()))
+            watch.start()
+            try:
+                for line in running.stdout:
+                    key, _, value = line.strip().partition('=')
+                    if key == 'out_time_us' and value.isdigit():
+                        progress(min(1.0, int(value) / 1e6 / seconds))
+                running.wait()
+            except BaseException:
+                running.kill()
+                raise
+            finally:
+                watch.cancel()
+        told.seek(0)
+        if late.is_set():
+            raise subprocess.TimeoutExpired(command, timeout)
+        if running.returncode:
+            raise subprocess.CalledProcessError(running.returncode, command, stderr=told.read())

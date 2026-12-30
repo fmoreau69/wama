@@ -46,6 +46,22 @@ class SendingComputerTest(TestCase):
         self.assertEqual(200, self._post('api_v1_take_finish', '{}', [take]).status_code)
         self.assertEqual([take], [t['take'] for t in live_takes.takes_of(self.user)])
 
+    def test_a_computer_that_only_sends_is_followed_by_what_it_sends(self):
+        """RTMaps and a program of one's own never say a step : they stayed « Pas encore lancé » while their data came in."""
+        def packet(offset):
+            self._post('api_v1_take_packet', b'x', [take, 1], f'?offset={offset}', kind='application/octet-stream')
+            return self._seen()['label'], self._seen()['silent']
+        self.assertEqual('waiting', self._seen()['phase'])
+        asked = json.dumps({'sources': [{'kind': 'data', 'label': 'x', 'extension': '.wlive'}]})
+        take = self._post('api_v1_takes', asked).json()['take']
+        self.assertEqual(('Écoute', False), packet(0))
+        self._post('api_v1_take_finish', '{}', [take])
+        self.assertTrue(self._seen()['over'])
+        self._tell(phase='sending', streams=[{'name': 'EEG', 'count': 3}])
+        take = self._post('api_v1_takes', asked).json()['take']
+        packet(0)
+        self.assertEqual(3, self._seen()['streams'][0]['count'], 'one that says its steps keeps its own')
+
     def test_every_other_route_of_the_api_turns_the_key_away(self):
         """On the routes themselves : one added tomorrow is checked too."""
         from wama.api.v1.urls import urlpatterns
@@ -107,6 +123,16 @@ class SendingComputerTest(TestCase):
             self._tell(phase=phase)
             type(self.computer).objects.update(seen_at=long_ago)
             self.assertEqual(silent, self._seen()['silent'], phase)
+        # Never heard at all : a relay waits to be started on its PC ; what WAMA started itself has died.
+        for here in (False, True):
+            computer, _key = sending_computers.issue(self.user, 'x', 'lsl', here=here)
+            type(computer).objects.filter(pk=computer.pk).update(created_at=long_ago)
+            self.assertEqual(here, self._seen()['silent'])
+
+    def test_the_page_shows_every_computer_of_the_account(self):
+        for rank in range(25):
+            sending_computers.issue(self.user, f'pc{rank}', 'lsl')
+        self.assertEqual(26, len(sending_computers.computers_of(self.user)), 'one that is not shown cannot be withdrawn')
 
     def test_only_what_wama_leads_is_stopped_from_wama(self):
         here, key = sending_computers.issue(self.user, '192.168.1.20', 'lsl', here=True)
@@ -120,12 +146,14 @@ class SendingComputerTest(TestCase):
         """A code without advice would leave the person with the raw error."""
         import re
         base = Path(settings.BASE_DIR) / 'wama_data'
-        told = set()
-        for name in ('relay_start.py', 'relay_lsl.py', 'relay_kits.py'):
+        told, texts = set(), ''
+        for name in ('relay_start.py', 'relay_lsl.py', 'relay_kits.py', 'lsl_direct.py'):
             text = (base / name).read_text(encoding='utf-8')
-            told |= set(re.findall(r"return stop\(\w+, '(\w+)'\)", text)) | set(re.findall(r"'(no_stream|disk|refused)'", text))
-        self.assertLessEqual({'pip', 'venv', 'liblsl', 'no_stream', 'disk'}, told)
+            told |= set(re.findall(r"return stop\(\w+, '(\w+)'\)", text))
+            texts += text
+        self.assertLessEqual({'pip', 'venv', 'liblsl'}, told)
         self.assertLessEqual(told, set(sending_computers.ADVICE))
+        self.assertEqual([], [code for code in sending_computers.ADVICE if not re.search(rf"""['"]{code}\\*['"]""", texts)], 'said by nobody')
 
 
 class TakeOnTheServerTest(TestCase):

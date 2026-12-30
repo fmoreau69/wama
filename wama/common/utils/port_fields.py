@@ -360,6 +360,20 @@ def card_inputs(element) -> list:
     return found
 
 
+def ranked_files(element) -> list:
+    """`[(port, rang, fichier)]` de ce que la card a reçu, dans son ordre — le RANG est celui de sa ligne
+    dans la table, celui que nomme sa coupe (`media_marks.card_cut`). Un fichier donné DEUX fois au même
+    port y est deux fois (un plan repris plus loin dans un montage, 2026-12-30) ; `card_inputs`, lui,
+    réunit des fichiers et n'en rend qu'un."""
+    found, seen = [], set()
+    for port in dict.fromkeys(port for port, value in card_inputs(element) if getattr(value, 'name', '')):
+        rows = [] if port_field(element, port) else [r for r in input_rows(element, port) if r.file]
+        held = [(r.rank, r.file) for r in rows] or list(enumerate(port_files(element, port)))
+        found += [(port, rank, value) for rank, value in held if value.name not in seen]
+        seen.update(value.name for _rank, value in held)
+    return found
+
+
 def _legacy_value(element, port: str):
     """REPLI sur l'ancienne colonne d'un port passé dans la table (`legacy`) : la valeur qu'elle
     garde POUR CE PORT, ou None. Une colonne qu'ont partagée plusieurs ports rend son fichier au

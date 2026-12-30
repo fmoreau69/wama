@@ -618,17 +618,19 @@ def cut_receiver(card):
 
 def port_cuts(card) -> Dict[str, object]:
     """La coupe de chaque PORT d'entrée d'une card qui en masque ou en réordonne quelque chose
-    (le fichier de rang 0) — ce que photographie un process qui reçoit ce port coupé
+    — ce que photographie un process qui reçoit ce port coupé
     (`AppPipeline.cut_of`) : ses plages masquées, ou `{'hidden', 'order'}` quand une piste a été
-    réordonnée (la photo d'une coupe sans ordre reste celle d'avant le 2026-12-14). {} sans geste :
+    réordonnée (la photo d'une coupe sans ordre reste celle d'avant le 2026-12-14). Un port qui garde
+    PLUSIEURS fichiers a une entrée par fichier coupé (2026-12-30, le montage de l'Editor) : le premier
+    sous le nom du port, les autres `port.2`, `port.3`…, le rang de leur ligne. {} sans geste :
     une requête, aucun fichier lu."""
     cuts = card_cut_said(card)
     if not cuts:
         return {}
-    return {use['port']: (cuts[use['place']] if cuts[use['place']]['order']
-                          else cuts[use['place']]['hidden'])
+    return {use['port'] if not use['rank'] else f"{use['port']}{PLACE_SEP}{use['rank'] + 1}":
+            (cuts[use['place']] if cuts[use['place']]['order'] else cuts[use['place']]['hidden'])
             for use in card_uses(card)
-            if use['port'] is not None and use['rank'] == 0 and use['place'] in cuts}
+            if use['port'] is not None and use['place'] in cuts}
 
 
 def card_cut(card, port: str, rank: int = 0) -> dict:

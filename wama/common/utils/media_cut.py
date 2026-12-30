@@ -69,7 +69,10 @@ def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audi
     `-i <source>` du moteur : une entrée par plage, ouverte un peu avant elle (`PREROLL_S`, `-ss`
     avant `-i` : ffmpeg y saute, puis décode) et lue jusqu'à sa fin (`-t`) ; la plage y est taillée
     (`trim` / `atrim`, début compris, fin exclue) et remise à zéro, puis les morceaux se suivent
-    (`concat`) : l'image et le son d'une plage restent ensemble, quelle que soit la cadence.
+    (`concat`) : l'image et le son d'une plage restent ensemble, quelle que soit la cadence. Gardés
+    tous deux, ils reculent du MÊME temps, celui de la plage : ramené chacun à SON premier instant, un
+    son qui commence après l'image dans le fichier (une prise assemblée, un export) partait en avance
+    d'autant (mesuré le 2026-12-30 : 0,96 s).
 
     Une entrée par plage, et non un flux taillé N fois (jusqu'au 2026-12-14) : ffmpeg gardait alors
     en mémoire vive les images décodées d'une plage tant que ce n'était pas son tour — toute la
@@ -94,11 +97,12 @@ def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audi
         opening, opened = range_input(source, low, high, threads)
         inputs += opening
         span = f'start={low - opened:.6f}:end={high - opened:.6f}'
+        begun = f'{low - opened:.6f}/TB' if video and audio else 'STARTPTS'
         if video:
-            chains.append(f'[{index}:v:0]trim={span},setpts=PTS-STARTPTS[v{index}]')
+            chains.append(f'[{index}:v:0]trim={span},setpts=PTS-{begun}[v{index}]')
             joined += f'[v{index}]'
         if audio:
-            chains.append(f'[{index}:a:0]atrim={span},asetpts=PTS-STARTPTS[a{index}]')
+            chains.append(f'[{index}:a:0]atrim={span},asetpts=PTS-{begun}[a{index}]')
             joined += f'[a{index}]'
     joined_v = ('[cv]' if video_filters else '[v]') if video else ''
     joined_a = ('[ca]' if audio_filters else '[a]') if audio else ''

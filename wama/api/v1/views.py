@@ -268,8 +268,16 @@ class FileDownloadView(APIView):
 
 # Une PRISE en direct envoyée par un poste d'acquisition (2026-12-29, `wama_data/relay.py`) : les vues de la page,
 # ouvertes au jeton. La demande d'origine leur est passée telle quelle — DRF y a posé le compte, et lire son corps
-# ici le leur prendrait. La clé d'un poste (`SendOnlyKey`) n'ouvre que ces routes, et n'y lit rien.
+# ici le leur prendrait. La clé d'un poste (`SendOnlyKey`) n'ouvre que ces routes, et n'y lit aucun fichier.
 _SENDERS = [SendOnlyKey, TokenAuthentication, SessionAuthentication]
+
+
+def _from_a_computer(request, answer, over=False):
+    """Ce qu'un poste vient d'envoyer, reçu : sa ligne le dit (`sending_computers.sent`)."""
+    if answer.status_code == 200 and isinstance(request.successful_authenticator, SendOnlyKey):
+        from wama.common.services import sending_computers
+        sending_computers.sent(request.auth, over)
+    return answer
 
 
 @api_view(['GET', 'POST'])
@@ -278,21 +286,21 @@ def takes(request):
     from wama.common import take_views
     if request.method == 'GET' and isinstance(request.successful_authenticator, SendOnlyKey):
         return Response({'error': "Cette clé ne sait qu'envoyer."}, status=status.HTTP_403_FORBIDDEN)
-    return take_views.takes(request._request)
+    return _from_a_computer(request, take_views.takes(request._request))
 
 
 @api_view(['POST'])
 @authentication_classes(_SENDERS)
 def take_packet(request, take, rank):
     from wama.common import take_views
-    return take_views.take_packet(request._request, take, rank)
+    return _from_a_computer(request, take_views.take_packet(request._request, take, rank))
 
 
 @api_view(['POST'])
 @authentication_classes(_SENDERS)
 def take_finish(request, take):
     from wama.common import take_views
-    return take_views.take_finish(request._request, take)
+    return _from_a_computer(request, take_views.take_finish(request._request, take), over=True)
 
 
 @api_view(['POST'])

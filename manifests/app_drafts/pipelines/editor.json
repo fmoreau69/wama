@@ -11,6 +11,9 @@
         "params": {},
         "process": {
           "card_model": false,
+          "cut_inputs": [
+            "work_file"
+          ],
           "degree": "required",
           "gpu": false,
           "label": "Montage",

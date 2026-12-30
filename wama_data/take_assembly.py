@@ -59,28 +59,33 @@ def _read_logs(sources) -> dict:
 
 
 def _reference(logs):
-    """Le rang du poste de référence et `l'heure de WAMA -> la même, comptée par SON horloge`. Le premier dont l'horloge est
-    régulière ; à défaut le premier, et rien ne lui est ramené qu'à l'heure de WAMA."""
-    dated = [(rank, log) for rank, log in logs.items() if not isinstance(log, Exception) and log.offset()]
-    if not dated:
-        return None, _same
-    rank, log = next(((r, g) for r, g in dated if not g.jump and (g.line() or not g.apart())), dated[0])
-    line = log.line()
+    """Le poste de référence : `(rang, l'heure de WAMA -> la même comptée par SON horloge, erreur de cette lecture)`. Le premier qui a
+    des données et dont l'horloge est régulière ; aucun quand plusieurs postes ont tous une horloge irrégulière : chacun se compare
+    alors à l'heure de WAMA."""
+    dated = [(rank, log) for rank, log in logs.items()
+             if not isinstance(log, Exception) and log.offset() and any(len(s.times) for s in log.streams)]
+    rank, log = next(((r, g) for r, g in dated if not g.jump and (g.line() or not g.apart())), dated[0] if len(dated) == 1 else (None, None))
+    line = log.line() if log else None
     if not line:
-        return rank, _same
+        return rank, _same, log.error_against(_same) if log and not log.apart() else 0.0
     (there, here), (then, now) = line
     base = log.offset()[0]
-    return rank, lambda moment: there + (moment - here) * (then - there) / (now - here) + base
+
+    def on_axis(moment):
+        return there + (moment - here) * (then - there) / (now - here) + base
+    return rank, on_axis, log.error_against(on_axis)
 
 
-def _log_part(source, log, on_axis, reference, alone):
-    """`reference` : le nom du poste dont l'horloge fait l'axe ; None quand c'est celui-ci. `alone` : rien d'autre à placer."""
+def _log_part(source, log, on_axis, doubt, reference, alone):
+    """`reference` : le nom du poste dont l'horloge fait l'axe ; None quand c'est celui-ci. `doubt` : l'erreur de `on_axis`, qui s'ajoute
+    à celle de chaque mesure des AUTRES postes — sans elle, deux postes d'accord paraissaient s'écarter du bruit de la référence.
+    `alone` : rien d'autre à placer."""
     from .sources.wlive import corrected, offset_of, read_again, starts_at, stream_spec
     if isinstance(log, Exception):
         raise log
     label, drifted = source['name'], log.drift()
     gaps = [here - there for there, here, _error in log.clock]
-    log.clock = [(there, on_axis(here), error) for there, here, error in log.clock]
+    log.clock = [(there, on_axis(here), error + (0.0 if reference is None else doubt)) for there, here, error in log.clock]
     start, known = starts_at(log), log.offset()
     if start is None:
         raise ValueError('aucune donnée reçue')
@@ -172,8 +177,8 @@ def _clock_signal(label, measures, base, shift, gaps, line=None):
                   [here - shift for _there, here, _error, _gap in measures], rows=lambda i, j: rows[i:j])
 
 
-def _base_part(source, on_axis):
-    """Un enregistrement déjà en forme (`.wdat`, `.trip`, `.rec`) : ses flux, son axe, ses vidéos liées."""
+def _base_part(source, on_axis, alone):
+    """Un enregistrement déjà en forme (`.wdat`, `.trip`, `.rec`) : ses flux, son axe, ses vidéos liées. `alone` : aucune autre donnée."""
     from .sources import load, probe
     from .work_file import beside_the_streams
     info, found = probe(source['path']), load(source['path'])
@@ -195,6 +200,9 @@ def _base_part(source, on_axis):
     held.media = [{**m, 'offset': float(m.get('offset') or 0.0) + base} for m in held.media]
     held.attributes = {k: v for k, v in held.attributes.items() if k not in (ORIGIN, BEGAN, REMARKS)}
     said = (info.attributes or {}).get(REMARKS, '').splitlines()      # ce qu'elle disait d'elle-même reste vrai
+    if began is not None and not alone:
+        said.append(f"« {source['name']} » est placé par son départ ; il ne garde pas de quoi comparer son horloge à celle des autres "
+                    "sources : sur une longue prise, un écart peut grandir sans être vu")
     return {'began': began, 'add': add, 'said': said, 'clock': {}, 'software': '', 'held': held, 'renamed': renamed}
 
 
@@ -243,11 +251,12 @@ def write_take(sources, target, say) -> list:
         say(text)
     sources = [{**s, 'name': _free([s['name']], labels)} if s['data'] else s for s in sources]
     logs = _read_logs(sources)
-    first, on_axis = _reference(logs)
+    first, on_axis, doubt = _reference(logs)
     for rank, source in ((r, s) for r, s in enumerate(sources) if s['data']):
         try:
-            made = (_log_part(source, logs[rank], on_axis, None if rank == first else sources[first]['name'] if first is not None
-                              else 'WAMA', len(sources) == 1) if rank in logs else _base_part(source, on_axis))
+            made = (_log_part(source, logs[rank], on_axis, doubt, None if rank == first else sources[first]['name'] if first is not None
+                              else 'WAMA', len(sources) == 1) if rank in logs
+                    else _base_part(source, on_axis, sum(s['data'] for s in sources) == 1))
         except (ValueError, OSError) as exc:
             remark(f"« {source['name']} » laissé de côté : {exc}")
             continue

@@ -3,9 +3,9 @@
 Fabien : *« que wama suive l'avancée pour le guider sur d'éventuels problèmes »*. Un poste (le relais copié sur un PC, ou
 WAMA lui-même qui écoute) dit chaque étape ; la page « En direct » la montre, avec quoi faire quand elle échoue.
 
-LA CLÉ NE SAIT QU'ENVOYER : ouvrir une prise, l'écrire, la finir, dire où l'on en est. Ni lire, ni lancer, ni effacer —
-celle du compte entier, posée en clair sur un PC partagé, savait tout. Seule son empreinte est gardée ici ; retirer le
-poste la ferme.
+LA CLÉ NE SAIT QU'ENVOYER : ouvrir une prise, l'écrire, la finir (WAMA répond par le nom des fichiers rangés), dire où l'on en
+est. Ni lire un fichier, ni lister, ni lancer, ni effacer — celle du compte entier, posée en clair sur un PC partagé, savait
+tout. Seule son empreinte est gardée ici ; retirer le poste la ferme.
 """
 from __future__ import annotations
 
@@ -30,12 +30,13 @@ ADVICE = {
     'liblsl': "La bibliothèque LSL ne se charge pas. Sous Windows, installer « Visual C++ Redistributable », puis relancer.",
     'no_stream': "Aucun flux LSL ne se diffuse. Vérifier que le logiciel de l'appareil est lancé et que son option LSL est cochée ; "
                  "le pare-feu du PC doit laisser passer LSL.",
-    'refused': "WAMA a refusé l'envoi. Télécharger de nouveau le relais : sa clé a peut-être été retirée.",
     'disk': "Le disque est plein. Libérer de la place, puis relancer.",
     'pylsl_here': 'La librairie « pylsl » manque à WAMA : un administrateur l\'installe (manage.py install_library pylsl).',
 }
 #: Sans nouvelle depuis ce temps, un poste qui n'a pas fini est dit muet.
 SILENT_S = 20
+#: Un poste qui ne dit pas ses étapes est vu à ses envois ; un envoi par seconde ne s'écrit pas à chaque fois.
+SEEN_EVERY_S = 5
 MOST_STREAMS = 64
 
 
@@ -76,10 +77,23 @@ def note(computer, said) -> dict:
     return {'stop': computer.stop_asked}
 
 
+def sent(computer, over: bool = False) -> None:
+    """Une prise vient d'arriver de ce poste. RTMaps et un programme à soi ne disent pas leurs étapes (`note`) : leur envoi les dit
+    pour eux ; celui qui les dit garde les siennes."""
+    report, phase = computer.report or {}, 'done' if over else 'listening'
+    if report and not report.get('by_sending'):
+        return
+    now = timezone.now()
+    if report.get('phase') != phase or not computer.seen_at or (now - computer.seen_at).total_seconds() > SEEN_EVERY_S:
+        type(computer).objects.filter(pk=computer.pk).update(report={'phase': phase, 'by_sending': True}, seen_at=now)
+
+
 def described(computer) -> dict:
     report = computer.report or {}
     label, over = PHASES[report.get('phase') or 'waiting']
-    age = (timezone.now() - computer.seen_at).total_seconds() if computer.seen_at else None
+    # Une écoute que WAMA lance parle en quelques secondes ; muette depuis sa naissance, elle est morte. Un relais téléchargé, lui, attend.
+    heard = computer.seen_at or (computer.created_at if computer.here else None)
+    age = (timezone.now() - heard).total_seconds() if heard else None
     return {'id': computer.pk, 'name': computer.name, 'software': computer.software, 'here': computer.here,
             'phase': report.get('phase') or 'waiting', 'label': label, 'over': over, 'said': report.get('said') or '',
             'advice': ADVICE.get(report.get('code') or '', ''), 'streams': report.get('streams') or [],
@@ -87,7 +101,7 @@ def described(computer) -> dict:
 
 
 def computers_of(user) -> list:
-    return [described(c) for c in user.sending_computers.order_by('-pk')[:20]]
+    return [described(c) for c in user.sending_computers.order_by('-pk')]
 
 
 def ask_stop(user, pk) -> bool:

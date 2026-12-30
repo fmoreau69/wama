@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 SCRIPT = Path(relay_lsl.__file__)
 PREFIX = 'wama_lsl_'
-#: Un dossier d'écoute laissé par un arrêt brutal : sa prise est dans WAMA, il ne sert plus.
-FORGOTTEN_S = 3 * 86400
+#: Un dossier d'écoute : vidé par le programme quand WAMA a tout, il ne garde un journal que si la fin a manqué — le temps de l'importer.
+FORGOTTEN_S = 30 * 86400
 MOST_LISTENING = 4
 #: Pourquoi une adresse ne donne rien, et quoi faire — `relay_lsl.announced` dit laquelle.
 REASONS = {
@@ -44,7 +44,8 @@ class Unreachable(ValueError):
 
 
 def checked(address: str) -> str:
-    """L'adresse d'un AUTRE ordinateur. Le serveur ne s'interroge pas lui-même, ni tout un réseau à la fois."""
+    """L'adresse IP d'un ordinateur du réseau, d'après ce que la personne a tapé — ni celle qu'une machine se donne à elle-même, ni
+    celle de tout un réseau. C'est l'adresse VÉRIFIÉE qui sert ensuite : le même nom, redemandé, pourrait en rendre une autre."""
     address = str(address or '').strip()
     if not address or len(address) > 253 or not all(c.isalnum() or c in '.-_' for c in address):
         raise Unreachable("Donner l'adresse d'un ordinateur, par exemple 192.168.1.20.")
@@ -55,7 +56,7 @@ def checked(address: str) -> str:
     if there.is_loopback or there.is_multicast or there.is_unspecified or there.is_link_local or there.is_reserved:
         raise Unreachable("Cette adresse ne désigne pas un ordinateur du réseau. Donner celle du PC où tourne LSL, telle que les "
                           'autres le voient (sur ce PC : commande « ipconfig », « Adresse IPv4 »).')
-    return address
+    return str(there)
 
 
 def streams_at(address: str) -> dict:
@@ -78,7 +79,7 @@ def listen(user, address: str, streams, server: str = '') -> dict:
     """Commence l'écoute ; la page suit l'étape que le programme dit (`sending_computers`)."""
     from wama.common.external_sources import base_url
     from wama.common.services import sending_computers
-    address, names = checked(address), [str(name) for name in streams or [] if str(name).strip()]
+    typed, address, names = str(address or '').strip(), checked(address), [str(name) for name in streams or [] if str(name).strip()]
     if not names:
         raise Unreachable('Choisir au moins un flux.')
     if any(name.startswith('-') for name in names):
@@ -92,7 +93,7 @@ def listen(user, address: str, streams, server: str = '') -> dict:
     for done in sending_computers.computers_of(user):
         if done['here'] and done['over']:
             sending_computers.forget(user, done['id'])
-    computer, key = sending_computers.issue(user, address, 'lsl', here=True)
+    computer, key = sending_computers.issue(user, typed, 'lsl', here=True)
     folder = Path(tempfile.mkdtemp(prefix=PREFIX))
     with open(folder / 'ecoute.log', 'wb') as log:
         subprocess.Popen([sys.executable, str(SCRIPT), server or base_url('wama_self'), str(folder), '--told', '--address', address,

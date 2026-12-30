@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 
@@ -593,6 +594,10 @@ class WhatALaunchReplaysTest(TestCase):
             self.assertNotIn(CUT_KEY, process_runs.line(item, 'render').settings_snapshot)
             self.assertEqual(set(), pipeline.refresh(item))
             cut['work'] = [[3.0, 5.0]]
+            self.assertEqual({'plan', 'render'}, pipeline.refresh(item))
+            self._both_played(pipeline, item)
+            cut['work.2'], cut['voice.2'] = [[1.0, 2.0]], [[1.0, 2.0]]      # the second file of a port that keeps several
+            self.assertEqual(['work', 'work.2'], sorted(pipeline.cut_of(pipeline.spec('plan'), item)))
             self.assertEqual({'plan', 'render'}, pipeline.refresh(item))
             asked = read.call_count
             self.assertEqual({}, pipeline.cut_of(pipeline.spec('render'), item))
@@ -3662,6 +3667,27 @@ class EveryAppPipelineTest(SimpleTestCase):
                 for link in graph['links']:
                     self.assertTrue(link['to_port'], f"{link['from']} -> {link['to']} has no port")
 
+    @staticmethod
+    def _common_readers():
+        """The COMMON processes whose brick asks for the kept ranges of whatever file it is given."""
+        import importlib
+
+        from wama.common.manifests.codegen.pipeline_decl import COMMON_PROCESSES
+        return {key for key, said in COMMON_PROCESSES.items() if said.get('renders') and 'ctx.kept_ranges(' in Path(
+            importlib.import_module(said['renders'][0]).__file__).read_text(encoding='utf-8')}
+
+    def test_a_common_process_that_reads_the_cut_is_stated_so_wherever_it_is_used(self):
+        """2026-12-30 : the montage followed the masks of the card, and its manifest did not say so ; masking a passage after
+        a render left it « up to date », and the page said the cut was not received."""
+        readers, found = self._common_readers(), 0
+        for path in sorted((Path(settings.BASE_DIR) / 'manifests').glob('**/pipelines/*.json')):
+            for node in json.loads(path.read_text(encoding='utf-8'))['body'].get('nodes') or ():
+                if node.get('id') in readers:
+                    with self.subTest(manifest=path.name, process=node['id']):
+                        self.assertTrue((node.get('process') or {}).get('cut_inputs'))
+                    found += 1
+        self.assertTrue(found, 'nothing measured')
+
     def test_a_process_that_receives_a_cut_input_reads_it_through_the_skeleton(self):
         """2026-11-29 (`ROUTE §10.7.14 ⑱`) : a process that states `cut_inputs` gets the cut only
         if its glue reads the kept ranges of the port through the skeleton (`ctx.kept_ranges`) —
@@ -3692,7 +3718,8 @@ class EveryAppPipelineTest(SimpleTestCase):
                 node.args[0].value for node in ast.walk(ast.parse(source))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == 'kept_ranges' and node.args
-                and isinstance(node.args[0], ast.Constant)})
+                and isinstance(node.args[0], ast.Constant)}
+                | {port for spec in pipeline.specs if spec.key in self._common_readers() for port in spec.cut_inputs})
             measured += 1
             self.assertEqual(stated, read, f'{app} : stated in `cut_inputs` vs read by its glue')
         self.assertTrue(measured, 'no pipeline receives a cut input: nothing measured')

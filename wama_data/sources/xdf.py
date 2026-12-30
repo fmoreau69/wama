@@ -13,11 +13,13 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from wama.common.catalog.data_types import DataType
 
-from ..containers import TIME_AXES
+from ..core.naming import data_columns, free_name
 from ..core.temporal import SignalMeta
 from . import SourceInfo, SourceReader, StreamSpec, register_reader
 
 _INFINITE = float('inf')
+#: Deux écarts plus éloignés, sur un même ordinateur : il a redémarré, son horloge n'est plus la même.
+_SAME_CLOCK_S = 1.0
 
 
 def _said(info: dict, key: str) -> str:
@@ -27,36 +29,43 @@ def _said(info: dict, key: str) -> str:
 
 
 def _channels(info: dict) -> tuple:
-    """`(noms, unités)` des voies : ceux que le flux déclare, sinon leur rang. Un nom d'axe de temps ou un doublon se distingue."""
+    """`(noms, unités)` des voies : ceux que le flux déclare, sinon leur rang."""
     count, declared = int(_said(info, 'channel_count') or 0), []
     try:
         declared = info['desc'][0]['channels'][0]['channel'] or []
     except (KeyError, IndexError, TypeError):
         pass
-    names, units = [], {}
-    for i in range(count):
-        one = declared[i] if i < len(declared) and isinstance(declared[i], dict) else {}
-        wanted = _said(one, 'label') or ('value' if count == 1 else f'value_{i + 1}')
-        wanted = f'{wanted}_value' if wanted.lower() in TIME_AXES else wanted
-        free, rank = wanted, 2
-        while free.lower() in {n.lower() for n in names}:          # SQLite ne distingue pas la casse
-            free, rank = f'{wanted}_{rank}', rank + 1
-        names.append(free)
-        if _said(one, 'unit'):
-            units[free] = _said(one, 'unit')
-    return names, units
+    ways = [declared[i] if i < len(declared) and isinstance(declared[i], dict) else {} for i in range(count)]
+    names = data_columns(_said(one, 'label') or ('value' if count == 1 else f'value_{i + 1}') for i, one in enumerate(ways))
+    return names, {name: _said(one, 'unit') for name, one in zip(names, ways) if _said(one, 'unit')}
 
 
 def _named(infos: List[dict]) -> List[str]:
     """Un nom par flux ; deux du même nom se distinguent, sinon le second effacerait le premier."""
-    names = []
-    for info in infos:
-        wanted = _said(info, 'name') or 'flux'
-        free, rank = wanted, 2
-        while free in names:
-            free, rank = f'{wanted} {rank}', rank + 1
-        names.append(free)
-    return names
+    taken = set()
+    return [free_name(_said(info, 'name') or 'flux', taken, ' ') for info in infos]
+
+
+def _clocks(found: List[dict]) -> List[List[float]]:
+    """Pour chaque flux, les écarts mesurés de l'horloge de SON ordinateur, tous flux réunis : un ordinateur n'a qu'une horloge.
+    Un flux que l'enregistreur n'a pas eu le temps de mesurer prend ceux de ses voisins, et deux flux du même ordinateur
+    reçoivent le même écart au lieu d'être déplacés l'un par rapport à l'autre."""
+    own = [[float(v) for v in one.get('clock_values') or []] for one in found]
+    hosts, groups = [_said(one['info'], 'hostname') or f'?{rank}' for rank, one in enumerate(found)], {}
+    for host, values in zip(hosts, own):
+        if values:
+            same = next((g for g in groups.setdefault(host, []) if abs(median(g) - median(values)) <= _SAME_CLOCK_S), None)
+            if same is None:
+                groups[host].append(list(values))
+            else:
+                same.extend(values)
+
+    def clock_of(host, values):
+        held = groups.get(host, [])
+        if values:
+            return min(held, key=lambda g: abs(median(g) - median(values)))
+        return held[0] if len(held) == 1 else []       # redémarré, et jamais mesuré : laquelle de ses horloges ?
+    return [clock_of(host, values) for host, values in zip(hosts, own)]
 
 
 def _type(info: dict) -> str:
@@ -94,22 +103,22 @@ class XdfReader(SourceReader):
         if missing := wanted - set(names):
             raise ValueError(f"{', '.join(sorted(missing))} : aucun flux de ce nom dans ce fichier")
         # L'écart de CHAQUE ordinateur, une fois : la médiane de ce que l'enregistreur a mesuré pendant tout l'enregistrement.
-        apart = [median(map(float, one.get('clock_values') or [0.0])) for one in found]
+        clocks = _clocks(found)
+        apart = [median(values or [0.0]) for values in clocks]
         starts = [float(one['time_stamps'][0]) + gap for one, gap in zip(found, apart) if len(one['time_stamps'])]
         zero = min(starts, default=0.0)
-        return [self._spec(one, name, gap - zero, (timestampers or {}).get(name))
-                for one, name, gap in zip(found, names, apart) if name in wanted]
+        return [self._spec(one, name, gap - zero, gaps, (timestampers or {}).get(name))
+                for one, name, gap, gaps in zip(found, names, apart, clocks) if name in wanted]
 
     @staticmethod
-    def _spec(one: dict, name: str, offset: float, stamper) -> StreamSpec:
+    def _spec(one: dict, name: str, offset: float, gaps: List[float], stamper) -> StreamSpec:
         info, values, told = one['info'], one['time_series'], []
         columns, units = _channels(info)
         times = [float(t) for t in one['time_stamps']]
         if stamper:                                    # la personne a dit comment dater ce flux : son choix, seul
             times = [stamper.timestamp(t, i, t) for i, t in enumerate(times)]
-        gaps = [float(v) for v in one.get('clock_values') or []]
         if not gaps:
-            told.append("écart d'horloge jamais mesuré : ce flux est posé tel quel")
+            told.append("écart de l'horloge de son ordinateur jamais mesuré : ce flux est posé tel quel, sa place est à vérifier")
         elif max(gaps) - min(gaps) > 0.001:
             told.append(f"l'écart de son horloge a varié de {1000 * (max(gaps) - min(gaps)):.0f} ms pendant l'enregistrement")
         rate = float(_said(info, 'nominal_srate') or 0)
