@@ -1988,19 +1988,29 @@ moyen `text_v2` :
   (0,448) ; à silence égal, 6 s (0,459) et 8 s (0,443) aussi. Entre 10 et 30 s avec silence : non mesuré.
 - **Un modèle neuf se mesure à plusieurs longueurs avant d'être jugé** : aucun réglage ne vaut pour tous, et une
   valeur recopiée d'un modèle voisin a trompé deux fois (LinTO le 01/10, Parakeet ici).
-- 🔄 Les notes de Parakeet et de LinTO d'avant ce jour (82,6 et 42,8 % sur les réunions) étaient prises à l'ancienne
+- ✅ Les notes de Parakeet et de LinTO d'avant ce jour (82,6 et 42,8 % sur les réunions) étaient prises à l'ancienne
   longueur, et le tirage « auto » les lisait. **Rejouées le 2026-12-30**, mêmes cards, moyenne des WER `text_v2` :
 
   | moteur | corpus | cards | avant | après | mieux / moins bien |
   |---|---|---|---|---|---|
-  | Parakeet v3 | SUMM-RE, 4 réunions | 4 | 86,9 % | **43,9 %** | 4 / 0 |
+  | Parakeet v3 | SUMM-RE, 3 réunions | 3 | 82,9 % | **35,0 %** | 3 / 0 |
   | Parakeet v3 | FLEURS-CS, phrases lues | 15 | 8,5 % | **8,0 %** | 10 / 4 |
-  | LinTO | SUMM-RE, 4 réunions | 4 | 50,3 % | **48,5 %** | 3 / 1 |
+  | LinTO | SUMM-RE, 3 réunions | 3 | 43,6 % | **41,0 %** | 3 / 0 |
   | LinTO | FLEURS-CS, phrases lues | 15 | 51,6 % | 51,6 % | 0 / 0 |
 
   La perte de Parakeet sur les phrases lues, crainte plus bas (« coupé à 10 s »), n'est donc pas générale.
-  ⏳ Restent quinze cards débruitées (4 de Parakeet, 11 de LinTO) : elles attendent la relance de WAMA, leur débruitage ayant
-  écouté l'original au lieu du son nivelé (`process_pipeline.steps_to_run`, `222cc6812`).
+  ⚠ *Corrigé dans la nuit du 2026-12-30 au 31 : ce tableau disait « 4 réunions » (86,9 → 43,9 % et 50,3 → 48,5 %). Il comptait `008a`,
+  écartée de toute moyenne parce que sa référence a perdu la parole d'une personne (chaque moteur y fait environ 70 %).*
+- ✅ **Débruiter ou remettre au même niveau avant de transcrire n'apporte rien ici** (quinze cards rejouées le 2026-12-30, le
+  traitement entendu pour de vrai cette fois : `222cc6812`) — mêmes enregistrements, même moteur, moyenne des WER `text_v2` :
+
+  | moteur | traitement | corpus | son d'origine | son traité |
+  |---|---|---|---|---|
+  | Parakeet v3 | débruité | SUMM-RE, 3 réunions | **35,0 %** | 38,3 % (moins bien sur les trois) |
+  | LinTO | même niveau | SUMM-RE, 3 réunions | 41,0 % | 40,8 % |
+  | LinTO | même niveau | FLEURS-CS, 8 audios | **45,6 %** | 46,2 % |
+
+  Un traitement reste utile quand le son est réellement abîmé ; il ne se met pas d'office.
 
 **2026-12-30 — Pourquoi 28 % d'erreur sur un texte qui se lit bien** (question de Fabien : « je vois un texte quasiment
 parfaitement retranscrit et tu me présentes des taux autour de 30 % »). Chaque erreur comptée, rangée par cause ; points de
@@ -6047,6 +6057,9 @@ débruitage, génération de texte (une seule note de code).
    `012c`) et 66,7 % (`008a`). Le troisième, bilingue, perdait la moitié de ses mots : défaut de la découpe commune, pas du
    modèle, corrigé pour tous les moteurs (`TRANSCRIBER_CORRECTION §5quater`). ✅ Ses seize autres lots relancés et mesurés le
    2026-12-30 au matin : 19 sur 19, sans échec. À enregistrements et réglages égaux, erreur moyenne par mot :
+
+   ⚠ *2026-12-31 : la colonne des réunions compte `008a`, écartée depuis de toute moyenne ; elle ne sert qu'à comparer ces lignes
+   entre elles. Les chiffres qui font foi, sur trois réunions : §9bis, « Chiffres en service depuis ».*
 
    | moteur | 15 audios de plusieurs langues (FLEURS-CS) | 4 réunions en français (SUMM-RE) |
    |---|---|---|
