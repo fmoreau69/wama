@@ -59,6 +59,31 @@ class IdentitySetsTheAccessRegimeTest(TestCase):
                          AIModel.objects.get(model_key='huggingface:Qwen/Qwen3-TTS-12Hz-1.7B-Base')
                          .capabilities.get('languages'))
 
+    def test_a_silent_hub_leaves_the_installed_card_and_the_task_of_the_candidate(self):
+        """2026-12-29, parakeet-ultra : the Hub rate-limited the last reading of an installation. The row
+        kept no task, so no app could offer it and the route said nothing was left to do. The card came
+        with the weights : it is read there, and the task judged on the candidate is kept."""
+        import tempfile
+        from pathlib import Path
+        for repo, card in (('org/quiet', '---\nlicense: cc-by-4.0\nlanguage: [fr, en]\n---\n# Quiet\n'),
+                           ('org/cardless', None)):
+            with self.subTest(repo=repo), tempfile.TemporaryDirectory() as root:
+                _row(f'huggingface:{repo}', platform_ref=f'huggingface:{repo}')
+                if card:
+                    (Path(root) / 'README.md').write_text(card, encoding='utf-8')
+                with mock.patch.object(provenance, 'huggingface_identity', return_value=None), \
+                        mock.patch('wama.common.utils.model_components.snapshot_dir',
+                                   return_value=Path(root)):
+                    provenance.record_after_install(
+                        {'kind': 'hf', 'ref': repo, 'task': 'automatic-speech-recognition'},
+                        [f'huggingface:{repo}'])
+                row = AIModel.objects.get(model_key=f'huggingface:{repo}')
+                self.assertTrue(row.capabilities.get('task'))
+                self.assertEqual('org', row.author)
+                self.assertEqual('', row.gated)
+                self.assertEqual(('cc-by-4.0', ['fr', 'en']) if card else ('', None),
+                                 (row.license, row.capabilities.get('languages')))
+
     def test_an_unknown_regime_is_never_written(self):
         _row('huggingface:org/known', platform_ref='huggingface:org/known', gated='auto')
         for unknown in ('', None, False, 'oui'):

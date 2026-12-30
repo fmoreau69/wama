@@ -59,7 +59,38 @@ def huggingface_identity(repo_id: str) -> Optional[dict]:
     except Exception as e:
         logger.info(f"[provenance] {repo_id} injoignable : {type(e).__name__}")
         return None
+    return _identity_of(repo_id, info)
 
+
+def installed_card_identity(repo_id: str) -> dict:
+    """La même identité, lue sur la carte DÉJÀ TÉLÉCHARGÉE avec les poids (le `README.md` du snapshot) :
+    le repli de `record_after_install` quand le Hub ne répond pas au moment où l'installation finit.
+
+    Vécu le 2026-12-29 (parakeet-ultra) : la limite de débit du Hub (429) a répondu à la dernière lecture ;
+    sans identité, la tâche que le candidat portait déjà était jetée, le modèle restait sans tâche, aucune
+    app ne pouvait le proposer, et la route menée disait « installé : rien ne reste à faire ».
+    Le régime d'accès (`gated`) n'est pas dans la carte : il reste inconnu. Sans carte lisible, le dépôt et
+    son éditeur, que son nom donne."""
+    from types import SimpleNamespace
+
+    from wama.common.utils.model_components import snapshot_dir
+    from wama.model_manager.models import AIModel
+    row = AIModel.objects.filter(platform_ref__iexact=hf_platform_ref(repo_id), is_proposed=False).first()
+    root, card = snapshot_dir(row) if row else None, None
+    try:
+        from huggingface_hub import ModelCard
+        if root and (root / 'README.md').is_file():
+            card = ModelCard.load(root / 'README.md', ignore_metadata_errors=True).data
+    except Exception as e:  # noqa: BLE001 — carte sans en-tête ou illisible : le dépôt seul
+        logger.info("[provenance] carte installée de %s illisible : %s", repo_id, type(e).__name__)
+    said = {name: getattr(card, name, None) for name in ('pipeline_tag', 'tags', 'library_name')}
+    identity = _identity_of(repo_id, SimpleNamespace(card_data=card, author='', **said))
+    identity.pop('gated')
+    return identity
+
+
+def _identity_of(repo_id: str, info) -> dict:
+    """L'identité que dit `info` (la réponse du Hub, ou la carte installée sous la même forme)."""
     license_id = ''
     try:
         card = info.card_data
@@ -589,6 +620,8 @@ def record_after_install(spec: dict, appeared_keys, owner=None) -> dict:
 
     appeared = sorted(appeared_keys or ())
     identity = identity_for_spec(spec)
+    if not identity and spec.get('kind') == 'hf' and (spec.get('ref') or '').strip():
+        identity = installed_card_identity(spec['ref'].strip())
     if not identity:
         given = _give_to_author(appeared, owner) if owner is not None else []
         restore_withdrawn(appeared)
