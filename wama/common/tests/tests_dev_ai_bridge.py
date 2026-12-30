@@ -1924,6 +1924,27 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
         self.assertEqual('first', written['code'].strip())
         self.assertEqual([self.VERDICT], written['checks']['errors'])
 
+    def test_a_trial_the_machine_prevented_is_played_again_not_blamed_on_the_module(self):
+        """2026-12-30 (Nemotron 3.5 ASR) : « [Errno 12] Cannot allocate memory » while importing a library
+        spent two of the five attempts on a healthy module. Counter-check: memory refused to the backend
+        itself stays its failure."""
+        from unittest import mock
+
+        import wama.common.services.backend_proposals as bp
+        host = bp._host_fault({'ran': True, 'ok': False, 'error': 'load() : [Errno 12] Cannot allocate memory'})
+        self.assertFalse(host['ran'])
+        own = {'ran': True, 'ok': False, 'error': "DefaultCPUAllocator: can't allocate memory"}
+        self.assertEqual(own, bp._host_fault(own))
+        played = iter([host, {'ran': True, 'ok': True}])
+
+        class Smokes(dict):
+            def __getitem__(self, key):
+                return next(played)
+        with mock.patch.object(self.role.time, 'sleep') as waited:
+            calls, written = self._run(['first'], {'first': []}, Smokes(first=1))
+        self.assertEqual((1, 1), (len(calls), waited.call_count))
+        self.assertTrue(written['smoke']['ok'])
+
     def test_an_accepted_module_costs_a_single_call(self):
         calls, written = self._run(['first'], {'first': []})
         self.assertEqual(1, len(calls))

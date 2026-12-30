@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -154,6 +155,8 @@ def neighbours(engine: str, contract: tuple, task: str = '', limit: int = 2) -> 
     return [p for _, _, p in sorted(scored)[:limit]]
 
 
+#: L'essai que la machine a empêché faute de mémoire (`backend_proposals._host_fault`) se rejoue tel quel.
+HOST_REPLAYS, HOST_WAIT_SECONDS = 3, 120
 #: Budget de la matière lue dans le code VENDORISÉ du moteur.
 VENDOR_CHARS = 14000
 #: Reprises accordées au rôle sur le verdict de l'essai réel (chacune : un appel au modèle et un
@@ -803,8 +806,13 @@ def main():
         return bp.check_source(code, engine=engine, model_id=model_id, contract=contract)
 
     def run_smoke(code):
-        return bp.smoke(code, module=module, model_key=args.catalog, contract=contract,
-                        out_dir=REPO_ROOT / 'wama-dev-ai' / 'outputs')
+        for turn in range(HOST_REPLAYS + 1):
+            result = bp.smoke(code, module=module, model_key=args.catalog, contract=contract,
+                              out_dir=REPO_ROOT / 'wama-dev-ai' / 'outputs')
+            if not result.get('host_memory') or turn == HOST_REPLAYS:
+                return result
+            print(f"[backend] {result['reason']} — essai rejoué dans {HOST_WAIT_SECONDS} s")
+            time.sleep(HOST_WAIT_SECONDS)
 
     checks = check(code)
     # UNE reprise sur le verdict des contrôles, comme le rôle `model` sur celui de « Valider »

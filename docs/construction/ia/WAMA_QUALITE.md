@@ -2096,6 +2096,8 @@ sous-agent (fichiers cités par lui, non relus ligne à ligne ici).
   langues se transcrit par phrases de 10 s, et l'erreur tombe vers 10 % pour la plupart des moteurs
   (`TRANSCRIBER_CORRECTION §5quater`). Parakeet s'effondre sur les réunions, pas son dérivé Fluid Speech : `parakeet-ultra`, autre dérivé, mérite
   l'essai par la route avant de chercher plus loin dans l'intégration de Parakeet v3.
+  → *2026-12-30 : Parakeet v3 rejoué avec des passages de 10 s rend 35,1 % sur ces trois réunions et 8,0 % sur les lectures
+  (bloc « Longueur des passages et silence ») — c'était bien son intégration.*
 - Commun — (W2) les morceaux ne se chevauchent pas : un mot coupé à la frontière peut se perdre.
 
 **Diarisation mesurée (2026-09-30, SUMM-RE 007a/012c/013c, 53 min de parole, Whisper, cards

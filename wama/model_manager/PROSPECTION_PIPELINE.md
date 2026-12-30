@@ -8544,6 +8544,8 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   ✅ **Quatrième trou (même jour)** : la fiche du modèle, coupée par le bas à 16 000 caractères, perdait son exemple
   (au 17 020ᵉ pour Nemotron ; Parakeet v3, Canary 1B v2 et LocateAnything de même). Cinq reprises ont avancé d'une erreur
   chacune, la dernière transcrivait mais sans temps. `run_backend.card_excerpt` garde d'abord l'usage du moteur.
+  ✅ **Cinquième trou (même jour)** : la mémoire de la machine, prise par d'autres calculs, a fait échouer deux essais ; le rôle
+  corrigeait un module sain. L'essai se dit non joué et se rejoue (`backend_proposals._host_fault`, `HOST_REPLAYS`).
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.

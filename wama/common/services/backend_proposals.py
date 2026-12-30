@@ -562,10 +562,22 @@ def smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: P
         return {'ran': False, 'reason': f'pas de smoke pour le contrat {contract[1]}'}
     elsewhere = '' if here_only else trial_environment(code, module, model_key, contract)
     if elsewhere:
-        return _smoke_elsewhere(elsewhere, code, module=module, model_key=model_key,
-                                contract=contract, out_dir=out_dir)
-    return _in_an_empty_folder(lambda: runner(code, module=module, model_key=model_key,
-                                              out_dir=out_dir))
+        return _host_fault(_smoke_elsewhere(elsewhere, code, module=module, model_key=model_key,
+                                            contract=contract, out_dir=out_dir))
+    return _host_fault(_in_an_empty_folder(lambda: runner(code, module=module, model_key=model_key,
+                                                          out_dir=out_dir)))
+
+
+def _host_fault(result: dict) -> dict:
+    """Un essai que la MACHINE a fait échouer, faute de mémoire, ne dit rien du backend : il n'a pas eu lieu.
+    Vécu le 2026-12-30 (Nemotron 3.5 ASR) : « [Errno 12] Cannot allocate memory » en important une librairie,
+    d'autres calculs tenant la mémoire ; le rôle a passé deux de ses cinq reprises à corriger un module sain.
+    Une allocation refusée AU backend (`DefaultCPUAllocator`) reste son échec."""
+    error = (result or {}).get('error') or ''
+    if '[Errno 12]' not in error:
+        return result
+    return {'ran': False, 'host_memory': True,
+            'reason': f"la machine a manqué de mémoire pendant l'essai, à rejouer : {error[:300]}"}
 
 
 #: Ce que dit le verdict d'un essai pendant lequel la librairie a déposé des fichiers là où personne
