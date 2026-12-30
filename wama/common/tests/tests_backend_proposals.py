@@ -275,13 +275,16 @@ class SpeechSmokeContractTest(SimpleTestCase):
 
     def test_the_rest_of_a_long_recording_is_there(self):
         """2026-12-29 (Cohere): one text per 35 s piece, only the first kept, no error — and the 30 s trial
-        passed. Counter-checks: everything heard; an engine bounded below is never handed such an extract."""
+        passed. 2026-12-30 (Nemotron 3.5 ASR): one segment laid from 0 to the end passed too, the library
+        giving the time of every word. Counter-checks: everything heard; an engine bounded below is never
+        handed such an extract."""
         import numpy as np
         engine = mock.Mock(max_audio_seconds=None)
 
-        def told(text, end, cap=None):
+        def told(text, end, cap=None, start=None):
             engine.max_audio_seconds = cap
-            engine.transcribe.return_value = mock.Mock(success=True, text=text, segments=[mock.Mock(end_time=end)])
+            engine.transcribe.return_value = mock.Mock(success=True, text=text, segments=[
+                mock.Mock(start_time=max(0.0, end - 5) if start is None else start, end_time=end)])
             with tempfile.TemporaryDirectory() as folder, \
                     mock.patch.object(bp, '_reference_window', return_value=(60.0, 135.0, 'mot ' * 100)), \
                     mock.patch('wama.common.utils.audio_decode.decode_window',
@@ -290,6 +293,7 @@ class SpeechSmokeContractTest(SimpleTestCase):
         self.assertIn('45 mots rendus pour 100', told('mot ' * 45, 34.0))
         self.assertIn('finit à 0 s', told('mot ' * 95, 0.0))
         self.assertEqual('', told('mot ' * 95, 74.0))
+        self.assertIn('un seul segment en couvre 74 s', told('mot ' * 95, 74.0, start=0.0))
         self.assertEqual('', told('mot', 1.0, cap=30))
         with mock.patch.object(bp, 'transcribed_long', return_value='la suite est perdue'):
             self.assertEqual('la suite est perdue', self._smoke('Bonjour à tous.', [(0.0, 1.5, 'x')]).get('error'))

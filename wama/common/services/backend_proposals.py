@@ -1048,6 +1048,8 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
 #: L'extrait LONG que l'essai de transcription rejoue : au moins deux coupes d'une librairie qui découpe
 #: vers 30 s. Et la part de la parole, ou de la durée, sous laquelle la suite est tenue pour perdue.
 SMOKE_SPEECH_LONG_SECONDS = 75.0
+#: Le plus long segment admis sur cet extrait : au-dessus des passages de 30 s que le worker découpe lui-même.
+SMOKE_SPEECH_BLOCK_SECONDS = 40.0
 SMOKE_SPEECH_LONG_SHARE = 0.6
 
 
@@ -1055,7 +1057,11 @@ def transcribed_long(backend, clip_path, reference, language, folder: Path) -> s
     """Ce que l'essai reproche à la transcription d'un extrait LONG, ou '' : la SUITE y est-elle ? Cohere
     Transcribe (2026-12-29) rend un texte par morceau de 35 s ; un backend proposé ne gardait que le
     premier, sans erreur, et l'essai de 30 s passait. Un moteur dont la borne est plus courte ne reçoit
-    jamais un tel extrait (le worker découpe) : rien à jouer."""
+    jamais un tel extrait (le worker découpe) : rien à jouer.
+
+    Et ses TEMPS : un seul segment posé de 0 à la fin passait l'essai (Nemotron 3.5 ASR, 2026-12-30, dont la
+    librairie rend pourtant l'instant de chaque mot) — la card n'aurait eu qu'un bloc de cinq minutes, que
+    rien ne réaligne ensuite (`workers._needs_acoustic_alignment` : son heure est connue)."""
     import soundfile as sf
 
     from wama.common.utils.audio_decode import decode_window
@@ -1081,6 +1087,12 @@ def transcribed_long(backend, clip_path, reference, language, folder: Path) -> s
         return (f"{on}, le dernier segment finit à {last:.0f} s : les temps de la suite sont perdus — "
                 'aligner le texte de tous les morceaux : les instants se demandent à la librairie (son décodage '
                 'les rend), puis `segments_from_words` du contrat en fait des segments')
+    longest = max(s.end_time - s.start_time for s in result.segments)
+    if longest > SMOKE_SPEECH_BLOCK_SECONDS:
+        return (f"{on}, un seul segment en couvre {longest:.0f} s : la card n'aurait qu'un bloc sans repère — "
+                'demander les instants à la librairie (son décodage les rend souvent), puis '
+                '`segments_from_words` du contrat ; si elle n\'en rend vraiment aucun, déclarer '
+                '`max_audio_seconds` à 30 au plus : le worker découpe et pose les temps')
     return ''
 
 

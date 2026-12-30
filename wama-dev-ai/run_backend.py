@@ -453,7 +453,42 @@ def model_api(root: Path, snapshot, budget: int) -> str:
     named = tuple(config.get('architectures') or ())
     parts = [public_api(path, budget // 2) for path in sorted(folder.glob('processing_*.py'))]
     parts += [public_api(path, budget // 2, only=named) for path in sorted(folder.glob('modeling_*.py')) if named]
-    return '\n\n'.join(filter(None, parts))[:budget]
+    api = '\n\n'.join(filter(None, parts))[:budget]
+    returned = returned_material(folder)
+    return '\n\n'.join(filter(None, [api, returned]))
+
+
+#: Budget de ce que la génération REND et de ce que le décodage en fait (`returned_material`).
+RETURNED_CHARS = 6000
+
+
+def returned_material(folder: Path) -> str:
+    """Ce que `generate` REND — les classes de sortie, suivies d'un modèle à celui dont il hérite — et le code
+    du `decode` de son processeur. L'API disait « timestamps (if `durations` are provided) » sans dire que la
+    sortie porte `durations`, ni que `decode` rend alors un couple : le rôle rendait un texte sans temps, puis
+    aucun texte (Nemotron 3.5 ASR, 2026-12-30)."""
+    import ast
+    parts, queue, seen = [], sorted(folder.glob('generation_*.py')), set()
+    while queue:
+        path = queue.pop(0)
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        text = path.read_text(encoding='utf-8', errors='replace')
+        for node in ast.parse(text).body:
+            # `..parakeet.generation_parakeet` ou `...models.parakeet.generation_parakeet` : les deux se lisent.
+            where = (node.module or '').split('.')[-2:] if isinstance(node, ast.ImportFrom) and node.level else []
+            if len(where) == 2 and where[1].startswith('generation_'):
+                queue.append(folder.parent / where[0] / f'{where[1]}.py')
+            elif (isinstance(node, ast.ClassDef) and node.name.endswith('Output')
+                    and any(isinstance(n, ast.AnnAssign) for n in node.body)):
+                parts.append(f'# {path.name} — ce que `generate` rend\n{ast.get_source_segment(text, node)}')
+    for path in sorted(folder.glob('processing_*.py')):
+        text = path.read_text(encoding='utf-8', errors='replace')
+        parts += [f'# {path.name}\n{ast.get_source_segment(text, node)}'
+                  for cls in ast.parse(text).body if isinstance(cls, ast.ClassDef)
+                  for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == 'decode']
+    return '\n\n'.join(parts)[:RETURNED_CHARS]
 
 
 def pip_engine_material(engine: str, model: str = '', environment: str = '', snapshot=None) -> str:

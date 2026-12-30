@@ -8546,6 +8546,10 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   chacune, la dernière transcrivait mais sans temps. `run_backend.card_excerpt` garde d'abord l'usage du moteur.
   ✅ **Cinquième trou (même jour)** : la mémoire de la machine, prise par d'autres calculs, a fait échouer deux essais ; le rôle
   corrigeait un module sain. L'essai se dit non joué et se rejoue (`backend_proposals._host_fault`, `HOST_REPLAYS`).
+  ✅ **Sixième trou (même jour)** : la proposition de 19 h 01 PASSAIT l'essai avec un seul segment de 0 à la fin. ⛔ Ne pas la
+  valider : la card n'aurait qu'un bloc de cinq minutes. L'essai refuse un segment de plus de 40 s, et le rôle reçoit ce que
+  `generate` rend et le code de `decode` (`run_backend.returned_material`) : `decode(output.sequences,
+  durations=output.durations)` rend l'instant de chaque morceau de mot, mesuré sur l'extrait de l'essai.
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.

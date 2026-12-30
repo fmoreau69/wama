@@ -1820,9 +1820,22 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
             (folder.parents[1] / '__init__.py').write_text('"""Many."""\n', encoding='utf-8')
             (folder.parents[1] / 'tools.py').write_text('def unrelated(): ...\n', encoding='utf-8')
             (folder / 'processing_my_asr.py').write_text(
-                'class P:\n    def decode(self, ids, pieces=None):\n        """Joins the pieces."""\n', encoding='utf-8')
+                'class P:\n    def decode(self, ids, pieces=None):\n        """Joins the pieces."""\n'
+                '        return ids, [{"token": "a", "start": 0.0}]\n', encoding='utf-8')
             (folder / 'modeling_my_asr.py').write_text(
                 'class Layer:\n    """No."""\n\n\nclass MyAsr:\n    def generate(self, x):\n        """Yes."""\n',
+                encoding='utf-8')
+            # What `generate` returns is declared by the model this one inherits from (Nemotron 3.5 ASR).
+            (folder / 'generation_my_asr.py').write_text(
+                'from ..mid_asr.generation_mid_asr import MidOutput\n\n\nclass MyOutput(MidOutput): ...\n',
+                encoding='utf-8')
+            (folder.parent / 'mid_asr').mkdir()
+            (folder.parent / 'mid_asr' / 'generation_mid_asr.py').write_text(
+                'from ...models.old_asr.generation_old_asr import OldOutput\n\n\nclass MidOutput(OldOutput): ...\n',
+                encoding='utf-8')
+            (folder.parent / 'old_asr').mkdir()
+            (folder.parent / 'old_asr' / 'generation_old_asr.py').write_text(
+                'class OldOutput:\n    sequences: list\n    durations: list = None\n\n\nclass Stop:\n    y: int\n',
                 encoding='utf-8')
             info = Path(tmp) / 'manymodels-9.0.dist-info'
             info.mkdir()
@@ -1837,6 +1850,9 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
         self.assertIn("PIP_PACKAGES = ['manymodels==9.0']", there)
         self.assertIn('Joins the pieces.', there)
         self.assertIn('def generate(self, x)', there)
+        self.assertIn('durations: list = None', there, 'what generate returns')
+        self.assertIn('"start": 0.0', there, 'what decode makes of it')
+        self.assertNotIn('class Stop', there)
         self.assertNotIn('class Layer', there)
         self.assertNotIn('unrelated', there)
         self.assertIn('unrelated', whole, 'without a named model, the library as before')
