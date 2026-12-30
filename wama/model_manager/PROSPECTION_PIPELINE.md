@@ -8541,5 +8541,8 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   l'exception et n'en rendait que le texte, sans ligne ni fonction. Deux passages du rôle ont buté sur la même phrase.
   L'essai joint désormais ce que le module journalise en erreur (`backend_proposals._journaled`), et le rôle reçoit le
   code de la fonction qui a levé.
+  ✅ **Quatrième trou (même jour)** : la fiche du modèle, coupée par le bas à 16 000 caractères, perdait son exemple
+  (au 17 020ᵉ pour Nemotron ; Parakeet v3, Canary 1B v2 et LocateAnything de même). Cinq reprises ont avancé d'une erreur
+  chacune, la dernière transcrivait mais sans temps. `run_backend.card_excerpt` garde d'abord l'usage du moteur.
 - ⏳ Les deux se mesurent ensuite à PLUSIEURS longueurs de passage avant d'être jugés (`WAMA_QUALITE §9bis`,
   « Longueur des passages et silence »), sur les enregistrements qui y sont nommés.

@@ -1066,8 +1066,9 @@ def transcribed_long(backend, clip_path, reference, language, folder: Path) -> s
                 'découpe rend un texte par morceau, les recoller tous')
     last = max((s.end_time for s in result.segments or []), default=0.0)
     if last < SMOKE_SPEECH_LONG_SHARE * duration:
-        return (f"{on}, le dernier segment finit à {last:.0f} s : les temps de la suite sont perdus — aligner "
-                'le texte de tous les morceaux')
+        return (f"{on}, le dernier segment finit à {last:.0f} s : les temps de la suite sont perdus — "
+                'aligner le texte de tous les morceaux : les instants se demandent à la librairie (son décodage '
+                'les rend), puis `segments_from_words` du contrat en fait des segments')
     return ''
 
 

@@ -654,7 +654,26 @@ def components_material(model_key: str, root: Path) -> str:
             + '\n'.join(lines))
 
 
-def model_material(row) -> str:
+def card_excerpt(text: str, limit: int, engine: str = '') -> str:
+    """La fiche d'un modèle ramenée à `limit` caractères, l'USAGE d'abord : les sections dont le code
+    importe `engine` (à défaut, celles qui montrent du Python), puis le début de la fiche.
+
+    Coupée par le bas, elle perdait son exemple (2026-12-30, Nemotron 3.5 ASR : usage au 17 020ᵉ caractère
+    pour 16 000 gardés ; Parakeet, Canary 1B v2 et LocateAnything de même) — le rôle devinait l'appel, une
+    erreur par reprise."""
+    if len(text) <= limit:
+        return text
+    from wama.common.doc_sections import sections
+    found = sections(text)[0]
+    imports = re.compile(rf"(?m)^\s*(?:from|import)\s+{re.escape(engine.replace('-', '_'))}\b") if engine else None
+    usage = ([s for s in found if imports and imports.search(s.body)]
+             or [s for s in found if re.search(r'(?m)^\s*```py', s.body)])
+    shown = '\n\n'.join(f"{'#' * s.level} {s.title}\n{s.body}" for s in usage)[:limit * 3 // 4]
+    head = text[:limit - len(shown)]
+    return (f'{shown}\n\n# … [le DÉBUT de la fiche]\n{head}' if shown else head) + '\n# … [tronqué]\n'
+
+
+def model_material(row, engine: str = '') -> str:
     """Inventaire du snapshot + fichiers d'inférence publiés (README en DERNIER : il déborde)."""
     from wama.common.utils.model_components import snapshot_dir
     root = snapshot_dir(row)
@@ -668,7 +687,9 @@ def model_material(row) -> str:
     for name in INFERENCE_FILES:
         found = next(iter(sorted(root.rglob(name))), None)
         if found is not None:
-            parts.append(f'===== {found.relative_to(root)} =====\n{_read(found, MODEL_CHARS)}')
+            text = (card_excerpt(_read(found, sys.maxsize), MODEL_CHARS, engine)
+                    if name == 'README.md' else _read(found, MODEL_CHARS))
+            parts.append(f'===== {found.relative_to(root)} =====\n{text}')
     return '\n\n'.join(parts)[:MODEL_CHARS * 2]
 
 
@@ -720,7 +741,7 @@ def main():
     print(f'[backend] {args.catalog} | tâche {task or "?"} | moteur {engine} | contrat '
           f'{contract[1]} | module {module} | voisins {[p.name for p in near]}')
 
-    material = model_material(row)
+    material = model_material(row, engine)
     vendored = vendor_material(engine, row.hf_repo)
     if vendored:
         print(f'[backend] moteur VENDORISÉ : {len(vendored)} caractères de code/README du clone')

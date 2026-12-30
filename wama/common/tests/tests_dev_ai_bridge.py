@@ -1789,6 +1789,22 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
         self.assertLess(card.index('class Worker:'), (card + 'def main').index('def main'),
                         'what the package exports comes before the rest')
 
+    def test_a_long_model_card_keeps_the_usage_of_the_engine(self):
+        """2026-12-30 (Nemotron 3.5 ASR) : the published example began after the cut ; the role guessed the
+        call, one error per attempt. Counter-checks: a card that fits is untouched ; without the engine's
+        own example, any Python one is kept."""
+        filler = 'Results.\n' * 400
+        card = (f'# Model\n{filler}\n## Other engine\n```python\nimport nemo\n```\n{filler}\n'
+                '## Usage\n```python\nfrom transformers import AutoProcessor\n'
+                '# a comment, not a heading\nprocessor(audio, language="auto")\n```\n')
+        kept = self.role.card_excerpt(card, 2000, 'transformers')
+        self.assertIn('processor(audio, language="auto")', kept)
+        self.assertNotIn('import nemo', kept)
+        self.assertIn('# Model', kept)
+        self.assertLess(len(kept), 2100)
+        self.assertIn('import nemo', self.role.card_excerpt(card, 2000, 'speechbrain'))
+        self.assertEqual(card, self.role.card_excerpt(card, len(card), 'transformers'))
+
     def test_the_library_is_read_where_the_model_will_run(self):
         """2026-12-29 (Cohere): its class lives in the transformers of another environment; the role was
         handed the API of its own, without that class, and pinned that version. And a library of hundreds
