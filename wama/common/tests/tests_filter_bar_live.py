@@ -7,7 +7,7 @@ périmée ne filtre pas les éléments dessinés ensuite : le filtre choisi semb
 qu'on changeait de semaine. D'où `data-cible-vivante` + `WamaFilterBar.refresh(barre)`.
 
 Patron de `tests_toast.py` : V8 embarqué, la brique ENTIÈRE exécutée sur un DOM minimal.
-⚠ `py_mini_racer` n'est installé que dans venv_win : ces tests SKIPPENT sous venv_linux.
+`py_mini_racer` est dans les deux venvs ; absent, ces tests se sautent en le disant.
 """
 from pathlib import Path
 

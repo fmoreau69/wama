@@ -5026,6 +5026,14 @@ MECHANISMS = (
                        'wama/common/templatetags/wama_catalog.py',
                        'wama/common/services/registry_pages.py',
                        'wama/common/templates/common/registry_entries.html')),
+    Mechanism('catalog_page', "La page d'une liste ou d'un registre",
+              "UNE forme pour toute page de liste (décision de Fabien, 2026-12-30) : en-tête, compteurs, présentation, ajout, "
+              "relevés, barre, grille, chacun une brique marquée par sa pièce. La page donne ses tuiles, ses facettes et sa "
+              "source (`list_mode` : tout dans la page, par pages du serveur, par un script) ; ce qui était section, "
+              "onglet ou tableau est une facette. Des lignes seules ne demandent aucun gabarit (`registry_pages`)",
+              'wama/common/templates/common/catalog_page.html', 'docs/construction/ui/WAMA_VOLETS.md §3-ter',
+              annexes=('wama/common/templates/common/_catalog_reports.html',),
+              depends_on=('catalog_refresh', 'additions')),
     Mechanism('data_types', 'Taxonomie des types de donnée',
               "Vocabulaire commun des sources et des fonctions : sous-typage + compatibilité de "
               "ports. `segments` y est LE type « portion de temps bornée » (situation, état, section)",

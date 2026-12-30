@@ -1514,7 +1514,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                                           # (2026-12-13), cachés ici : aucune piste de réglage.
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'mask', 'split',
                                                  'merge', 'label', 'add', 'move', 'shape', 'delete',
-                                                 'card-undo', 'card-redo', 'card-copy', 'card-paste'],
+                                                 'earlier', 'later', 'card-undo', 'card-redo', 'card-copy', 'card-paste'],
                                           offered=['split'], laneTools={'work.parts': []},
                                           served='work.parts'))
                     shown_clip = page.evaluate("() => Array.from(document.querySelectorAll('#wamaZoneProbe "

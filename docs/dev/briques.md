@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**316 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**317 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -4509,7 +4509,7 @@ Un ajout se déclare UNE fois (`ADDITIONS` : nom, icône, page, groupe, conditio
   - `class Addition`
   - `register(addition: Addition) -> Addition`
   - `offered(user) -> list` — Ce que `user` peut ajouter, dans l'ordre des groupes : `[{key, label, icon, group, url, opener, args}]`.
-  - `of_page(url_name: str) -> tuple` — Les clés qu'offre le titre de la page servie par `url_name` : celles de ses registres et de sa page du compte.
+  - `of_page(url_name: str) -> tuple` — Les clés qu'offre le titre de la page servie par `url_name` : celles de ses registres et de sa page
 
 ### Chips méta des cards
 
@@ -4633,10 +4633,11 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (56) :
+- **API publique** (57) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True, header: bool=True, left: bool=True, footer: bo…` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
+  - `catalog_bricks(*extra: str) -> tuple` — Ce que contient une page de liste ou de registre qui a quelque chose EN PLUS (`extra` : un formulaire d'ajout, un
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
   - `centre_kinds(page: str, user=None) -> tuple` — Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
   - `centre_slots(page: str, user=None) -> tuple` — Les emplacements du centre de la page `page`, un par brique qu'il contient (`centre_kinds`) : un
@@ -5750,7 +5751,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (65) :
+- **API publique** (66) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -5795,6 +5796,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `register_account_page(key: str, *, section: str, label: str, icon: str, access: str, url_name: str='', surface: str='', tone: str='', color: str='', order: int…` — Déclare une page du COMPTE. Idempotent, comme `register_surface`.
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
+  - `page_entry(url_name: str) -> dict | None` — Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
   - `has_app_page(app: str) -> bool` — La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute
   - `surface_for(app: str) -> dict | None` — Surface d'une app déclarée hors `APP_CATALOG` — Lab, Studio, Médiathèque —, ou None. Le
@@ -5860,6 +5862,12 @@ Jouer une partition sans générer d'audio (2026-11-08, demande de Fabien). Les 
   - `bank(key: str) -> SoundBank | None`
   - `local_file(sound_bank: SoundBank) -> Path` — Le fichier vendorisé d'une banque (dans les sources statiques) — ce que lit un rendu serveur.
   - `page_banks() -> dict` — Ce que la page reçoit (configuration d'une surface) : les banques, chacune avec son adresse
+
+### La page d'une liste ou d'un registre
+
+UNE forme pour toute page de liste (décision de Fabien, 2026-12-30) : en-tête, compteurs, présentation, ajout, relevés, barre, grille, chacun une brique marquée par sa pièce. La page donne ses tuiles, ses facettes et sa source (`list_mode` : tout dans la page, par pages du serveur, par un script) ; ce qui était section, onglet ou tableau est une facette. Des lignes seules ne demandent aucun gabarit (`registry_pages`)
+
+- **Domicile** : `wama/common/templates/common/catalog_page.html` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
 
 ### La page de partition : portées, aplomb, texte à rôles
 
@@ -6503,7 +6511,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (65) :
+- **API publique** (66) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -6548,6 +6556,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `register_account_page(key: str, *, section: str, label: str, icon: str, access: str, url_name: str='', surface: str='', tone: str='', color: str='', order: int…` — Déclare une page du COMPTE. Idempotent, comme `register_surface`.
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
+  - `page_entry(url_name: str) -> dict | None` — Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
   - `has_app_page(app: str) -> bool` — La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute
   - `surface_for(app: str) -> dict | None` — Surface d'une app déclarée hors `APP_CATALOG` — Lab, Studio, Médiathèque —, ou None. Le

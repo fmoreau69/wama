@@ -184,7 +184,7 @@ utilisateurs · matrice d'accès · connexion (×2) · validation d'inscription 
 |---|---|
 | `hideOnInspect` | 4 / 16 |
 | `onDeselect` | 2 / 16 |
-| `keepMediaSection` | **2 / 16** (model_manager ; + avatarizer le 22/08, cf. §4③) — + journal et calendrier le 2026-10-18. ⚠ *Au 2026-10-31 (mesuré)* : il ne reste que model_manager (`'no-selection'`, `model_manager/index.html`) — avatarizer retiré le 2026-09-29 (`avatarizer/index.html`), journal et calendrier le 2026-10-28 (§3, `journal.html:149`) |
+| `keepMediaSection` | **2 / 16** (model_manager ; + avatarizer le 22/08, cf. §4③) — + journal et calendrier le 2026-10-18. ⚠ *Au 2026-10-31 (mesuré)* : il ne reste que model_manager (`'no-selection'`, `model_manager/index.html`) — avatarizer retiré le 2026-09-29 (`avatarizer/index.html`), journal et calendrier le 2026-10-28 (§3, `journal.html`) |
 | `showOnInspect` · `settingsTitleInspect` | **1 / 16** chacune — `showOnInspect` + calendrier le 2026-10-18 |
 
 > Chiffres du 22/08, non remesurés depuis : seuls les ajouts du 2026-10-18 sont comptés à la main.
@@ -4581,8 +4581,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   |---|---|---|---|---|
   | **files d'app** | les 10 apps, chaque domaine | ✅ | ✅ 4 briques par domaine (`CENTRE_BRICKS`) | rien ; Console, À propos et Aide sont des onglets de page, hors briques |
   | **pages d'édition** | 8 surfaces (anonymizer ×2, composer, describer, reader ×2, transcriber, face_analyzer en lecture) | ✅ | ✅ | rien |
-  | **catalogues** | 22 gabarits : discussions, classeurs, jeux de données, licences, backends, sources (+ MCP), registres, skills, thèmes, prononciations, langues, entrées, formats, partages, documentation, agencements, briques UI, opérations, librairies, fonctions, pipelines, connexions | ✅ (langues, entrées, formats : le gauche seul) | 🔄 | ✅ (2026-12-30, étape ②) les pages à UNE grille, 17 du menu : discussions, agencements, thèmes, documentation, backends, formats de médias, langues, briques UI, nœuds de pipeline, outils de l'assistant, pistes, mesures, registres, sources, serveurs MCP, projets, pipelines ; ⏳ celles à plusieurs parties (étape ③) : classeurs, jeux de données, licences, skills, prononciations, entrées, formats de données, partages, opérations, librairies, fonctions, connexions |
-  | **catalogues à leur façon** | model manager, applications, médiathèque, Mon RAG (sa card de dépôt seule est une brique), souvenirs, journal | ✅ (médiathèque : le gauche seul) | ❌ | mêmes rôles, pièces écrites par la page : les ramener d'abord aux communes |
+  | **catalogues** | 22 gabarits : discussions, classeurs, jeux de données, licences, backends, sources (+ MCP), registres, skills, thèmes, prononciations, langues, entrées, formats, partages, documentation, agencements, briques UI, opérations, librairies, fonctions, pipelines, connexions | ✅ (langues, entrées, formats : le gauche seul) | ✅ | ✅ (2026-12-30, étape ②) les pages à UNE grille, 17 du menu : discussions, agencements, thèmes, documentation, backends, formats de médias, langues, briques UI, nœuds de pipeline, outils de l'assistant, pistes, mesures, registres, sources, serveurs MCP, projets, pipelines ; ✅ (2026-12-30, étape ③) celles à plusieurs parties : classeurs, jeux de données, licences, skills, prononciations, entrées, formats de données, partages, opérations, librairies, fonctions, connexions |
+  | **catalogues à leur façon** | model manager, applications, médiathèque, Mon RAG (sa card de dépôt seule est une brique), souvenirs, journal | ✅ | ✅ | ✅ (2026-12-30, étape ③) écrites par la page commune, plus rien à leur façon |
   | **pages uniques** | accueil (la discussion), calendrier, profil, lecture d'un document, d'une discussion, de la sortie d'un rôle ; et, avec le volet GAUCHE seul : notifications, préférences, comptes, droits, limites, demande d'accès, scènes 3D, connexion et inscription | ✅ | ❌ | une brique propre chacune, ou rien : le cadre seul peut suffire |
   | **Studio** | le canevas | ✅ | ❌ | `studio_canvas` est au registre pour ses touches, pas rangeable ; la bande des process reste à dessiner (« Studio », non décidé) |
   | **Lab — face_analyzer** | accueil, direct, vidéo | gauche seul (`VOLET_AUCUN`) | ❌ | deux pages écrites à la main ; sa surface d'analyse existe et n'est pas encore sa page |
@@ -4616,7 +4616,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
        compteurs entre l'en-tête et le filtre, et le registre des licences est un tableau. Il faut dire ce que devient
        chaque partie AVANT de marquer. ✅ **Décidé par Fabien le 2026-12-26 : UNE BRIQUE PAR PARTIE** (un domaine
        chacune), les mêmes gestes partout ; pas de brique « contenu ». ✅ Écrit pour les pages à une grille (étape ②,
-       ci-dessous) ; ⏳ plusieurs grilles, un tableau : l'étape ③.
+       ci-dessous) ; ✅ plusieurs grilles, un tableau (2026-12-30) : UNE grille par page, ce qui était en sections devient une
+       facette (étape ③, ci-dessous).
 
   **Le filtre est déjà une brique** : `_filter_bar.html` n'est qu'une façade de `_toolbar.html`, inscrite sous `toolbar` et
   décrite comme « celle des registres et des catalogues ». Sa marque est dans la pièce depuis l'étape ②.
@@ -4626,15 +4627,15 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   la page ouvre (un `include` n'enveloppe pas de contenu).
 
   ✅ **Étape ② (2026-12-30) : dix-sept catalogues se rangent.** Ce que la brique mère « Zone centrale » contient sur ces
-  pages, dans l'ordre de chacune (`volet.CATALOG_BRICKS`, ou `CATALOG_INTRO_FIRST` quand la présentation vient d'abord) :
+  pages, dans l'ordre de chacune (`volet.CATALOG_BRICKS` ; un seul ordre depuis l'étape ③) :
   l'en-tête `catalog_header`, les compteurs `catalog_stats`, la présentation `catalog_intro`, le filtre `toolbar`, la grille
   `catalog_grid` ; et, là où la page en a une : le formulaire d'ajout `catalog_addition` (sources et serveurs MCP, un
   administrateur seulement : `centre_access` de l'entrée du menu ; la page se lit pour LE compte,
   `declaration(page, user)`, et l'assistant n'en dit ni n'en range rien aux autres) et le réglage `brick_opacity` (agencements).
     - **Une pièce commune par partie, et la marque dans la pièce** : `_catalog_stats.html`, `_catalog_intro.html`,
       `_catalog_addition.html`, à côté de l'en-tête et de la grille ; toute page du catalogue écrit sa grille par la pièce,
-      portée ou non (`test_the_grid_of_a_catalogue_is_written_once`). ⏳ Les en-têtes, compteurs et présentations des pages
-      de l'étape ③ restent écrits à la main (`datasets.html`, `shares.html`…).
+      portée ou non (`test_the_grid_of_a_catalogue_is_written_once`). ✅ Les en-têtes, compteurs et présentations des pages
+      de l'étape ③ aussi, depuis le même jour.
     - **La marque suit la déclaration** (`_brick_mark.html`) : une pièce ne se marque que si l'entrée du menu dit que la page
       contient cette brique (`page_contains`, `context_processors.volet_defaut`). Porter une page = lui écrire `centre=`, et
       c'est tout ; une page qui ne le dit pas garde le rendu d'avant, et une pièce montée ailleurs (le réglage d'opacité au
@@ -4651,9 +4652,33 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       un volet de deux briques l'a montré, le scénario visait le bord ; et deux scénarios qui prêtent le niveau
       administrateur au même compte se le retirent.
 
+  ✅ **Étape ③ (2026-12-30) : toute page de liste ou de registre a UNE forme.** Fabien : *« on aligne, je ne veux pas de
+  spécificités sauf raison explicite et particulière. Les pages de listes et registres doivent suivre la même forme. Seule la source
+  de donnée peut changer quand c'est légitime. »* Trente-quatre pages, dont les six « à leur façon ».
+    - **Un gabarit, `common/catalog_page.html`** : en-tête, compteurs, présentation, ajout, relevés, barre, grille, dans cet ordre. Une page
+      dit ses tuiles et ses facettes ; la source varie (`list_mode` : `client`, tout est dans la page ; `server`, une page à la fois,
+      le journal ; `remote`, chargée par son script, la médiathèque). Une page qui n'a que des LIGNES à montrer n'écrit pas de gabarit
+      (`registry_pages`, `registry_entries.html`) : « Périphériques », née le même jour dans une autre session, en a hérité sans rien écrire.
+    - **Une grille par page** : les sections, onglets et tableaux sont devenus des facettes (provenance d'un skill, nature d'un média,
+      état d'un souvenir, niveau d'un document du RAG…). `apart` : une valeur qui ne se montre que demandée (les modèles
+      écartés). Tri par nom ou dans l'ordre servi sans rien déclarer ; le tri choisi se retient par page.
+    - **Les modèles, les applications, la médiathèque, « Mon RAG », les souvenirs et le journal** n'ont plus ni barre, ni grille, ni
+      feuille de style, ni onglets à eux. L'élément choisi reste choisi quand la page relit sa liste (`uniqueIds`).
+    - **Le « + » du titre** suit le formulaire d'ajout : une page d'app le déclare aussi (`register_surface(adds=)`), et le formulaire que la
+      page porte passe avant la fenêtre commune.
+    - **Ce qui reste propre à une page, et pourquoi** : le réglage d'opacité (agencements : il règle ce que la page montre) ; les gestes
+      en masse d'une revue de compte ; la brique « Relevés » des applications (décision du 2026-11-16) ; les cinq sections de la
+      card du journal et sa lecture par pages (`WAMA_MEMORY §9bis`) ; les niveaux de rappel du RAG et les processus de
+      l'exploitation, en tête du volet droit ; les réglages du volet des connexions et des sources, le volet des
+      librairies, des modèles et des applications (ils montrent plus qu'une tuile).
+    - **Gardes** : `tests_volet` (toute page à grille rend le gabarit commun, chaque partie marquée, dans l'ordre), `tests_additions` (le
+      « + »), `tests_filter_bar_live`, `tests_inspector_apply_select` ; au navigateur `common.catalog_layout`, 34 pages, 285 constats sur 285.
+    - Trouvé en route et corrigé : un fichier glissé de l'explorateur vers la médiathèque était refusé (« cette page ne déclare pas
+      d'application ») ; l'explorateur lit désormais la voie d'import de la page (`WamaImport.receives`).
+
   **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② ✅ la pièce commune de la grille sur
   les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages à une grille, un seul scénario
-  (2026-12-30) ; ③ 🔚 les catalogues à plusieurs parties, puis les six à leur façon ; ④ les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
+  (2026-12-30) ; ③ ✅ les catalogues à plusieurs parties, puis les six à leur façon (2026-12-30) ; ④ 🔚 les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
   ⑥ le Studio.
 
   **La méthode qui a tenu** : une brique se marque dans la PIÈCE COMMUNE (`data-wama-brick`), jamais page par page ; elle

@@ -724,7 +724,8 @@ disponible ». L'utilisateur garde **toutes** les actions de l'app, là où elle
 > pas une exception. Chercher le consommateur par ce qu'il FAIT (`fetch(`, `replace('/preview/`)
 > et non par ce qu'on croit qu'il écrit.
 
-**La card du journal HÉRITE des trois designs communs.** Elle émet les **5 sections nommées** de
+**La card du journal HÉRITE des trois designs communs.** *(2026-12-30 : la PAGE est celle de toutes les listes,
+`common/catalog_page.html`, en lecture par pages ; seule sa card reste celle des files.)* Elle émet les **5 sections nommées** de
 la card v3 (`CARD_DESIGN §11.6`) — Entrée · Réglages · Sortie · État · Actions — et le conteneur
 porte `data-card-design` (densité choisie au profil, diffusée par le context processor). Les trois
 densités — **v3 détaillé · v3np affiné · v2 compact** depuis le 2026-09-28 (`CARD_DESIGN §11.6bis` ;

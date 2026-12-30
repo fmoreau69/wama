@@ -322,7 +322,7 @@ rien sinon (`common/version_views.version_panel`) : aucune déclaration d'app. L
 - **Affichages bruts** : la bande des process « 95 s » (`_card_process_step.html:18`,
   `wama-app-base.js`), un chip numérique sans `display_format` (`card_chips.py` — seul le
   composer en déclare un), `enhancer/_audio_card.html:33`, `imager/_generation_card.html:73`,
-  `media-library.js:890`, cam_analyzer ; `imager.duration_display` est le TEMPS DE TRAITEMENT affiché
+  `media-library.js`, cam_analyzer ; `imager.duration_display` est le TEMPS DE TRAITEMENT affiché
   comme « Durée » de l'entrée (`imager/models.py:323-334`).
 - Garde existante : `tests_display_format` (les jumelles rendent le même texte sur des entiers ;
   l'écart d'arrondi lui échappe).
