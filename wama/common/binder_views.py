@@ -12,6 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from wama.accounts.views import admin_required
@@ -207,8 +208,6 @@ def projects_page(request, pk=None):
     if pk is not None:
         project = get_object_or_404(Project.objects.select_related('owner', 'lead', 'owner_org'), pk=pk)
         return render(request, 'common/project.html', {**page, 'sheet': shown(projects.sheet(request.user, project))})
-    from django.urls import reverse
-
     from wama.common.services.registry_pages import entries_context
     listed = projects.listed(request.user)
     rows = [{'id': str(p['pk']), 'name': p['name'],
@@ -267,7 +266,7 @@ def binders_page(request, pk=None):
         opened = binders.readable_binder(request.user, pk) if pk is not None else None
     except binders.BinderRefused as exc:
         return render(request, 'common/binder.html',
-                      {'missing': str(exc), 'volet': volet(medias=False, actions=False)}, status=exc.status)
+                      {'missing': str(exc), 'translate': '0', 'volet': volet(medias=False, actions=False)}, status=exc.status)
     if opened is None:
         return _binders_list(request)
     mine = opened.user_id == request.user.pk
@@ -276,11 +275,14 @@ def binders_page(request, pk=None):
     by_pk = {b['pk']: b for b in tree}
     trail, parent = [], here['parent'] if here else None
     while parent is not None:
-        trail.insert(0, by_pk[parent])
+        trail.insert(0, {'label': by_pk[parent]['name'], 'url': reverse('common:binder', args=[parent])})
         parent = by_pk[parent]['parent']
     from wama.common.services.binder_kinds import sheet_of
+    items = [{**item, 'group': group['label']} for group in binders.contents(request.user, opened.pk)
+             for item in group['items']]
     return render(request, 'common/binder.html', {
         'volet': volet(medias=False, actions=False), 'sheet': sheet_of(request.user, opened), 'opened': here,
         'trail': trail, 'tones': binders.Binder.TONES, 'mine': mine,
         'inside': [b for b in tree if here is not None and b['parent'] == here['pk']],
-        'groups': binders.contents(request.user, opened.pk)})
+        'items': items, 'facets': [{'cle': 'family', 'label': 'Famille', 'tous': 'Toutes'}],
+        'placeholder': 'Rechercher dans ce classeur…', 'translate': '0'})

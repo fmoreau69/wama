@@ -4590,7 +4590,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   | **pages d'édition** | 8 surfaces (anonymizer ×2, composer, describer, reader ×2, transcriber, face_analyzer en lecture) | ✅ | ✅ | rien |
   | **catalogues** | 22 gabarits : discussions, classeurs, jeux de données, licences, backends, sources (+ MCP), registres, skills, thèmes, prononciations, langues, entrées, formats, partages, documentation, agencements, briques UI, opérations, librairies, fonctions, pipelines, connexions | ✅ (langues, entrées, formats : le gauche seul) | ✅ | ✅ (2026-12-30, étape ②) les pages à UNE grille, 17 du menu : discussions, agencements, thèmes, documentation, backends, formats de médias, langues, briques UI, nœuds de pipeline, outils de l'assistant, pistes, mesures, registres, sources, serveurs MCP, projets, pipelines ; ✅ (2026-12-30, étape ③) celles à plusieurs parties : classeurs, jeux de données, licences, skills, prononciations, entrées, formats de données, partages, opérations, librairies, fonctions, connexions |
   | **catalogues à leur façon** | model manager, applications, médiathèque, Mon RAG (sa card de dépôt seule est une brique), souvenirs, journal | ✅ | ✅ | ✅ (2026-12-30, étape ③) écrites par la page commune, plus rien à leur façon |
-  | **pages uniques** | accueil (la discussion), calendrier, profil, lecture d'un document, d'une discussion, de la sortie d'un rôle ; et, avec le volet GAUCHE seul : notifications, préférences, comptes, droits, limites, demande d'accès, scènes 3D, connexion et inscription | ✅ | ❌ | une brique propre chacune, ou rien : le cadre seul peut suffire |
+  | **pages uniques** | accueil (la discussion), calendrier, profil, lecture d'un document, d'une discussion, de la sortie d'un rôle ; et, avec le volet GAUCHE seul : notifications, préférences, comptes, droits, limites, demande d'accès, scènes 3D, connexion et inscription | ✅ | ✅ | ✅ (2026-12-30, étape ④) la page commune, une brique propre là où il en fallait une ; le cadre seul pour les scènes 3D (elles couvrent la fenêtre), la connexion et l'inscription (aucun compte, rien à ranger) |
   | **Studio** | le canevas | ✅ | ❌ | `studio_canvas` est au registre pour ses touches, pas rangeable ; la bande des process reste à dessiner (« Studio », non décidé) |
   | **Lab — face_analyzer** | accueil, direct, vidéo | gauche seul (`VOLET_AUCUN`) | ❌ | deux pages écrites à la main ; sa surface d'analyse existe et n'est pas encore sa page |
   | **Lab — cam_analyzer** | une | ❌ fermé (`arrangeable=False`) | ❌ | la grille des caméras, le lecteur, la vue de dessus, les tuiles ; panneau « Affichage » déjà commun |
@@ -4683,9 +4683,32 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - Trouvé en route et corrigé : un fichier glissé de l'explorateur vers la médiathèque était refusé (« cette page ne déclare pas
       d'application ») ; l'explorateur lit désormais la voie d'import de la page (`WamaImport.receives`).
 
+  ✅ **Étape ④ (2026-12-30) : les pages uniques.** Même consigne : la page commune d'abord, une brique propre quand ce que la page
+  montre n'est pas une liste.
+    - **Une page qu'aucun menu ne liste se déclare aussi** (`app_registry.register_opened_page` : son nom, son icône, la page d'où on l'ouvre,
+      ce que contient sa zone centrale) : l'accueil, un document, une discussion, la sortie d'un rôle, un projet, une demande d'accès, un
+      classeur ouvert, la fiche d'un compte, « Modifier mon profil », la revue d'un compte. L'en-tête dit d'où l'on vient (`page_heading`,
+      `trail`), ce que plusieurs pages écrivaient chacune à leur façon.
+    - **`catalog_page.html` a un bloc de plus, `list_part`** : la barre ET la grille. Une page qui n'est pas une liste y met sa brique.
+    - **Briques neuves** : `reading` (un texte à lire), `record_sheet` (une fiche, un formulaire), `settings_table` (accès aux applications,
+      seuils et limites), `calendar`, `bulk_actions` (les gestes d'ensemble : comptes, revue d'un compte) ; à l'accueil `discussion`,
+      `app_launcher`, `about_wama` ; au Profil une brique par section (`profile_*`).
+    - **Gestion des comptes** : les deux tableaux (personnes, comptes de test) sont une liste de tuiles comme les autres, les personnes
+      d'abord, une facette « Comptes » pour n'avoir que les uns ou les autres. Notifications : pareil. Les deux tableaux de réglages restent
+      des tableaux (une case par rôle et par réglage), filtrés par la barre commune.
+    - **Le cadre seul, et pourquoi** : une scène 3D couvre la fenêtre, ses panneaux par-dessus ; la connexion et l'inscription n'ont pas de
+      compte à qui garder une disposition.
+    - **Rien à inspecter, pas de section vide** : ces pages écrivent un bloc `right_panel_settings` vide ; le volet reste quand il porte
+      l'assistant.
+    - Trouvé en route et corrigé : à l'ouverture du cadenas, deux briques hautes se suivant s'ouvraient à l'envers (`stackCentre` les espaçait
+      d'un pas fixe) — l'accueil et le Profil l'ont montré.
+    - **Gardes** : `tests_volet` (`CentreBricksTest` : toute page déclarée, du menu ou non, marque ses briques, toutes, dans l'ordre),
+      `tests_catalog_heading` (le titre et le chemin) ; au navigateur `common.catalog_layout`, qui ouvre chacune par le lien de la page d'où
+      elle s'ouvre et NOMME celles que le compte de test n'a pas (aucun classeur, aucune discussion).
+
   **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② ✅ la pièce commune de la grille sur
   les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages à une grille, un seul scénario
-  (2026-12-30) ; ③ ✅ les catalogues à plusieurs parties, puis les six à leur façon (2026-12-30) ; ④ 🔚 les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
+  (2026-12-30) ; ③ ✅ les catalogues à plusieurs parties, puis les six à leur façon (2026-12-30) ; ④ ✅ les pages uniques (2026-12-30) ; ⑤ 🔚 le Lab, session à part (Fabien), le face_analyzer d'abord ;
   ⑥ le Studio.
 
   **La méthode qui a tenu** : une brique se marque dans la PIÈCE COMMUNE (`data-wama-brick`), jamais page par page ; elle
@@ -4847,7 +4870,7 @@ le 2026-10-20 avec `#preview-media`, R31 — §6 ; `base.html` ne le contient pl
 |---|---|---|
 | ~~`window.WAMA_RIGHT_PANEL`~~ | `base.html:203-256` | API complète (`showPreview`/`updateSettings`/…) — **0 appelant** · ✅ **retirée le 2026-10-20** avec son hôte `#preview-media` (`REMOVAL_LEDGER R31`) |
 | ~~Copie de l'`<aside>`~~ | `filemanager/templates/filemanager/right_panel.html` (118 l.) | **jamais incluse** · ✅ **supprimée le 2026-10-20** (R31) |
-| Gabarits intermédiaires | `common/app_base.html`, `accounts/base_form.html` | **rien ne les étend** |
+| Gabarits intermédiaires | `common/app_base.html`, `accounts/base_form.html` | **rien ne les étend** — ✅ le second supprimé le 2026-12-30 (R337) |
 
 ---
 

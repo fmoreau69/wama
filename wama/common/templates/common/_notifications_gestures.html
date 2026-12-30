@@ -1,0 +1,5 @@
+{% comment %}« Tout marquer comme lu », dans l'en-tête de la page des notifications.{% endcomment %}
+{% if unread_count %}<form method="post" action="{% url 'common:notifications_mark_read' %}">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-sm btn-outline-info"><i class="fas fa-check-double me-1"></i> Tout marquer comme lu</button>
+</form>{% endif %}

@@ -339,6 +339,7 @@ body.wama-panel-window .wama-panel-pin, body.wama-panel-window .wama-brick-dock,
 /* Les pièces d'un CATALOGUE (2026-12-30, étape ② du portage) : leur écart est celui des briques. */
 .wama-centre-body > .wama-cat-header, .wama-centre-body > .wama-cat-hero, .wama-centre-body > .wama-cat-stats,
 .wama-centre-body > .wama-filter-bar, .wama-centre-body > .wama-cat-grid,
+.wama-centre-body > :is(.wama-cat-sheet, .wama-cat-reading, .wama-settings-table, .card, .mb-4),
 .wama-centre-body > .wama-brick-opacity { margin-top: 0 !important; margin-bottom: 0 !important; }
 /* La page s'écarte de ce que les bords occupent, comme la page d'une surface. */
 body.wama-panel-arranged > .container {

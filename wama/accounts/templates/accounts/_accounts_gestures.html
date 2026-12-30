@@ -1,0 +1,12 @@
+{% comment %}Les pages qui administrent les COMPTES, chacune menant aux autres, dans l'en-tête de toutes ; et, sur la gestion des
+comptes, ses deux façons d'en ajouter. Les adresses en forme `as` : une route absente ne rend rien, au lieu d'échouer.{% endcomment %}
+{% with here=request.resolver_match.view_name %}
+{% if here != 'accounts:user-management' %}{% url 'accounts:user-management' as users_url %}<a href="{{ users_url }}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-users me-1"></i> Utilisateurs</a>{% endif %}
+{% url 'accounts:user-constellation' as scene_url %}<a href="{{ scene_url }}" class="btn btn-sm btn-outline-secondary" title="Les comptes en 3D : droits, rôles, unités, projets, partages, apports et activité"><i class="fas fa-circle-nodes me-1"></i> Constellation</a>
+{% if here != 'accounts:app-access-matrix' %}{% url 'accounts:app-access-matrix' as access_url %}<a href="{{ access_url }}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-table-cells-large me-1"></i> Accès aux applications</a>{% endif %}
+{% if here != 'accounts:usage-limits' %}{% url 'accounts:usage-limits' as limits_url %}<a href="{{ limits_url }}" class="btn btn-sm btn-outline-secondary" title="Durées de conservation, versions gardées, seuils (lots, niveau des modèles) : pour tous, par rôle, entité, projet ou compte"><i class="fas fa-gauge-high me-1"></i> Seuils et limites</a>{% endif %}
+{% if here == 'accounts:user-management' %}
+{% if directory_ready %}<button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#directoryModal" title="Retrouver les personnes d'une unité et préparer leur compte, inactif, avant leur première connexion"><i class="fas fa-address-book me-1"></i> Importer depuis l'annuaire</button>{% endif %}
+<button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#addUserModal"><i class="fas fa-user-plus me-1"></i> Ajouter un utilisateur</button>
+{% endif %}
+{% endwith %}

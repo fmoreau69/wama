@@ -124,11 +124,15 @@
     /** Empilées dans l'ordre de LA page (les pages ne rendent pas toutes leurs briques dans le même
      *  ordre), ESPACÉES : une brique `fit` prend ensuite la hauteur de son contenu, et la grille
      *  (sans flottement) remonte chacune sous la précédente. Collées, une brique grandie aurait
-     *  chevauché la suivante, et gridstack les aurait permutées (vu à « Disposition par défaut »). */
+     *  chevauché la suivante, et gridstack les aurait permutées (vu à « Disposition par défaut »). Chacune laisse donc
+     *  sa hauteur DÉCLARÉE et cet espace : un pas fixe suffisait tant que la seule haute était la dernière
+     *  (2026-12-30, l’accueil : discussion et lanceur, tous deux plus hauts que le pas, s’ouvraient à l’envers). */
     var STACK_STEP = 20;
     function stackCentre(bricks) {
-        bricks.forEach(function (b, i) {
-            b.slot = Object.assign({}, b.slot, { y: i * STACK_STEP });
+        var y = 0;
+        bricks.forEach(function (b) {
+            b.slot = Object.assign({}, b.slot, { y: y });
+            y += (b.slot.h || 0) + STACK_STEP;
         });
     }
     /** La barre de file trouve sa file dans son frère SUIVANT (`wama-filter-bar.js`) : chacune

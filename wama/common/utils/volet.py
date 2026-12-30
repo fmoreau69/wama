@@ -194,6 +194,27 @@ CENTRE_BRICKS = (
     ('catalog_addition', 4),
     ('catalog_reports', 8),
     ('catalog_grid', 48),
+    # Étape ④ (2026-12-30) : ce que portent les pages qui ne sont ni une file ni une liste.
+    ('reading', 48),
+    ('record_sheet', 24),
+    ('settings_table', 48),
+    ('bulk_actions', 4),
+    ('calendar', 48),
+    ('discussion', 40),
+    ('app_launcher', 48),
+    ('about_wama', 24),
+    ('profile_identity', 16),
+    ('profile_access', 16),
+    ('profile_directory', 24),
+    ('profile_unit', 24),
+    ('profile_language', 8),
+    ('profile_measures', 8),
+    ('profile_look', 32),
+    ('profile_preview', 8),
+    ('profile_notifications', 24),
+    ('profile_retention', 16),
+    ('profile_cloud', 24),
+    ('profile_password', 24),
 )
 
 #: Ce que contient le centre d'une page de FILE — toute app du catalogue —, un jeu par domaine.
@@ -1034,13 +1055,17 @@ def page_identity(home: dict) -> dict:
 
 def _common_identity(view: str, fallback: str) -> tuple:
     """`(nom, où la ranger)` d'une page qui n'est pas celle d'une app : son entrée du menu et la section
-    de celle-ci ; à défaut la brique dont c'est la page (une scène), sinon le nom de sa route — rangée sous
+    de celle-ci, ou sa déclaration de page ouverte depuis une autre ; à défaut la brique dont c'est la page (une scène), sinon le nom de sa route — rangée sous
     l'app de son espace de noms, ou WAMA."""
-    from wama.common.app_registry import ACCOUNT_SECTIONS, account_page_of, app_identity
+    from wama.common.app_registry import ACCOUNT_SECTIONS, account_page_of, app_identity, opened_pages
     from wama.common.surfaces import BRICKS
     entry = account_page_of(view)
     if entry is not None:
         return entry['label'], ACCOUNT_SECTIONS[entry['section']]['label']
+    opened = next((p for p in opened_pages() if p['url_name'] == view), None)
+    if opened is not None:                                  # rangée avec la page d'où on l'ouvre
+        origin = account_page_of(opened['parent'])
+        return opened['label'], ACCOUNT_SECTIONS[origin['section']]['label'] if origin else 'WAMA'
     *spaces, name = view.split(':')
     owner = app_identity(spaces[-1]) if spaces else {'declared': False}
     brick = next((b.name for b in BRICKS.values() if view in b.routes), '')

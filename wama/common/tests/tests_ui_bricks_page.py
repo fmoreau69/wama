@@ -163,6 +163,11 @@ class PageBrickTest(TestCase):
                    'catalog_header', 'catalog_grid',
                    # … and its other parts, one brick each (step 2, the same day).
                    'catalog_intro', 'catalog_stats', 'catalog_addition', 'catalog_reports', 'brick_opacity',
+                   # … what the pages that are neither a queue nor a list hold (step 4) : the home page, the profile.
+                   'reading', 'record_sheet', 'settings_table', 'bulk_actions', 'calendar', 'discussion', 'app_launcher',
+                   'about_wama', 'profile_identity', 'profile_access', 'profile_directory', 'profile_unit', 'profile_language',
+                   'profile_measures', 'profile_look', 'profile_preview', 'profile_notifications', 'profile_retention',
+                   'profile_cloud', 'profile_password',
                    # 2026-10-29 : les sections du volet, chacune sa brique (`volet.PANEL_SLOTS`).
                    'item_preview', 'item_details', 'settings_panel', 'assistant_panel',
                    # 2026-12-08 : le menu de card, chargé par la page de base (clavier déclaré).

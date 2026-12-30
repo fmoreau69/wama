@@ -230,11 +230,28 @@ class CommonConfig(AppConfig):
         de son registre (même route). L'ordre est celui du menu tel qu'arbitré le 01/09 — le
         trio journal · RAG · souvenirs se lit dans cet ordre, le calendrier le précède.
         """
-        from .app_registry import register_account_page as page
+        from .app_registry import register_account_page as page, register_opened_page as opened
         from .utils.volet import CATALOG_BRICKS, catalog_bricks
         try:
+            # Les pages HORS menus (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, et celles qu'on ouvre
+            # depuis une autre — leur nom, d'où l'on y vient, ce que contient leur zone centrale.
+            reading, sheet = ('catalog_header', 'catalog_stats', 'reading'), ('catalog_header', 'record_sheet')
+            opened('home', label='Accueil', icon='fa-robot',
+                   centre=('catalog_header', 'catalog_intro', 'discussion', 'app_launcher', 'about_wama'))
+            opened('common:doc_read', label="Lecture d'un document", icon='fa-file-lines', parent='common:docs_catalog', centre=reading)
+            opened('common:discussion_read', label="Lecture d'une discussion", icon='fa-comments',
+                   parent='common:discussions_catalog', centre=reading)
+            opened('common:role_output', label='Sortie de rôle', icon='fa-puzzle-piece', parent='common:operations',
+                   centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'reading'))
+            opened('common:project', label="Fiche d'un projet", icon='fa-diagram-project', parent='common:projects', centre=sheet)
+            opened('common:access_request', label="Demande d'accès", icon='fa-hand', parent='common:notifications', centre=sheet)
+            opened('common:binder', label='Classeur ouvert', icon='fa-folder-open', parent='common:binders',
+                   centre=('catalog_header', 'catalog_stats', 'record_sheet', 'toolbar', 'catalog_grid'))
+            # Une scène couvre la fenêtre, ses panneaux par-dessus : rien à ranger dans sa zone centrale.
+            opened('common:scene', label='Constellation', icon='fa-circle-nodes')
             page('calendar', section='mine', label='Mon calendrier', icon='fa-calendar-days',
                  tone='primary', access='account', url_name='common:calendar', order=20,
+                 centre=('catalog_header', 'catalog_intro', 'toolbar', 'calendar'),
                  description="Votre activité sur l'axe du temps : traitements réalisés, prévus "
                              "et programmés, et les fenêtres de maintenance de WAMA.")
             page('journal', section='mine', label='Mon journal', icon='fa-clock-rotate-left',
@@ -291,7 +308,7 @@ class CommonConfig(AppConfig):
                  description="Les applications que vous avez publiées, et celles qu'on vous partage : chacune s'ouvre "
                              "seule, à son adresse, agencement et thème figés.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
-                 access='account', url_name='common:notifications', menu=False,
+                 access='account', url_name='common:notifications', menu=False, centre=CATALOG_BRICKS,
                  description="Vos notifications dans WAMA, lues et non lues.")
             page('operations', section='admin', label='Exploitation', icon='fa-gears', tone='warning',
                  access='admin', url_name='common:operations', order=20, centre=CATALOG_BRICKS,

@@ -283,6 +283,7 @@ def role_output_view(request, name):
         'body': data.get('code') or data.get('diff') or '',
         'asked': data.get('task') or '',
         'verification': data.get('verification') or {},
+        'volet': volet(tete=True, medias=False, parametres=False, actions=False),
     })
 
 
@@ -1921,7 +1922,7 @@ def calendar_view(request):
     # Barre de filtrage COMMUNE (`common/_filter_bar.html`) en cible VIVANTE : le calendrier
     # redessine ses événements à chaque vue, les facettes sont donc DÉCLARÉES — les mêmes
     # valeurs que les `data-f-*` posés par `wama-calendar.js`. Les états sont ceux du journal.
-    facettes = [
+    facets = [
         {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les applications',
          'options': {row['app']: row['label'] for row in legend}},
         {'cle': 'nature', 'label': 'Nature', 'tous': 'Tout', 'options': nature_labels()},
@@ -1930,7 +1931,8 @@ def calendar_view(request):
     ]
     return render(request, 'common/calendar.html', {
         'legend': legend,
-        'facettes': facettes,
+        'facets': facets, 'sort_options': (), 'placeholder': 'Rechercher dans mon calendrier…',
+        'list_target': '#wama-calendar .fc-event', 'list_scope': '#wama-calendar', 'live_list': True,
         'maintenance_color': MAINTENANCE_COLOR,
         # La card de l'élément cliqué (aperçu + fiche) et l'action « ouvrir dans l'app », comme
         # le journal ; aucun réglage ne s'édite ici (2026-10-18).
@@ -2111,10 +2113,17 @@ def notifications_view(request):
     la liste, lu / non lu, ouverte depuis le badge de l'en-tête. Premier type d'événement posé
     le 2026-09-24 : l'arrêt d'un worker Celery et les traitements qu'il a interrompus."""
     from .models import Notification
+    from .utils.notifications import FAMILY_OF_KIND
     items = list(Notification.objects.filter(recipient=request.user)[:200])
+    for item in items:
+        family = FAMILY_OF_KIND.get(item.kind)
+        item.kind_label = family.label if family else 'Autres'
     return render(request, 'common/notifications.html', {
         'items': items,
         'unread_count': sum(1 for n in items if n.read_at is None),
+        'facets': [{'cle': 'state', 'label': 'État', 'tous': 'Toutes'}, {'cle': 'kind', 'label': 'Nature', 'tous': 'Toutes'}],
+        'sort_options': (('date:desc', 'Les plus récentes'), ('date:asc', 'Les plus anciennes')),
+        'placeholder': 'Rechercher une notification…', 'volet': volet(medias=False, actions=False),
     })
 
 
@@ -3471,7 +3480,7 @@ def discussion_read_view(request, pk):
         'discussion': ud.as_dict(row, request.user),
         'export_entries': _discussion_export_entries() if ud.exportable(request.user, pk) else [],
         'entries': ud.transcript(request.user, pk),
-        'volet': volet(medias=False, actions=False)})
+        'volet': volet(tete=True, medias=False, parametres=False, actions=False)})
 
 
 def _discussion_export_entries() -> list:

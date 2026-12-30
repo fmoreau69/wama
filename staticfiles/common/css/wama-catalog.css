@@ -113,6 +113,24 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
                      max-height: 320px; overflow: auto; }
 .wama-cat-code, .wama-cat-code:focus { font-family: var(--bs-font-monospace); font-size: .78rem; }
 
+/* D'où l'on vient, au-dessus du titre d'une page ouverte depuis une autre. */
+.wama-cat-trail { flex-basis: 100%; font-size: .82rem; color: var(--wama-cat-quiet); }
+.wama-cat-trail a { color: var(--wama-cat-open); }
+
+/* La FICHE d'une chose (`_record_sheet.html`) : ce qu'un classeur désigne, une demande, un compte. */
+.wama-cat-sheet { margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid var(--wama-border);
+                     border-left: 3px solid var(--wama-accent); border-radius: 8px; }
+.wama-cat-sheet dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
+.wama-cat-sheet dt { font-weight: 500; color: var(--wama-text-label); }
+.wama-cat-sheet dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--wama-text-strong); }
+
+/* Une section du PROFIL, centrée dans une page jamais disposée ; dans la grille, elle a la largeur de sa brique. */
+.wama-profile > * { max-width: 52rem; margin-left: auto; margin-right: auto; }
+
+/* L'ACCUEIL garde une colonne de lecture tant que le compte ne l'a pas disposé. */
+.wama-home { max-width: 1200px; }
+body.wama-panel-arranged :is(.wama-home, .wama-profile > .wama-centre-grid) { max-width: none; }
+
 /* Dans la grille, ce qui n'est pas une tuile en prend toute la largeur : un titre de période, une pagination. */
 .wama-cat-grid > .wama-cat-wide { grid-column: 1 / -1; }
 

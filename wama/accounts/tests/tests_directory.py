@@ -419,17 +419,20 @@ class AccountsPageTests(TestCase):
         self.assertEqual('active', moderation.account_state(User.objects.get(pk=back.pk)))
 
     def test_the_page_shows_each_account_state_and_unit_and_offers_the_directory(self):
+        def tile_of(page, account):
+            from lxml import html as parser
+            tile, = parser.fromstring(page).xpath(f'//*[contains(@class, "user-row")][@data-user-id="{account.pk}"]')
+            return parser.tostring(tile, encoding='unicode')
         directory.preregister(['zoe.martin'])
         zoe = User.objects.get(username='zoe.martin')
         self.client.force_login(self.admin)
         page = self.client.get(reverse('accounts:user-management')).content.decode()
-        row = re.search(r'<tr class="user-row" data-user-id="%d".*?</tr>' % zoe.pk, page, re.S).group(0)
+        row = tile_of(page, zoe)
         self.assertIn('data-f-statut="preregistered"', row)
         self.assertIn('data-f-unit="LAB-A"', row)
         self.assertIn('Pré-inscrit', row)
-        self.assertIn('class="form-check-input select-account"', row, "un compte inactif se coche")
-        mine = re.search(r'<tr class="user-row" data-user-id="%d".*?</tr>' % self.admin.pk,
-                         page, re.S).group(0)
+        self.assertIn('select-account"', row, "un compte inactif se coche")
+        mine = tile_of(page, self.admin)
         self.assertIn('data-f-statut="active"', mine)
         self.assertNotIn('select-account', mine, "un compte actif ne se coche pas")
         self.assertIn('id="directoryModal"', page)

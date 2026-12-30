@@ -1,6 +1,5 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% block title %}{{ doc.label }} — Documentation — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
 
 {% comment %}
   LECTEUR d'un doc déclaré (`wama/common/docs_catalog.py`) — un fichier `.md`, écrit à la main
@@ -35,7 +34,6 @@
   .wama-doc-body th { background: var(--wama-doc-th-bg); color: var(--wama-tone-grey-text-bright); }
   .wama-doc-body hr { border-color: var(--wama-doc-rule); }
   .wama-doc-horslien { border-bottom: 1px dotted var(--wama-cat-quiet); cursor: help; }
-  .wama-doc-meta { font-size: .8rem; color: var(--wama-cat-path); }
   .wama-doc-toc { max-height: 70vh; overflow-y: auto; font-size: .82rem; }
   .wama-doc-toc a { display: block; color: var(--wama-doc-quote); text-decoration: none; padding: .12em 0; }
   .wama-doc-toc a:hover { color: var(--wama-cat-open); }
@@ -52,26 +50,21 @@
 </nav>
 {% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap">
-  <div class="mb-2">
-    <a href="{% url 'common:docs_catalog' %}" class="small text-info">
-      <i class="fas fa-arrow-left me-1"></i> Documentation</a>
-  </div>
+{% block catalog_header %}{% include 'common/_catalog_header.html' with titre=doc.label icone='fa-file-lines' %}{% endblock %}
 
-  {% include 'common/_catalog_header.html' with titre=doc.label icone='fa-file-lines' %}
-
-  <div class="wama-cat-stats">
+{% block catalog_stats %}
     <span class="wama-cat-stat">{{ doc.family_label }}</span>
     <span class="wama-cat-stat">{{ doc.audience_badge }}</span>
     {% if doc.journal %}<span class="wama-cat-stat">journal daté — vrai à sa date</span>{% endif %}
     {% if doc.generated and is_admin %}<span class="wama-cat-stat">dérivée, écrite depuis son plan — ne pas éditer</span>{% endif %}
     {% if is_admin %}<span class="wama-cat-stat"><b>{{ doc.lines }}</b> lignes</span>{% endif %}
     <span class="wama-cat-stat">modifié le {{ doc.modified|date:"d/m/Y H:i" }}</span>
-  </div>
-  {% if is_admin %}<p class="wama-doc-meta mb-3"><code>{{ doc.path }}</code> · lecture seule</p>{% endif %}
+    {% if is_admin %}<span class="wama-cat-stat"><code>{{ doc.path }}</code> · lecture seule</span>{% endif %}
+{% endblock %}
 
+{% block list_part %}
   {# « Écouter » à chaque titre (`data-wama-listen`, la voix commune) : une section se lit d'un clic. #}
-  <article class="wama-doc-body" data-wama-listen="sections">{{ rendu.html|safe }}</article>
-</div>
+  <div {% include 'common/_reading.html' %}>
+    <article class="wama-doc-body" data-wama-listen="sections">{{ rendu.html|safe }}</article>
+  </div>
 {% endblock %}

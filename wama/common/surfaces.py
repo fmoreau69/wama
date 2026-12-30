@@ -2987,6 +2987,56 @@ register_brick(UIBrick(
     mount='common/_catalog_grid.html',
     declarations=('app',)))
 
+# Étape ④ (2026-12-30) — ce que portent les pages qui ne sont ni une file ni une liste. Une brique par NATURE de
+# contenu quand plusieurs pages l'ont (lire, une fiche, un tableau de réglages), une par partie pour les deux pages qui
+# n'ont pas de semblable : l'accueil et le profil.
+for _key, _name, _mount, _what in (
+        ('reading', 'Lecture', 'common/_reading.html',
+         "Ce qu'une page donne à lire en entier : un document, une discussion, ce qu'un rôle a écrit."),
+        ('record_sheet', 'Fiche', 'common/_record_sheet.html',
+         "Ce qu'on sait d'UNE chose et ce qu'on y répond : un projet, une expérimentation, un compte, une demande "
+         "d'accès."),
+        ('settings_table', 'Tableau de réglages', 'common/_settings_table.html',
+         "Des réglages à deux entrées, à comparer d'une colonne à l'autre : les droits d'accès par rôle, les limites par "
+         "sujet. Une case s'enregistre dès qu'on la change."),
+        ('bulk_actions', "Gestes d'ensemble", 'common/_brick_mark.html',
+         "Ce qu'on fait d'un coup sur les éléments affichés ou cochés d'une liste : activer des comptes, garder ou "
+         "rejeter ce que laisse un compte supprimé."),
+        ('calendar', 'Calendrier', 'common/calendar.html',
+         "L'activité du compte et les tâches planifiées de WAMA sur l'axe du temps, avec leur légende, l'export et "
+         "l'abonnement."),
+        ('discussion', "Discussion avec l'assistant", 'home.html',
+         "L'échange avec l'assistant en pleine page : le fil, la saisie, la voix, les fichiers joints."),
+        ('app_launcher', "Lanceur d'applications", 'home.html',
+         "Les applications que le compte peut ouvrir, rangées par monde et par famille, chacune avec ce qu'elle fait."),
+        ('about_wama', 'Découvrir WAMA', 'home.html',
+         "Les présentations, les rapports, les annexes, et où suivre le projet."),
+        ('profile_identity', 'Informations du compte', 'accounts/profile.html',
+         "L'identifiant, le nom, l'adresse et la date d'inscription ; le bouton qui les modifie."),
+        ('profile_access', 'Derniers accès au compte', 'accounts/profile.html',
+         "Les dernières connexions au compte, refus compris."),
+        ('profile_directory', "Données d'annuaire", 'accounts/profile.html',
+         "Ce que l'annuaire de l'établissement propose d'ajouter au compte, donnée par donnée, et le métier demandé."),
+        ('profile_unit', 'Rattachement', 'accounts/profile.html',
+         "L'unité du compte, et ce qu'elle lui ouvre."),
+        ('profile_language', 'Langue par défaut', 'accounts/profile.html',
+         "La langue dans laquelle WAMA rend ses résultats au compte."),
+        ('profile_measures', "Système d'unités", 'accounts/profile.html',
+         "Les unités dans lesquelles les mesures s'affichent."),
+        ('profile_look', 'Apparence', 'accounts/profile.html',
+         "Le thème, sa couleur, la charte graphique importée, et le cadre des briques."),
+        ('profile_preview', "Aperçu dans l'inspecteur", 'accounts/profile.html',
+         "Ce que le volet montre d'abord d'une card choisie."),
+        ('profile_notifications', 'Préférences de notification', 'accounts/profile.html',
+         "Ce dont le compte est prévenu, et par quel canal."),
+        ('profile_retention', 'Conservation', 'accounts/profile.html',
+         "Combien de temps WAMA garde les fichiers et les versions du compte."),
+        ('profile_cloud', 'Modèles distants', 'accounts/profile.html',
+         "Quand WAMA peut employer un modèle distant, et ce qui en a été consommé."),
+        ('profile_password', 'Mot de passe', 'accounts/profile.html',
+         "Changer le mot de passe d'un compte propre à WAMA ; celui de l'établissement se change là-bas.")):
+    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=_mount, declarations=('app',)))
+
 register_brick(UIBrick(
     key='inspector_panel', name='Inspecteur',
     description="La sélection d'une card (clic, clavier) et, dans le volet, les ACTIONS de "

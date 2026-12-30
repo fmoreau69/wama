@@ -1,8 +1,12 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% load static %}
 {% load wama_static %}
 
-{% block title %}Gestion des utilisateurs - WAMA{% endblock %}
+{% comment %}
+La gestion des COMPTES : une page de liste comme les autres depuis le 2026-12-30 (`WAMA_VOLETS §3-ter`, étape ④), une tuile
+par compte. La NATURE du compte (personne, test, système — les deux sections du 2026-10-01) est une facette. Les comptes
+inactifs se cochent et s'activent ensemble (2026-11-25).
+{% endcomment %}
 
 {% comment %}Volet droit : la FICHE du compte choisi dans le tableau (2026-11-26, demande de
 Fabien). Le bloc ne porte aucune donnée : un clic sur une ligne lit `accounts:user-details` et
@@ -20,290 +24,171 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
 </div>
 {% endblock %}
 
-{% block content %}
-<div class="container-fluid py-4">
-    <div class="row">
-        <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center mb-4">
-                <h2 class="text-body-emphasis">
-                    <i class="fas fa-users-cog"></i> Gestion des utilisateurs
-                </h2>
-                <a href="{% url 'accounts:user-constellation' %}" class="btn btn-outline-primary me-2 ms-auto"
-                   title="Les comptes en 3D : droits, rôles, unités, projets, partages, apports et activité">
-                    <i class="fas fa-circle-nodes"></i> Constellation
-                </a>
-                <a href="{% url 'accounts:app-access-matrix' %}" class="btn btn-outline-info me-2">
-                    <i class="fas fa-table-cells-large"></i> Accès aux applications
-                </a>
-                {% comment %}Forme `as` : un gabarit relu avant le code qui déclare la route ne rend rien,
-                au lieu d'échouer.{% endcomment %}
-                {% url 'accounts:usage-limits' as limits_url %}
-                {% if limits_url %}
-                <a href="{{ limits_url }}" class="btn btn-outline-info me-2"
-                   title="Durées de conservation, versions gardées, seuils (lots, niveau des modèles) : pour tous, par rôle, entité, projet ou compte">
-                    <i class="fas fa-gauge-high"></i> Seuils et limites
-                </a>
-                {% endif %}
-                {% if directory_ready %}
-                <button class="btn btn-outline-success me-2" data-bs-toggle="modal" data-bs-target="#directoryModal"
-                        title="Retrouver les personnes d'une unité et préparer leur compte, inactif, avant leur première connexion">
-                    <i class="fas fa-address-book"></i> Importer depuis l'annuaire
-                </button>
-                {% endif %}
-                <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addUserModal">
-                    <i class="fas fa-user-plus"></i> Ajouter un utilisateur
-                </button>
-            </div>
+{# Rien à détailler au volet : ce que montre la page se lit et se règle sur place. #}
+{% block right_panel_settings %}{% endblock %}
 
-            {% comment %}Barre COMMUNE (filtre / tri / recherche, mode client) — 2026-10-01, demande de
-            Fabien. Les lignes portent `data-f-tier` / `data-f-statut` / `data-f-unit` (facettes) et
-            `data-s-*` (tri) ; chaque section est un groupe (`data-f-groupe`) qui disparaît quand le
-            filtre la vide.{% endcomment %}
-            {% include 'common/_filter_bar.html' with facettes=facets cible='.user-row' mode='client' translate='0' sort_options=sorts sort_value='username:asc' placeholder='Rechercher un compte (identifiant, email, nom)…' %}
-            {% comment %}Sélection (2026-11-25) : les comptes INACTIFS se cochent, et s'activent
-            ensemble. La barre n'apparaît qu'avec une sélection.{% endcomment %}
-            {% url 'accounts:users-activate' as activate_url %}
-            <div id="selectionBar" class="alert alert-secondary align-items-center py-2 mb-3 d-none"
-                 data-activate-url="{{ activate_url }}">
-                <span><strong id="selectionCount">0</strong> compte(s) sélectionné(s)</span>
-                <button type="button" class="btn btn-sm btn-success ms-3" id="activateSelection">
-                    <i class="fas fa-check"></i> Activer la sélection
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="clearSelection">
-                    Tout décocher
-                </button>
-                <span class="small text-body-secondary ms-3">Chaque compte activé reçoit un message de bienvenue.</span>
-            </div>
-            <div class="wama-filter-empty text-muted text-center py-3" style="display:none;">
-                Aucun compte ne correspond.
-            </div>
+{% block catalog_header %}{% include 'common/_catalog_header.html' with gestures='accounts/_accounts_gestures.html' %}{% endblock %}
 
-            {% for section in sections %}
-            <!-- Section : {{ section.label }} -->
-            <div class="card bg-body border-secondary mb-4" data-f-groupe="{{ section.kind }}"
-                 data-account-section="{{ section.kind }}">
-                <div class="card-header border-secondary d-flex align-items-center">
-                    <h5 class="mb-0 text-body-emphasis">
-                        <i class="fas fa-{% if section.kind == 'test' %}flask{% else %}users{% endif %} me-2"></i>{{ section.label }}
-                    </h5>
-                    <span class="badge bg-secondary ms-2">{{ section.users|length }}</span>
-                    {% if section.kind == 'test' %}
-                    <span class="text-muted small ms-3">Identifiants préfixés <code>wama_</code>, et le compte système anonyme</span>
-                    {% endif %}
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th style="width:1.5rem;">
-                                        <input class="form-check-input select-all-accounts" type="checkbox"
-                                               title="Cocher les comptes inactifs affichés de cette section"
-                                               aria-label="Cocher les comptes inactifs affichés">
-                                    </th>
-                                    <th>Utilisateur</th>
-                                    <th>Email</th>
-                                    <th>Nom</th>
-                                    <th>Unité</th>
-                                    <th>Rôle</th>
-                                    <th>
-                                        Métiers
-                                        <i class="fas fa-circle-info text-muted ms-1" style="font-size:.7rem;"
-                                           title="Rôles métier CUMULATIFS (indépendants du rôle ci-contre) — définissent l'accès aux applications WAMA. Pour un accès complet (test), préférer le rôle Développeur ci-contre plutôt que cocher tous les métiers (certaines apps techniques exigent aussi ce tier)."></i>
-                                    </th>
-                                    <th>Statut</th>
-                                    <th>Inscription</th>
-                                    <th>Connexion</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for item in section.users %}
-                                <tr class="user-row" data-user-id="{{ item.user.id }}"
-                                    data-f-tier="{{ item.role }}"
-                                    data-f-statut="{{ item.state }}"
-                                    data-f-unit="{{ item.unit_code }}"
-                                    data-s-username="{{ item.user.username|lower }}"
-                                    data-s-joined="{{ item.user.date_joined|date:'U' }}"
-                                    data-s-login="{% if item.user.last_login %}{{ item.user.last_login|date:'U' }}{% endif %}">
-                                    <td>
-                                        {% if not item.user.is_active and item.user.username != 'anonymous' %}
-                                        <input class="form-check-input select-account" type="checkbox"
-                                               value="{{ item.user.id }}" aria-label="Sélectionner {{ item.user.username }}">
-                                        {% endif %}
-                                    </td>
-                                    {% comment %}`overflow-wrap:anywhere` : les identifiants et adresses des comptes de
-                                    test n'ont pas d'espace (`wama_rights_communication`) — sans coupure, ils
-                                    élargissaient le tableau de 315 px à 1500 px de large (mesuré le 2026-10-01).{% endcomment %}
-                                    <td style="overflow-wrap:anywhere; min-width:7rem;">
-                                        <i class="fas fa-user me-2"></i>
-                                        {{ item.user.username }}
-                                        {% if item.user == request.user %}
-                                        <span class="badge bg-info ms-1">Vous</span>
-                                        {% endif %}
-                                    </td>
-                                    <td style="overflow-wrap:anywhere; min-width:7rem;">{{ item.user.email|default:"-" }}</td>
-                                    <td>{{ item.user.first_name }} {{ item.user.last_name }}</td>
-                                    <td title="{{ item.unit_path }}">{{ item.unit|default:"—" }}
-                                        {% if item.place %}<small class="text-body-secondary d-block" title="Lieu de travail (site · bâtiment · bureau), d'après l'annuaire"><i class="fas fa-location-dot me-1"></i>{{ item.place }}</small>{% endif %}
-                                        {% if item.status %}<small class="text-body-secondary d-block" title="Qualité de la personne, d'après l'annuaire">{{ item.status }}</small>{% endif %}
-                                    </td>
-                                    <td>
-                                        <select class="form-select form-select-sm bg-body text-body-emphasis border-secondary role-select"
-                                                style="min-width:9rem;"
-                                                data-user-id="{{ item.user.id }}"
-                                                {% if item.user.username == 'anonymous' %}disabled{% endif %}>
-                                            <option value="admin" {% if item.role == 'admin' %}selected{% endif %}>
-                                                Admin
-                                            </option>
-                                            <option value="dev" {% if item.role == 'dev' %}selected{% endif %}>
-                                                Développeur
-                                            </option>
-                                            <option value="user" {% if item.role == 'user' %}selected{% endif %}>
-                                                Utilisateur
-                                            </option>
-                                            {% if item.role == 'anonymous' %}
-                                            <option value="anonymous" selected disabled>
-                                                Anonyme
-                                            </option>
-                                            {% endif %}
-                                        </select>
-                                    </td>
-                                    <td>
-                                        {% if item.user.username != 'anonymous' %}
-                                        <div class="d-flex flex-wrap gap-2 align-items-center metier-cells"
-                                             data-user-id="{{ item.user.id }}">
-                                            {% for cell in item.metier_cells %}
-                                            <div class="form-check form-check-inline m-0" title="{{ cell.label }}">
-                                                <input class="form-check-input metier-toggle" type="checkbox"
-                                                       role="switch"
-                                                       id="metier-{{ item.user.id }}-{{ cell.key }}"
-                                                       data-user-id="{{ item.user.id }}"
-                                                       data-role="{{ cell.key }}"
-                                                       {% if cell.active %}checked{% endif %}>
-                                                <label class="form-check-label small text-body-secondary"
-                                                       for="metier-{{ item.user.id }}-{{ cell.key }}">
-                                                    {{ cell.label }}
-                                                </label>
-                                                {% if cell.requested %}
-                                                <a href="{% url 'accounts:app-access-page' cell.requested %}"
-                                                   class="badge bg-warning text-dark ms-1 role-requested text-decoration-none"
-                                                   title="Rôle demandé par la personne : cochez-le pour l'accorder, ou ouvrez la demande pour la refuser">demandé</a>
-                                                {% endif %}
-                                            </div>
-                                            {% endfor %}
-                                            <button type="button"
-                                                    class="btn btn-outline-secondary btn-sm py-0 px-1 metier-check-all-btn"
-                                                    data-user-id="{{ item.user.id }}"
-                                                    title="Cocher tous les métiers (pour un accès complet, préférer plutôt le rôle Développeur)"
-                                                    style="font-size:.65rem;">
-                                                Tout cocher
-                                            </button>
-                                        </div>
-                                        {% else %}
-                                        <span class="text-muted small">—</span>
-                                        {% endif %}
-                                    </td>
-                                    <td>
-                                        {% if item.user.username == 'anonymous' %}
-                                        <span class="badge bg-secondary">Système</span>
-                                        {% elif item.user.is_active %}
-                                        <span class="badge bg-success status-badge">{{ item.state_label|default:"Actif" }}</span>
-                                        {% elif item.state == 'pending' %}
-                                        <span class="badge bg-warning text-dark status-badge"
-                                              title="La personne s'est connectée et attend d'être activée">{{ item.state_label }}</span>
-                                        {% elif item.state == 'returning' %}
-                                        <span class="badge bg-warning text-dark status-badge"
-                                              title="Compte fermé par un administrateur ; la personne s'est présentée depuis">{{ item.state_label }}</span>
-                                        {% elif item.state == 'closing' %}
-                                        <span class="badge bg-danger status-badge"
-                                              title="Un administrateur a demandé sa suppression : le détail s'ouvre par « Supprimer »">{{ item.state_label }}</span>
-                                        {% elif item.state == 'preregistered' %}
-                                        <span class="badge bg-info text-dark status-badge"
-                                              title="Compte préparé depuis l'annuaire : la personne n'est pas encore venue et n'a rien demandé">{{ item.state_label }}</span>
-                                        {% else %}
-                                        <span class="badge bg-danger status-badge"
-                                              title="Compte fermé par un administrateur">{{ item.state_label|default:"Inactif" }}</span>
-                                        {% endif %}
-                                    </td>
-                                    <td>{{ item.user.date_joined|date:"d/m/Y" }}<br><small class="text-muted">{{ item.user.date_joined|date:"H:i" }}</small></td>
-                                    <td>{% if item.user.last_login %}{{ item.user.last_login|date:"d/m/Y" }}<br><small class="text-muted">{{ item.user.last_login|date:"H:i" }}</small>{% else %}Jamais{% endif %}</td>
-                                    <td>
-                                        <div class="btn-group btn-group-sm">
-                                            {% if item.user.username != 'anonymous' %}
-                                            <button class="btn btn-outline-primary edit-user-btn"
-                                                    data-user-id="{{ item.user.id }}"
-                                                    data-username="{{ item.user.username }}"
-                                                    data-first-name="{{ item.user.first_name }}"
-                                                    data-last-name="{{ item.user.last_name }}"
-                                                    data-email="{{ item.user.email }}"
-                                                    data-local-password="{% if item.user.has_usable_password %}1{% endif %}"
-                                                    data-managed-units="{{ item.managed_units|join:',' }}"
-                                                    title="Modifier les informations">
-                                                <i class="fas fa-pen"></i>
-                                            </button>
-                                            {% endif %}
-                                            {% if item.user.username != 'anonymous' and item.user != request.user %}
-                                            <button class="btn btn-outline-warning toggle-active-btn"
-                                                    data-user-id="{{ item.user.id }}"
-                                                    title="{% if item.user.is_active %}Désactiver{% else %}Activer{% endif %}">
-                                                <i class="fas fa-{% if item.user.is_active %}ban{% else %}check{% endif %}"></i>
-                                            </button>
-                                            <button class="btn btn-outline-danger delete-user-btn"
-                                                    data-user-id="{{ item.user.id }}"
-                                                    data-username="{{ item.user.username }}"
-                                                    title="Supprimer">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                            {% elif item.user.username == 'anonymous' %}
-                                            <button class="btn btn-outline-secondary" disabled title="Action non disponible">
-                                                <i class="fas fa-lock"></i>
-                                            </button>
-                                            {% endif %}
-                                        </div>
-                                    </td>
-                                </tr>
-                                {% empty %}
-                                <tr>
-                                    <td colspan="11" class="text-center text-muted">Aucun compte dans cette section</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+{% block catalog_stats %}
+    {% for section in sections %}<span class="wama-cat-stat" data-account-count="{{ section.kind }}"{% if section.kind == 'test' %} title="Identifiants préfixés wama_, et le compte système anonyme"{% endif %}><b>{{ section.count }}</b> {{ section.label|lower }}</span>
+    {% endfor %}
+{% endblock %}
+
+{% block catalog_intro %}
+    <p><b>Admin</b> : accès complet, gestion des comptes. <b>Développeur</b> : fonctions avancées et diagnostic. <b>Utilisateur</b> :
+      accès standard aux applications. <b>Anonyme</b> : le compte système, sans personne.</p>
+    <p>Les <b>métiers</b> se cumulent et ouvrent chacun leurs applications ; pour un accès complet, préférer le rôle
+      Développeur, que certaines applications techniques exigent aussi.</p>
+{% endblock %}
+
+{% block page_brick %}
+  {% url 'accounts:users-activate' as activate_url %}
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2"{% include 'common/_brick_mark.html' with brick='bulk_actions' %}>
+    <label class="form-check mb-0"><input class="form-check-input select-all-accounts" type="checkbox"> Cocher les comptes inactifs affichés</label>
+    <span id="selectionBar" class="d-none" data-activate-url="{{ activate_url }}">
+      <strong id="selectionCount">0</strong> compte(s) sélectionné(s)
+      <button type="button" class="btn btn-sm btn-success ms-2" id="activateSelection"><i class="fas fa-check"></i> Activer la sélection</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary ms-1" id="clearSelection">Tout décocher</button>
+      <span class="small text-body-secondary ms-2">Chaque compte activé reçoit un message de bienvenue.</span>
+    </span>
+  </div>
+{% endblock %}
+
+{# Sans `inspecte` : un clic lit la fiche du compte à sa route (`#userDetails`), le volet n'a pas à recopier la tuile. #}
+{% block grid_container %}{% include 'common/_catalog_grid.html' with min=380 id='accountsGrid' %}{% endblock %}
+
+{% block catalog_tiles %}
+    {% for item in accounts %}
+    <div class="wama-cat-card user-row" data-id="{{ item.user.id }}" data-user-id="{{ item.user.id }}" data-account-section="{{ item.kind }}"
+         data-f-nature="{{ item.kind }}" data-f-tier="{{ item.role }}" data-f-statut="{{ item.state }}" data-f-unit="{{ item.unit_code }}"
+         data-s-username="{{ item.user.username|lower }}" data-s-joined="{{ item.user.date_joined|date:'U' }}"
+         data-s-login="{% if item.user.last_login %}{{ item.user.last_login|date:'U' }}{% endif %}">
+      <h4>
+        {% if not item.user.is_active and item.user.username != 'anonymous' %}<input class="form-check-input mt-0 select-account" type="checkbox" value="{{ item.user.id }}" aria-label="Sélectionner {{ item.user.username }}">{% endif %}
+        <span><i class="fas fa-user me-1"></i>{{ item.user.username }}</span>
+        {% if item.kind != 'person' %}<span class="wama-cat-badge">test</span>{% endif %}
+        {% if item.user == request.user %}<span class="badge bg-info">Vous</span>{% endif %}
+        {% if item.user.username == 'anonymous' %}
+        <span class="badge bg-secondary">Système</span>
+        {% elif item.user.is_active %}
+        <span class="badge bg-success status-badge">{{ item.state_label|default:"Actif" }}</span>
+        {% elif item.state == 'pending' %}
+        <span class="badge bg-warning text-dark status-badge"
+              title="La personne s'est connectée et attend d'être activée">{{ item.state_label }}</span>
+        {% elif item.state == 'returning' %}
+        <span class="badge bg-warning text-dark status-badge"
+              title="Compte fermé par un administrateur ; la personne s'est présentée depuis">{{ item.state_label }}</span>
+        {% elif item.state == 'closing' %}
+        <span class="badge bg-danger status-badge"
+              title="Un administrateur a demandé sa suppression : le détail s'ouvre par « Supprimer »">{{ item.state_label }}</span>
+        {% elif item.state == 'preregistered' %}
+        <span class="badge bg-info text-dark status-badge"
+              title="Compte préparé depuis l'annuaire : la personne n'est pas encore venue et n'a rien demandé">{{ item.state_label }}</span>
+        {% else %}
+        <span class="badge bg-danger status-badge"
+              title="Compte fermé par un administrateur">{{ item.state_label|default:"Inactif" }}</span>
+        {% endif %}
+      </h4>
+      <div class="wama-cat-desc" style="overflow-wrap:anywhere;">{{ item.user.first_name }} {{ item.user.last_name }}{% if item.user.email %} · {{ item.user.email }}{% endif %}</div>
+      <div class="wama-cat-line" title="{{ item.unit_path }}"><b>Unité</b> {{ item.unit|default:"—" }}
+        {% if item.place %}<small class="text-body-secondary d-block" title="Lieu de travail (site · bâtiment · bureau), d'après l'annuaire"><i class="fas fa-location-dot me-1"></i>{{ item.place }}</small>{% endif %}
+        {% if item.status %}<small class="text-body-secondary d-block" title="Qualité de la personne, d'après l'annuaire">{{ item.status }}</small>{% endif %}
+      </div>
+      <div class="wama-cat-line d-flex align-items-center gap-1"><b>Rôle</b>
+        <select class="form-select form-select-sm bg-body text-body-emphasis border-secondary role-select"
+                style="min-width:9rem;"
+                data-user-id="{{ item.user.id }}"
+                {% if item.user.username == 'anonymous' %}disabled{% endif %}>
+            <option value="admin" {% if item.role == 'admin' %}selected{% endif %}>
+                Admin
+            </option>
+            <option value="dev" {% if item.role == 'dev' %}selected{% endif %}>
+                Développeur
+            </option>
+            <option value="user" {% if item.role == 'user' %}selected{% endif %}>
+                Utilisateur
+            </option>
+            {% if item.role == 'anonymous' %}
+            <option value="anonymous" selected disabled>
+                Anonyme
+            </option>
+            {% endif %}
+        </select>
+      </div>
+      <div class="wama-cat-line"><b>Métiers</b>
+        {% if item.user.username != 'anonymous' %}
+        <div class="d-flex flex-wrap gap-2 align-items-center metier-cells"
+             data-user-id="{{ item.user.id }}">
+            {% for cell in item.metier_cells %}
+            <div class="form-check form-check-inline m-0" title="{{ cell.label }}">
+                <input class="form-check-input metier-toggle" type="checkbox"
+                       role="switch"
+                       id="metier-{{ item.user.id }}-{{ cell.key }}"
+                       data-user-id="{{ item.user.id }}"
+                       data-role="{{ cell.key }}"
+                       {% if cell.active %}checked{% endif %}>
+                <label class="form-check-label small text-body-secondary"
+                       for="metier-{{ item.user.id }}-{{ cell.key }}">
+                    {{ cell.label }}
+                </label>
+                {% if cell.requested %}
+                <a href="{% url 'accounts:app-access-page' cell.requested %}"
+                   class="badge bg-warning text-dark ms-1 role-requested text-decoration-none"
+                   title="Rôle demandé par la personne : cochez-le pour l'accorder, ou ouvrez la demande pour la refuser">demandé</a>
+                {% endif %}
             </div>
             {% endfor %}
-
-            <!-- Roles Legend -->
-            <div class="card bg-body border-secondary mt-4">
-                <div class="card-header border-secondary">
-                    <h5 class="mb-0"><i class="fas fa-info-circle"></i> Légende des rôles</h5>
-                </div>
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col-md-3">
-                            <h6 class="text-danger"><i class="fas fa-crown"></i> Admin</h6>
-                            <p class="small">Accès complet à toutes les fonctionnalités, gestion des utilisateurs</p>
-                        </div>
-                        <div class="col-md-3">
-                            <h6 class="text-warning"><i class="fas fa-code"></i> Développeur</h6>
-                            <p class="small">Accès aux fonctionnalités avancées et debug</p>
-                        </div>
-                        <div class="col-md-3">
-                            <h6 class="text-info"><i class="fas fa-user"></i> Utilisateur</h6>
-                            <p class="small">Accès standard aux applications</p>
-                        </div>
-                        <div class="col-md-3">
-                            <h6 class="text-secondary"><i class="fas fa-user-secret"></i> Anonyme</h6>
-                            <p class="small">Utilisateur non identifié (système)</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            <button type="button"
+                    class="btn btn-outline-secondary btn-sm py-0 px-1 metier-check-all-btn"
+                    data-user-id="{{ item.user.id }}"
+                    title="Cocher tous les métiers (pour un accès complet, préférer plutôt le rôle Développeur)"
+                    style="font-size:.65rem;">
+                Tout cocher
+            </button>
         </div>
+        {% else %}
+        <span class="text-muted small">—</span>
+        {% endif %}
+      </div>
+      <div class="wama-cat-meta">Inscrit le {{ item.user.date_joined|date:"d/m/Y H:i" }} · {% if item.user.last_login %}connecté le {{ item.user.last_login|date:"d/m/Y H:i" }}{% else %}jamais connecté{% endif %}</div>
+      <div class="wama-cat-actions">
+        <div class="btn-group btn-group-sm">
+            {% if item.user.username != 'anonymous' %}
+            <button class="btn btn-outline-primary edit-user-btn"
+                    data-user-id="{{ item.user.id }}"
+                    data-username="{{ item.user.username }}"
+                    data-first-name="{{ item.user.first_name }}"
+                    data-last-name="{{ item.user.last_name }}"
+                    data-email="{{ item.user.email }}"
+                    data-local-password="{% if item.user.has_usable_password %}1{% endif %}"
+                    data-managed-units="{{ item.managed_units|join:',' }}"
+                    title="Modifier les informations">
+                <i class="fas fa-pen"></i>
+            </button>
+            {% endif %}
+            {% if item.user.username != 'anonymous' and item.user != request.user %}
+            <button class="btn btn-outline-warning toggle-active-btn"
+                    data-user-id="{{ item.user.id }}"
+                    title="{% if item.user.is_active %}Désactiver{% else %}Activer{% endif %}">
+                <i class="fas fa-{% if item.user.is_active %}ban{% else %}check{% endif %}"></i>
+            </button>
+            <button class="btn btn-outline-danger delete-user-btn"
+                    data-user-id="{{ item.user.id }}"
+                    data-username="{{ item.user.username }}"
+                    title="Supprimer">
+                <i class="fas fa-trash"></i>
+            </button>
+            {% elif item.user.username == 'anonymous' %}
+            <button class="btn btn-outline-secondary" disabled title="Action non disponible">
+                <i class="fas fa-lock"></i>
+            </button>
+            {% endif %}
+        </div>
+      </div>
     </div>
-</div>
+    {% empty %}
+    <div class="wama-cat-empty">Aucun compte.</div>
+    {% endfor %}
 {% endblock %}
 
 {% block extra_modals %}
@@ -633,8 +518,8 @@ document.addEventListener('DOMContentLoaded', function() {
             row.style.cursor = 'pointer';
             row.addEventListener('click', event => {
                 if (event.target.closest('input, select, button, a, label')) { return; }
-                document.querySelectorAll('.user-row.table-active').forEach(other => other.classList.remove('table-active'));
-                row.classList.add('table-active');
+                document.querySelectorAll('.user-row.wama-cat-active').forEach(other => other.classList.remove('wama-cat-active'));
+                row.classList.add('wama-cat-active');
                 hint.classList.remove('d-none');
                 hint.textContent = 'Lecture de la fiche…';
                 fetch(WamaApp.getUrl(details.dataset.url, row.dataset.userId))
@@ -658,8 +543,8 @@ document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('.select-all-accounts').forEach(all => {
         all.addEventListener('change', function() {
             // Les seules lignes AFFICHÉES de la section : un filtre en cours borne la sélection.
-            this.closest('table').querySelectorAll('.select-account').forEach(box => {
-                if (box.closest('tr').offsetParent !== null) { box.checked = all.checked; }
+            document.querySelectorAll('.select-account').forEach(box => {
+                if (box.closest('.user-row').offsetParent !== null) { box.checked = all.checked; }
             });
             refreshSelection();
         });

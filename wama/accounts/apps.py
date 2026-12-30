@@ -23,11 +23,16 @@ class AccountsConfig(AppConfig):
             logging.getLogger(__name__).warning('accounts.moderation non chargé', exc_info=True)
         # Ses pages du menu du compte (2026-10-14) : le menu en est GÉNÉRÉ et l'assistant y
         # emmène. `access` = le décorateur de la vue (`login_required`, `admin_required`).
-        from wama.common.app_registry import register_account_page
-        from wama.common.utils.volet import CATALOG_BRICKS
+        from wama.common.app_registry import register_account_page, register_opened_page
+        from wama.common.utils.volet import CATALOG_BRICKS, catalog_bricks
+        settings_page = ('catalog_header', 'catalog_intro', 'toolbar', 'settings_table')
         register_account_page('profile', section='mine', label='Mon profil', icon='fa-user-edit',
                               tone='primary', access='account', url_name='accounts:profile',
-                              order=70,
+                              order=70, centre=(
+                                  'catalog_header', 'profile_identity', 'profile_access', 'profile_directory',
+                                  'profile_unit', 'profile_language', 'profile_measures', 'profile_look',
+                                  'profile_preview', 'profile_notifications', 'profile_retention', 'profile_cloud',
+                                  'profile_password'),
                               description="Votre compte : identité, langue, apparence (thème), "
                                           "usage des modèles distants, jeton d'API, rattachement.")
         register_account_page('connections', section='mine', label='Mes connexions', icon='fa-plug',
@@ -37,9 +42,9 @@ class AccountsConfig(AppConfig):
                                           "distants, canaux de discussion.")
         from .connections import key_rows, register_family
         register_family('key', label="Clé d'API", order=10, rows=key_rows)
-        register_account_page('users', section='admin', label='Users', icon='fa-users-cog',
+        register_account_page('users', section='admin', label='Utilisateurs', icon='fa-users-cog',
                               tone='warning', access='admin', url_name='accounts:user-management',
-                              order=90,
+                              order=90, centre=catalog_bricks('bulk_actions'),
                               description="Gestion des comptes, de leurs profils et rôles, et "
                                           "des droits d'accès aux applications.")
         # Deux pages d'administration ouvertes depuis la gestion des comptes : l'assistant y emmène
@@ -51,14 +56,25 @@ class AccountsConfig(AppConfig):
         # la page) — « ouvre Seuils et limites » doit trouver la page (2026-12-16).
         register_account_page('app_access', section='admin', label='Accès aux applications',
                               icon='fa-table-cells-large', access='admin', menu=False,
-                              url_name='accounts:app-access-matrix', order=91,
+                              url_name='accounts:app-access-matrix', order=91, centre=settings_page,
                               description="Le tableau app × rôle des droits d'accès, éditable.")
         register_account_page('usage_limits', section='admin', label='Seuils et limites',
                               icon='fa-gauge-high', access='admin',
-                              url_name='accounts:usage-limits', order=92,
+                              url_name='accounts:usage-limits', order=92, centre=settings_page,
                               description="Les limites des comptes : la règle de tous, puis "
                                           "celles par rôle, entité, projet et compte ; et les "
                                           "réglages d'instance des tests automatiques.")
+        # Ses pages hors menus, ouvertes depuis une autre (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④).
+        sheet = ('catalog_header', 'record_sheet')
+        register_opened_page('accounts:user-page', label='Fiche de compte', icon='fa-user', centre=sheet)
+        register_opened_page('accounts:user-edit', label='Modifier mon profil', icon='fa-user-edit',
+                             parent='accounts:profile', centre=sheet)
+        register_opened_page('accounts:app-access-page', label="Demande d'accès", icon='fa-hand',
+                             parent='common:notifications', centre=sheet)
+        register_opened_page('accounts:account-review', label="Revue d'un compte supprimé", icon='fa-box-archive',
+                             parent='accounts:user-management', centre=catalog_bricks('bulk_actions'))
+        register_opened_page('accounts:user-constellation', label='Constellation des utilisateurs', icon='fa-circle-nodes',
+                             parent='accounts:user-management')
         # Ce qui attend une décision dans son domaine (accès à une app, rôle métier) — poussé
         # au registre de la supervision (2026-12-02).
         from .supervision import register_kinds

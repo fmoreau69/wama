@@ -1,41 +1,32 @@
-{% extends 'base.html' %}
-{% load static %}
-
-{% block title %}Seuils et limites — WAMA{% endblock %}
+{% extends 'common/catalog_page.html' %}
 
 {% comment %}Les limites, leurs SECTIONS et les sujets viennent de `accounts.limits` (déclaration + règles
 posées, `page_sections`) : aucune colonne, ligne ni section n'est écrite ici. Une case vide HÉRITE ; son texte
 grisé dit de quoi.{% endcomment %}
-{% block content %}
-<div class="container-fluid py-4">
-    <div class="d-flex align-items-center justify-content-between mb-3">
-        <div>
-            <h4 class="text-body-emphasis mb-0"><i class="fas fa-gauge-high me-2"></i>Seuils et limites</h4>
-            <small class="text-body-secondary">
-                Une case vide hérite du niveau au-dessus (texte grisé). <b>0 = sans limite.</b>
-                La règle la plus précise l'emporte : compte, projet, entité, rôle, tout le monde.
-                Une personne peut se limiter davantage dans son profil, jamais dépasser ce qui est fixé ici.
-                Un <b>seuil</b> (« Lot automatique », « niveau minimal du modèle ») dit à partir de quand
-                WAMA agit de lui-même : 0 = sans seuil, et au même niveau le plus bas l'emporte.
-                Chaque section se replie ; les <b>notifications</b> disent quelles familles partent aussi
-                par e-mail (la notification dans WAMA part toujours).
-            </small>
-        </div>
-        <a href="{% url 'accounts:user-management' %}" class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-users me-1"></i> Utilisateurs
-        </a>
-    </div>
 
-    <div class="alert alert-secondary py-2 small">
-        <i class="fas fa-bell me-1"></i>
-        Une limite plus stricte ne supprime rien tout de suite : les comptes concernés sont prévenus la
-        nuit suivante, et elle s'applique {{ notice_days }} jour(s) plus tard. Une limite plus large vaut
-        aussitôt.
-    </div>
+{# Rien à détailler au volet : ce que montre la page se lit et se règle sur place. #}
+{% block right_panel_settings %}{% endblock %}
 
+{% block catalog_header %}{% include 'common/_catalog_header.html' with gestures='accounts/_accounts_gestures.html' %}{% endblock %}
+
+{% block catalog_intro %}
+    <p>Une case vide hérite du niveau au-dessus (texte grisé). <b>0 = sans limite.</b>
+      La règle la plus précise l'emporte : compte, projet, entité, rôle, tout le monde.
+      Une personne peut se limiter davantage dans son profil, jamais dépasser ce qui est fixé ici.
+      Un <b>seuil</b> (« Lot automatique », « niveau minimal du modèle ») dit à partir de quand
+      WAMA agit de lui-même : 0 = sans seuil, et au même niveau le plus bas l'emporte.
+      Chaque section se replie ; les <b>notifications</b> disent quelles familles partent aussi
+      par e-mail (la notification dans WAMA part toujours).</p>
+    <div class="wama-cat-notice"><p><i class="fas fa-bell me-1"></i>
+      Une limite plus stricte ne supprime rien tout de suite : les comptes concernés sont prévenus la
+      nuit suivante, et elle s'applique {{ notice_days }} jour(s) plus tard. Une limite plus large vaut
+      aussitôt.</p></div>
+{% endblock %}
+
+{% block grid_container %}{% include 'common/_settings_table.html' %}{% endblock %}
+
+{% block catalog_tiles %}
     <div id="limitsMsg" class="small mb-2" role="status" style="min-height:1.25rem;"></div>
-
-    {% include 'common/_filter_bar.html' with cible='.limit-row' mode='client' translate='0' placeholder='Rechercher un réglage, une entité, un projet, un compte…' %}
     <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
 
     {% comment %}Une SECTION par domaine déclaré (`limits.SECTIONS`, `Limit.section`), repliable : ses réglages
@@ -124,8 +115,9 @@ grisé dit de quoi.{% endcomment %}
         </div>
     </details>
     {% endfor %}
-</div>
+{% endblock %}
 
+{% block page_data %}
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const message = document.getElementById('limitsMsg');

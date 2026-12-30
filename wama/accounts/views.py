@@ -203,7 +203,6 @@ class UserEdit(UpdateView):
         context = super().get_context_data(**kwargs)
         user = self.object
         context['title'] = f'{user.first_name} {user.last_name}' if user.first_name else user.username
-        context['subtitle'] = 'Modifier les informations du profil'
         # Formulaire de compte, cf. UserPage. ⚠ Posé le 2026-10-20 dans une seconde
         # `get_context_data` écrite au-dessus de celle-ci — définie après, celle-ci la remplaçait :
         # la page rendait les trois cadres vides de `base.html` jusqu'au 2026-10-28
@@ -1044,9 +1043,9 @@ def user_management(request):
     from wama.accounts.role_requests import pending_by_user
     requested = pending_by_user()
 
-    # Une SECTION par nature de compte (2026-10-01, demande de Fabien) : les personnes, puis les
-    # comptes de test et le compte système — `account_kind`, défini une fois.
-    sections = {kind: [] for kind in ACCOUNT_KINDS}
+    # La NATURE d'un compte (2026-10-01, demande de Fabien) : une personne, ou un compte de test et le compte
+    # système — `account_kind`, défini une fois ; deux sections jusqu'au 2026-12-30, une facette depuis.
+    accounts, counts = [], dict.fromkeys(ACCOUNT_KINDS, 0)
     units = {}
     for user in users:
         # Rôles MÉTIER actifs (axe B, cumulatifs, Groups 'role:*') — indépendants du tier ci-dessus.
@@ -1056,8 +1055,10 @@ def user_management(request):
         unit_code = profile.org_entity_code if profile else ''
         if unit_code:
             units[unit_code] = profile.org_entity_label()
-        sections[account_kind(user)].append({
-            'user': user,
+        kind = account_kind(user)
+        counts[kind] += 1
+        accounts.append({
+            'user': user, 'kind': kind,
             'state': states[user.pk],
             'state_label': ACCOUNT_STATES[states[user.pk]],
             'unit_code': unit_code,
@@ -1083,9 +1084,11 @@ def user_management(request):
     role_labels = {'admin': 'Admin', 'dev': 'Développeur', 'user': 'Utilisateur',
                    'anonymous': 'Anonyme'}
     context = {
-        'sections': [{'kind': kind, 'label': label, 'users': sections[kind]}
-                     for kind, label in ACCOUNT_KINDS.items()],
+        'accounts': sorted(accounts, key=lambda item: list(ACCOUNT_KINDS).index(item['kind'])),
+        'sections': [{'kind': kind, 'label': label, 'count': counts[kind]} for kind, label in ACCOUNT_KINDS.items()],
+        'placeholder': 'Rechercher un compte (identifiant, email, nom)…', 'translate': '0',
         'facets': [
+            {'cle': 'nature', 'label': 'Comptes', 'options': ACCOUNT_KINDS},
             # Clé `tier` et non `role` : `data-f-role` est l'attribut RÉSERVÉ de la brique
             # (recherche, tri) — une facette `role` le poserait sur chaque ligne.
             {'cle': 'tier', 'label': 'Rôle', 'options': role_labels},
@@ -1096,8 +1099,7 @@ def user_management(request):
         # Ce que la page sait faire depuis l'annuaire — rien si aucun n'est réglé.
         'directory_ready': bool(getattr(settings, 'AUTH_LDAP_SERVER_URI', '')),
         'preregister_limit': directory.PREREGISTER_LIMIT,
-        'sorts': [('username:asc', 'Nom'), ('joined:desc', 'Inscription récente'),
-                  ('login:desc', 'Dernière connexion')],
+        'sort_options': [('order:asc', 'Personnes, puis tests'), ('username:asc', 'Nom'), ('joined:desc', 'Inscription récente'), ('login:desc', 'Dernière connexion')],
         'groups': groups,
         # Les unités qu'un compte peut avoir en RESPONSABILITÉ (marche M3, 2026-12-23).
         'org_units': _managed_unit_choices(),
@@ -1213,6 +1215,8 @@ def app_access_matrix(request):
         'ncols': len(role_keys) + 2,  # nom + rôles + tier
         # 'anonymous' est le plancher → inutile comme tier MINIMAL (équivalent à « aucun »).
         'tier_choices': [(v, l) for v, l in TIER_CHOICES if v != 'anonymous'],
+        'list_target': '.aam-row', 'list_scope': '.wama-settings-table', 'sort_options': (),
+        'placeholder': 'Rechercher une application…',
         'volet': VOLET_AUCUN,                   # matrice pleine largeur, cf. login_view
     }
     return render(request, 'accounts/app_access_matrix.html', context)
@@ -1266,6 +1270,8 @@ def usage_limits(request):
     return render(request, 'accounts/usage_limits.html', {
         'page_sections': limits.page_sections(),
         'notice_days': limits.notice_days(),
+        'list_target': '.limit-row', 'list_scope': '.wama-settings-table', 'sort_options': (),
+        'placeholder': 'Rechercher un réglage, une entité, un projet, un compte…', 'translate': '0',
         'volet': VOLET_AUCUN,                   # tableau pleine largeur, cf. la matrice d'accès
     })
 

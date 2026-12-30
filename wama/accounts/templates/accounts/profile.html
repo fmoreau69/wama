@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
 {% load wama_static %}
+{% load wama_catalog %}
 
-{% block title %}Profil — WAMA{% endblock %}
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -91,19 +92,13 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid py-4">
-    <div class="row justify-content-center">
-        <div class="col-12 col-md-8 col-lg-7">
-
-            <!-- Header -->
-            <div class="d-flex justify-content-between align-items-center mb-4">
-                <h2 class="text-body-emphasis mb-0">
-                    <i class="fas fa-user-circle me-2"></i>Profil
-                </h2>
-            </div>
+{% comment %}Une BRIQUE par section (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : chacune se range, se masque et se lit seule.
+Une section qui ne s'applique pas à ce compte le DIT, au lieu de manquer.{% endcomment %}
+<div class="wama-cat-wrap wama-profile">
+            {% include 'common/_catalog_header.html' %}
 
             <!-- ── Informations utilisateur ─────────────────────────────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_identity' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-user me-2"></i>Informations utilisateur</h5>
                 </div>
@@ -140,7 +135,7 @@
 
             {# Derniers accès au compte (journal des connexions, 2026-10-05) — refus compris. #}
             {% if recent_access %}
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_access' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-right-to-bracket me-2"></i>Derniers accès à mon compte</h5>
                 </div>
@@ -160,6 +155,11 @@
                     <div class="small text-body-emphasis">Une ligne qui n'est pas de vous ? Changez votre mot de passe et prévenez un administrateur. Le journal est conservé six mois.</div>
                 </div>
             </div>
+            {% else %}
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_access' %}>
+                <div class="card-header border-secondary"><h5 class="mb-0"><i class="fas fa-right-to-bracket me-2"></i>Derniers accès à mon compte</h5></div>
+                <div class="card-body small text-body-emphasis">Aucun accès relevé pour le moment. Le journal est conservé six mois.</div>
+            </div>
             {% endif %}
 
             {% comment %}Mes données d'annuaire (2026-11-25, décision de Fabien) : ce que l'annuaire
@@ -171,7 +171,7 @@
             {% url 'accounts:directory-consent' as consent_url %}
             {% url 'accounts:role-request' as role_url %}
             {% if directory_data and consent_url %}
-            <div class="card bg-body border-secondary mb-4" id="directoryData"
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_directory' %} id="directoryData"
                  data-directory-consent data-url="{{ consent_url }}" data-role-url="{{ role_url }}">
                 <div class="card-header border-secondary d-flex align-items-center">
                     <h5 class="mb-0"><i class="fas fa-address-card me-2"></i>Mes données d'annuaire</h5>
@@ -199,6 +199,11 @@
                     <div data-consent-roles></div>
                 </div>
             </div>
+            {% else %}
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_directory' %}>
+                <div class="card-header border-secondary"><h5 class="mb-0"><i class="fas fa-address-card me-2"></i>Mes données d'annuaire</h5></div>
+                <div class="card-body small text-body-emphasis">Ce compte est propre à WAMA : aucun annuaire ne le complète.</div>
+            </div>
             {% endif %}
 
             {% comment %}Rattachement institutionnel — remonté de l'annuaire (SUPANN) à la
@@ -206,7 +211,7 @@
             Ces champs existaient depuis des mois sans être affichés nulle part.
             Les montrer explique à l'utilisateur pourquoi le partage « RAG du labo » lui est
             ouvert ou refusé — voir WAMA_MEMORY.md §7ter.{% endcomment %}
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_unit' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-building-columns me-2"></i>Rattachement institutionnel</h5>
                 </div>
@@ -316,7 +321,7 @@
             </div>
 
             <!-- ── Langue par défaut ────────────────────────────────────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_language' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-language me-2"></i>Langue par défaut</h5>
                 </div>
@@ -344,7 +349,7 @@
             </div>
 
             <!-- ── Système d'unités (D27) ───────────────────────────────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_measures' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-ruler-combined me-2"></i>Système d'unités</h5>
                 </div>
@@ -369,7 +374,7 @@
             </div>
 
             <!-- ── Apparence : le thème (common/themes.py) ─────────────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_look' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-circle-half-stroke me-2"></i>Apparence</h5>
                 </div>
@@ -439,7 +444,7 @@
             </div>
 
             <!-- ── Aperçu inspecteur ──────────────────────────────────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_preview' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0 text-body-emphasis"><i class="fas fa-eye me-2"></i>Aperçu dans l'inspecteur</h5>
                 </div>
@@ -457,7 +462,7 @@
             </div>
 
             <!-- ── Notifications (WAMA_COLLABORATION §5.2 — absorbe l'ex-carte « Notifications email ») ── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_notifications' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0 text-body-emphasis"><i class="fas fa-bell me-2"></i>Notifications</h5>
                 </div>
@@ -511,7 +516,7 @@
             </div>
 
             <!-- ── Conservation : les limites du compte (`accounts.limits`) ─────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_retention' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-clock-rotate-left me-2"></i>Conservation</h5>
                 </div>
@@ -555,7 +560,7 @@
             </div>
 
             <!-- ── Modèles cloud (ROADMAP §8d Phase 3) ──────────────────── -->
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_cloud' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-cloud me-2"></i>Modèles cloud</h5>
                 </div>
@@ -653,7 +658,7 @@
 
             <!-- ── Mot de passe (comptes locaux uniquement) ─────────── -->
             {% if not is_ldap %}
-            <div class="card bg-body border-secondary mb-4">
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_password' %}>
                 <div class="card-header border-secondary">
                     <h5 class="mb-0"><i class="fas fa-lock me-2"></i>Changer le mot de passe</h5>
                 </div>
@@ -684,10 +689,12 @@
                     <div id="passwordMsg" class="mt-2" style="display:none;"></div>
                 </div>
             </div>
+            {% else %}
+            <div class="card bg-body border-secondary mb-4"{% include 'common/_brick_mark.html' with brick='profile_password' %}>
+                <div class="card-header border-secondary"><h5 class="mb-0"><i class="fas fa-lock me-2"></i>Mot de passe</h5></div>
+                <div class="card-body small text-body-emphasis">Votre compte est celui de votre établissement : son mot de passe se change là-bas.</div>
+            </div>
             {% endif %}
-
-        </div>
-    </div>
 </div>
 
 <!-- Confirmation modal for token regen -->

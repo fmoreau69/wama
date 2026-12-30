@@ -1,5 +1,5 @@
-{% extends 'base.html' %}
-{% load wama_catalog wama_actions %}
+{% extends 'common/catalog_page.html' %}
+{% load wama_actions %}
 
 {% comment %}
 Une discussion LUE (registre `discussions`, 2026-12-23) — la sienne ou une qu'on lui partage, en
@@ -9,19 +9,24 @@ zone de saisie. Seul son auteur y parle : il la REPREND depuis la page des discu
 
 {% block title %}{{ discussion.title }} — WAMA{% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap" id="discussionRead" data-pk="{{ discussion.pk }}">
-  {% include 'common/_catalog_header.html' with titre=discussion.title icone='fa-comments' %}
-  <div class="wama-cat-stats">
-    <div class="wama-cat-stat">{{ discussion.ref }}</div>
-    <div class="wama-cat-stat">{{ discussion.provenance|capfirst }}</div>
-    {% if discussion.scope_label %}<div class="wama-cat-stat">{{ discussion.scope_label }}</div>{% endif %}
-    <div class="wama-cat-stat">{{ discussion.turns }} message{{ discussion.turns|pluralize }}</div>
-    <a class="wama-cat-stat" href="{% url 'common:discussions_catalog' %}">Toutes les discussions</a>
+{% block right_panel_settings %}{% endblock %}
+
+{% block page_attributes %} id="discussionRead" data-pk="{{ discussion.pk }}"{% endblock %}
+
+{% block catalog_header %}{% include 'common/_catalog_header.html' with titre=discussion.title icone='fa-comments' %}{% endblock %}
+
+{% block catalog_stats %}
+    <span class="wama-cat-stat">{{ discussion.ref }}</span>
+    <span class="wama-cat-stat">{{ discussion.provenance|capfirst }}</span>
+    {% if discussion.scope_label %}<span class="wama-cat-stat">{{ discussion.scope_label }}</span>{% endif %}
+    <span class="wama-cat-stat">{{ discussion.turns }} message{{ discussion.turns|pluralize }}</span>
     {% url 'common:discussion_export' discussion.pk as export_url %}
     {% if export_url and export_entries %}{% download_button 'discussions' export_url True formats=export_entries title='Exporter la discussion entière' label='Exporter' %}{% endif %}
-  </div>
-  <div class="d-flex flex-column gap-2 mt-3" data-discussion-entries>
+{% endblock %}
+
+{% block list_part %}
+  <div {% include 'common/_reading.html' %}>
+  <div class="d-flex flex-column gap-2" data-discussion-entries>
     {% for e in entries %}
       {% if e.type == 'tool_steps' %}
       <div class="small text-body-secondary" data-entry="tool_steps">
@@ -40,7 +45,7 @@ zone de saisie. Seul son auteur y parle : il la REPREND depuis la page des discu
     {% endfor %}
     <div id="end"></div>{# où mène « lire la suite » d'un canal (`gateway.core.bounded_end`) #}
   </div>
-</div>
+  </div>
 {% endblock %}
 
 {% block extra_js %}

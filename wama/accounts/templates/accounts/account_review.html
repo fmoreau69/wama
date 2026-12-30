@@ -32,6 +32,7 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
 {% endblock %}
 
 {% block page_brick %}
+  <div{% include 'common/_brick_mark.html' with brick='bulk_actions' %}>
   {% if tiles %}
   <div class="d-flex gap-2 mb-2" data-review-bulk title="Sauf ce qui est protégé ou encore partagé : cela se décide à part">
     <button type="button" class="btn btn-sm btn-outline-success" data-bulk="keep"><i class="fas fa-check me-1"></i>Garder tout ce qui est affiché…</button>
@@ -41,6 +42,7 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
   <div class="alert alert-warning small py-2 mb-2 d-none" data-review-refused role="alert">
     <div data-review-reasons style="white-space:pre-line;"></div>
     <button type="button" class="btn btn-sm btn-outline-emphasis py-0 mt-1" data-review-reload>Relire la liste</button>
+  </div>
   </div>
 {% endblock %}
 

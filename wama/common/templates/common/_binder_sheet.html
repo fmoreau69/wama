@@ -1,6 +1,6 @@
 {% comment %}La FICHE de ce qu'un classeur désigne (`services/binder_kinds`), relue à chaque affichage : sur la page du
 classeur et, pour un administrateur, sur celle d'un projet (`common:project`). Menée par `wama-binders.js`.{% endcomment %}
-<section class="wama-binder-sheet" data-binder-sheet aria-label="Fiche">
+<section {% include 'common/_record_sheet.html' %} data-binder-sheet aria-label="Fiche">
   {% if sheet.missing %}<p class="mb-0">{{ sheet.missing }}</p>{% else %}
   <h3 class="h6">{{ sheet.title }}{% if sheet.url %} <a class="fw-normal" href="{{ sheet.url }}">Voir où il est</a>{% endif %}{% if sheet.edit %}
     <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-project-edit aria-expanded="false" aria-controls="projectEdit"

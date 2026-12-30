@@ -21,13 +21,19 @@ Variables :
              reçoit aussi le bouton « Constellation », et tous celui de la vue d'ensemble, ouverte sur lui
              (`scene_button`).
   overview_scene — (option) la page des registres : le bouton de la vue d'ensemble, sans registre.
+  gestures — (option, 2026-12-30) gabarit des GESTES de la page sur ce qu'elle montre (ceux d'un classeur ouvert, les
+             pages voisines des comptes) : rendu dans l'en-tête, il part avec lui.
+
+Au-dessus du titre, D'OÙ L'ON VIENT (`heading.trail`) : une page ouverte depuis une autre y ramène, sans l'écrire.
 {% endcomment %}
 {% load wama_catalog %}
 {% page_heading titre icone as heading %}
 <div class="wama-cat-header d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2"{% include 'common/_brick_mark.html' with brick='catalog_header' %}>
+  {% if heading.trail %}<nav class="wama-cat-trail" aria-label="Fil d'Ariane">{% for step in heading.trail %}<a href="{{ step.url }}">{{ step.label }}</a> › {% endfor %}</nav>{% endif %}
   <h2 class="mb-0 text-body-emphasis">{% if heading.icon %}<i class="fas {{ heading.icon }} me-2"></i>{% endif %}{{ heading.label }}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h2>
   {% with shown=registre|default:heading.registry %}
   {% if overview_scene %}<div class="d-flex align-items-center gap-2">{% scene_button '' %}</div>
   {% elif shown %}<div class="d-flex align-items-center gap-2">{% scene_button shown %}{% refresh_button shown %}</div>{% endif %}
   {% endwith %}
+  {% if gestures %}<div class="d-flex align-items-center flex-wrap gap-2">{% include gestures %}</div>{% endif %}
 </div>

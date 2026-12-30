@@ -51,12 +51,7 @@
 
 .wama-binder-kind { flex: 0 0 auto; font-size: .7rem; color: var(--wama-text-label); }
 
-/* La fiche d'un classeur typé (`services/binder_kinds`). */
-.wama-binder-sheet { margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid var(--wama-border);
-                     border-left: 3px solid var(--wama-accent); border-radius: 8px; }
-.wama-binder-sheet dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
-.wama-binder-sheet dt { font-weight: 500; color: var(--wama-text-label); }
-.wama-binder-sheet dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--wama-text-strong); }
+/* Ce que la fiche d'un projet a en plus de toute fiche (`.wama-cat-sheet`, wama-catalog.css). */
 .wama-project-members { margin-top: .75rem; }
 .wama-project-members ul { display: grid; gap: .35rem; margin: 0 0 .6rem; padding: 0; list-style: none; }
 .wama-project-members li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--wama-text-strong); }

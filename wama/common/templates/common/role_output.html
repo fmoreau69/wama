@@ -1,6 +1,5 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% block title %}Sortie de rôle — WAMA{% endblock %}
-{% block console_app_name %}common{% endblock %}
 
 {% comment %}
   INSPECTER une sortie de rôle avant de la trancher (2026-12-03) : ce que sa commande ferait
@@ -9,21 +8,18 @@
   Lecture seule : on tranche depuis la supervision. Tout texte est échappé par le gabarit.
 {% endcomment %}
 
-{% block content %}
-<div class="wama-cat-wrap">
-  <div class="mb-2">
-    <a href="{% url 'common:operations' %}" class="small text-info">
-      <i class="fas fa-arrow-left me-1"></i> Exploitation — supervision</a>
-  </div>
+{% block right_panel_settings %}{% endblock %}
 
-  {% include 'common/_catalog_header.html' with titre=plan.title|default:name icone='fa-puzzle-piece' %}
+{% block catalog_header %}{% include 'common/_catalog_header.html' with titre=plan.title|default:name icone='fa-puzzle-piece' %}{% endblock %}
 
-  <div class="wama-cat-stats">
+{% block catalog_stats %}
     <span class="wama-cat-stat">rôle <b>{{ role }}</b></span>
     {% if model %}<span class="wama-cat-stat">écrit par {{ model }}</span>{% endif %}
     <span class="wama-cat-stat">{{ status }}</span>
-  </div>
+    <span class="wama-cat-stat"><code>{{ shown_path }}</code> · lecture seule</span>
+{% endblock %}
 
+{% block catalog_intro %}
   {% if plan.summary %}
   <p class="mb-2"><strong>Ce que l'appliquer fait :</strong> {{ plan.summary }}.</p>
   {% elif plan.reason %}
@@ -50,14 +46,15 @@
     <ul class="mb-0">{% for w in warnings %}<li class="text-break">{{ w }}</li>{% endfor %}</ul>
   </div>
   {% endif %}
+{% endblock %}
 
+{% block list_part %}
+  <div {% include 'common/_reading.html' %}>
   {% if body %}
   <p class="mb-1"><strong>Ce qui serait écrit</strong></p>
   <pre class="border rounded p-2" style="max-height: 70vh; overflow: auto;"><code>{{ body }}</code></pre>
   {% else %}
-  <p class="text-body-secondary">Cette sortie ne porte ni code ni diff.</p>
+  <p class="text-body-secondary mb-0">Cette sortie ne porte ni code ni diff.</p>
   {% endif %}
-
-  <p class="small text-body-secondary mb-0"><code>{{ shown_path }}</code> · lecture seule</p>
-</div>
+  </div>
 {% endblock %}

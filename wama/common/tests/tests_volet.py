@@ -477,7 +477,9 @@ class AccountPagesHaveNoDefaultTest(TestCase):
     def test_an_undeclared_account_page_gets_no_section_and_an_app_page_keeps_its_three(self):
         from django.urls import reverse
         notifications = self.client.get(reverse('common:notifications'))
-        self.assertEqual(VOLET_AUCUN, notifications.context['volet'])
+        self.assertEqual(volet(medias=False, actions=False), notifications.context['volet'], 'what it declares')
+        limits = self.client.get(reverse('accounts:usage-limits'))
+        self.assertEqual(VOLET_AUCUN, limits.context['volet'])
         self.assertEqual(VOLET_DEFAUT, volet_defaut(None)['volet'])
 
 
@@ -1822,7 +1824,7 @@ class CentreBricksTest(TestCase):
         self.assertEqual(self.KINDS, list(QUEUE_BRICKS))
         for app in APP_CATALOG:
             self.assertEqual(QUEUE_BRICKS, centre_kinds(app), app)
-        for page in ('', 'home', 'cam_analyzer', 'common-scene', 'nowhere'):
+        for page in ('', 'cam_analyzer', 'nowhere'):
             self.assertEqual((), centre_kinds(page), page)
         with self.assertRaises(ValueError):
             register_account_page('probe', section='mine', label='x', icon='x', access='account',
@@ -1857,6 +1859,84 @@ class CentreBricksTest(TestCase):
         self.assertGreater(opened, 30)
         self.assertGreaterEqual(catalogues, 32, 'the catalogues ported by steps 2 and 3')
         self.assertGreaterEqual(declaring, 1, 'a page that declares its centre : else nothing is measured')
+
+    def _ways_in(self):
+        """`{route: (what to open, who opens it)}` — one real element for every page a menu does not list."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from django.contrib.auth import get_user_model
+        from wama.accounts.role_requests import request_role
+        from wama.common.models import Conversation, ObjectGrant, Project, PromptSkill
+        from wama.common.services import binders
+        plain = get_user_model().objects.create_user('opened_plain', password='x')
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        (Path(root.name) / 'codegen_a.json').write_text(json.dumps(
+            {'role': 'codegen', 'status': 'PENDING_HUMAN_VALIDATION', 'app': 'probe_01', 'code': 'x = 1'}), encoding='utf-8')
+        found = {'account': plain, 'tiles': [], 'count': 0, 'reserved': 0, 'waiting': 0}
+        for patch in (mock.patch('wama.common.services.backend_proposals.outputs_dir', return_value=Path(root.name)),
+                      mock.patch('wama.accounts.closure_review.board', return_value=found)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        skill = PromptSkill.objects.create(owner=plain, name='opened')
+        asked = ObjectGrant.objects.create(object_type=PromptSkill._meta.label, object_id=skill.pk, beneficiary=plain,
+                                           granted_by=plain, level=ObjectGrant.LEVEL_SYSTEM,
+                                           state=ObjectGrant.STATE_REQUESTED)
+        return {
+            'home': [], 'common:doc_read': ['roadmap'], 'common:role_output': ['codegen_a.json'],
+            'common:discussion_read': [Conversation.objects.create(user=self.account, title='opened').pk],
+            'common:project': [Project.objects.create(name='Opened', code='opened').pk],
+            'common:access_request': [asked.pk],
+            'common:binder': [binders.create(self.account, 'Opened').pk],
+            'common:scene': ['licenses'],
+            'accounts:user-page': [plain.pk], 'accounts:user-edit': [],
+            'accounts:app-access-page': [request_role(plain, 'recherche').pk],
+            'accounts:account-review': [plain.pk], 'accounts:user-constellation': [],
+        }
+
+    def test_a_page_no_menu_lists_is_made_of_bricks_too(self):
+        """2026-12-30 (step ④) — the pages one OPENS from another one (a document, a binder, a request, the review of
+        an account), the home page and the scenes declare what their central zone contains like a page of the menus :
+        every one is opened here on a real element, marks what it declares and nothing else, in the order it says ;
+        nothing of it stays beside its bricks ; and it says where it comes from. A route that joins the
+        declaration without a way in fails here."""
+        import re
+
+        from django.urls import reverse
+        from lxml import html as parser
+
+        from wama.common.app_registry import account_page_of, account_pages, opened_pages, register_opened_page
+        from wama.common.utils.volet import centre_kinds, left_slots, page_bricks, page_key_of
+        ways, left = self._ways_in(), {slot.kind for slot in left_slots()}
+        self.assertEqual({page['url_name'] for page in opened_pages()}, set(ways))
+        self.assertEqual(set(), {page['url_name'] for page in opened_pages()} & {p['url_name'] for p in account_pages()})
+        with self.assertRaises(ValueError):
+            register_opened_page('probe', label='x', centre=('item_preview',))
+        for page in opened_pages():
+            route = page['url_name']
+            with self.subTest(page=route):
+                response = self.client.get(reverse(route, args=ways[route]))
+                self.assertEqual(200, response.status_code)
+                text = response.content.decode()
+                shown = [k for k in re.findall(r'data-wama-brick="(\w+)"', text) if k not in left]
+                # A sheet with nothing to say is not drawn (a binder that stands for no project).
+                bare = {'common:binder': {'record_sheet'}}.get(route, set())
+                self.assertEqual([k for k in page['centre'] if k not in bare], shown)
+                key = page_key_of(route)
+                self.assertEqual(page['centre'], centre_kinds(key))
+                self.assertLessEqual(set(page['centre']), {b['key'] for b in page_bricks(key)['bricks']})
+                self.assertEqual(key, response.context['panel_layout']()['page'])
+                document = parser.fromstring(text)
+                for wrap in document.xpath('//div[contains(@class, "wama-cat-wrap") or contains(@class, "wama-home")]'):
+                    self.assertEqual([], [part.get('id') or part.get('class') or part.tag for part in wrap
+                                          if isinstance(part.tag, str) and not part.get('data-wama-brick')])
+                if page['parent'] and 'catalog_header' in page['centre']:
+                    origin = account_page_of(page['parent'])
+                    self.assertEqual(reverse(origin['url_name']),
+                                     document.xpath('//nav[contains(@class, "wama-cat-trail")]//a/@href')[0])
 
     def test_a_part_reserved_to_some_accounts_is_not_marked_for_the_others(self):
         """2026-12-30 — the form that adds an MCP server is there for an administrator only : the page of
@@ -1917,7 +1997,8 @@ class CentreBricksTest(TestCase):
         self.assertIn('catalog_addition', declared)
         self.assertEqual([kind for kind in declared if kind != 'catalog_addition'], found('common:sources_catalog'))
         self.assertIn('brick_opacity', found('common:page_layouts_catalog'))
-        self.assertEqual([], found('accounts:profile'))
+        # The Profile carries the setting of the Layouts page, and is not that page.
+        self.assertEqual(['catalog_header'], found('accounts:profile'))
 
     def test_the_grid_of_a_catalogue_is_written_once(self):
         """2026-12-30 — twenty-four templates copied the attributes of that container ; the piece holds them
@@ -2584,7 +2665,8 @@ class PageControlsTest(TestCase):
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et
         l'assistant les nomme toutes."""
         from wama.common.surfaces import BRICKS
-        from wama.common.utils.volet import PANEL_SLOTS, always_there, card_bricks, left_slots, page_bricks
+        from wama.common.utils.volet import (PANEL_SLOTS, always_there, card_bricks, centre_kinds, left_slots,
+                                             page_bricks)
         bricks = {slot.id: slot.brick for slot in PANEL_SLOTS}
         self.assertEqual({'assistant': 'assistant_panel', 'top': '', 'preview': 'item_preview',
                           'info': 'item_details', 'versions': 'card_versions',
@@ -2594,14 +2676,14 @@ class PageControlsTest(TestCase):
         # 2026-12-08) : les briques de surface des versions et de l'historique (`card_bricks`).
         for key in set(filter(None, bricks.values())) - set(card_bricks().values()):
             self.assertTrue(BRICKS[key].is_page, key)
-        named = {b['key'] for b in page_bricks(SIDE_PAGE)['bricks']}     # a page whose centre declares nothing
+        named = {b['key'] for b in page_bricks(SIDE_PAGE)['bricks']}
         # …et celles que la page de base charge partout (la visionneuse ; le menu de card depuis le
         # 2026-12-08, déclaré au registre).
         everywhere = {k for k, b in BRICKS.items() if always_there(b)}
         self.assertTrue({'media_viewer', 'card_menu'} <= everywhere)
         # …et celles du volet gauche, sur toute page elles aussi (2026-12-24).
         left = {slot.brick for slot in left_slots()}
-        self.assertEqual(set(filter(None, bricks.values())) | left | everywhere, named)
+        self.assertEqual(set(filter(None, bricks.values())) | left | everywhere | set(centre_kinds(SIDE_PAGE)), named)
 
     def test_the_served_copies_match_the_sources(self):
         from pathlib import Path

@@ -1,71 +1,41 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 
 {% comment %}
-UN CLASSEUR ouvert (`/common/binders/<pk>/`, `WAMA_COLLABORATION §4.9`, 2026-12-24) : son fil d'Ariane, sa fiche, ses
-sous-classeurs, puis ce qu'il contient PAR FAMILLE (`services/binders.contents`) — chaque élément ouvert là où il vit, retiré
-sans être supprimé. Un classeur REÇU se lit, sans geste. La liste des classeurs est `binders.html`. Les gestes passent par
-`WamaBinders` (`wama-binders.js`), la brique du volet gauche et du menu des cards ; la page se recharge après chacun : elle est
-DÉRIVÉE, le serveur dit ce qu'elle montre.
+UN CLASSEUR ouvert (`/common/binders/<pk>/`, `WAMA_COLLABORATION §4.9`, 2026-12-24) : d'où il vient et ses gestes dans
+l'en-tête, sa fiche s'il en a une, puis ce qu'il contient — ses sous-classeurs et ses éléments (`services/binders.contents`),
+une seule liste, leur famille en facette (étape ④, 2026-12-30) ; chaque élément s'ouvre là où il vit, se retire sans être
+supprimé. Un classeur REÇU se lit, sans geste. La liste des classeurs est `binders.html`. Les gestes passent par `WamaBinders`
+(`wama-binders.js`), la brique du volet gauche et du menu des cards ; la page se recharge après chacun : elle est DÉRIVÉE.
 {% endcomment %}
 
 {% block title %}{{ opened.name|default:'Classeur' }} — WAMA{% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+{% block page_attributes %} id="bdPage"{% if opened %} data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}" data-kind="{{ opened.kind }}"{% endif %}{% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap" id="bdPage">
-  {% if missing %}
-  <nav aria-label="Classeurs" class="mb-2"><a href="{% url 'common:binders' %}">Mes classeurs</a></nav>
-  <div class="wama-cat-empty">{{ missing }}</div>
-  {% else %}
-  <nav aria-label="Classeurs" class="mb-2">
-    <a href="{% url 'common:binders' %}">Mes classeurs</a>
-    {% for b in trail %}› <a href="{% url 'common:binder' b.pk %}">{{ b.name }}</a> {% endfor %}› <b>{{ opened.name }}</b>
-  </nav>
-  <div class="wama-cat-header d-flex align-items-center flex-wrap gap-2 mb-3"
-       data-binder-tone="{{ opened.tone }}" data-pk="{{ opened.pk }}" data-name="{{ opened.name }}" data-kind="{{ opened.kind }}">
-    <h2 class="mb-0 text-body-emphasis"><i class="wama-binder-dot"></i> {{ opened.name }}{% if opened.kind_label %} <span class="wama-cat-badge"><i class="fas {{ opened.icon }}"></i> {{ opened.kind_label }}</span>{% endif %}</h2>
-    {% if mine %}
-    <button type="button" class="btn btn-sm btn-outline-success py-0" data-binder-act="launch" title="Lancer les cards et les lots de ce classeur, sous-classeurs compris, chacun dans sa file et avec ses réglages"><i class="fas fa-play"></i> Tout lancer</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-new="{{ opened.pk }}">Nouveau sous-classeur</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="rename">Renommer</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="share" title="Partager ce qu'il contient, avec une personne, un projet, une unité ou tous">Partager…</button>
-    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="kind" title="Libre, projet ou expérimentation : ce que dit sa fiche">Type…</button>
-    <span class="wama-binder-tones" role="group" aria-label="Teinte">
-      {% for key, label in tones %}<button type="button" data-binder-act="tone" data-binder-tone="{{ key }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{% if key == opened.tone %}true{% else %}false{% endif %}"><i class="wama-binder-dot"></i></button>{% endfor %}
-    </span>
-    <button type="button" class="btn btn-sm btn-outline-danger py-0" data-binder-act="delete">Supprimer</button>
-    {% endif %}
-  </div>
-  {% if not mine %}<p data-binder-received>Partagé par {{ opened.owner }}. Vous voyez ce qu'il contient ; le ranger reste à son propriétaire.</p>
-  {% elif opened.shared %}<p data-binder-shared><i class="fas fa-user-group"></i> Visible par {{ opened.shared }}. Ce que vous y classez l'est aussi.</p>{% endif %}
-  {% endif %}
+{% block catalog_header %}{% if opened and mine %}{% include 'common/_catalog_header.html' with titre=opened.name gestures='common/_binder_gestures.html' %}{% else %}{% include 'common/_catalog_header.html' with titre=opened.name|default:'Classeur' %}{% endif %}{% endblock %}
 
-  {% if sheet %}
-  {% include 'common/_binder_sheet.html' %}
-  {% endif %}
+{% block catalog_stats %}{% if opened %}
+    <span class="wama-cat-stat"><i class="wama-binder-dot"></i> {% if opened.kind_label %}<i class="fas {{ opened.icon }}"></i> {{ opened.kind_label }}{% else %}Classeur{% endif %}</span>
+    <span class="wama-cat-stat"><b>{{ items|length }}</b> élément{{ items|length|pluralize }}</span>
+    {% if inside %}<span class="wama-cat-stat"><b>{{ inside|length }}</b> sous-classeur{{ inside|length|pluralize }}</span>{% endif %}
+    {% if not mine %}<span class="wama-cat-stat" data-binder-received title="Vous voyez ce qu'il contient ; le ranger reste à son propriétaire.">Partagé par {{ opened.owner }}</span>
+    {% elif opened.shared %}<span class="wama-cat-stat" data-binder-shared title="Ce que vous y classez l'est aussi."><i class="fas fa-user-group"></i> Visible par {{ opened.shared }}</span>{% endif %}
+{% endif %}{% endblock %}
 
-  {% if inside %}
-  <h3 class="h6 mt-3">Sous-classeurs</h3>
-  <div {% include 'common/_catalog_grid.html' with min=260 %}>
+{% block page_brick %}{% if sheet %}{% include 'common/_binder_sheet.html' %}{% endif %}{% endblock %}
+
+{% block catalog_tiles %}
     {% for b in inside %}
-    <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
+    <div class="wama-cat-card" data-id="binder:{{ b.pk }}" data-binder-tone="{{ b.tone }}" data-f-family="Sous-classeurs">
       <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
       <div class="wama-cat-desc">{{ b.count }} élément{{ b.count|pluralize }}</div>
       <div class="wama-cat-actions"><a class="wama-cat-open" href="{% url 'common:binder' b.pk %}">Ouvrir</a></div>
     </div>
     {% endfor %}
-  </div>
-  {% endif %}
-
-  {% for group in groups %}
-  <h3 class="h6 mt-3">{{ group.label }} <span class="wama-cat-badge">{{ group.items|length }}</span></h3>
-  <div {% include 'common/_catalog_grid.html' with min=260 inspecte=True %}>
-    {% for item in group.items %}
-    <div class="wama-cat-card" data-id="{{ item.family }}:{{ item.nature }}:{{ item.element_id }}"
+    {% for item in items %}
+    <div class="wama-cat-card" data-id="{{ item.family }}:{{ item.nature }}:{{ item.element_id }}" data-f-family="{{ item.group }}"
          data-family="{{ item.family }}" data-nature="{{ item.nature }}" data-element="{{ item.element_id }}">
-      <h4>{{ item.label }}{% if item.nature == 'lot' %} <span class="wama-cat-badge">Lot</span>{% endif %}</h4>
+      <h4>{{ item.label }} <span class="wama-cat-badge">{{ item.group }}</span>{% if item.nature == 'lot' %} <span class="wama-cat-badge">Lot</span>{% endif %}</h4>
       <div class="wama-cat-actions btn-group-actions">
         {% if item.url %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ item.url }}">Voir où il est</a>{% endif %}
         {% if mine %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="unfile"
@@ -73,17 +43,15 @@ DÉRIVÉE, le serveur dit ce qu'elle montre.
       </div>
     </div>
     {% endfor %}
-  </div>
-  {% endfor %}
-  {% if opened and not groups and not inside %}<div class="wama-cat-empty">Ce classeur est vide.</div>{% endif %}
-</div>
+    {% if missing %}<div class="wama-cat-empty">{{ missing }}</div>
+    {% elif not items and not inside %}<div class="wama-cat-empty">Ce classeur est vide.</div>{% endif %}
 {% endblock %}
 
 {% block javascript %}
 {{ block.super }}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
-    const page = document.getElementById('bdPage'), head = page.querySelector('[data-name]');
+    const page = document.getElementById('bdPage'), head = page.dataset.pk ? page : null;
     const home = '{% url "common:binders" %}';
     page.addEventListener('click', function (ev) {
         const b = ev.target.closest('[data-binder-act]');

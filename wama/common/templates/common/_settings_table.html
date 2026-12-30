@@ -1,0 +1,7 @@
+{% comment %}
+WAMA Common — un TABLEAU DE RÉGLAGES à deux entrées (2026-12-30) : un droit par application et par rôle, une limite par
+sujet. Une tuile par ligne y perdrait la comparaison entre colonnes : seule raison de ne pas être une grille.
+Les attributs de son conteneur, posés DANS la balise que la page ouvre autour, comme la grille (`_catalog_grid.html`).
+
+    <div {% templatetag openblock %} include 'common/_settings_table.html' {% templatetag closeblock %}>
+{% endcomment %}class="wama-settings-table"{% include 'common/_brick_mark.html' with brick='settings_table' %}

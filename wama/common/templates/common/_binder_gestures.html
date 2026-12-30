@@ -1,0 +1,10 @@
+{% comment %}Les gestes d'un classeur OUVERT, dans l'en-tête de sa page (`binder.html`), pour qui l'a créé ; menés par `WamaBinders`.{% endcomment %}
+<button type="button" class="btn btn-sm btn-outline-success py-0" data-binder-act="launch" title="Lancer les cards et les lots de ce classeur, sous-classeurs compris, chacun dans sa file et avec ses réglages"><i class="fas fa-play"></i> Tout lancer</button>
+<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-new="{{ opened.pk }}">Nouveau sous-classeur</button>
+<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="rename">Renommer</button>
+<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="share" title="Partager ce qu'il contient, avec une personne, un projet, une unité ou tous">Partager…</button>
+<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-binder-act="kind" title="Libre, projet ou expérimentation : ce que dit sa fiche">Type…</button>
+<span class="wama-binder-tones" role="group" aria-label="Teinte">
+  {% for key, label in tones %}<button type="button" data-binder-act="tone" data-binder-tone="{{ key }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{% if key == opened.tone %}true{% else %}false{% endif %}"><i class="wama-binder-dot"></i></button>{% endfor %}
+</span>
+<button type="button" class="btn btn-sm btn-outline-danger py-0" data-binder-act="delete">Supprimer</button>

@@ -162,25 +162,19 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
 {% block right_panel_settings %}<div id="ai-settings"></div>{% endblock %}
 
 {% block content %}
+{% comment %}Ce que l'accueil CONTIENT (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'en-tête et la présentation de toute page,
+puis trois briques qui ne sont qu'à lui — la discussion, le lanceur d'applications, « Découvrir WAMA ».{% endcomment %}
 <div class="home-wrapper">
-  <div class="container-fluid py-4" style="max-width: 1200px;">
+  <div class="container-fluid py-4 wama-home">
 
-    <!-- ══ Titre de la page ══════════════════════════════════════════════ -->
-    <div id="homePageTitle" class="row mb-4">
-      <div class="col-12">
-        <h1 class="page-header mb-3">
-          <i class="fas fa-robot"></i> WAMA: Web App for Multimodal Automation
-        </h1>
-        <p class="lead">
-          WAMA is a web application developed at Lescot and based on deep learning, offering AI tools applied to media.
-        </p>
-      </div>
+    {% include 'common/_catalog_header.html' with titre='WAMA: Web App for Multimodal Automation' %}
+
+    <div {% include 'common/_catalog_intro.html' %}>
+      <p>WAMA is a web application developed at Lescot and based on deep learning, offering AI tools applied to media.</p>
     </div>
-    <hr class="mb-4 home-title-sep">
 
     <!-- AI Chat -->
-    <div class="row mb-4">
-      <div class="col-12">
+    <div class="mb-4"{% include 'common/_brick_mark.html' with brick='discussion' %}>
         {% comment %}`flex-wrap` : sur un téléphone, les boutons passent sous le titre (2026-10-28,
         mesuré à 390 px : ils sortaient de 140 px de l'écran).{% endcomment %}
         <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
@@ -304,9 +298,7 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
             {% endif %}
           </div>
         </div>
-      </div>
     </div>
-
 
     <!-- Applications : GÉNÉRÉES des déclarations, groupées par monde puis par catégorie
          (get_app_groups — Comprendre / Créer / Transformer, WAMA Lab, Transversal).
@@ -315,9 +307,9 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
          Les descriptions viennent des déclarations (source unique, FR). -->
     {% comment %}Un visiteur n'ouvre aucune app : chaque card dit ce qu'elle fait et mène à sa démonstration
     rejouée, quand elle en déclare une (`visitor_assistant.shown_groups`).{% endcomment %}
+    <div class="px-2"{% include 'common/_brick_mark.html' with brick='app_launcher' %}>
     {% for group in visitor_apps %}
-    <div class="row mb-4" data-visitor-apps>
-      <div class="col-12">
+    <div class="mb-4" data-visitor-apps>
         <h4 class="mb-1">{{ group.meta.icon }} {{ group.meta.label }}</h4>
         <p class="text-muted mb-3" style="font-size:0.85em;">{{ group.meta.tagline }}</p>
         <div class="row g-3">
@@ -340,13 +332,11 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
           </div>
           {% endfor %}
         </div>
-      </div>
     </div>
     {% endfor %}
     {% for group in nav_apps_grouped %}
     {% if group.apps or group.links %}
-    <div class="row mb-4">
-      <div class="col-12">
+    <div class="mb-4">
         <h4 class="mb-1">{{ group.meta.icon }} {{ group.meta.label }}</h4>
         <p class="text-muted mb-3" style="font-size:0.85em;">{{ group.meta.tagline }}</p>
         <div class="row g-3">
@@ -383,16 +373,14 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
           </div>
           {% endfor %}
         </div>
-      </div>
     </div>
     {% endif %}
     {% endfor %}
+    </div>
 
-    <hr>
-
+    <div{% include 'common/_brick_mark.html' with brick='about_wama' %}>
     <!-- Applications à venir -->
-    <div class="row mb-4">
-      <div class="col-12">
+    <div class="mb-4">
         <h4 class="mb-3"><i class="fas fa-clock"></i> Upcoming Features</h4>
         <div class="card" style="background: var(--wama-surface); border: 1px solid var(--wama-border-strong);">
           <div class="card-body">
@@ -407,15 +395,11 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
             </p>
           </div>
         </div>
-      </div>
     </div>
 
     {% if user.username == 'anonymous' or not user.is_authenticated %}
-    <hr>
-
     <!-- Login prompt -->
-    <div class="row mb-4">
-      <div class="col-12">
+    <div class="mb-4">
         <div class="alert alert-info" style="background: var(--wama-home-info-bg); border: 1px solid var(--wama-home-info-border);">
           <h5 class="alert-heading">
             <i class="fas fa-door-open"></i> Get Started
@@ -427,15 +411,11 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
             </a>
           </p>
         </div>
-      </div>
     </div>
     {% endif %}
 
-    <hr>
-
     <!-- WAMA Presentation -->
-    <div class="row mb-4">
-      <div class="col-12">
+    <div class="mb-4">
         {# Encart au dégradé de WAMA : sombre dans TOUS les thèmes (îlot, `ROADMAP §28` étape 4). #}
         <div class="card" data-wama-theme="dark" data-bs-theme="dark" style="background: linear-gradient(135deg, var(--wama-indigo) 0%, var(--wama-violet) 100%); border: none;">
           <div class="card-body text-center py-4">
@@ -488,9 +468,8 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
             </div>
           </div>
         </div>
-      </div>
     </div>
-
+    </div>
 
   </div>
 </div>

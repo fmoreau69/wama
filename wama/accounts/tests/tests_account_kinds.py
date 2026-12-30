@@ -47,14 +47,20 @@ class TheUserPageGroupsAccountsTest(TestCase):
     def _sections(self):
         response = self.client.get(reverse('accounts:user-management'))
         self.assertEqual(200, response.status_code)
-        return {s['kind']: [i['user'].username for i in s['users']]
-                for s in response.context['sections']}, response.content.decode()
+        found = {s['kind']: [] for s in response.context['sections']}
+        for item in response.context['accounts']:
+            found[item['kind']].append(item['user'].username)
+        self.assertEqual({s['kind']: s['count'] for s in response.context['sections']},
+                         {kind: len(names) for kind, names in found.items()})
+        return found, response.content.decode()
 
     def test_people_and_test_accounts_land_in_their_own_section(self):
-        sections, _ = self._sections()
+        sections, html = self._sections()
         self.assertIn('wama_kinds_probe', sections['test'])
         self.assertIn('kinds.person', sections['person'])
         self.assertNotIn('wama_kinds_probe', sections['person'])
+        # One list since 2026-12-30 : the people first, the test accounts after them, and a filter for either.
+        self.assertLess(html.index('data-s-username="kinds.person"'), html.index('data-s-username="wama_kinds_probe"'))
 
     def test_the_common_filter_bar_is_mounted_with_what_each_row_carries(self):
         _, html = self._sections()
@@ -62,7 +68,8 @@ class TheUserPageGroupsAccountsTest(TestCase):
         self.assertIn('data-f-facette="tier"', html)
         self.assertIn('data-f-facette="statut"', html)
         self.assertIn('data-f-role="sort"', html)
-        self.assertIn('data-f-groupe="test"', html)
+        self.assertIn('data-f-facette="nature"', html)
+        self.assertIn('data-f-nature="test"', html)
         for attribute in ('data-f-tier="', 'data-f-statut="', 'data-s-username="',
                           'data-s-joined="', 'data-s-login="'):
             with self.subTest(attribute=attribute):

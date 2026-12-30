@@ -1,24 +1,20 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 
-{% block title %}Accès aux applications — WAMA{% endblock %}
+{# Rien à détailler au volet : ce que montre la page se lit et se règle sur place. #}
+{% block right_panel_settings %}{% endblock %}
 
-{% block content %}
-<div class="container py-4">
-    <div class="d-flex align-items-center justify-content-between mb-3">
-        <div>
-            <h4 class="text-body-emphasis mb-0"><i class="fas fa-table-cells-large me-2"></i>Accès aux applications par rôle</h4>
-            <small class="text-muted">
-                Cochez les <b>rôles métier</b> qui ouvrent chaque app (vide = commune, tout compte authentifié ; admin/développeur voient tout).
-                Sans compte, aucune application n'est ouverte. <b>Tier min.</b> = niveau de compte minimal requis.
-            </small>
-        </div>
-        <a href="{% url 'accounts:user-management' %}" class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-users me-1"></i> Utilisateurs
-        </a>
-    </div>
+{% block catalog_header %}{% include 'common/_catalog_header.html' with gestures='accounts/_accounts_gestures.html' %}{% endblock %}
 
+{% block catalog_intro %}
+    <p>Cochez les <b>rôles métier</b> qui ouvrent chaque app (vide = commune, tout compte authentifié ; admin/développeur voient tout).
+      Sans compte, aucune application n'est ouverte. <b>Tier min.</b> = niveau de compte minimal requis.</p>
+{% endblock %}
+
+{% block grid_container %}{% include 'common/_settings_table.html' %}{% endblock %}
+
+{% block catalog_tiles %}
     <div id="aamMsg" class="mb-2" style="display:none;"></div>
+    <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
 
     <div class="table-responsive">
         <table class="table table-hover align-middle border-secondary">
@@ -31,15 +27,15 @@
                     <th title="Niveau de compte minimal requis (en plus des rôles).">Tier min.</th>
                 </tr>
             </thead>
-            <tbody>
-                {% for group in groups %}
+            {% for group in groups %}
+            <tbody data-f-groupe="{{ group.name }}">
                 <tr class="aam-group">
                     <td colspan="{{ ncols }}" class="fw-bold text-info py-1" style="background:rgba(var(--wama-link-rgb), .08);">
                         {{ group.name }}
                     </td>
                 </tr>
                 {% for row in group.rows %}
-                <tr>
+                <tr class="aam-row">
                     <td class="fw-semibold ps-4" title="{{ row.description }}" style="cursor:help;">
                         {{ row.label }} <code class="small text-muted fw-normal">{{ row.app_id }}</code>
                         {% if row.description %}<i class="fas fa-circle-info text-muted ms-1" style="font-size:.7rem;"></i>{% endif %}
@@ -62,12 +58,13 @@
                     </td>
                 </tr>
                 {% endfor %}
-                {% endfor %}
             </tbody>
+            {% endfor %}
         </table>
     </div>
-</div>
+{% endblock %}
 
+{% block page_data %}
 <script>
 const AAM_TOGGLE_URL = "{% url 'accounts:app-access-toggle' %}";
 function aamCsrf() {

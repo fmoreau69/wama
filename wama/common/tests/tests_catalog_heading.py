@@ -21,7 +21,10 @@ HEADER = "common/_catalog_header.html"
 #: wins for a page outside the menu ») : a document (2026-10-16), a discussion (2026-12-23), the output
 #: of a role (2026-12-03, declared here on 2026-12-26), what a deleted account leaves (2026-12-30).
 READ_PAGES = ('doc_read.html', 'discussion_read.html', 'role_output.html', 'account_review.html',
-              'account_review_over.html')
+              'account_review_over.html',
+              # Step ④ of the porting (2026-12-30) : a binder, a project, a request, an account ; and the home page,
+              # whose title is what WAMA is.
+              'common/binder.html', 'common/project.html', 'access_request.html', 'user_form.html', 'templates/home.html')
 
 
 def _templates_with_the_header():
@@ -33,6 +36,14 @@ def _templates_with_the_header():
         if calls or "{% extends 'common/catalog_page.html' %}" in text or "{% extends 'common/registry_entries.html' %}" in text:
             found[path.relative_to(ROOT).as_posix()] = calls
     return found
+
+
+def _account(tier):
+    """An account of that level, unsaved : what a permission reads of it."""
+    from wama.accounts.models import UserProfile
+    account = get_user_model()(username=f'heading_{tier}', is_active=True)
+    account.profile = UserProfile(user=account, account_tier=tier)
+    return account
 
 
 class NoTemplateRecopiesItsMenuEntryTest(SimpleTestCase):
@@ -60,10 +71,19 @@ class NoTemplateRecopiesItsMenuEntryTest(SimpleTestCase):
         request = RequestFactory().get(reverse('common:licenses_catalog'))
         request.resolver_match = resolve(request.path)
         context = {'request': request}
-        self.assertEqual({'label': 'AGENTS.md', 'icon': 'fa-file-lines', 'registry': 'licenses', 'adds': {}},
+        self.assertEqual({'label': 'AGENTS.md', 'icon': 'fa-file-lines', 'registry': 'licenses', 'adds': {}, 'trail': []},
                          page_heading(context, 'AGENTS.md', 'fa-file-lines'))
         menu = account_page_of('common:licenses_catalog')
-        self.assertEqual({'label': menu['label'], 'icon': menu['icon'], 'registry': 'licenses', 'adds': {}}, page_heading(context))
+        self.assertEqual({'label': menu['label'], 'icon': menu['icon'], 'registry': 'licenses', 'adds': {}, 'trail': []},
+                         page_heading(context))
+        # A page opened from another one says where it comes from, to whoever may open that one (step ④, 2026-12-30).
+        request.resolver_match = resolve(reverse('common:role_output', args=['x.json']))
+        self.assertEqual([], page_heading(context, 'x')['trail'], 'nobody is signed in')
+        for tier, trail in (('user', []), ('admin', ['Exploitation'])):
+            request.user = _account(tier)
+            self.assertEqual(trail, [step['label'] for step in page_heading(context, 'x')['trail']], tier)
+        context['trail'] = [{'label': 'Above', 'url': '/above/'}]
+        self.assertEqual(['Exploitation', 'Above'], [s['label'] for s in page_heading(context, 'x')['trail']])
         self.assertIsNone(account_page_of(''))
         self.assertIsNone(account_page_of('common:no_such_page'))
 

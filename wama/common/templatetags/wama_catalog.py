@@ -22,7 +22,10 @@ def page_heading(context, title='', icon=''):
     menu (la lecture d'un doc, titrée par le doc lu) dit le sien. '' quand rien ne le déclare —
     `tests_catalog_heading` exige qu'aucune page catalogue n'en soit là. `adds` : son « + » (`common/additions.py`).
     `registry` : le registre que la page montre, lu lui aussi de la route (`Registry.url_name`, 2026-12-30) — son bouton
-    d'actualisation et ses scènes en viennent ; une page qui en montre plusieurs dit le sien (`registre`)."""
+    d'actualisation et ses scènes en viennent ; une page qui en montre plusieurs dit le sien (`registre`).
+    `trail` : d'où l'on vient, `[{label, url}]` — la page dont une page hors menus se déclare OUVERTE
+    (`register_opened_page(parent=…)`), pour qui peut l'ouvrir, puis ce que la vue y ajoute (`trail`, les classeurs
+    parents d'un classeur)."""
     from ..additions import of_page
     from ..app_registry import page_entry
     from .wama_bricks import title_adds
@@ -31,14 +34,31 @@ def page_heading(context, title='', icon=''):
     page = page_entry(route) or {}
     return {'label': title or page.get('label', ''), 'icon': icon or page.get('icon', ''),
             'registry': next((r.key for r in REGISTRIES.values() if route and r.url_name == route), ''),
-            'adds': title_adds(context, of_page(route))}
+            'adds': title_adds(context, of_page(route)),
+            'trail': _origin(page.get('parent', ''), context.get('request')) + list(context.get('trail') or [])}
+
+
+def _origin(parent, request) -> list:
+    """`[{label, url}]` de la page du menu `parent`, d'où la page servie s'ouvre ; [] pour qui ne peut pas l'ouvrir."""
+    from django.urls import reverse
+
+    from wama.accounts.permissions import can_open_page
+
+    from ..app_registry import account_page_of
+    page, user = account_page_of(parent), getattr(request, 'user', None)
+    if page is None or user is None:
+        return []
+    url = reverse(page['url_name'])
+    return [{'label': page['label'], 'url': url}] if can_open_page(user, page['access'], url) else []
 
 
 @register.simple_tag
 def list_sorts(declared=None):
     """Les tris d'une page de liste (2026-12-30) : ceux que sa vue déclare, sinon les deux que toute liste a — l'ordre où
-    la page la sert, et le nom (`wama-filter-bar.js` les lit de la tuile elle-même)."""
+    la page la sert, et le nom (`wama-filter-bar.js` les lit de la tuile elle-même). `()` : elle ne se trie pas."""
     from ..services.journal import TRIS
+    if declared == ():                # une liste qui ne se trie pas (le calendrier, un tableau de réglages)
+        return ()
     return declared or [('order:asc', 'Ordre de la page'), ('name:asc', TRIS['name'])]
 
 

@@ -1,0 +1,6 @@
+{% comment %}
+WAMA Common — ce qu'une page donne à LIRE (2026-12-30) : un document, une discussion, la sortie d'un rôle.
+Les attributs de son conteneur, posés DANS la balise que la page ouvre autour, comme la grille (`_catalog_grid.html`).
+
+    <div {% templatetag openblock %} include 'common/_reading.html' {% templatetag closeblock %}>
+{% endcomment %}class="wama-cat-reading"{% include 'common/_brick_mark.html' with brick='reading' %}

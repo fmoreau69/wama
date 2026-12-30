@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% load static %}
 {% load wama_static %}
 
@@ -12,13 +12,11 @@ Couleurs : l'IDENTITÉ de l'app (`APP_CATALOG[…]['color']`, dérivée par cat�
 à la pastille et au liseré, jamais à la couleur de fond (CARD_DESIGN §9 : identité ≠ état).
 {% endcomment %}
 
-{% block title %}WAMA — Mon calendrier{% endblock %}
+{# Rien à détailler au volet : une activité s’ouvre dans sa fenêtre. #}
+{% block right_panel_settings %}{% endblock %}
 
 {% block extra_css %}
 <style>
-    .calendar-page { padding: 2rem 0; }
-    .calendar-page h1 { font-size: 1.6rem; font-weight: 600; color: var(--wama-text-strong); margin-bottom: .25rem; }
-    .calendar-page .subtitle { color: var(--wama-text-secondary); font-size: .9rem; margin-bottom: 1rem; }
     .calendar-tools { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center;
                       margin-bottom: 1rem; color: var(--wama-text-desc); font-size: .85rem; }
     .calendar-legend { display: flex; flex-wrap: wrap; gap: .35rem .9rem; align-items: center; }
@@ -82,19 +80,16 @@ Couleurs : l'IDENTITÉ de l'app (`APP_CATALOG[…]['color']`, dérivée par cat�
 </style>
 {% endblock %}
 
-{% block content %}
-<div class="container-fluid calendar-page px-4">
-  <h1>Mon calendrier</h1>
-  <p class="subtitle">
-    Ce que vous avez lancé dans WAMA, sur l'axe du temps, et les tâches planifiées de la plateforme.
-    Cliquez un élément pour voir sa card dans le volet, et l'ouvrir dans son application.
-  </p>
+{% block catalog_intro %}
+    <p>Ce que vous avez lancé dans WAMA, sur l'axe du temps, et les tâches planifiées de la plateforme.
+      Cliquez un élément pour voir sa card dans le volet, et l'ouvrir dans son application.</p>
+{% endblock %}
 
-  {% comment %}Barre de filtrage COMMUNE en cible VIVANTE (`_filter_bar.html`) : FullCalendar
-  redessine les événements à chaque vue, `wama-calendar.js` pose leurs `data-f-*` et appelle
-  `WamaFilterBar.refresh` après chaque rendu. Aucune barre propre au calendrier.{% endcomment %}
-  {% include 'common/_filter_bar.html' with facettes=facettes cible='#wama-calendar .fc-event' cible_vivante=True mode='client' placeholder='Rechercher dans mon calendrier…' %}
+{% comment %}La barre COMMUNE en cible VIVANTE : FullCalendar redessine les événements à chaque vue, `wama-calendar.js` pose
+leurs `data-f-*` et appelle `WamaFilterBar.refresh` après chaque rendu (`list_target`, `live_list` : `calendar_view`).{% endcomment %}
+{% block grid_container %}class="wama-calendar-part"{% include 'common/_brick_mark.html' with brick='calendar' %}{% endblock %}
 
+{% block catalog_tiles %}
   <div class="calendar-tools">
     <div class="calendar-legend" aria-label="Légende">
       {% for l in legend %}
@@ -121,6 +116,12 @@ Couleurs : l'IDENTITÉ de l'app (`APP_CATALOG[…]['color']`, dérivée par cat�
     </button>
   </div>
 
+  <div id="wama-calendar"
+       data-events-url="{% url 'common:calendar_events' %}"
+       data-ics-url="{% url 'common:calendar_ics' %}"></div>
+{% endblock %}
+
+{% block page_data %}
   <div class="modal fade" id="wama-calendar-feed-modal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content bg-body text-body-emphasis border-secondary">
@@ -145,11 +146,6 @@ Couleurs : l'IDENTITÉ de l'app (`APP_CATALOG[…]['color']`, dérivée par cat�
       </div>
     </div>
   </div>
-
-  <div id="wama-calendar"
-       data-events-url="{% url 'common:calendar_events' %}"
-       data-ics-url="{% url 'common:calendar_ics' %}"></div>
-</div>
 {% endblock %}
 
 {% comment %}VOLET DROIT — la card de l'élément cliqué, comme le JOURNAL (2026-10-18, Fabien : le

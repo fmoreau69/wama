@@ -1647,10 +1647,32 @@ def account_page_of(url_name: str) -> dict | None:
     return next((p for p in account_pages() if p['url_name'] == url_name), None)
 
 
+_OPENED_PAGES: dict = {}
+
+
+def register_opened_page(url_name: str, *, label: str, icon: str = '', parent: str = '', centre: tuple = ()) -> None:
+    """Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
+    OUVRE depuis une autre — un document, un classeur, une demande. Idempotent, comme `register_surface`.
+
+    `label`, `icon` : ce qu'elle est, quand elle n'a pas de titre à elle (un document lu porte le sien) — le nom sous lequel
+    la page « Agencements » range sa disposition, la même pour tout ce qu'on y ouvre. `parent` : la route de la page du menu
+    d'où on l'ouvre ; son en-tête y ramène (`page_heading`). `centre` : comme pour une page du menu."""
+    _check_centre(url_name, centre)
+    _OPENED_PAGES[url_name] = {'url_name': url_name, 'label': label, 'icon': icon, 'parent': parent,
+                               'centre': tuple(centre)}
+
+
+def opened_pages() -> list:
+    """Les pages hors menus déclarées (copies), dans l'ordre de leur déclaration."""
+    return [dict(page) for page in _OPENED_PAGES.values()]
+
+
 def page_entry(url_name: str) -> dict | None:
     """Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
-    dans le menu Applications) — son nom, son icône, ce que contient sa zone centrale."""
-    return account_page_of(url_name) or next((s for s in surfaces() if url_name and s['url_name'] == url_name), None)
+    dans le menu Applications), sinon sa déclaration de page OUVERTE depuis une autre — son nom, son icône, ce que
+    contient sa zone centrale."""
+    found = account_page_of(url_name) or next((s for s in surfaces() if url_name and s['url_name'] == url_name), None)
+    return found or (dict(_OPENED_PAGES[url_name]) if url_name in _OPENED_PAGES else None)
 
 
 def surfaces(world: str | None = None) -> list:

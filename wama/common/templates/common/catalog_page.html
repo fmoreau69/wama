@@ -15,6 +15,10 @@ Ce qu'une page remplit :
   catalog_addition  — son formulaire d'ajout, rendu à qui la vue le permet (`can_add`) ; `addition_title` son titre,
                       `addition_attributes` ses attributs (`data-addition-form`) ;
   page_brick        — une brique qu'elle est seule à avoir (déclarée par `catalog_bricks(…)` dans son entrée du menu) ;
+  list_part         — (étape ④) la barre ET la grille : une page qui n'est pas une liste y met SA brique — un document à
+                      lire (`_reading.html`), une fiche (`_record_sheet.html`) — ou rien ;
+  grid_container    — les attributs de ce que la barre filtre, quand ce ne sont pas des tuiles (un tableau de réglages,
+                      le calendrier) ;
   catalog_tiles     — ses tuiles (`.wama-cat-card`), ou une ligne `.wama-cat-empty` ;
   grid_attributes, page_attributes — l'identifiant et les données que lisent ses scripts ;
   page_data — ses données, après la page. Ses styles et ses scripts : les blocs de `base.html` (`extra_css`, `javascript`).
@@ -22,7 +26,11 @@ Ce qu'une page remplit :
 Ce que la VUE dit de sa liste : `facets` (`valeur` : celle que l'adresse demande), `q` (le mot cherché d'avance), `sort_options` (le premier est l'ordre de départ ; sans eux, l'ordre servi et le nom), `placeholder`,
 `translate` ('0' pour une liste de personnes), `list_mode` ('server' quand la liste est servie par pages : la barre
 soumet alors, avec les champs cachés `hidden_fields` ; 'remote' quand un script de la page la charge, la barre lui
-disant quoi — `wama:filter-change`), `live_list` (la liste est réécrite par un script).
+disant quoi — `wama:filter-change`), `live_list` (la liste est réécrite par un script) ; `list_target` et `list_scope` :
+ce que la barre filtre et où, quand ce ne sont pas les tuiles de la grille.
+
+Les compteurs et la présentation s'effacent d'une page qui déclare ce qu'elle contient SANS eux (`page_contains`) : une
+fiche n'a rien à compter. Les gestes de la page sur ce qu'elle montre vont dans l'en-tête (`gestures`, un gabarit).
 
 Le registre de la page — son bouton d'actualisation, sa constellation — se lit de sa route (`page_heading`).
 ⚠ Le volet doit exister : la vue passe `volet(medias=False, actions=False)` au moins.
@@ -38,9 +46,9 @@ Le registre de la page — son bouton d'actualisation, sa constellation — se l
 <div class="wama-cat-wrap"{% block page_attributes %}{% endblock %}>
   {% block catalog_header %}{% include 'common/_catalog_header.html' %}{% endblock %}
 
-  <div {% include 'common/_catalog_stats.html' %}>{% block catalog_stats %}{% endblock %}</div>
+  {% if not page_contains or 'catalog_stats' in page_contains %}<div {% include 'common/_catalog_stats.html' %}>{% block catalog_stats %}{% endblock %}</div>{% endif %}
 
-  <div {% include 'common/_catalog_intro.html' %}>{% block catalog_intro %}{% endblock %}</div>
+  {% if not page_contains or 'catalog_intro' in page_contains %}<div {% include 'common/_catalog_intro.html' %}>{% block catalog_intro %}{% endblock %}</div>{% endif %}
 
   {% if can_add %}
   <details {% include 'common/_catalog_addition.html' %}{% block addition_attributes %}{% endblock %}>
@@ -51,6 +59,7 @@ Le registre de la page — son bouton d'actualisation, sa constellation — se l
 
   {% block page_brick %}{% endblock %}
 
+  {% block list_part %}
   {% if list_mode == 'server' %}
   <form method="get"{% include 'common/_brick_mark.html' with brick='toolbar' %}>
     <input type="hidden" name="offset" value="0">
@@ -61,12 +70,13 @@ Le registre de la page — son bouton d'actualisation, sa constellation — se l
   {% include 'common/_filter_bar.html' with facettes=facets mode='remote' recherche=q %}
   {% else %}
   {% list_sorts sort_options as sorts %}
-  {% include 'common/_filter_bar.html' with facettes=facets sort_options=sorts cible='.wama-cat-card' cible_dans='.wama-cat-grid' cible_vivante=live_list recherche=q %}
+  {% include 'common/_filter_bar.html' with facettes=facets sort_options=sorts cible=list_target|default:'.wama-cat-card' cible_dans=list_scope|default:'.wama-cat-grid' cible_vivante=live_list recherche=q %}
   {% endif %}
 
   <div {% block grid_container %}{% include 'common/_catalog_grid.html' with inspecte=True %}{% endblock %}{% block grid_attributes %}{% endblock %}>
     {% block catalog_tiles %}{% endblock %}
   </div>
+  {% endblock %}
 </div>
 {% block page_data %}{% endblock %}
 {% endblock %}

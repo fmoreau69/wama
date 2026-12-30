@@ -314,7 +314,7 @@ def check_user_edit(screenshot=None):
                 page.fill('#editUserForm [name="first_name"]', EDIT_MARKER)
                 with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
                     page.click('#submitEditUser')
-                row = page.locator(f'tr.user-row[data-user-id="{target.pk}"]')
+                row = page.locator(f'.user-row[data-user-id="{target.pk}"]')
                 if EDIT_MARKER not in row.inner_text():
                     faults.append(f"prénom enregistré absent de la ligne : « {row.inner_text()[:120]} »")
                 steps.append('prénom enregistré et affiché')
@@ -474,7 +474,7 @@ def check_account_closure(screenshot=None, page_hook=None):
                 window()
                 with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
                     page.click('#closeAccountForm [type="submit"]')
-                row = page.locator(f'tr.user-row[data-user-id="{leaving.pk}"]')
+                row = page.locator(f'.user-row[data-user-id="{leaving.pk}"]')
                 if 'Suppression en cours' not in row.inner_text():
                     faults.append(f"la ligne du compte ne le dit pas : « {row.inner_text()[:120]} »")
                 offers = lambda: ObjectGrant.objects.filter(                                   # noqa: E731

@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'common/catalog_page.html' %}
 {% comment %}
   La FICHE d'un projet ouverte par un administrateur, pour débloquer ses membres, leurs rôles ou sa propriété — jamais ce
   qui est partagé avec lui. Un compte ouvre les siens depuis « Mes classeurs » : même fiche, mêmes gestes.
@@ -6,9 +6,10 @@
 
 {% block title %}{{ sheet.title }} — WAMA{% endblock %}
 
-{% block content %}
-<div class="wama-cat-wrap" id="projectsPage">
-  <nav aria-label="Projets" class="mb-2"><a href="{% url 'common:projects' %}">Projets</a> › <b>{{ sheet.title }}</b></nav>
-  {% include 'common/_binder_sheet.html' %}
-</div>
-{% endblock %}
+{% block right_panel_settings %}{% endblock %}
+
+{% block page_attributes %} id="projectsPage"{% endblock %}
+
+{% block catalog_header %}{% include 'common/_catalog_header.html' with titre=sheet.title %}{% endblock %}
+
+{% block list_part %}{% include 'common/_binder_sheet.html' %}{% endblock %}

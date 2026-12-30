@@ -3938,7 +3938,8 @@ MECHANISMS = (
               "un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, "
               "une page : Mon atelier › Agencements). 2026-12-30 : une clé PAR PAGE (`page_key_of`, "
               "l'espace de noms de la route la partageait entre trente pages) et un centre qui contient "
-              "ce que la page DÉCLARE (`centre_kinds` : la file d'une app, `centre=` d'une entrée du menu)",
+              "ce que la page DÉCLARE (`centre_kinds` : la file d'une app, `centre=` d'une entrée du menu, ou d'une "
+              "page qu'aucun menu ne liste — un document, un classeur ouvert : `register_opened_page`)",
               'wama/common/utils/volet.py', 'docs/construction/ui/WAMA_VOLETS.md §8',
               annexes=('wama/common/panel_views.py',
                        'wama/common/services/page_layouts.py',

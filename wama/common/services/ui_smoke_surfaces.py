@@ -6114,24 +6114,48 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
 
 
 def _arranged_pages() -> list:
-    """`[(entrée du menu, clé de disposition, chemin)]` — les pages du MENU dont la zone centrale déclare ce
-    qu'elle contient (`register_account_page(centre=…)`) : une page portée y entre d'elle-même."""
-    from django.urls import reverse
+    """`[(entrée, clé de disposition, chemin)]` — les pages dont la zone centrale déclare ce qu'elle contient : celles du
+    MENU (`register_account_page(centre=…)`), puis celles qu'aucun menu ne liste (`register_opened_page`, 2026-12-30). Une
+    page portée y entre d'elle-même. Chemin '' : elle s'ouvre SUR un élément (un document, un classeur) — `_way_in`."""
+    from django.urls import NoReverseMatch, reverse
 
-    from wama.common.app_registry import APP_CATALOG, account_pages
+    from wama.common.app_registry import APP_CATALOG, account_pages, opened_pages
     from wama.common.utils.volet import page_key_of
-    return [(page, page_key_of(page['url_name']), reverse(page['url_name'])) for page in account_pages()
+
+    def path(page):
+        try:
+            return reverse(page['url_name'])
+        except NoReverseMatch:
+            return ''
+    return [(page, page_key_of(page['url_name']), path(page))
+            for page in [*account_pages(), *({**p, 'key': p['url_name'].split(':')[-1]} for p in opened_pages())]
             if page['centre'] and page_key_of(page['url_name']) not in APP_CATALOG]
 
 
-#: Le centre d'une page de catalogue disposée : ses briques dans l'ordre de l'écran, celles qui ne tiennent pas
+def _way_in(page, entry) -> str:
+    """Le chemin d'une page qui s'ouvre sur un élément : le premier lien qui y mène, sur la page d'où elle se dit ouverte
+    (`parent`) — le geste d'une personne. '' quand cette page n'en montre aucun."""
+    from django.urls import Resolver404, resolve, reverse
+    if not entry.get('parent'):
+        return ''
+    page.goto(BASE_URL.rstrip('/') + reverse(entry['parent']), wait_until='load', timeout=45000)
+    for path in page.evaluate("() => [...new Set([...document.links].filter(a => a.host === location.host).map(a => a.pathname))]"):
+        try:
+            if resolve(path).view_name == entry['url_name']:
+                return path
+        except Resolver404:
+            continue
+    return ''
+
+
+#: Le centre d'une page disposée : ses briques dans l'ordre de l'écran, celles qui ne tiennent pas
 #: ENTIÈRES dans leur panneau, ce que la page dessine encore hors d'elles, les tuiles montrées et la choisie.
 _CATALOGUE_JS = """() => {
     const lay = window.WamaLayout.page(), at = lay.places(), seen = e => !!(e && e.offsetHeight);
     const order = Object.keys(at).filter(k => at[k].zone === 'grid').sort((a, b) => at[a].y - at[b].y || at[a].x - at[b].x);
     const cut = order.filter(k => { const b = lay.elementOf(k).querySelector('.wama-brick-body');
                                     return b && b.scrollHeight > b.clientHeight + 2; });
-    const wrap = document.querySelector('.wama-cat-wrap'), grid = document.querySelector('[data-wama-brick="catalog_grid"]');
+    const wrap = document.querySelector('.wama-cat-wrap, .wama-home'), grid = document.querySelector('[data-wama-brick="catalog_grid"]');
     return {order, cut, tall: Math.max(0, ...order.map(k => at[k].h)),
             left: wrap ? [...wrap.children].filter(e => seen(e) && !e.matches('.wama-centre-grid')).map(e => e.id || e.className || e.tagName) : [],
             tiles: grid ? [...grid.querySelectorAll('.wama-cat-card')].filter(seen).length : 0,
@@ -6139,19 +6163,19 @@ _CATALOGUE_JS = """() => {
 
 
 def check_catalog_layout(page_hook=None, only=None):
-    """LES CATALOGUES EN BRIQUES (2026-12-30, `WAMA_VOLETS §3-ter`, étape ② du portage) — (ok, détail). Chaque page du
-    menu qui déclare un catalogue, ouverte avec le compte de test (le niveau administrateur prêté, le formulaire
-    d'ajout n'est que pour lui) : jamais disposée, elle est telle qu'avant ; cadenas ouvert, chaque partie qu'elle
+    """LES PAGES EN BRIQUES (2026-12-30, `WAMA_VOLETS §3-ter`, étapes ② à ④ du portage) — (ok, détail). Chaque page qui
+    déclare ce que contient sa zone centrale — un catalogue, le profil, l'accueil, un classeur ouvert —, ouverte avec le
+    compte de test (le niveau administrateur prêté, le formulaire d'ajout n'est que pour lui) : jamais disposée, elle est telle qu'avant ; cadenas ouvert, chaque partie qu'elle
     déclare est une brique, entière, et rien d'elle ne reste dehors ; une brique déplacée se GARDE au serveur et au
     rechargement, aussi longue que soit la grille ; dans sa brique, le filtre filtre encore, la grille se resserre
     puis revient, et un clic choisit une tuile ; « Par défaut » rend la page. Les gestes eux-mêmes sont ceux de
-    `check_page_layout`. `only` : ces entrées du menu seulement. `page_hook(page)` : avant l'ouverture."""
+    `check_page_layout`. `only` : ces entrées seulement (la clé du menu, ou le nom de route). `page_hook(page)` : avant l'ouverture."""
     from playwright.sync_api import sync_playwright
 
     from wama.accounts.permissions import set_account_tier
     from wama.common.services.nightly_tests import SkipScenario
     from .ui_smoke_accounts import _admin_session
-    pages = [row for row in _arranged_pages() if 'catalog_grid' in row[0]['centre'] and (not only or row[0]['key'] in only)]
+    pages = [row for row in _arranged_pages() if not only or row[0]['key'] in only]
     granted = _in_plain_thread(_admin_session)
     if granted is None:
         raise SkipScenario('compte de test administrateur absent')
@@ -6172,6 +6196,11 @@ def check_catalog_layout(page_hook=None, only=None):
                         page_hook(page)
                     verdict = lambda ok, text, k=entry['key']: verdicts.append((bool(ok), f'{k} : {text}'))    # noqa: E731
                     try:
+                        path = path or _way_in(page, entry)
+                        if not path:
+                            unplayed.append(f"{entry['key']} : rien à ouvrir")
+                            page.close()
+                            continue
                         _catalogue_gestures(page, BASE_URL.rstrip('/') + path, entry, lambda: stored(key), settled, verdict, unplayed)
                     except Exception as error:
                         verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
@@ -6183,17 +6212,20 @@ def check_catalog_layout(page_hook=None, only=None):
     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
     verdicts.append((not shown, f'aucune erreur JS ({shown[:3]})'))
     failed = [text for ok, text in verdicts if not ok]
-    return (not failed and len(pages) > 0), (f"{len(pages)} catalogue(s), {len(verdicts) - len(failed)}/{len(verdicts)} constats"
+    return (not failed and len(pages) > 0), (f"{len(pages)} page(s), {len(verdicts) - len(failed)}/{len(verdicts)} constats"
                                              + (f" ; non joués : {', '.join(unplayed)}" if unplayed else '')
                                              + (f" — ÉCHECS : {failed}" if failed else ''))
 
 
 def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
-    """Une page de catalogue, de son ouverture à « Par défaut » (`check_catalog_layout`)."""
+    """Une page en briques, de son ouverture à « Par défaut » (`check_catalog_layout`)."""
     page.goto(url, wait_until='load', timeout=45000)
-    plain = page.evaluate("() => [!!document.querySelector('.wama-centre-grid'),"
-                          " [...document.querySelectorAll('.wama-cat-wrap [data-wama-brick]')].map(e => e.dataset.wamaBrick)]")
-    verdict(plain == [False, list(entry['centre'])], f"jamais disposée, elle est telle qu'avant ({plain})")
+    plain = page.evaluate("kinds => [!!document.querySelector('.wama-centre-grid'),"
+                          " [...document.querySelectorAll('[data-wama-brick]')].map(e => e.dataset.wamaBrick)"
+                          ".filter(k => kinds.includes(k))]", list(entry['centre']))
+    # Une fiche qui n'a rien à dire n'est pas dessinée (un classeur qui ne désigne aucun projet).
+    centre = [k for k in entry['centre'] if k in plain[1] or k != 'record_sheet' or 'catalog_grid' not in entry['centre']]
+    verdict(plain == [False, centre], f"jamais disposée, elle est telle qu'avant ({plain})")
     # Un inspecteur se branche par l'attribut de la grille ou par le script de la page (les sources) : le clic le dit.
     tile = page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4:visible')
 
@@ -6212,7 +6244,7 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     page.evaluate(_SECTIONS_SETTLED_JS)
     page.evaluate(_AT_REST_JS)
     first = page.evaluate(_CATALOGUE_JS)
-    verdict(first['order'] == list(entry['centre']) and not first['left'],
+    verdict(first['order'] == centre and not first['left'],
             f"une brique par partie, rien dehors ({first['order']} ; dehors {first['left']})")
     verdict(not first['cut'], f"chaque brique est entière, sans défiler en elle-même ({first['cut']}, {first['tall']} rangées)")
     a, b = first['order'][:2]
@@ -6220,7 +6252,7 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     page.evaluate(_AT_REST_JS)
     moved = [b, a, *first['order'][2:]]
     now = page.evaluate(_CATALOGUE_JS)['order']
-    for _ in range(24):
+    for _ in range(80):                               # une machine chargée : on cesse dès que c’est gardé
         if stored():
             break
         page.wait_for_timeout(250)
@@ -6233,7 +6265,7 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     verdict(back['order'] == moved and not back['left'] and not back['cut'],
             f"rechargée, elle s'ouvre comme on l'a rangée ({back['order']} ; dehors {back['left']} ; coupées {back['cut']})")
     field = page.locator('[data-wama-brick="toolbar"] input[type="text"]').first
-    if 'toolbar' in entry['centre'] and back['tiles']:
+    if 'toolbar' in centre and back['tiles']:
         field.fill('zzzz-rien-de-tel')
         page.wait_for_timeout(700)
         none = page.evaluate(_CATALOGUE_JS)
