@@ -8523,8 +8523,8 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   tâche ne doit rien à la route. ✅ Corrigé dans la route : l'identité se lit dans la fiche installée avec les poids
   (`provenance.installed_card_identity`), et la tâche s'écrit toujours sous NOTRE nom (`canonical_task`) : sous
   celui du Hub, aucun contrat ne la connaît. Garde : `tests_identity_route`, deux contre-épreuves rouges.
-  ⏳ **Son manifeste proposé (30/12, 02:58) est à REJETER** : le rôle `model` a choisi le moteur `photon`, le seul que la
-  fiche nomme. Le dépôt porte pourtant la classe `ParakeetForTDT`, présente dans l'environnement « transformers »
+  ⏳ **Son manifeste en attente (30/12, 03:00) est à REJETER** : deux passages du rôle `model`, deux moteurs faux —
+  `photon`, le seul que la fiche nomme, puis `nemo`, qui lit une archive `.nemo` absente du dépôt. Il porte pourtant la classe `ParakeetForTDT`, présente dans l'environnement « transformers »
   EXISTANT (5.27.1) : même moteur que Nemotron, aucune librairie de plus. ⏳ Défaut de la route à combler avant de
   relancer le rôle : sa matière ne dit pas qu'un environnement à part porte la classe du `config.json`.
 - **Nemotron 3.5 ASR** (`huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b`) : installé, manifeste proposé
