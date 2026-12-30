@@ -517,6 +517,45 @@ def conformity_refresh(request):
 #: outil qui bute, assez court pour qu'un défaut corrigé en sorte.
 TOOL_USAGE_DAYS = 30
 
+#: Les boutons attendus de toute file, colonnes de la grille de conformité : le critère mesuré, son signe.
+CONFORMITY_COLUMNS = (('settings_btn', '⚙ Params'), ('start_btn', '▶ Start'), ('download_btn', '⬇ DL'),
+                      ('duplicate_btn', '⧉ Dup.'), ('delete_btn', '🗑 Del.'), ('start_all', '▶▶ All'),
+                      ('clear_all', '✕ Clear'), ('download_all', '⬇⬇ DL All'), ('drag_drop', '⬆ Drop'), ('batch', '≡ Batch'))
+
+
+def _app_tiles(groups) -> list:
+    """Les tuiles de la page des applications, dans l'ordre du menu : les apps du catalogue et les surfaces déclarées hors
+    de lui, sous une même forme — la page n'a qu'une grille. `state` : dans mon menu, masquée, fermée ; vide pour une
+    page publique. `toggle` : la clé de sa bascule, vide quand masquer ne changerait rien (`nav_hide`) ou n'est pas permis."""
+    out = []
+    for group in groups:
+        section = group['meta']['label']
+        for app in group['apps']:
+            spec, conf = app['spec'], app['conformity'] or {}
+            measured = bool(conf) and (not conf.get('sandbox') or bool(conf.get('measured')))
+            pct = conf.get('pct') or 0
+            out.append({
+                'id': app['name'], 'label': spec['label'], 'icon': spec.get('icon') or 'fas fa-cube', 'color': spec.get('color', ''),
+                'description': spec.get('description', ''), 'url': app['url'], 'section': section,
+                'state': 'fermees' if not app['autorisee'] else 'mes' if app['abonne'] else 'masquees',
+                'toggle': app['name'] if app['autorisee'] else '',
+                'extensions': app['extensions'], 'outputs': spec.get('output_types') or [],
+                'features': [label for key, label in (('has_batch', 'un lot'), ('has_url_import', 'une adresse web'),
+                                                      ('has_youtube', 'YouTube')) if spec.get(key)],
+                'conformity': conf, 'measured': measured, 'sandbox': conf.get('sandbox'),
+                'tone': 'green' if pct >= 80 else 'ochre' if pct >= 50 else 'red',
+                'generated_from': spec.get('generated_from', ''),
+                'access_request': app['access_request'], 'can_grant': app['can_grant']})
+        for link in group['links']:
+            icon = link['icon'] if ' ' in link['icon'] else f"fas {link['icon']}"
+            out.append({
+                'id': link['app'], 'label': link['label'], 'icon': icon, 'color': link.get('color', ''),
+                'description': link.get('description', ''), 'url': link['url'], 'section': section,
+                'state': ('' if not link['gate'] else 'fermees' if not link['autorisee']
+                          else 'masquees' if link['abonnable'] and not link['abonne'] else 'mes'),
+                'toggle': link['gate'] if link['abonnable'] and link['autorisee'] else '', 'conformity': {}})
+    return out
+
 
 def apps_catalog_view(request):
     """Render the WAMA application catalog page."""
@@ -572,6 +611,7 @@ def apps_catalog_view(request):
             # Ses PAGES, lues de ses déclarations (2026-11-15) : la file et ses domaines, ses
             # pages d'édition avec leur préréglage de touches — la fiche les montre.
             'pages':      app_pages(name),
+            'convention_cells': [(spec.get('conventions') or {}).get(key) for key, _l in CONFORMITY_COLUMNS],
         })
 
     # ── Groupage par CATÉGORIE (APP_CATEGORIES, déclaratif + dérivable — décision 2026-07-05).
@@ -709,8 +749,20 @@ def apps_catalog_view(request):
     except Exception:
         grille_fonctionnelle = {}   # la grille d'adoption reste servie même si celle-ci casse
 
+    tiles = _app_tiles(apps_grouped)
+    known = {a['name'] for a in apps_list}
     return render(request, 'common/apps.html',
-                  {'apps_list': apps_list, 'apps_grouped': apps_grouped,
+                  {'apps_list': apps_list, 'apps_grouped': apps_grouped, 'tiles': tiles,
+                   # Ce que le volet lit : la fiche de chaque app, et le peu qu'une surface hors catalogue déclare.
+                   'tile_details': apps_list + [
+                       {'name': t['id'], 'url': t['url'], 'pages': {}, 'spec': {'label': t['label'], 'description': t['description']}}
+                       for t in tiles if t['id'] not in known],
+                   'conformity_columns': CONFORMITY_COLUMNS,
+                   'can_subscribe': request.user.is_authenticated and request.user.username != 'anonymous',
+                   'sort_options': [('order:asc', 'Ordre du menu'), ('name:asc', 'Nom'),
+                                    ('conformity:desc', 'Conformité (la plus haute)'),
+                                    ('conformity:asc', 'Conformité (la plus basse)')],
+                   'placeholder': 'Rechercher une application…',
                    'conformity_measured_at': measured_at, 'api_coverage': api_coverage,
                    'facets': facettes,
                    'grille_fonctionnelle': grille_fonctionnelle,
@@ -1755,7 +1807,7 @@ def journal_view(request):
     qui filtre sur `request.user` sans exiger l'authentification rendrait une page vide et
     trompeuse à un anonyme au lieu de l'envoyer se connecter.
     """
-    from django.urls import reverse
+    from urllib.parse import urlencode
 
     from .services.journal import STATUTS, TRIS, compter_par_app, entrees
 
@@ -1764,20 +1816,16 @@ def journal_view(request):
     except (TypeError, ValueError):
         offset = 0
     limite = 25
-    app = (request.GET.get('app') or '').strip() or None
+    app = (request.GET.get('app') or '').strip()
+    app = app if app != 'all' else ''
 
     # Préférences persistées en session, comme la barre d'outils des files. ⚠ Clés PROPRES au
     # journal (`journal_*`) et NON les `q_sort`/`q_filter` partagés : le vocabulaire diffère
     # (pas de batchs ici, donc pas de `batches_first` ni de `draft`), et écrire dans les clés
     # communes changerait silencieusement l'ordre des files de toutes les apps depuis une page
     # qui n'en est pas une.
-    tri = request.GET.get('tri') or request.session.get('journal_tri') or 'recent'
+    tri = request.GET.get('sort') or request.session.get('journal_tri') or 'recent'
     statut = request.GET.get('statut') or request.session.get('journal_statut') or 'all'
-    # La barre commune envoie `all` pour son option « tout » ; côté tri, « tout » n'a pas de sens
-    # — c'est le tri PAR DÉFAUT. On traduit ici plutôt que d'inventer une option `all` dans TRIS,
-    # qui obligerait chaque appelant du service à connaître une valeur qui ne trie rien.
-    if tri == 'all':
-        tri = 'recent'
     tri = tri if tri in TRIS else 'recent'
     statut = statut if statut in STATUTS else 'all'
     request.session['journal_tri'] = tri
@@ -1786,35 +1834,44 @@ def journal_view(request):
     # page filtrée sans qu'on comprenne pourquoi elle semble vide.
     q = (request.GET.get('q') or '').strip()
     from .utils.search_terms import also_asked
+    also = also_asked(request.GET)
 
     page, total = entrees(request.user, apps=[app] if app else None,
-                          limite=limite, offset=offset, tri=tri, statut=statut, q=q, also=also_asked(request.GET))
+                          limite=limite, offset=offset, tri=tri, statut=statut, q=q, also=also)
 
     # Facettes de la barre commune (`common/_filter_bar.html`). En mode `server` les options
     # DOIVENT être déclarées : le DOM ne porte qu'une page, la brique ne peut donc pas les
     # dériver comme elle le fait sur les catalogues.
+    repartition = compter_par_app(request.user)
     facettes = [
-        {'cle': 'tri', 'label': 'Trier', 'tous': 'Plus récent',
-         'options': {c: l for c, l in TRIS.items() if c != 'recent'}, 'valeur': tri},
+        {'cle': 'app', 'label': 'Application', 'tous': 'Toutes',
+         'options': {row['app']: f"{row['label'] or row['app']} ({row['total']})" for row in repartition}, 'valeur': app},
         {'cle': 'statut', 'label': 'État', 'tous': STATUTS['all'],
          'options': {c: l for c, l in STATUTS.items() if c != 'all'}, 'valeur': statut},
     ]
 
+    def at(start):
+        kept = [(name, value) for name, value in (('app', app), ('q', q), *(('also', text) for text in also)) if value]
+        return '?' + urlencode([*kept, ('offset', start)])
+
     return render(request, 'common/journal.html', {
         'page': page,
         'total': total,
-        'app_active': app,
+        'held': sum(row['total'] for row in repartition),
         'tri': tri,
-        'statut': statut,
         'q': q,
-        'also': also_asked(request.GET),
-        'facettes': facettes,
-        'url_reset': f"{reverse('common:journal')}{'?app=' + app if app else ''}",
-        'repartition': compter_par_app(request.user),
+        'list_mode': 'server',
+        'facets': facettes,
+        'sort_options': list(TRIS.items()),
+        'sort_value': tri,
+        'placeholder': 'Rechercher dans mon journal…',
+        # L'état et le tri sont retenus en session : « Réinitialiser » les redemande, sinon ils reviendraient.
+        'url_reset': '?statut=all&sort=recent',
+        'repartition': repartition,
         'debut': offset + 1 if page else 0,
         'fin': offset + len(page),
-        'precedent': max(0, offset - limite) if offset else None,
-        'suivant': offset + limite if offset + limite < total else None,
+        'precedent': at(max(0, offset - limite)) if offset else '',
+        'suivant': at(offset + limite) if offset + limite < total else '',
         # La card cliquée au volet (aperçu + fiche) ; son action vit sur la card (→) : ni
         # Paramètres ni Actions, qui restaient des cadres vides (2026-10-18).
         'volet': volet(parametres=False, actions=False),
@@ -2358,24 +2415,20 @@ def rag_view(request):
     voit d'un coup l'étendue de ce partage — c'est ce qui rend le consentement vérifiable, et
     pas seulement demandé une fois au moment du clic.
     """
-    from django.urls import reverse
-
     from .app_registry import app_identity
-    from .memory.index import SOURCE_ORIGINS, list_rag, list_received_rag, rag_levels, write_levels
+    from .manifests.ownership import PROVENANCE_GROUPS, provenance_facet
+    from .memory.index import SOURCE_ORIGINS, list_rag, list_received_rag, rag_levels
     from .memory.store import NIVEAUX_RAG
     from .models import RagDocument
     from .services.sharing import instance_registry
     from .services.calendar import next_occurrence
-    from .services.journal import app_queue_url
+    from .services.journal import TRIS, app_queue_url
     from .utils.reference_comprehension import TEXT_DOCUMENT_EXTS
 
     LIBELLE = {'user': 'Mon RAG (privé)', 'unit': "RAG d'unité",
                'project': 'RAG du projet', 'public': 'Public'}
 
-    niveau_actif = (request.GET.get('niveau') or '').strip()
-    q = (request.GET.get('q') or '').strip()
-    from .utils.search_terms import also_asked
-    docs = list_rag(request.user, level=niveau_actif, query=q, also=also_asked(request.GET))
+    docs, recus = list_rag(request.user), list_received_rag(request.user)
 
     for d in docs:
         # `source_id` = `<app>:<pk>` pour un élément d'app ; `file:…` pour un fichier (son chemin
@@ -2406,9 +2459,10 @@ def rag_view(request):
     # vide — « ne rien rappeler » — reste atteignable en décochant tout.
     brut = getattr(prof, 'rag_niveaux_rappel', None) if prof else None
     rappel = list(NIVEAUX_RAG) if brut is None else list(brut)
-    facettes = [{'cle': 'niveau', 'label': 'Niveau', 'tous': 'Tous les niveaux',
-                 'options': {n: LIBELLE[n] for n in write_levels()},
-                 'valeur': niveau_actif or 'all'}]
+    # Le niveau et l'origine se lisent des tuiles : la liste se réécrit après un geste, leurs valeurs la suivent.
+    held = [group for group, rows in (('mine', docs), ('shared', recus)) if rows]
+    facets = [provenance_facet(PROVENANCE_GROUPS[group] for group in held),
+              {'cle': 'niveau', 'label': 'Niveau', 'tous': 'Tous'}, {'cle': 'origine', 'label': 'Origine', 'tous': 'Toutes'}]
 
     return render(request, 'common/rag.html', {
         'docs': docs,
@@ -2418,9 +2472,11 @@ def rag_view(request):
         # Quand passe le lot de vectorisation : lu du planificateur, jamais écrit au gabarit
         # (la page promettait « le prochain lot » alors qu'aucun n'était planifié).
         'next_reindex': next_occurrence('memory-reindex-nightly'),
-        'facettes': facettes,
-        'q': q,
-        'url_reset': reverse('common:rag'),
+        'mine_group': PROVENANCE_GROUPS['mine'], 'shared_group': PROVENANCE_GROUPS['shared'],
+        'facets': facets, 'q': (request.GET.get('q') or '').strip(), 'live_list': True, 'can_add': True,
+        'placeholder': 'Rechercher un document…',
+        'sort_options': [('date:desc', TRIS['recent']), ('date:asc', TRIS['oldest']), ('name:asc', TRIS['name']),
+                         ('fragments:desc', 'Le plus de fragments')],
         'entry_levels': entry_levels,
         'entry_level': 'private',
         'niveaux_rappel': [(n, LIBELLE[n], n in rappel) for n in NIVEAUX_RAG],
@@ -2428,7 +2484,7 @@ def rag_view(request):
         # si le registre n'est pas chargé).
         'share_surface': getattr(instance_registry(RagDocument), 'key', ''),
         # Ce qu'on m'a partagé : un partage se CONSTATE aussi chez qui le reçoit.
-        'recus': list_received_rag(request.user),
+        'recus': recus,
         # Les documents que la card prend : ceux dont le texte se lit tel quel, la règle de
         # l'ajout (`reference_comprehension.TEXT_DOCUMENT_EXTS`), jamais une liste écrite ici.
         'entry_formats': ' · '.join(sorted(ext.lstrip('.').upper() for ext in TEXT_DOCUMENT_EXTS)),
@@ -2454,32 +2510,19 @@ def memories_view(request):
 
     La page ne CRÉE rien ; elle valide par `memories_approve`.
     """
-    from django.urls import reverse
-
+    from .manifests.ownership import PROVENANCE_GROUPS, provenance_facet
     from .memory.store import list_memories
+    from .services.journal import TRIS
 
     actifs = list_memories(request.user)
     from wama.accounts.permissions import is_admin_tier
     reviewer = is_admin_tier(request.user)     # LA définition d'administrateur (2026-10-21)
     attente = list_memories(request.user, en_attente=True)
 
-    q = (request.GET.get('q') or '').strip()
-    if q:
-        from .utils.search_terms import also_asked, matches
-        also = also_asked(request.GET)
-        actifs, attente = ([s for s in kept if matches(f"{s['subject'] or ''} {s['content'] or ''}", q, also)]
-                           for kept in (actifs, attente))
-
-    kind_actif = (request.GET.get('kind') or '').strip()
-    if kind_actif and kind_actif != 'all':
-        actifs = [s for s in actifs if s['kind'] == kind_actif]
-        attente = [s for s in attente if s['kind'] == kind_actif]
-
     from .models import MemoryItem
     kinds = {MemoryItem.KIND_SEMANTIC: 'Fait', MemoryItem.KIND_EPISODIC: 'Événement',
              MemoryItem.KIND_PROCEDURAL: 'Procédure'}
-    facettes = [{'cle': 'kind', 'label': 'Nature', 'tous': 'Toutes natures',
-                 'options': kinds, 'valeur': kind_actif or 'all'}]
+    tones = {MemoryItem.KIND_SEMANTIC: 'blue', MemoryItem.KIND_EPISODIC: 'purple', MemoryItem.KIND_PROCEDURAL: 'green'}
 
     # Libellé résolu ICI : aucun filtre de gabarit n'est enregistré dans ce dépôt (vérifié —
     # `templatetags/` ne déclare que des tags), donc un `dict|lookup:clé` en gabarit n'existe
@@ -2495,13 +2538,18 @@ def memories_view(request):
     # jusqu'au 2026-12-07.
     from .models import ScopedVisibility
     from .services.sharing import PORTEES
-    for s in actifs + attente:
+    active, waiting = 'Actif', 'À valider'
+    souvenirs = [{**s, 'en_attente': pending, 'etat': waiting if pending else active}
+                 for rows, pending in ((actifs, False), (attente, True)) for s in rows]
+    for s in souvenirs:
         s['kind_libelle'] = kinds.get(s['kind'], s['kind'])
+        s['tone'] = tones.get(s['kind'], 'grey')
         s['portee_libelle'] = s['portee'] or PORTEES[ScopedVisibility.VIS_PRIVATE]
         s['est_mien'] = bool(s['proprietaire']) and s['proprietaire'] == request.user.username
         s['proprietaire_libelle'] = (
             'moi' if s['est_mien']
             else (s['proprietaire'] or 'la plateforme (aucun propriétaire)'))
+        s['group'] = PROVENANCE_GROUPS['mine' if s['est_mien'] else 'shared' if s['proprietaire'] else 'system']
 
     # Unités proposables comme PORTÉE à la validation. Toutes, pas celles du relecteur : il
     # arbitre pour des souvenirs de PLATEFORME (`user=NULL`), qui ne dépendent d'aucun profil.
@@ -2512,15 +2560,18 @@ def memories_view(request):
         unites = [{'id': u.id, 'nom': u.name or u.code} for u in OrgUnit.objects.order_by('name')]
 
     return render(request, 'common/memories.html', {
-        'actifs': actifs,
+        'souvenirs': souvenirs,
         'attente': attente,
         'unites': unites,
         'total': len(actifs),
         'sans_vecteur': sum(1 for s in actifs if s['sans_vecteur']),
-        'kinds': kinds,
-        'facettes': facettes,
-        'q': q,
-        'url_reset': reverse('common:memories'),
+        'facets': [{'cle': 'etat', 'label': 'État', 'tous': 'Tous',
+                    'options': {state: state for state in (active, waiting) if any(s['etat'] == state for s in souvenirs)}},
+                   {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes', 'options': {kind: kind for kind in kinds.values()}},
+                   provenance_facet(s['group'] for s in souvenirs)],
+        'q': (request.GET.get('q') or '').strip(), 'placeholder': 'Rechercher un souvenir…',
+        'sort_options': [('order:asc', "Les actifs d'abord"), ('date:desc', TRIS['recent']), ('date:asc', TRIS['oldest']),
+                         ('name:asc', TRIS['name'])],
         'est_staff': reviewer,
         # Même volet réduit que ses sœurs catalogues (`tests_inspecteur_registre`).
         'volet': volet(medias=False, actions=False),

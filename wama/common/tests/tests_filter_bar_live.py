@@ -24,6 +24,7 @@ FAKE_DOM = """
 var window = this;
 function setTimeout(fn) { fn(); return 1; }
 function clearTimeout() {}
+var location = { pathname: '/list/', search: '' };
 var console = { warn: function () {} };
 function classList() {
   var set = {};
@@ -39,7 +40,7 @@ function event(app) {
 }
 var sorter = { value: 'name:asc', addEventListener: function () {} };
 var listed = [];
-var select = { value: 'all', options: { length: 3 },
+var select = { value: 'all', options: [{ value: 'all' }, { value: 'imager' }, { value: 'describer' }],
                getAttribute: function (k) { return k === 'data-f-facette' ? 'app' : null; },
                addEventListener: function () {} };
 var bar = {
@@ -113,6 +114,20 @@ class LiveTargetFilterTest(SimpleTestCase):
                          "parent.order = []; WamaFilterBar.refresh(bar);")
                 self.assertEqual(expected, json.loads(ctx.eval('JSON.stringify(parent.order)')))
 
+    def test_the_sort_of_a_list_served_by_pages_asks_the_server(self):
+        """« Mon journal » (2026-12-30) : its order was a facet of its own ; the common sort submits the form."""
+        for mode, sent in (('server', 1), ('client', 0)):
+            with self.subTest(mode=mode):
+                ctx = self._mount(live=False)
+                ctx.eval("var sent = 0, chosen = [], form = {querySelector: function () { return null; }, submit: function () { sent += 1; }};"
+                         "sorter.addEventListener = function (type, f) { chosen.push(f); };"
+                         "bar.closest = function () { return form; };"
+                         f"bar.attrs = {{'data-mode': '{mode}', 'data-cible': '.ev'}};"
+                         "bar.querySelectorAll = function (s) { return s.indexOf('sort') > 0 ? [sorter] : s === '[data-f-facette]' ? [select] : []; };")
+                ctx.eval(SOURCE.read_text(encoding='utf-8'))
+                ctx.eval("chosen.forEach(function (f) { f({target: sorter}); });")
+                self.assertEqual(sent, ctx.eval('sent'))
+
     def test_an_element_may_carry_several_values_of_a_facet(self):
         """« Entraînement · Évaluation » (datasets, 2026-12-04): each value finds it, a part of one
         does not, and an element with a single value is filtered as before."""
@@ -126,6 +141,38 @@ class LiveTargetFilterTest(SimpleTestCase):
                 self.assertEqual(hidden, json.loads(ctx.eval(
                     "JSON.stringify(listed.map(function (e) {"
                     " return e.classList.contains('wama-f-hors-filtre'); }))")))
+
+    def test_a_value_set_apart_shows_only_when_it_is_asked(self):
+        """« Tous » is what one has; the candidates are seen on demand (models page, 2026-12-30). Counter-proof in the
+        same pass: without the declaration, « Tous » shows everything."""
+        import json
+        for apart, wanted, hidden in (('describer', 'all', [False, True, True]), ('describer', 'describer', [True, False, False]),
+                                      ('describer', 'imager', [False, True, False]), ('', 'all', [False, False, False])):
+            with self.subTest(apart=apart, wanted=wanted):
+                ctx = self._mount(live=True)
+                ctx.eval(f"select.getAttribute = function (k) {{ return {{'data-f-facette': 'app', 'data-f-apart': '{apart}'}}[k] || null; }};"
+                         f"select.value = '{wanted}'; listed = [event('imager'), event('describer'), event('imager · describer')];"
+                         "WamaFilterBar.refresh(bar);")
+                self.assertEqual(hidden, json.loads(ctx.eval(
+                    "JSON.stringify(listed.map(function (e) { return e.classList.contains('wama-f-hors-filtre'); }))")))
+
+    def test_the_chosen_sort_is_remembered_for_the_page_and_a_sort_gone_is_ignored(self):
+        """Born on the models page, common to every list since 2026-12-30."""
+        for kept, expected in (('name:desc', 'name:desc'), ('gone:asc', 'name:asc')):
+            with self.subTest(kept=kept):
+                ctx = self._mount(live=True)
+                ctx.eval(f"""
+                  var store = {{ 'wama.sort:/models/': '{kept}' }}, chosen;
+                  window.location = {{ pathname: '/models/', search: '' }};
+                  window.localStorage = {{ getItem: function (k) {{ return store[k] || null; }},
+                                          setItem: function (k, v) {{ store[k] = v; }} }};
+                  sorter = {{ value: 'name:asc', addEventListener: function (ev, fn) {{ chosen = fn; }},
+                             querySelectorAll: function () {{ return [{{ value: 'name:asc' }}, {{ value: 'name:desc' }}]; }} }};
+                  bar.querySelector = function (sel) {{ return sel === '[data-f-role="sort"]' ? sorter : null; }};
+                  WamaFilterBar.init({{ bar: bar }});""")
+                self.assertEqual(expected, ctx.eval('sorter.value'))
+                ctx.eval("sorter.value = 'name:asc'; chosen();")
+                self.assertEqual('name:asc', ctx.eval("store['wama.sort:/models/']"))
 
     def test_a_late_translation_never_joins_the_word_typed_since(self):
         """A list served by the server is submitted once its word is translated : a word typed while waiting has its

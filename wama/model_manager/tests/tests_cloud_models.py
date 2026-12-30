@@ -1385,8 +1385,8 @@ class FilterBarForMeTest(TestCase):
                       *external_sources.CLOUD_ORIGIN_LABELS.values()):
             self.assertIn(f'>{label}</option>', html)
         for key, _label in external_sources.COST_TIERS:
-            self.assertIn(f'<option value="{key}">', html)
-        self.assertIn('id="filter-mine"', html)
+            self.assertIn(f'<option value="{key}" >', html)
+        self.assertIn('data-f-facette="mine"', html)
 
 
 class OpenRouterListingTest(TestCase):

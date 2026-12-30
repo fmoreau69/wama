@@ -45,7 +45,7 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
    `.inspector-selected` des files, adapté au fond des cartes de catalogue. */
 .wama-cat-card.wama-cat-active { border-color: var(--wama-cat-active); box-shadow: 0 0 0 1px var(--wama-cat-active) inset;
                                  background: rgba(var(--wama-cat-active-rgb), .06); }
-.wama-cat-card[data-id] { cursor: pointer; }
+.wama-cat-card[data-id], .wama-cat-grid > .wama-card[data-id] { cursor: pointer; }
 .wama-cat-card { background: rgba(var(--wama-overlay-rgb), .03); border: 1px solid rgba(var(--wama-overlay-rgb), .10);
                  border-radius: 10px; padding: 12px 14px;
                  display: flex; flex-direction: column; gap: 8px; }
@@ -147,3 +147,23 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
                      border: 2px solid var(--bs-border-color); }
 .wama-theme-swatch[aria-pressed="true"] { outline: 3px solid var(--bs-body-color); outline-offset: 2px; }
 .wama-theme-swatch-sm { width: 18px; height: 18px; display: inline-block; cursor: default; vertical-align: middle; }
+
+/* Le MÉDIA d'une tuile (médiathèque) : sa vignette, l'icône de sa nature sans image, ou son lecteur ouvert sur place. */
+.wama-cat-media { display: flex; align-items: center; justify-content: center; min-height: 70px; overflow: hidden;
+                  border-radius: 6px; background: var(--wama-surface-inset); cursor: zoom-in; }
+.wama-cat-media img, .wama-cat-media > video { display: block; width: 100%; height: 130px; object-fit: cover; }
+.wama-cat-media > video { pointer-events: none; }        /* le clic est à la vignette, malgré la couche GPU de la vidéo */
+.wama-cat-media > i { font-size: 2rem; color: var(--wama-text-label); }
+.wama-cat-media.is-quick { cursor: default; }
+button.wama-cat-chip { border: 0; }
+button.wama-cat-chip:hover { text-decoration: underline; }
+
+/* Les RELEVÉS d'une page (`_catalog_reports.html`) : chaque tableau replié sous son titre. */
+.wama-cat-reports > details + details { margin-top: 6px; }
+.wama-cat-reports summary { cursor: pointer; }
+.wama-cat-reports summary small { color: var(--wama-cat-quiet); }
+.wama-cat-reports .table { font-size: .8rem; margin: 8px 0 0; }
+.wama-cat-reports th { font-size: .72rem; color: var(--wama-text-label); }
+.wama-cat-reports .is-ok { color: var(--bs-success); }
+.wama-cat-reports .is-bad { color: var(--bs-danger); }
+.wama-cat-reports .is-none { color: var(--wama-text-label); }

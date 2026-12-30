@@ -34,6 +34,8 @@ ports (`ports.entry`, `app_registry.entry_form`).
                  rend pour l'app qu'elle alimente (`studio/views.api_entry_card`). Tout fichier se
                  JOINT (`attache`), et la barre de lot — qui crée des cards — n'est pas rendue : le
                  fichier de lot est retenu, déplié au lancement du pipeline.
+  inside_brick — (2026-12-30, « Mon RAG ») la card est dans le formulaire d'ajout d'une page de liste, brique
+                 lui-même : elle ne se marque pas, une brique n'en contient pas une autre.
 {% endcomment %}
 {% load wama_actions wama_static %}
 {% if collapsible %}<script src="{% static_v 'common/js/wama-new-item-card.js' %}"></script>{% endif %}
@@ -54,7 +56,7 @@ créé (geste explicite, 2026-11-25). Nom conventionnel `start` derrière le pr�
 brique du centre de la page, que l'utilisateur dispose (`wama-panel-layout.js`) — pas celle que le
 Studio rend dans un nœud (`compose_only`).{% endcomment %}
 <div class="card mb-3 shadow-sm wama-new-item-card" id="{{ card_id|default:'newItemCard' }}"
-     {% if not compose_only %}data-wama-brick="entry_card"{% if card_domain %} data-wama-brick-domain="{{ card_domain }}"{% endif %}{% endif %}
+     {% if not compose_only and not inside_brick %}data-wama-brick="entry_card"{% if card_domain %} data-wama-brick-domain="{{ card_domain }}"{% endif %}{% endif %}
      data-wama-depot="attache"
      data-wama-ports="{{ ports|length }}" data-wama-needs="{{ ports.needs_json }}"{% if start_url and not compose_only %} data-start-url="{{ start_url }}"{% endif %}
      {% if collapsible %}data-wama-nic{% if ports.entry.prompt %} data-nic-primary="{{ prompt_input_id|default:'promptInput' }}"{% endif %}{% endif %}>

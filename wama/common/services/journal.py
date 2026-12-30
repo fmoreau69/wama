@@ -235,6 +235,11 @@ class Entree:
     saillance: float = 0.0
 
     @property
+    def app_label(self):
+        from ..app_registry import app_identity
+        return app_identity(self.app)['label'] or self.app
+
+    @property
     def mois(self):
         """« août 2026 » — regroupement de la frise. Cf. `_MOIS_FR` pour le pourquoi."""
         return f'{_MOIS_FR[self.date.month - 1]} {self.date.year}'

@@ -124,7 +124,7 @@ class PageSouvenirsTest(TestCase):
         corps = self.client.get(reverse('common:memories')).content.decode()
         self.assertIn('NOTE-POUR-MOI', corps)
         # Un souvenir s'écoute (2026-12-06) : la voix commune pose le bouton sur son texte.
-        self.assertIn('<div class="contenu" data-wama-listen="text">NOTE-POUR-MOI</div>', corps)
+        self.assertIn('<div class="wama-cat-desc" data-wama-listen="text">NOTE-POUR-MOI</div>', corps)
         self.assertIn('data-souv-valider', corps)
         self.assertNotIn('data-souv-portee>', corps)      # le select ; le script, lui, le nomme
         self.assertNotIn('EN-ATTENTE-SECRET', corps)

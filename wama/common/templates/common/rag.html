@@ -1,338 +1,199 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load wama_static %}
-
+{% extends 'common/catalog_page.html' %}
 {% comment %}
-« Mon RAG » — page de GESTION du RAG personnel (WAMA_MEMORY.md §7ter, jalon 14).
+« Mon RAG » — la page de GESTION du RAG personnel (`WAMA_MEMORY.md §7ter`, jalon 14), sur la page commune des listes
+depuis le 2026-12-30 (`WAMA_VOLETS §3-ter`, étape ③).
 
-Sœur du journal, et volontairement voisine dans le menu : le journal montre ce que l'utilisateur
-a FAIT, cette page ce qu'il a CONFIÉ à l'IA. Elle existe pour que le partage soit VÉRIFIABLE —
-un consentement donné au clic, sans vue d'ensemble, ne se vérifie jamais.
+Sœur du journal, et volontairement voisine dans le menu : le journal montre ce que l'utilisateur a FAIT, cette page ce
+qu'il a CONFIÉ à l'IA. Elle existe pour que le partage soit VÉRIFIABLE — un consentement donné au clic, sans vue
+d'ensemble, ne se vérifie jamais. Rien n'y entre en masse : la décision du 2026-08-21 (le balayage a été purgé), pas une
+fonctionnalité oubliée.
 
-Cette page n'ajoute RIEN : l'ajout est un geste posé depuis l'inspecteur, sur un élément précis.
-On ne trouvera donc ici ni « tout ajouter », ni import de masse — c'est la décision de conception
-du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
+UNE liste : mes documents et ceux qu'on me partage (`index.list_received_rag`), que la facette « Provenance » sépare.
 {% endcomment %}
 
-{% load wama_catalog %}
-{% block title %}WAMA — Mon RAG{% endblock %}
+{% block page_attributes %} id="ragPage" data-remove-url="{% url 'common:rag_retirer' %}" data-reception-url="{% url 'common:api_reception' %}"{% endblock %}
 
-{% block extra_css %}
-<style>
-    .rag-page { padding: 2rem 0; }
-    .rag-page h1 { font-size: 1.6rem; font-weight: 600; color: var(--wama-text-strong); margin-bottom: .25rem; }
-    .rag-page .subtitle { color: var(--wama-text-label); font-size: .9rem; margin-bottom: 1.5rem; }
-    .rag-prefs { background: var(--wama-night-surface-deep); border: 1px solid var(--wama-night-border); border-radius: .5rem;
-                 padding: 1rem; margin-bottom: 1.5rem; }
-    .rag-prefs h2 { font-size: .95rem; color: var(--wama-text-strong); font-weight: 600; margin-bottom: .35rem; }
-    .rag-prefs .hint { color: var(--wama-text-label); font-size: .82rem; margin-bottom: .75rem; }
-    .rag-prefs .form-select, .rag-prefs .form-check-input { background-color: var(--wama-night-surface); border-color: var(--wama-night-border); }
-    .rag-prefs .form-select { color: var(--wama-text-strong); width: auto; }
-    .rag-doc { background: var(--wama-night-surface); border: 1px solid var(--wama-night-border); border-radius: .4rem;
-               padding: .6rem .8rem; margin-bottom: .5rem; display: flex; align-items: center;
-               gap: .75rem; flex-wrap: wrap; }
-    .rag-doc .ref { color: var(--wama-text-strong); font-weight: 500; }
-    .rag-doc .meta { color: var(--wama-text-label); font-size: .82rem; }
-    .rag-niveau { border-radius: 999px; padding: .15rem .6rem; font-size: .75rem;
-                  border: 1px solid var(--wama-night-border); color: var(--wama-text-secondary); }
-    .rag-niveau.unit { border-color: var(--wama-kind-procedural-border); color: var(--wama-kind-procedural); }
-    .rag-attente { color: var(--bs-warning); font-size: .78rem; }
-    .rag-vide { color: var(--wama-text-label); text-align: center; padding: 3rem 0; }
-    .rag-vide .geste { color: var(--wama-text-secondary); }
-</style>
-{% endblock %}
-
-{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
-{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
-
-{% block content %}
-<div class="container rag-page">
-  <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-    {% page_heading as heading %}<h1 class="mb-0">{{ heading.label }}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h1>
-    {% refresh_button "rag" %}
-  </div>
-  <p class="subtitle">
-    Les documents que vous avez explicitement confiés à l'IA —
-    {{ total }} document{{ total|pluralize }}, {{ fragments }} fragment{{ fragments|pluralize }}.
-  </p>
-
-  {% comment %}Ce que l'IA RAPPELLE. Le niveau de mes AJOUTS ne se règle plus ici : il se choisit
-  au geste, dans le sous-menu « Ajouter au RAG ▸ » (menu « … », arbre de fichiers), dans la card
-  ci-dessous, et se change sur la ligne d'un document (« Niveau ») — 2026-12-08, Fabien : « "Niveau
-  de mes ajouts" n'a pas lieu d'être sur la page du RAG si on a systématiquement un menu déroulant
-  des niveaux en sous-menu contextuel du RAG ». Les niveaux offerts sont ceux du partage commun
-  (`index.rag_levels`) : une unité que le profil ne porte pas n'y est simplement pas.{% endcomment %}
-  <form class="rag-prefs" method="post" action="{% url 'common:rag_preference' %}">
+{% comment %}Ce que l'IA RAPPELLE : le réglage de la page, en tête du volet comme les processus de la page Exploitation. Le
+niveau d'un AJOUT, lui, se choisit au geste (sous-menu « Ajouter au RAG ▸ », formulaire d'ajout) et se change sur la tuile du
+document (2026-12-08). Les niveaux offerts sont ceux du partage commun (`index.rag_levels`).{% endcomment %}
+{% block right_panel_top %}
+<div class="right-panel-section">
+  <div class="right-panel-section-title"><i class="fas fa-layer-group me-1"></i> Niveaux rappelés par défaut</div>
+  <form id="ragRecall" method="post" action="{% url 'common:rag_preference' %}">
     {% csrf_token %}
     <input type="hidden" name="rappel_soumis" value="1">
-    <div class="row g-3">
-      <div class="col-12">
-        <h2>Niveaux rappelés par défaut</h2>
-        <p class="hint">
-          Ce que l'IA consulte quand elle cherche. Ne rien cocher est un choix valide —
-          l'IA n'utilisera alors aucun document.
-        </p>
-        {% for code, libelle, actif in niveaux_rappel %}
-        <div class="form-check form-check-inline">
-          <input class="form-check-input" type="checkbox" name="niveaux_rappel"
-                 value="{{ code }}" id="niv-{{ code }}" {% if actif %}checked{% endif %}>
-          <label class="form-check-label small text-body-secondary" for="niv-{{ code }}">{{ libelle }}</label>
-        </div>
-        {% endfor %}
-        <div class="mt-3">
-          <button type="submit" class="btn btn-sm btn-primary">Enregistrer</button>
-        </div>
-      </div>
-    </div>
-  </form>
-
-  {% comment %}AJOUTER AU RAG — la card d'entrée v4 COMMUNE (2026-12-02, décision de Fabien : « ajouter
-  le RAG dès la card d'entrée v4 avec mise à jour dans la card elle-même »). Elle remplace le formulaire
-  « Ajouter une page web » du 26/11. Ses ports sont ceux du nœud « Ajouter au RAG » du Studio
-  (`rag_output`, `BuiltinNode.card_ports`) : un texte saisi, un document texte (poste, médiathèque), ou
-  l'adresse d'une page. L'ajout passe par la porte d'écriture commune (`common:rag_ajouter`), au niveau
-  choisi au-dessus de la card ; ce qui est entré se dit DANS la card (`_rag_entry_result.html`) et
-  la liste se relit sans recharger la page.{% endcomment %}
-  <div id="ragEntry" data-addition-form="rag" data-url="{% url 'common:rag_ajouter' %}">
-    {% comment %}Le NIVEAU de ce qui entre par la card : la même liste que le sous-menu du geste
-    (`index.rag_levels`), le défaut du profil présélectionné.{% endcomment %}
-    <div class="d-flex align-items-center gap-2 mb-2">
-      <label class="small text-body-secondary mb-0" for="ragEntryLevel"><i class="fas fa-layer-group me-1"></i>Niveau</label>
-      <select class="form-select form-select-sm w-auto" id="ragEntryLevel">
-        {% for level in entry_levels %}
-        <option value="{{ level.value }}" {% if level.value == entry_level %}selected{% endif %}>{{ level.label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    {% include 'common/_new_item_card_v4.html' with app_id='rag_output' card_id='ragEntryCard' drop_zone_id='ragDropZone' file_input_id='ragFileInput' prompt_input_id='ragText' primary_btn_id='ragAddBtn' primary_btn_label='Ajouter au RAG' primary_btn_icon='fa-book-open' prompt_placeholder="Écrivez ou collez un texte à confier à l'IA…" formats_label=entry_formats url_hint="L'adresse d'une page web : son texte est lu" extra_zone_template='common/_rag_entry_result.html' %}
-  </div>
-
-  {% comment %}Barre COMMUNE (`common/_filter_bar.html`) en mode `server` — même geste que le
-  journal et les catalogues. Aucune barre propre à cette page (R21).{% endcomment %}
-  <form method="get" action="{% url 'common:rag' %}">
-    {% include 'common/_filter_bar.html' with facettes=facettes mode='server' recherche=q placeholder='Rechercher un document…' url_reset=url_reset %}
-  </form>
-
-  {% comment %}Vectoriser (2026-10-16) : la phrase promettait « le prochain lot d'indexation »
-  alors qu'aucun n'était planifié. Le lot est désormais nocturne, son heure LUE du planificateur
-  (`next_reindex`), et le bouton lance tout de suite la passe du compte (`rag_reindex`).
-  Adresse LITTÉRALE et non `url` : un gabarit est relu à chaud en production, une route encore
-  inconnue du processus y lèverait NoReverseMatch sur la page jusqu'à la relance.{% endcomment %}
-  {% if en_attente %}
-  <form method="post" action="/common/rag/reindex/"
-        class="rag-attente mb-2 d-flex align-items-center gap-2 flex-wrap">
-    {% csrf_token %}
-    <span>
-      <i class="fas fa-hourglass-half"></i>
-      {{ en_attente }} document{{ en_attente|pluralize }} en attente de vectorisation — la recherche
-      par les mots {{ en_attente|pluralize:"le,les" }} trouve déjà, la recherche par le sens après
-      la vectorisation{% if next_reindex %}, faite chaque nuit (prochaine le
-      {{ next_reindex|date:"d/m à H:i" }}){% endif %}.
-    </span>
-    <button type="submit" class="btn btn-sm btn-outline-primary">
-      <i class="fas fa-bolt me-1"></i>Vectoriser maintenant
-    </button>
-  </form>
-  {% endif %}
-
-  {% if docs %}
-    {% comment %}Inspecteur auto-monté : le détail se dérive de la ligne elle-même.
-    {% endcomment %}
-    <div id="ragListe" data-wama-inspecte=".rag-doc" data-share-surface="{{ share_surface }}">
-      {% for d in docs %}
-      {% comment %}Les FAITS du document en facettes (`data-f-*`), que le volet lit (2026-11-26 :
-      il n'avait que le texte brut de la ligne).{% endcomment %}
-      <div class="rag-doc" data-id="{{ d.source_id }}" data-source-id="{{ d.source_id }}"
-           data-shared="{{ d.shared }}"{% if d.source_gone %} data-source-gone="1"{% endif %}
-           data-f-niveau="{{ d.niveau_libelle }}{% if d.personnes %} · {{ d.personnes }} personne{{ d.personnes|pluralize }}{% endif %}"
-           data-f-origine="{{ d.origine }}" data-f-source="{{ d.source_ref }}{% if d.source_gone %} (disparue){% endif %}"
-           data-f-fragments="{{ d.fragments }} ({{ d.vectorises }} vectorisé{% if d.vectorises > 1 %}s{% endif %})"
-           data-f-date="{{ d.ajoute_le|date:'d/m/Y H:i' }}">
-        <span class="rag-niveau {{ d.niveau }}">{{ d.niveau_libelle }}</span>
-        <span class="ref">
-          {% if d.app %}{{ d.app_libelle }} · #{{ d.item_pk }}{% else %}{{ d.source_ref }}{% endif %}
-        </span>
-        <span class="meta">
-          {{ d.fragments }} fragment{{ d.fragments|pluralize }}
-          {% if d.personnes %}· partagé à {{ d.personnes }} personne{{ d.personnes|pluralize }}{% endif %}
-          {% if d.en_attente %}<span class="rag-attente">· non vectorisé</span>{% endif %}
-          · ajouté le {{ d.ajoute_le|date:"d/m/Y H:i" }}
-          {% comment %}SOURCE DISPARUE (2026-12-25, `WAMA_MEMORY §7ter` Q3) : l'élément ou le fichier
-          dont vient le document n'existe plus. Le document reste — rien ne sort du RAG sans geste —,
-          la ligne le DIT, « Retirer » est à côté.{% endcomment %}
-          {% if d.source_gone %}<span class="rag-attente rag-source-gone" title="L'élément ou le fichier dont vient ce document a été supprimé ; l'IA s'en sert encore tant que vous ne le retirez pas">· source disparue</span>{% endif %}
-        </span>
-        {% comment %}La RANGÉE d'actions d'une card (`.btn-group-actions`, 2026-12-08) : le menu des
-        registres la relit au clic droit et en fait le « … » (`wama-card-menu.js::mountRegistry`).
-        NIVEAU d'abord (Fabien : « les documents en RAG n'ont toujours pas leur bouton d'édition pour
-        changer leurs niveaux ou clic droit ») : la liste du sous-menu « Ajouter au RAG ▸ », le niveau
-        du document coché (`[data-wama-rag-level]`, `rag_level`).{% endcomment %}
-        <span class="ms-auto d-flex gap-2 align-items-center btn-group-actions">
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-wama-rag-level="{{ d.source_id }}"
-                  aria-label="Niveau" title="Changer le niveau de ce document"><i class="fas fa-layer-group me-1"></i>Niveau</button>
-          {% comment %}PARTAGER : la modale des cards (`wama-share.js`), sur l'ancre du document
-          (`RagDocument`) — les portées et modes que déclare le registre `rag` (unité principale,
-          projet, personnes ; 2026-12-01, Fabien : « c'est le même geste, la même modale »). Le geste
-          délégué de toutes les familles (`[data-wama-share]`, 2026-12-07) : la page n'en écrit rien.{% endcomment %}
-          {% if d.pk and share_surface %}<button type="button" class="btn btn-sm btn-outline-secondary rag-share"
-                  data-wama-share="{{ share_surface }}" data-pk="{{ d.pk }}"
-                  title="Partager ce document"><i class="fas fa-share-nodes me-1"></i>Partager…</button>
-          {% include 'common/_filing_button.html' with registry=share_surface filed=d.pk %}{% endif %}
-          {% if d.url_item and not d.source_gone %}
-          <a class="btn btn-sm btn-outline-secondary" href="{{ d.url_item }}" aria-label="Voir l'élément d'origine"
-             title="Voir l'élément d'origine dans son application">→</a>
-          {% endif %}
-          {% comment %}Le retrait est la contrepartie exigée dès l'objection : ce qui entre par
-          un geste doit pouvoir sortir par un geste.{% endcomment %}
-          <button type="button" class="btn btn-sm btn-outline-danger rag-retirer"
-                  title="Retirer du RAG"><i class="fas fa-trash"></i></button>
-        </span>
-      </div>
-      {% endfor %}
-    </div>
-  {% else %}
-    <div class="rag-vide">
-      <i class="fas fa-book-open-reader fa-2x mb-3 d-block"></i>
-      {% if q or facettes.0.valeur != 'all' %}
-        Aucun document ne correspond à ce filtre.
-      {% else %}
-        Vous n'avez encore confié aucun document à l'IA.<br>
-        <span class="geste">
-          Pour en ajouter un : un texte, un document ou l'adresse d'une page dans la card ci-dessus, ou ouvrez un élément dans
-          une application puis « Ajouter au RAG » dans le volet de droite.
-        </span>
-      {% endif %}
-    </div>
-  {% endif %}
-
-  {% if recus %}
-  {% comment %}PARTAGÉS AVEC MOI (2026-12-01) : les documents d'autres comptes que mon rappel peut
-  retrouver — à mon unité, à un de mes projets, ou à moi nommément (`index.list_received_rag`). Un
-  partage se constate aussi chez qui le reçoit ; ces lignes ne portent aucun geste : seul leur
-  auteur partage ou retire.{% endcomment %}
-  <h2 class="h6 mt-4">Partagés avec moi</h2>
-  <div class="rag-received" id="ragReceived" data-wama-inspecte=".rag-doc" data-share-surface="{{ share_surface }}">
-    {% for r in recus %}
-    <div class="rag-doc" data-id="received-{{ r.pk }}"
-         data-f-niveau="{{ r.scope|default:'Moi' }}" data-f-source="{{ r.source_ref }}"
-         data-f-auteur="{{ r.owner }}" data-f-fragments="{{ r.fragments }}">
-      <span class="rag-niveau">{% if r.to_me %}À moi{% else %}{{ r.scope }}{% endif %}</span>
-      <span class="ref">{{ r.source_ref }}</span>
-      <span class="meta">{{ r.fragments }} fragment{{ r.fragments|pluralize }} · de {{ r.owner }}
-        {% if r.set_aside %}· <span class="rag-attente">retiré de mon rappel</span>{% endif %}</span>
-      {% comment %}Le geste d'une card reçue (« Retirer de ma file », `reception`) : ce qu'on me
-      partage entre dans MON rappel, et j'en garde la main.{% endcomment %}
-      <span class="ms-auto">
-        <button type="button" class="btn btn-sm btn-outline-secondary rag-set-aside"
-                data-pk="{{ r.pk }}" data-action="{% if r.set_aside %}show{% else %}hide{% endif %}">
-          {% if r.set_aside %}Utiliser à nouveau{% else %}Ne plus utiliser{% endif %}</button>
-      </span>
+    <p class="small text-body-secondary mb-2">Ce que l'IA consulte quand elle cherche. Ne rien cocher est un choix valide —
+      l'IA n'utilisera alors aucun document.</p>
+    {% for code, libelle, actif in niveaux_rappel %}
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="niveaux_rappel" value="{{ code }}" id="niv-{{ code }}"{% if actif %} checked{% endif %}>
+      <label class="form-check-label small" for="niv-{{ code }}">{{ libelle }}</label>
     </div>
     {% endfor %}
-  </div>
-  {% endif %}
+  </form>
 </div>
 {% endblock %}
 
-{% block extra_js %}
+{% block catalog_stats %}
+<span class="wama-cat-stat"><b>{{ total }}</b> document{{ total|pluralize }}</span>
+<span class="wama-cat-stat"><b>{{ fragments }}</b> fragment{{ fragments|pluralize }}</span>
+{% if recus %}<span class="wama-cat-stat"><b>{{ recus|length }}</b> partagé{{ recus|length|pluralize }} avec moi</span>{% endif %}
+{% endblock %}
+
+{% block catalog_intro %}
+<p>Les documents que vous avez explicitement confiés à l'IA, et ceux qu'on vous partage. Rien n'y entre sans un geste : un
+  texte, un document ou l'adresse d'une page ajoutés ici, ou « Ajouter au RAG » sur un élément, dans son application.</p>
+{% comment %}Vectoriser (2026-10-16) : le lot est nocturne, son heure LUE du planificateur (`next_reindex`) ; le bouton lance
+tout de suite la passe du compte (`rag_reindex`). Adresse LITTÉRALE et non `url` : un gabarit est relu à chaud en production.{% endcomment %}
+{% if en_attente %}
+<form method="post" action="/common/rag/reindex/" class="wama-cat-notice d-flex align-items-center gap-2 flex-wrap">
+  {% csrf_token %}
+  <span><i class="fas fa-hourglass-half"></i>
+    {{ en_attente }} document{{ en_attente|pluralize }} en attente de vectorisation — la recherche
+    par les mots {{ en_attente|pluralize:"le,les" }} trouve déjà, la recherche par le sens après
+    la vectorisation{% if next_reindex %}, faite chaque nuit (prochaine le {{ next_reindex|date:"d/m à H:i" }}){% endif %}.</span>
+  <button type="submit" class="btn btn-sm btn-outline-primary"><i class="fas fa-bolt me-1"></i>Vectoriser maintenant</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% comment %}AJOUTER — la card d'entrée COMMUNE (2026-12-02), rangée dans le formulaire d'ajout de la page, comme celle de la
+médiathèque. Ses ports sont ceux du nœud « Ajouter au RAG » du Studio (`rag_output`, `BuiltinNode.card_ports`) : un texte, un
+document (poste, médiathèque), l'adresse d'une page. L'ajout passe par la porte d'écriture commune (`common:rag_ajouter`), au
+niveau choisi ; ce qui est entré se dit DANS la card (`_rag_entry_result.html`).{% endcomment %}
+{% block addition_attributes %} id="ragEntry" data-addition-form="rag" data-url="{% url 'common:rag_ajouter' %}"{% endblock %}
+{% block addition_title %}Confier un document à l'IA{% endblock %}
+{% block catalog_addition %}
+<div class="d-flex align-items-center gap-2 mb-2">
+  <label class="small text-body-secondary mb-0" for="ragEntryLevel"><i class="fas fa-layer-group me-1"></i>Niveau</label>
+  <select class="form-select form-select-sm w-auto" id="ragEntryLevel">
+    {% for level in entry_levels %}
+    <option value="{{ level.value }}"{% if level.value == entry_level %} selected{% endif %}>{{ level.label }}</option>
+    {% endfor %}
+  </select>
+</div>
+{% include 'common/_new_item_card_v4.html' with inside_brick=True app_id='rag_output' card_id='ragEntryCard' drop_zone_id='ragDropZone' file_input_id='ragFileInput' prompt_input_id='ragText' primary_btn_id='ragAddBtn' primary_btn_label='Ajouter au RAG' primary_btn_icon='fa-book-open' prompt_placeholder="Écrivez ou collez un texte à confier à l'IA…" formats_label=entry_formats url_hint="L'adresse d'une page web : son texte est lu" extra_zone_template='common/_rag_entry_result.html' %}
+{% endblock %}
+
+{% block grid_attributes %} id="ragListe" data-share-surface="{{ share_surface }}"{% endblock %}
+
+{% block catalog_tiles %}
+{% for d in docs %}
+<div class="wama-cat-card rag-doc" data-id="{{ d.source_id }}" data-source-id="{{ d.source_id }}"
+     data-shared="{{ d.shared }}"{% if d.source_gone %} data-source-gone="1"{% endif %}
+     data-f-provenance="{{ mine_group }}" data-f-niveau="{{ d.niveau_libelle }}"
+     {% if d.persons %}data-f-personnes="{{ d.persons }}"{% endif %}
+     data-f-origine="{{ d.origine }}" data-f-source="{{ d.source_ref }}{% if d.source_gone %} (disparue){% endif %}"
+     data-f-fragments="{{ d.fragments }} ({{ d.vectorises }} vectorisé{% if d.vectorises > 1 %}s{% endif %})"
+     data-f-date="{{ d.ajoute_le|date:'d/m/Y H:i' }}" data-s-date="{{ d.ajoute_le|date:'U' }}" data-s-fragments="{{ d.fragments }}">
+  <h4>{% if d.app %}{{ d.app_libelle }} · #{{ d.item_pk }}{% else %}{{ d.source_ref }}{% endif %}
+    <span class="wama-cat-badge{% if d.niveau != 'user' %} tone-purple{% endif %}">{{ d.niveau_libelle }}</span></h4>
+  <div class="wama-cat-meta">{{ d.fragments }} fragment{{ d.fragments|pluralize }}{% if d.persons %} · partagé à {{ d.persons }} personne{{ d.persons|pluralize }}{% endif %} · ajouté le {{ d.ajoute_le|date:"d/m/Y H:i" }}</div>
+  {% if d.en_attente %}<div class="wama-cat-warn">non vectorisé</div>{% endif %}
+  {% comment %}SOURCE DISPARUE (2026-12-25, `WAMA_MEMORY §7ter` Q3) : le document reste — rien ne sort du RAG sans geste.{% endcomment %}
+  {% if d.source_gone %}<div class="wama-cat-warn rag-source-gone" title="L'élément ou le fichier dont vient ce document a été supprimé ; l'IA s'en sert encore tant que vous ne le retirez pas">source disparue</div>{% endif %}
+  <div class="wama-cat-actions btn-group-actions">
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-wama-rag-level="{{ d.source_id }}"
+            aria-label="Niveau" title="Changer le niveau de ce document"><i class="fas fa-layer-group me-1"></i>Niveau</button>
+    {% if d.pk and share_surface %}<button type="button" class="btn btn-sm btn-outline-secondary py-0 rag-share"
+            data-wama-share="{{ share_surface }}" data-pk="{{ d.pk }}"
+            title="Partager ce document"><i class="fas fa-share-nodes me-1"></i>Partager…</button>
+    {% include 'common/_filing_button.html' with registry=share_surface filed=d.pk %}{% endif %}
+    {% if d.url_item and not d.source_gone %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ d.url_item }}" aria-label="Voir l'élément d'origine"
+       title="Voir l'élément d'origine dans son application">→</a>{% endif %}
+    <button type="button" class="btn btn-sm btn-outline-danger py-0 rag-retirer" title="Retirer du RAG"><i class="fas fa-trash"></i></button>
+  </div>
+</div>
+{% endfor %}
+{% comment %}Ce qu'on me partage entre dans MON rappel, et j'en garde la main : le geste d'une card reçue (`reception`).{% endcomment %}
+{% for r in recus %}
+<div class="wama-cat-card rag-doc" data-id="received-{{ r.pk }}" data-f-provenance="{{ shared_group }}"
+     data-f-niveau="{{ r.scope|default:'À moi en personne' }}" data-f-source="{{ r.source_ref }}"
+     data-f-auteur="{{ r.owner }}" data-f-fragments="{{ r.fragments }}" data-s-fragments="{{ r.fragments }}">
+  <h4>{{ r.source_ref }} <span class="wama-cat-badge">{% if r.to_me %}À moi en personne{% else %}{{ r.scope }}{% endif %}</span></h4>
+  <div class="wama-cat-meta">{{ r.fragments }} fragment{{ r.fragments|pluralize }} · de {{ r.owner }}</div>
+  {% if r.set_aside %}<div class="wama-cat-warn">retiré de mon rappel</div>{% endif %}
+  <div class="wama-cat-actions btn-group-actions">
+    <button type="button" class="btn btn-sm btn-outline-secondary py-0 rag-set-aside"
+            data-pk="{{ r.pk }}" data-action="{% if r.set_aside %}show{% else %}hide{% endif %}">{% if r.set_aside %}Utiliser à nouveau{% else %}Ne plus utiliser{% endif %}</button>
+  </div>
+</div>
+{% endfor %}
+{% if not docs and not recus %}<div class="wama-cat-empty">Vous n'avez encore confié aucun document à l'IA.</div>{% endif %}
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
 <script>
-(function () {
-  function cookie(name) {
-    var m = ('; ' + document.cookie).split('; ' + name + '=');
-    return m.length === 2 ? m.pop().split(';').shift() : '';
+document.addEventListener('DOMContentLoaded', function () {
+  const page = document.getElementById('ragPage'), grid = document.getElementById('ragListe');
+  const app = window.WamaApp;
+
+  // La page RELUE du serveur sans la recharger : ses compteurs, sa présentation et sa liste sont dérivés, la card d'ajout
+  // garde ce qu'elle a dit.
+  const DERIVED = ['[data-wama-brick=catalog_stats]', '[data-wama-brick=catalog_intro]', '#ragListe'];
+  function relist() {
+    return fetch(window.location.href).then(r => r.text()).then(html => {
+      const fresh = new DOMParser().parseFromString(html, 'text/html');
+      DERIVED.forEach(selector => {
+        const was = document.querySelector(selector), now = fresh.querySelector(selector);
+        if (was && now) { was.replaceChildren(...now.childNodes); }
+      });
+      window.WamaFilterBar.refresh('[data-wama-filter-bar]');
+    }).catch(() => { /* la liste reste celle d'avant */ });
+  }
+  function send(button, url, fields) {
+    const body = new FormData();
+    Object.keys(fields).forEach(name => body.append(name, fields[name]));
+    button.disabled = true;
+    return app.csrfFetch(url, '{{ csrf_token }}', { method: 'POST', body }).then(r => r.json())
+      .catch(() => ({})).then(data => {
+        if (data.retires || data.done) { return relist(); }
+        button.disabled = false;
+        app.toast(data.reason || data.error || data.erreur || 'Geste impossible', 'error');
+      });
   }
 
-  // Les gestes des LIGNES, par délégation (2026-12-02) : la liste se relit après un ajout depuis la
-  // card, et une ligne neuve doit porter les mêmes gestes que celles du chargement.
-  document.addEventListener('click', function (event) {
-    var target = event.target && event.target.closest ? event.target : null;
-    if (!target) { return; }
-
-    // Retrait — confirmation explicite : le geste est réversible (il suffit de ré-ajouter) mais il
-    // n'est pas anodin, et rien ne le signalerait après coup sur une page qu'on quitte.
-    var remove = target.closest('.rag-retirer');
+  // Les gestes des tuiles, par délégation : une tuile neuve porte les mêmes que celles du chargement.
+  grid.addEventListener('click', function (event) {
+    const remove = event.target.closest('.rag-retirer'), aside = event.target.closest('.rag-set-aside');
     if (remove) {
-      var row = remove.closest('.rag-doc');
-      if (!row) { return; }
-      // Partagé : le retirer le retire aussi à ceux qui le reçoivent (ils en sont prévenus) — la
-      // confirmation le dit (2026-12-25, remarque du concile retenue par Fabien).
-      var shared = row.dataset.shared || '';
-      if (!window.confirm('Retirer ce document du RAG ? Il ne sera plus utilisé par l\'IA.'
-                          + (shared ? '\n\nIl est partagé (' + shared + ') : ceux qui le reçoivent le perdront aussi.' : ''))) { return; }
-      remove.disabled = true;
-      var body = new FormData();
-      body.append('source_id', row.dataset.sourceId);
-      fetch('{% url "common:rag_retirer" %}', {
-        method: 'POST', body: body, headers: { 'X-CSRFToken': cookie('csrftoken') },
-      }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        if (j && j.retires) { row.remove(); } else { remove.disabled = false; }
-      }).catch(function () { remove.disabled = false; });
-      return;
-    }
-
-    // Un document reçu : le retirer de mon rappel, ou l'y remettre — la route du rangement des cards
-    // reçues (`common:api_reception`), sur la surface du document.
-    var aside = target.closest('.rag-set-aside');
-    if (aside) {
-      var form = new FormData();
-      form.append('surface', document.getElementById('ragReceived').dataset.shareSurface);
-      form.append('pk', aside.dataset.pk);
-      form.append('action', aside.dataset.action);
-      aside.disabled = true;
-      fetch('{% url "common:api_reception" %}', {
-        method: 'POST', body: form, headers: { 'X-CSRFToken': cookie('csrftoken') },
-      }).then(function (r) { return r.json(); }).then(function (j) {
-        if (j.done) { window.location.reload(); return; }
-        window.alert(j.reason || j.error || 'Geste impossible'); aside.disabled = false;
-      }).catch(function () { aside.disabled = false; });
+      const row = remove.closest('.rag-doc'), shared = row.dataset.shared;
+      // Partagé : le retirer le retire aussi à ceux qui le reçoivent — la confirmation le dit (2026-12-25).
+      if (window.confirm("Retirer ce document du RAG ? Il ne sera plus utilisé par l'IA."
+                         + (shared ? '\n\nIl est partagé (' + shared + ') : ceux qui le reçoivent le perdront aussi.' : ''))) {
+        send(remove, page.dataset.removeUrl, { source_id: row.dataset.sourceId });
+      }
+    } else if (aside) {
+      send(aside, page.dataset.receptionUrl, { surface: grid.dataset.shareSurface, pk: aside.dataset.pk, action: aside.dataset.action });
     }
   });
+  document.addEventListener('wama:rag-level', relist);      // un document a changé de niveau (menu « Niveau », clic droit)
 
-  // AJOUTER AU RAG depuis la card commune : l'envoi d'une card (`WamaApp.addToQueue`, ports lus par
-  // la card) vers la porte d'écriture du RAG — tous les fichiers en une requête (`together`), chacun
-  // devient un document. Ce qui est entré se dit DANS la card, puis la liste se relit.
-  var entry = document.getElementById('ragEntry');
-  var said = entry && entry.querySelector('[data-rag-entry-result]');
-  var typed = document.getElementById('ragText');
+  const recall = document.getElementById('ragRecall');
+  recall.addEventListener('change', function () { app.postSettings(recall.action, new FormData(recall)); });
 
-  function relist() {
-    // Le contenu de la liste, relu du serveur sans recharger la card (elle garde ce qu'elle a dit).
-    // Une page qui n'avait encore aucun document se recharge : sa liste n'existait pas.
-    var list = document.getElementById('ragListe');
-    if (!list) { window.location.reload(); return; }
-    fetch(window.location.href).then(function (r) { return r.text(); }).then(function (html) {
-      var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('ragListe');
-      if (fresh) { list.replaceChildren.apply(list, Array.prototype.slice.call(fresh.childNodes)); }
-    }).catch(function () { /* la liste reste celle d'avant */ });
-  }
-
+  // AJOUTER : l'envoi d'une card (`WamaApp.addToQueue`, ports lus par la card) vers la porte d'écriture du RAG — tous les
+  // fichiers en une requête (`together`), chacun devient un document.
+  const entry = document.getElementById('ragEntry'), said = entry.querySelector('[data-rag-entry-result]');
+  const typed = document.getElementById('ragText'), level = document.getElementById('ragEntryLevel');
   function tell(data) {
-    if (!said) { return; }
-    var lines = (data.added || []).map(function (a) {
-      return '✓ ' + a.source + ' — ' + a.fragments + ' fragment' + (a.fragments > 1 ? 's' : '')
-        + ', niveau ' + a.niveau + (a.tronque ? ' (page tronquée)' : '');
-    });
+    const lines = (data.added || []).map(a => '✓ ' + a.source + ' — ' + a.fragments + ' fragment' + (a.fragments > 1 ? 's' : '')
+      + ', niveau ' + a.niveau + (a.tronque ? ' (page tronquée)' : ''));
     if (data.warning) { lines.push(data.warning); }
     said.textContent = lines.join('\n');
     said.style.whiteSpace = 'pre-line';
   }
-
-  // Un document change de niveau depuis sa ligne (menu « Niveau » ou clic droit) : la liste se relit.
-  document.addEventListener('wama:rag-level', relist);
-
-  var level = document.getElementById('ragEntryLevel');
-  if (entry && window.WamaApp && window.WamaApp.addToQueue) {
-    window.WamaApp.addToQueue({
-      url: entry.dataset.url, button: 'ragAddBtn', ports: 'card', together: true,
-      extraFields: function (fd) { if (level && level.value) { fd.append('niveau', level.value); } },
-      prompt: typed ? { inputId: 'ragText', field: typed.dataset.portPrompt } : null,
-      successMessage: function (data) {
-        var n = (data.added || []).length;
-        return n + ' document' + (n > 1 ? 's' : '') + ' ajouté' + (n > 1 ? 's' : '') + ' au RAG.';
-      },
-      onAdded: function (data) { tell(data); relist(); },
-    });
-  }
-})();
+  app.addToQueue({
+    url: entry.dataset.url, button: 'ragAddBtn', ports: 'card', together: true,
+    extraFields: function (fd) { if (level.value) { fd.append('niveau', level.value); } },
+    prompt: typed ? { inputId: 'ragText', field: typed.dataset.portPrompt } : null,
+    successMessage: function (data) {
+      const n = (data.added || []).length;
+      return n + ' document' + (n > 1 ? 's' : '') + ' ajouté' + (n > 1 ? 's' : '') + ' au RAG.';
+    },
+    onAdded: function (data) { tell(data); relist(); },
+  });
+});
 </script>
 {% endblock %}

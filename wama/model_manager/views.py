@@ -9,7 +9,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.contrib.auth.decorators import login_required, user_passes_test
 
-from .services.model_registry import ModelRegistry, ModelType
+from .services.model_registry import ModelRegistry
 from .services.memory_manager import MemoryManager
 from .services.format_converter import FormatConverter
 from .services.memory_monitor import WAMAMemoryMonitor
@@ -45,6 +45,44 @@ def is_admin_or_dev(user):
     return can_manage_registries(user)
 
 
+def _list_bar(request) -> dict:
+    """Ce que la barre commune propose sur la page des modèles : ses facettes, ses tris, et ce que l'adresse demande —
+    `?filter=<état>` (le mot des files) et `?model=<clé>`, par où la supervision mène à un modèle ou aux candidats.
+
+    Aucun libellé n'est écrit ici quand il est déclaré ailleurs : les types (`ModelType`), les sources
+    (`source_options`), l'échelle des anneaux et les coûts (`external_sources`)."""
+    from wama.common import external_sources as xs
+
+    from .models import AIModel, ModelType, source_options
+    held = list(AIModel.objects.catalogue_visible_to(request.user).order_by().values_list('source', 'model_type').distinct())
+    types = {kind for _source, kind in held}
+    facets = [
+        {'cle': 'type', 'label': 'Type', 'options': {t.value: t.label for t in ModelType if t.value in types}},
+        {'cle': 'source', 'label': 'Source', 'tous': 'Toutes', 'groups': source_options(source for source, _kind in held)},
+        {'cle': 'format', 'label': 'Format', 'options': {
+            'safetensors': 'Safetensors', 'onnx': 'ONNX', 'pt': 'PyTorch (.pt, .pth)', 'bin': 'Binaire (.bin)',
+            'gguf': 'GGUF (Ollama)', 'unknown': 'Inconnu'}},
+        {'cle': 'origin', 'label': 'Origine', 'tous': 'Toutes', 'options': {
+            xs.LOCAL_ORIGIN_KEY: xs.LOCAL_ORIGIN_LABEL,
+            **{h: xs.CLOUD_ORIGIN_LABELS[h] for h in xs.HOSTING_SCALE if h in xs.CLOUD_ORIGIN_LABELS},
+            'cloud': 'Tous les distants'}},
+        # Un modèle local ne coûte rien : il ne porte pas la facette, il en sort.
+        {'cle': 'cost', 'label': 'Coût', 'options': dict(xs.COST_TIERS)},
+        # La règle d'admission commune (`allowed_cloud_keys`) : ce que mon profil ouvre, ce que le tirage peut prendre.
+        {'cle': 'mine', 'label': 'Pour moi', 'options': {
+            'open': 'Ouverts par mon profil', 'drawn': 'Tirables en automatique'}},
+        # Les candidats de la prospection ne se montrent que demandés (`apart`) : le catalogue est ce dont on dispose.
+        {'cle': 'state', 'label': 'État', 'apart': 'proposed', 'valeur': request.GET.get('filter', ''), 'options': {
+            'loaded': 'En mémoire', 'downloaded': 'Téléchargés', 'not-downloaded': 'Non téléchargés',
+            'needs-conversion': 'À convertir', 'proposed': '✨ Proposés par IA',
+            'unused': 'Inutilisés ou dominés (désinstallation proposée)'}},
+    ]
+    return {'facets': facets, 'q': request.GET.get('model', ''), 'sort_options': [
+        ('name:asc', 'Nom'), ('vram:asc', "VRAM (la plus faible d'abord)"), ('vram:desc', "VRAM (la plus forte d'abord)"),
+        ('perf:desc', 'Performance (rang dans son banc)'), ('confidence:desc', 'Confiance (proposés)'),
+        ('disk:asc', "Disque (le plus léger d'abord)"), ('origin:asc', "Origine (la plus proche d'abord)")]}
+
+
 @login_required
 def index(request):
     """Main Model Manager dashboard - fast initial load, models loaded via AJAX.
@@ -63,36 +101,20 @@ def index(request):
     stats = SystemMonitor.get_model_manager_stats() if can_manage else {
         'cpu_info': None, 'gpu_info': None, 'system_info': None}
 
-    # Filtres « Origine » et « Coût » de la barre (2026-10-16) : les libellés viennent du registre
-    # des sources, jamais recopiés dans le gabarit — l'échelle des anneaux, puis les coûts.
-    from wama.common import external_sources as xs
-    origin_choices = [(xs.LOCAL_ORIGIN_KEY, xs.LOCAL_ORIGIN_LABEL)] + [
-        (h, xs.CLOUD_ORIGIN_LABELS[h]) for h in xs.HOSTING_SCALE if h in xs.CLOUD_ORIGIN_LABELS]
-
     from django.urls import reverse
 
-    from .models import source_groups
     context = {
+        **_list_bar(request),
+        # Les tuiles naissent dans le navigateur, de `api_models_db` : une liste VIVANTE.
+        'live_list': True, 'placeholder': 'Rechercher (nom, description, origine…)',
         'can_manage': can_manage,
         # Par le contexte et non par `{% url %}` : un gabarit relu avant le rechargement des workers
         # citerait des routes encore inconnues (500) ; sans ces clés, la section ne s'affiche pas.
         'services_api': reverse('model_manager:api_services'),
         'services_control_api': reverse('model_manager:api_service_control'),
-        'origin_choices': origin_choices,
-        # Groupes du filtre « Source » — les mondes des apps puis les familles du registre des
-        # sources (`source_groups`, 2026-10-22) ; chaque modèle porte son groupe et son nom
-        # (`source_identity`, servis par `to_dict`).
-        'source_groups': source_groups(),
-        'cost_choices': list(xs.COST_TIERS),
-        'model_types': [t.value for t in ModelType],
         'cpu_info': stats['cpu_info'],
         'gpu_info': stats['gpu_info'],
         'system_info': stats['system_info'],
-        # Models will be loaded via AJAX
-        'total_models': 0,
-        'available_models': 0,
-        'loaded_models': 0,
-        'downloaded_models': 0,
         # « Demander la promotion » d'un modèle d'auteur : la route commune (`ROADMAP §29` 6a).
         'promotion_api': reverse('common:api_promotion_request'),
         # Le volet DÉCLARE ce que la page remplit (une page du compte n'a plus de défaut,

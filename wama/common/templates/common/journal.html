@@ -1,171 +1,72 @@
-{% extends 'base.html' %}
-{% load static %}
-{% load wama_static %}
-
+{% extends 'common/catalog_page.html' %}
 {% comment %}
-Journal de l'utilisateur — WAMA_MEMORY.md §9bis. Vue TRANSVERSALE : tout ce que l'utilisateur a
-lancé, toutes apps confondues, du plus récent au plus ancien.
+Le JOURNAL de l'utilisateur — `WAMA_MEMORY.md §9bis`, sur la page commune des listes depuis le 2026-12-30 (`WAMA_VOLETS
+§3-ter`, étape ③). Vue TRANSVERSALE : tout ce que l'utilisateur a lancé, toutes apps confondues. Les sources sont DÉRIVÉES
+de `detail_registry` ; ajouter un monde est une inscription (`journal.enregistrer_source`), pas une modification d'ici.
 
-Les sources sont DÉRIVÉES de `detail_registry` (aucune ligne dans les apps) et les mondes sont
-prévus dès maintenant même si seul « Médias » est peuplé — ajouter un monde doit rester une
-inscription (`journal.enregistrer_source`), pas une modification de cette page.
+Ce qu'il a à lui, et pourquoi : sa liste est servie PAR PAGES (`list_mode='server'` — filtrer dans le navigateur ne
+filtrerait que la page courante), et ses éléments sont des CARDS (`_journal_card.html`, trois designs communs), parce que
+ce sont les cards des apps : cliquées, elles se lisent au volet comme dans leur file.
 {% endcomment %}
 
-{% block title %}WAMA — Mon journal{% endblock %}
-
-{% block extra_css %}
-{% comment %}Les SCRIPTS de l'inspecteur sont GLOBAUX depuis le 2026-08-20 (base.html) — ne pas
-les ré-inclure ici. Seule cette feuille de style reste locale : elle n'est pas dans base.html.{% endcomment %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
-<style>
-    .journal-page { padding: 2rem 0; }
-    .journal-page h1 { font-size: 1.6rem; font-weight: 600; color: var(--wama-text-strong); margin-bottom: .25rem; }
-    .journal-page .subtitle { color: var(--wama-text-label); font-size: .9rem; margin-bottom: 1.5rem; }
-    .journal-barre { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap;
-                     margin-bottom: .75rem; }
-    .journal-barre .form-control, .journal-barre .form-select {
-        background: var(--wama-night-surface); border-color: var(--wama-night-border); color: var(--wama-text-strong); width: auto;
-    }
-    .journal-barre .journal-q { min-width: 260px; flex: 1 1 260px; }
-    .journal-filtres { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1.25rem; }
-    .journal-filtre {
-        background: var(--wama-night-surface); border: 1px solid var(--wama-night-border); border-radius: 999px;
-        padding: .25rem .75rem; color: var(--wama-text-secondary); font-size: .85rem; text-decoration: none;
-    }
-    .journal-filtre:hover { border-color: var(--wama-night-border-hover); color: var(--wama-text-strong); }
-    .journal-filtre.actif { border-color: var(--bs-primary); color: var(--wama-text-strong); background: var(--wama-night-surface-deep); }
-    .journal-filtre .n { color: var(--wama-text-label); margin-left: .35rem; }
-    .journal-card { cursor: pointer; }
-    /* Survol : la règle COMMUNE des cards (wama-inspector.css, 2026-10-16). */
-    .journal-app {
-        background: var(--wama-night-surface-deep); color: var(--wama-night-app-tag); border: 1px solid var(--wama-night-border);
-        font-weight: 500; font-size: .72rem; text-transform: lowercase;
-    }
-    .journal-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .journal-gestes { font-size: .78rem; color: var(--wama-text-secondary); display: flex; gap: .4rem;
-                      flex-wrap: wrap; align-items: center; }
-    .journal-geste::after { content: '·'; margin-left: .4rem; color: var(--wama-border-strong); }
-    .journal-geste:last-child::after { content: ''; }
-    .journal-mois { color: var(--wama-text-label); font-size: .8rem; text-transform: uppercase;
-                    letter-spacing: .06em; margin: 1.5rem 0 .5rem; }
-    .journal-vide { color: var(--wama-text-label); text-align: center; padding: 3rem 0; }
-</style>
-{% endblock %}
-
-{% block content %}
-<div class="container journal-page">
-  <h1>Mon journal</h1>
-  <p class="subtitle">
-    Tout ce que vous avez lancé dans WAMA — {{ total }} élément{{ total|pluralize }}.
-    Cliquez une ligne pour ouvrir son inspecteur.
-  </p>
-
-  {% comment %}Barre de filtrage COMMUNE (`common/_filter_bar.html`) en mode `server` : la liste
-  est paginée (25 sur {{ total }}), donc filtrer côté client ne filtrerait que la page courante
-  et mentirait. Le geste reste celui des catalogues — filtrage en direct, sans bouton.
-  ⚠ Ma première version écrivait sa propre barre à boutons : c'était une 4e implémentation du
-  même geste (relevé de Fabien, 2026-08-20). Elle a été remplacée par la brique.{% endcomment %}
-  <form method="get" action="{% url 'common:journal' %}">
-    {% if app_active %}<input type="hidden" name="app" value="{{ app_active }}">{% endif %}
-    <input type="hidden" name="offset" value="0">
-    {% include 'common/_filter_bar.html' with facettes=facettes mode='server' recherche=q placeholder='Rechercher dans mon journal…' url_reset=url_reset %}
-  </form>
-
-  <div class="journal-filtres">
-    <a class="journal-filtre {% if not app_active %}actif{% endif %}" href="{% url 'common:journal' %}">
-      Tout <span class="n">{{ total }}</span>
-    </a>
-    {% for l in repartition %}
-    <a class="journal-filtre {% if app_active == l.app %}actif{% endif %}"
-       href="{% url 'common:journal' %}?app={{ l.app }}" title="Monde {{ l.libelle_monde }}">
-      {{ l.label|default:l.app }} <span class="n">{{ l.total }}</span>
-    </a>
-    {% endfor %}
-  </div>
-
-  {% if page %}
-    {% comment %}`data-card-design` porte la densité choisie par l'utilisateur (profil, diffusé
-    par le context processor) : le journal hérite des trois designs communs v1/v2/v3 exactement
-    comme les files d'apps, sans une ligne de CSS propre.{% endcomment %}
-    {% comment %}Regroupement sur `e.mois` (calculé en Python) et NON `date|date:"F Y"` :
-    `LANGUAGE_CODE = 'en-us'` rendait « August 2026 » sur une UI française.{% endcomment %}
-    {% comment %}UN SEUL conteneur pour toutes les cards : c'est le `queueContainer` que
-    `WamaInspector.init` attend (il y délègue la sélection). Les en-têtes de mois vivent
-    dedans — l'inspecteur ne s'intéresse qu'aux `.journal-card`.{% endcomment %}
-    <div id="journalListe" class="journal-liste" data-card-design="{% firstof card_state.design card_design|default:'v3' %}">
-      {% comment %}⚠ Les en-têtes de mois n'ont de sens QUE sur un tri chronologique.
-      `{% templatetag openblock %} regroup {% templatetag closeblock %}` ne groupe que des éléments CONSÉCUTIFS : avec le tri « Nom », on
-      obtenait « JUILLET / MARS / JUILLET / JUIN / MARS… », des en-têtes répétés qui ne
-      découpaient plus rien (constaté au navigateur le 2026-08-20). Sur un tri non
-      chronologique, la frise devient une simple liste.{% endcomment %}
-      {% if tri == 'name' %}
-        {% for e in page %}{% include 'common/_journal_card.html' with e=e %}{% endfor %}
-      {% else %}
-        {% regroup page by mois as mois_list %}
-        {% for mois in mois_list %}
-          <div class="journal-mois">{{ mois.grouper }}</div>
-          {% for e in mois.list %}{% include 'common/_journal_card.html' with e=e %}{% endfor %}
-        {% endfor %}
-      {% endif %}
-    </div>
-
-    <nav class="d-flex justify-content-between align-items-center mt-3">
-      {% if precedent is not None %}
-        <a class="btn btn-sm btn-outline-secondary"
-           href="?{% if app_active %}app={{ app_active }}&{% endif %}{% if q %}q={{ q|urlencode }}&{% for text in also %}also={{ text|urlencode }}&{% endfor %}{% endif %}offset={{ precedent }}">‹ Plus récent</a>
-      {% else %}<span></span>{% endif %}
-      <small class="text-body-secondary">{{ debut }}–{{ fin }} sur {{ total }}</small>
-      {% if suivant is not None %}
-        <a class="btn btn-sm btn-outline-secondary"
-           href="?{% if app_active %}app={{ app_active }}&{% endif %}{% if q %}q={{ q|urlencode }}&{% for text in also %}also={{ text|urlencode }}&{% endfor %}{% endif %}offset={{ suivant }}">Plus ancien ›</a>
-      {% else %}<span></span>{% endif %}
-    </nav>
-  {% else %}
-    <div class="journal-vide">
-      <i class="fas fa-clock-rotate-left fa-2x mb-3 d-block"></i>
-      Rien à afficher pour l'instant.
-    </div>
-  {% endif %}
-</div>
-{% endblock %}
-
+{% block right_panel_settings %}{% endblock %}
 {% block right_panel_media_hint %}Cliquez une card<br>pour son aperçu{% endblock %}
 
-{% block extra_js %}
-{# wama-inspector.js + wama-inspector-autofill.js : GLOBAUX (base.html) — ne PAS les ré-inclure ici (double inclusion, cf. REMOVAL_LEDGER R7). #}
-<script>
-// ── Inspecteur : le journal se comporte comme une file d'app ──────────────────────────
-// CLIC sur une card → volet droit peuplé ; aucune sélection → le volet reste dans son état par
-// défaut. On ne réimplémente RIEN : `WamaInspector.init` gère déjà sélection, surbrillance,
-// désélection, aperçu et remplissage via `data-preview-url` (dont il dérive l'URL de détail).
-// La seule chose que le journal fournit, c'est le conteneur et le sélecteur de card.
-(function () {
-  var liste = document.getElementById('journalListe');
-  if (liste && window.WamaInspector && typeof window.WamaInspector.init === 'function') {
-    window.WamaInspector.init({
-      queueContainer: liste,
-      cardSelector: '.journal-card',
-      // L'aperçu se montre quand une card est cliquée, comme dans les apps. Il restait visible
-      // sans sélection jusqu'au 2026-10-28 (`keepMediaSection`) : un cadre de 258 px qui ne
-      // portait qu'une invite (Fabien : « elle est inerte »).
-      itemLabel: function (id) { return "l'élément #" + id; },
-    });
-  }
+{% block catalog_stats %}
+<span class="wama-cat-stat"><b>{{ held }}</b> élément{{ held|pluralize }}</span>
+<span class="wama-cat-stat"><b>{{ repartition|length }}</b> application{{ repartition|length|pluralize }}</span>
+{% endblock %}
 
-  // ── Bouton → : ALLER à l'item dans son app, sélectionné à l'arrivée ────────────────
-  // `stopPropagation` : sans lui, le clic remonterait à la card et déclencherait AUSSI la
-  // sélection dans l'inspecteur juste avant de quitter la page.
-  // `WamaQueue.openCard` demande la sélection à l'arrivée : sans elle on atterrissait sur une
-  // card centrée et pulsée 1,3 s, puis plus aucune trace — d'où le « on est un peu perdu en
-  // arrivant ».
-  document.querySelectorAll('.journal-goto').forEach(function (btn) {
-    btn.addEventListener('click', function (ev) {
-      ev.stopPropagation();
-      var card = btn.closest('.journal-card');
-      // App sans route déclarée : `appUrl` vide, le bouton est inopérant.
-      if (card && window.WamaQueue) { WamaQueue.openCard(card.dataset.appUrl, card.dataset.id); }
+{% block catalog_intro %}
+<p>Tout ce que vous avez lancé dans WAMA, toutes applications confondues. Cliquez une card pour la lire au volet ; sa flèche
+  l'ouvre dans son application.</p>
+{% endblock %}
+
+{% comment %}Pas d'inspecteur de REGISTRE (`inspecte`) : le volet lit une card d'app par son adresse d'aperçu, comme dans une
+file (`WamaInspector.init`, plus bas). `data-card-design` : le design de card choisi au profil.{% endcomment %}
+{% block grid_container %}{% include 'common/_catalog_grid.html' with inspecte=False %}{% endblock %}
+{% block grid_attributes %} id="journalListe" data-card-design="{% firstof card_state.design card_design|default:'v3' %}"{% endblock %}
+
+{% block catalog_tiles %}
+{% comment %}Les titres de mois n'ont de sens QUE sur un tri chronologique : `regroup` ne groupe que des éléments consécutifs.
+Le mois vient de Python (`e.mois`) : le filtre `date` le dirait en anglais.{% endcomment %}
+{% if tri == 'name' %}
+  {% for e in page %}{% include 'common/_journal_card.html' with e=e %}{% endfor %}
+{% else %}
+  {% regroup page by mois as mois_list %}
+  {% for mois in mois_list %}
+  <h3 class="wama-cat-wide h6 text-uppercase text-body-secondary mt-2 mb-0">{{ mois.grouper }}</h3>
+  {% for e in mois.list %}{% include 'common/_journal_card.html' with e=e %}{% endfor %}
+  {% endfor %}
+{% endif %}
+{% if page %}
+<nav class="wama-cat-wide d-flex justify-content-between align-items-center" aria-label="Pages du journal">
+  {% if precedent %}<a class="btn btn-sm btn-outline-secondary" href="{{ precedent }}">‹ Précédents</a>{% else %}<span></span>{% endif %}
+  <small class="text-body-secondary">{{ debut }}–{{ fin }} sur {{ total }}</small>
+  {% if suivant %}<a class="btn btn-sm btn-outline-secondary" href="{{ suivant }}">Suivants ›</a>{% else %}<span></span>{% endif %}
+</nav>
+{% else %}
+<div class="wama-cat-empty">Rien à afficher{% if held %} avec ces filtres{% else %} pour l'instant{% endif %}.</div>
+{% endif %}
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script>
+// Le journal se lit comme une file d'app : `WamaInspector.init` gère sélection, surbrillance, aperçu et fiche, par
+// l'adresse d'aperçu de la card. Le journal n'en donne que le conteneur et le sélecteur.
+document.addEventListener('DOMContentLoaded', function () {
+  const list = document.getElementById('journalListe');
+  window.WamaInspector.init({ queueContainer: list, cardSelector: '.journal-card',
+                              itemLabel: function (id) { return "l'élément #" + id; } });
+  // La flèche mène à l'élément dans son app, choisi à l'arrivée — sans choisir la card ici juste avant de partir.
+  list.querySelectorAll('.journal-goto').forEach(function (button) {
+    button.addEventListener('click', function (event) {
+      event.stopPropagation();
+      const card = button.closest('.journal-card');
+      if (window.WamaQueue) { window.WamaQueue.openCard(card.dataset.appUrl, card.dataset.id); }
     });
   });
-})();
+});
 </script>
 {% endblock %}

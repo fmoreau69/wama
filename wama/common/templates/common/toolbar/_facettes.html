@@ -14,6 +14,15 @@ la page montre celles de l'onglet ouvert (`data-f-nature`), la brique ignore les
 `toggles` (option, 2026-12-16, résultats du cam_analyzer) : la facette se rend en BOUTONS qu'on
 active et cumule (un élément passe si sa valeur est l'une des actives), chacun avec le nombre
 d'éléments de sa valeur. `active` : les valeurs actives au départ (défaut : toutes).
+
+`groups` (option, 2026-12-30, page des modèles) : `[{'label', 'options'}]`, les options rangées sous un titre ; un groupe
+sans titre donne ses options à la suite.
+
+`apart` (même jour) : les valeurs que « Tous » ne montre PAS, séparées par « · » — des éléments qu'on ne voit qu'en les
+demandant (les modèles candidats, à côté de ceux du catalogue).
+
+`nature` peut en nommer plusieurs, séparées par une espace ; `required` (même jour, les banques de la médiathèque) : une
+valeur s'impose toujours, il n'y a pas de « Tous » — la première est celle où « Réinitialiser » revient.
 {% endcomment %}
 {% for f in facettes %}
 {% if f.toggles %}
@@ -33,10 +42,16 @@ d'éléments de sa valeur. `active` : les valeurs actives au départ (défaut : 
 <div class="col-auto"{% if f.nature %} data-f-nature="{{ f.nature }}"{% endif %}>
   <label class="text-muted small me-2" for="f-{{ f.cle }}">{{ f.label }}&nbsp;:</label>
   <select class="form-select form-select-sm filter-select d-inline-block w-auto"
-          id="f-{{ f.cle }}" name="{{ f.cle }}" data-f-facette="{{ f.cle }}">
-    <option value="all">{{ f.tous|default:"Tous" }}</option>
+          id="f-{{ f.cle }}" name="{{ f.cle }}" data-f-facette="{{ f.cle }}"{% if f.apart %} data-f-apart="{{ f.apart }}"{% endif %}>
+    {% if not f.required %}<option value="all">{{ f.tous|default:"Tous" }}</option>{% endif %}
     {% for val, lib in f.options.items %}
     <option value="{{ val }}" {% if f.valeur == val %}selected{% endif %}>{{ lib }}</option>
+    {% endfor %}
+    {% for group in f.groups %}
+    {% if group.label %}<optgroup label="{{ group.label }}">{% endif %}
+    {% for val, lib in group.options.items %}<option value="{{ val }}" {% if f.valeur == val %}selected{% endif %}>{{ lib }}</option>
+    {% endfor %}
+    {% if group.label %}</optgroup>{% endif %}
     {% endfor %}
   </select>
 </div>

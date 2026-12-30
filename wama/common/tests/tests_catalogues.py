@@ -801,7 +801,7 @@ class DeclaredWorldsTest(TestCase):
                 self.assertEqual(sorted(declared_extensions(item['name'])), sorted(listed))
                 shown += len(listed)
         self.assertGreater(shown, 0)
-        self.assertContains(response, '<span class="ext-badge">avif</span>')
+        self.assertContains(response, '<span class="wama-cat-chip">avif</span>')
         menu = {link['gate'] for group in response.context['nav_apps_grouped']
                 for link in group.get('links', ())}
         self.assertEqual(menu, {'face_analyzer', 'cam_analyzer', 'studio', 'media_library'})
@@ -999,8 +999,8 @@ class AppIdentityTest(TestCase):
         AnalysisSession.objects.create(user=user)
         self.client.force_login(user)
         page = self.client.get(reverse('common:journal')).content.decode()
-        self.assertRegex(page, r'\?app=cam_analyzer"[^>]*>\s*Cam Analyzer\s*<span class="n">')
-        self.assertNotRegex(page, r'\?app=cam_analyzer"[^>]*>\s*cam_analyzer\s*<span class="n">')
+        # A filter of the common bar since 2026-12-30, with its count.
+        self.assertRegex(page, r'<option value="cam_analyzer"[^>]*>Cam Analyzer \(1\)</option>')
 
     def test_the_about_tab_opens_the_page_the_identity_names(self):
         from django.contrib.auth import get_user_model
@@ -2328,16 +2328,19 @@ class InputCardSaysWhereSettingsLiveTest(TestCase):
 
     PHRASE = 'Réglages : <span data-wama-panel-where="right">volet de droite</span>'
 
-    def test_both_common_cards_say_it(self):
+    def test_the_card_that_launches_says_it_and_the_one_that_files_does_not(self):
+        """2026-12-30 — the card of the media library files a document and launches nothing : its page now has a
+        panel (the record of an element), where the sentence would send to settings that do not exist."""
         from django.template.loader import render_to_string
-        for template in ('common/_new_item_card.html', 'common/_new_item_card_v4.html'):
-            html = render_to_string(template, {'app_id': 'describer', 'drop_zone_id': 'z',
-                                               'file_input_id': 'f', 'collapsible': True,
-                                               'formats_label': 'x'})
-            self.assertIn(self.PHRASE, html, template)
-            # The simplified mode is retired (2026-10-27): a folded panel is the only other case.
-            self.assertIn('wama-settings-hint--collapsed', html, template)
-            self.assertNotIn('wama-settings-hint--simple', html, template)
+        cards = {template: render_to_string(template, {'app_id': 'describer', 'drop_zone_id': 'z', 'file_input_id': 'f',
+                                                       'collapsible': True, 'formats_label': 'x'})
+                 for template in ('common/_new_item_card.html', 'common/_new_item_card_v4.html')}
+        html = cards['common/_new_item_card_v4.html']
+        self.assertIn(self.PHRASE, html)
+        # The simplified mode is retired (2026-10-27): a folded panel is the only other case.
+        self.assertIn('wama-settings-hint--collapsed', html)
+        self.assertNotIn('wama-settings-hint--simple', html)
+        self.assertNotIn('wama-settings-hint', cards['common/_new_item_card.html'])
 
     def test_no_app_writes_it_by_hand(self):
         from pathlib import Path
@@ -2527,7 +2530,7 @@ class EntryFormComesFromThePortsTest(TestCase):
         """La v3 ne sert plus que la médiathèque, où le dépôt crée : les littéraux qui la faisaient
         « attache » ou lui posaient une consigne sont RETIRÉS (R155) — passés, ils ne changent rien."""
         from django.template.loader import render_to_string
-        context = {'drop_zone_id': 'z', 'file_input_id': 'f', 'collapsible': True,
+        context = {'drop_zone_id': 'z', 'file_input_id': 'f',
                    'depot_cree': False, 'show_prompt': True, 'prompt_input_id': 'legacyPrompt'}
         html = render_to_string('common/_new_item_card.html', context)
         self.assertIn('data-wama-depot="cree"', html)

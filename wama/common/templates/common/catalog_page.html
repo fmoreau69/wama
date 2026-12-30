@@ -19,9 +19,10 @@ Ce qu'une page remplit :
   grid_attributes, page_attributes — l'identifiant et les données que lisent ses scripts ;
   page_data — ses données, après la page. Ses styles et ses scripts : les blocs de `base.html` (`extra_css`, `javascript`).
 
-Ce que la VUE dit de sa liste : `facets`, `sort_options` (le premier est l'ordre de départ ; sans eux, l'ordre servi et le nom), `placeholder`,
+Ce que la VUE dit de sa liste : `facets` (`valeur` : celle que l'adresse demande), `q` (le mot cherché d'avance), `sort_options` (le premier est l'ordre de départ ; sans eux, l'ordre servi et le nom), `placeholder`,
 `translate` ('0' pour une liste de personnes), `list_mode` ('server' quand la liste est servie par pages : la barre
-soumet alors, avec les champs cachés `hidden_fields`), `live_list` (la liste est réécrite par un script).
+soumet alors, avec les champs cachés `hidden_fields` ; 'remote' quand un script de la page la charge, la barre lui
+disant quoi — `wama:filter-change`), `live_list` (la liste est réécrite par un script).
 
 Le registre de la page — son bouton d'actualisation, sa constellation — se lit de sa route (`page_heading`).
 ⚠ Le volet doit exister : la vue passe `volet(medias=False, actions=False)` au moins.
@@ -54,11 +55,13 @@ Le registre de la page — son bouton d'actualisation, sa constellation — se l
   <form method="get"{% include 'common/_brick_mark.html' with brick='toolbar' %}>
     <input type="hidden" name="offset" value="0">
     {% for name, value in hidden_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-    {% include 'common/_filter_bar.html' with facettes=facets mode='server' recherche=q in_form=True %}
+    {% include 'common/_filter_bar.html' with facettes=facets sort_options=sort_options mode='server' recherche=q in_form=True %}
   </form>
+  {% elif list_mode == 'remote' %}
+  {% include 'common/_filter_bar.html' with facettes=facets mode='remote' recherche=q %}
   {% else %}
   {% list_sorts sort_options as sorts %}
-  {% include 'common/_filter_bar.html' with facettes=facets sort_options=sorts cible='.wama-cat-card' cible_dans='.wama-cat-grid' cible_vivante=live_list %}
+  {% include 'common/_filter_bar.html' with facettes=facets sort_options=sorts cible='.wama-cat-card' cible_dans='.wama-cat-grid' cible_vivante=live_list recherche=q %}
   {% endif %}
 
   <div {% block grid_container %}{% include 'common/_catalog_grid.html' with inspecte=True %}{% endblock %}{% block grid_attributes %}{% endblock %}>

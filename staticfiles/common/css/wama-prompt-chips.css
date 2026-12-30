@@ -59,3 +59,7 @@
 /* Croix de suppression (mots-clés perso) — hérite de la couleur du chip (currentColor). */
 .wpc-del { opacity: .6; font-weight: 700; padding-left: .2rem; }
 .wpc-del:hover { opacity: 1; }
+
+/* En gestion (médiathèque), la palette rend les TUILES de la grille : ses enveloppes ne comptent pas. */
+.wama-cat-grid .wpc { display: contents; }
+.wpc-cat.wama-cat-card { flex-wrap: nowrap; align-items: stretch; margin-bottom: 0; }

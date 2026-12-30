@@ -607,7 +607,7 @@ def register_ui_scenarios():
     from django.urls import reverse
     for key, url_name, selector in (
             ('calendar', 'common:calendar', '#wama-calendar .fc-event'),
-            ('journal', 'common:journal', '.journal-page'),
+            ('journal', 'common:journal', '#journalListe'),
             # La page des langues (2026-12-25) : au moins une fiche RENDUE — le catalogue des
             # modèles en déclare toujours ; sa barre (filtre, tri, recherche) est la brique commune
             # que les scénarios des autres listes exercent déjà.
@@ -1211,10 +1211,16 @@ def _deplier_autour(page, selecteur: str) -> bool:
     [data-bs-target=#…]`), jamais par un `style.display` forcé : fabriquer un état que
     l'utilisateur ne peut pas atteindre lui-même ferait mesurer autre chose que son geste.
 
-    Deux replis distincts au dépôt : le lot en file (`_batch_card.html`) et la CARD D'ENTRÉE
+    Trois replis distincts au dépôt : le lot en file (`_batch_card.html`) et la CARD D'ENTRÉE
     elle-même (`_new_item_card.html collapsible=True` sans `deployed`) — 6 apps sur 9 la
     servent repliée, et sa barre de lot y est donc invisible tant qu'on ne l'ouvre pas.
     """
+    # Le troisième repli : le formulaire d'ajout d'une page de liste (`common/_catalog_addition.html`, un `<details>`).
+    folded = page.evaluate_handle("(sel) => document.querySelector(sel)?.closest('details:not([open])')"
+                                  "?.querySelector('summary') || null", selecteur).as_element()
+    if folded:
+        folded.click()
+        return True
     replie = page.evaluate(
         "(sel) => {const e = document.querySelector(sel);"
         " const col = e && e.closest('.collapse');"

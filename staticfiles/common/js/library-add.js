@@ -210,7 +210,7 @@
       if (hint) {
         hint.textContent = n
           ? n.label + ' — ' + ext.map(function (e) { return e.toUpperCase(); }).join(', ')
-          : 'Choisissez d’abord une nature (onglet) pour y ajouter un fichier.';
+          : 'Choisissez d’abord une nature pour y ajouter un fichier.';
       }
       if (recordZone) recordZone.hidden = !(n && n.recordable);
       renderAttributes(n);
@@ -224,6 +224,7 @@
       dropZoneId:    prefix + 'DropZone',
       fileInputId:   prefix + 'FileInput',
       folderInputId: prefix + 'FolderInput',
+      connected:     true,                   // copié en tâche de fond (`media_library.services`)
       extraFields:   function (fd) {
         fd.append('asset_type', opts.getType());
         // Le nom saisi vaut pour le PREMIER fichier envoyé, puis se vide : un dépôt de plusieurs
@@ -240,7 +241,7 @@
       },
       beforeFile:    function (file) {
         var n = nature();
-        if (!n) { toast('Choisissez d’abord une nature (onglet) pour y ajouter un fichier.', 'warning'); return false; }
+        if (!n) { toast('Choisissez d’abord une nature pour y ajouter un fichier.', 'warning'); return false; }
         if (file.designation) return proposeThenConfirm(file);   // le serveur juge le format
         var ext = (file.name || '').split('.').pop().toLowerCase();
         if ((n.extensions || []).indexOf(ext) !== -1) return proposeThenConfirm(file);
@@ -250,9 +251,6 @@
       },
       afterImport:   function (ids, responses) {
         var assets = (responses || []).filter(function (r) { return r && r.id; });
-        // Un fichier de dossier connecté se COPIE en tâche de fond (2026-12-23) : rien à montrer
-        // encore, la personne sera prévenue à la fin — le serveur le dit (`queued`, `message`).
-        (responses || []).forEach(function (r) { if (r && r.queued) toast(r.message, 'info'); });
         if (typeof opts.onAdded === 'function') opts.onAdded(assets);
       },
     });
@@ -269,7 +267,7 @@
     }
 
     async function startRecording() {
-      if (!nature()) { toast('Choisissez d’abord une nature (onglet).', 'warning'); return; }
+      if (!nature()) { toast('Choisissez d’abord une nature.', 'warning'); return; }
       var capture = global.WamaCapture, stream;
       try {
         stream = await capture.open({ audio: { echoCancellation: true, noiseSuppression: true } });

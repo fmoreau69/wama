@@ -2275,7 +2275,10 @@
                     ? dragData.files
                     : (dragData.path ? [{ path: dragData.path, name: dragData.name, mime: dragData.mime }] : []);
 
-                if (app && dragFiles.length) {
+                // Une page sans app (la médiathèque) reçoit par SA voie d'import, comme une card (2026-12-30) :
+                // l'app ne sert qu'à l'import par le serveur, plus bas.
+                const zoneWay = window.WamaImport && WamaImport.forElement && WamaImport.forElement(currentDropZone.id);
+                if ((app || (zoneWay && zoneWay.receives(dragFiles))) && dragFiles.length) {
                     // Le canal se DÉCLARE, il ne se devine plus par nom d'app (2026-09-05,
                     // MEDIA_STORAGE_TIERING §8.6 D5). Deux cas :
                     //   1. card commune « attache » (`data-wama-depot="attache"` : imager,
@@ -2299,11 +2302,10 @@
                     //    card dont la voie d'import est connue reçoit les fichiers de l'arbre par
                     //    leur CHEMIN — pointés, jamais recopiés, et par sa vue d'upload, donc AVEC
                     //    l'état du volet (l'import serveur ci-dessous le perdait). La voie connaît
-                    //    elle-même le mode crée / attache. ⚠ Un dossier CONNECTÉ (`mounts/…`) se
-                    //    copie toujours : un traitement ne lit pas un disque réseau.
-                    const voie = window.WamaImport && WamaImport.forElement
-                        && (WamaImport.forElement(currentDropZone.id)
-                            || (cible && WamaImport.forElement(cible.id)));
+                    //    elle-même le mode crée / attache, et si elle prend un fichier de dossier
+                    //    CONNECTÉ (`receives`) : un traitement ne lit pas un disque réseau.
+                    const voie = zoneWay || (cible && window.WamaImport && WamaImport.forElement
+                        && WamaImport.forElement(cible.id));
                     const locaux = dragFiles.every(function (f) { return !/^mounts\//.test(f.path || ''); });
                     // Port SANS voie d'import (card v4 : port de travail secondaire, référence —
                     // `data-port-import-self`, 2026-09-29) : désigné dans l'input du port lui-même.
@@ -2341,7 +2343,7 @@
                         if (pris.length) WamaApp.designateInto(portInput, pris.map(function (f) {
                             return { designation: f.path, name: f.name };
                         }));
-                    } else if (voie && voie.handleDesignations && locaux) {
+                    } else if (voie && voie.receives(dragFiles)) {
                         voie.handleDesignations(dragFiles.map(function (f) {
                             return { path: f.path, name: f.name, type: f.mime };
                         }));

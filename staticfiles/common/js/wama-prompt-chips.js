@@ -70,6 +70,8 @@
         this.onCount = typeof cfg.onCount === 'function' ? cfg.onCount : null;
         // collapsed : palette repliée derrière un en-tête (gain de place sous un prompt). Par défaut
         // repliée SAUF en mode gestion (médiathèque) où tout voir est l'objectif.
+        // `onShown(shown, total)` : ce que la recherche de la page (`match`) laisse voir.
+        this.onShown = typeof cfg.onShown === 'function' ? cfg.onShown : null;
         this.collapsed = cfg.collapsed != null ? !!cfg.collapsed : !this.manage;
         this._open = false;        // état d'ouverture de l'accordéon
         this.active = new Set();   // textes de mots-clés actuellement insérés
@@ -126,9 +128,12 @@
         keys.forEach(function (cat) {
             var group = self.cats[cat];
             var v = catVariant(cat);
-            inner += '<div class="wpc-cat" data-cat="' + esc(cat) + '">'
-                + '<span class="wpc-cat-label">' + esc(group.label) + '</span>'
-                + '<span class="wpc-chips">';
+            // En gestion, une catégorie est une TUILE de la page (`common/catalog_page.html`) : son titre, ses mots.
+            inner += self.manage
+                ? '<div class="wpc-cat wama-cat-card" data-cat="' + esc(cat) + '"><h4>' + esc(group.label) + '</h4><span class="wpc-chips">'
+                : '<div class="wpc-cat" data-cat="' + esc(cat) + '">'
+                    + '<span class="wpc-cat-label">' + esc(group.label) + '</span>'
+                    + '<span class="wpc-chips">';
             (group.items || []).forEach(function (kw) {
                 var on = self.active.has(kw.text);
                 // `kw.common` : mot-clé du TRONC COMMUN (sans propriétaire) — pas de croix, on
@@ -145,11 +150,10 @@
                     + (kw.common ? '' : ' data-perso="1"') + '>'
                     + esc(kw.text) + del + '</button>';
             });
-            inner += '</span></div>';
-            if (self.manage) inner += '<div class="wpc-detail small" data-detail="' + esc(cat) + '"></div>';
+            inner += '</span>' + (self.manage ? '<div class="wpc-detail small" data-detail="' + esc(cat) + '"></div>' : '') + '</div>';
         });
         // Affordance « + perso »
-        inner += '<div class="wpc-add input-group input-group-sm mt-1" style="max-width:320px;">'
+        inner += '<div class="wpc-add wama-cat-wide input-group input-group-sm mt-1" style="max-width:320px;">'
             + '<select class="form-select form-select-sm wpc-add-cat" style="max-width:120px;">';
         keys.forEach(function (cat) {
             inner += '<option value="' + esc(cat) + '">' + esc(self.cats[cat].label) + '</option>';
@@ -181,6 +185,22 @@
         this.container.innerHTML = html;
         this._syncActive();
         this._bind();
+        this._applyMatch();
+    };
+
+    /** La recherche de la page qui porte la palette : `test(texte)` dit si un mot-clé lui répond (sans test, tous). */
+    Chips.prototype.match = function (test) { this._test = test || null; this._applyMatch(); };
+    Chips.prototype._applyMatch = function () {
+        var test = this._test, shown = 0, chips = this.container.querySelectorAll('.wpc-chip');
+        chips.forEach(function (chip) {
+            var ok = !test || test(chip.dataset.kw);
+            chip.classList.toggle('d-none', !ok);
+            if (ok) shown++;
+        });
+        this.container.querySelectorAll('.wpc-cat').forEach(function (cat) {
+            cat.classList.toggle('d-none', !!test && !cat.querySelector('.wpc-chip:not(.d-none)'));
+        });
+        if (this.onShown) this.onShown(shown, chips.length);
     };
 
     // Reconstruit l'ensemble actif depuis le contenu réel du prompt (résilient aux édits manuels).
@@ -257,7 +277,7 @@
     // ceux que dit le serveur (`can_*`) — rien n'est décidé ici.
     Chips.prototype._detail = function (id, chip) {
         var self = this, kw = this.byId[id], g = this.gestures;
-        var box = chip.closest('.wpc-cat').nextElementSibling;
+        var box = chip.closest('.wpc-cat').querySelector('.wpc-detail');
         if (!kw || !g || !box) return;
         if (box.dataset.open === String(id)) { box.innerHTML = ''; box.dataset.open = ''; return; }
         var html = '<span class="me-2">' + esc(kw.provenance || '')

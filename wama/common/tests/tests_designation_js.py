@@ -96,6 +96,27 @@ class DesignationJsTest(SimpleTestCase):
                  + extra_cfg + "});")
         return ctx
 
+    def test_a_file_of_a_connected_folder_is_received_only_where_the_way_says_so(self):
+        """2026-12-30 — a file dragged from a connected folder onto the media library was refused (« cette page ne
+        déclare pas d'application ») : the explorer asked for an app before the import way of the page."""
+        for extra, connected in (('', False), (', connected: true', True)):
+            ctx = self._import(extra)
+            self.assertTrue(ctx.eval("api.receives([{path: 'users/3/temp/a.png'}])"))
+            self.assertEqual(connected, ctx.eval("api.receives([{path: 'users/3/a.png'}, {path: 'mounts/5/b.png'}])"))
+        explorer = (SERVED / 'filemanager/js/filemanager.js').read_text(encoding='utf-8')
+        self.assertIn('(app || (zoneWay && zoneWay.receives(dragFiles)))', explorer)
+        self.assertRegex((SERVED / 'common/js/library-add.js').read_text(encoding='utf-8'), r'connected:\s+true')
+
+    def test_what_the_server_queues_is_said_even_if_nothing_is_created_yet(self):
+        """The copy of a connected file answers 202 without an id : its message was handed to `afterImport`, never
+        called without a created element (2026-12-30)."""
+        ctx = self._import()
+        ctx.eval("var said = []; WamaApp.toast = function (text, kind) { said.push([text, kind]); };"
+                 "XMLHttpRequest.prototype.send = function () { this.status = 202; this.statusText = 'Accepted';"
+                 " this.responseText = '{\"queued\": true, \"message\": \"Copie en cours\"}'; this.onload(); };"
+                 "api.handleDesignations([{path: 'users/3/a.png'}]);")
+        self.assertEqual([['Copie en cours', 'info']], json.loads(ctx.eval('JSON.stringify(said)')))
+
     def test_a_designation_is_posted_by_path_never_as_a_file(self):
         # Les DEUX portées de lot : `single` (défaut) et `each` (enhancer, synthesizer, imager,
         # composer). Une 1ʳᵉ version ne jouait que la première — la contre-épreuve sur la branche

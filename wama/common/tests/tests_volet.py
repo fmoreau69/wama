@@ -23,7 +23,7 @@ from wama.common.context_processors import volet_defaut
 from wama.common.utils.volet import SECTIONS, VOLET_AUCUN, VOLET_DEFAUT, volet
 
 #: The page key of the journal (`volet.page_key_of`) : a page that is no application, with a side panel.
-SIDE_PAGE = 'common-journal'
+SIDE_PAGE = 'common-calendar'
 
 MARQUEURS = {
     'medias': 'id="media-section"',
@@ -313,8 +313,9 @@ class PagesDeclarantesTest(TestCase):
             self.assertNotIn(ASIDE, html, f"{libelle} : l'aside subsiste alors qu'il est vide")
             self.assertIn(SANS_VOLET, html,
                           f"{libelle} : classe absente → 360 px de bande morte à droite")
-        # The accounts page was the fifth empty one ; it carries its head block since 2026-11-26.
-        self.assertGreaterEqual(len(vides + heads_only), 5,
+        # The accounts page was the fifth empty one ; it carries its head block since 2026-11-26. The media library
+        # shows the record of the chosen tile since 2026-12-30, like every list page.
+        self.assertGreaterEqual(len(vides + heads_only), 4,
                                 f"trop peu de pages au volet entièrement vide ({vides}, {heads_only}) — "
                                 "le retrait du 2026-08-22 a-t-il été défait ?")
         self.assertTrue(heads_only, 'no page keeps its head block alone : that branch measures nothing')
@@ -455,11 +456,15 @@ class AccountPagesHaveNoDefaultTest(TestCase):
             if response.status_code != 200 or 'text/html' not in response.get('Content-Type', ''):
                 continue
             html = response.content.decode('utf-8', 'replace')
+            written = set()          # the child comes first : what it writes, even empty, replaces its parent's
             for template in response.templates:
                 source = getattr(template, 'source', '') or ''
                 if (template.name or '').startswith('common/_') or template.name == 'base.html':
                     continue
                 for name, body in block.findall(source):
+                    if name in written:
+                        continue
+                    written.add(name)
                     if not comment.sub('', body).strip():
                         continue
                     checked.append(f"{page['key']}:{name}")
@@ -548,7 +553,7 @@ class PanelBricksTest(TestCase):
 
     def _open_page(self):
         from django.urls import reverse
-        return self.client.get(reverse('common:journal'))
+        return self.client.get(reverse(SIDE_PAGE.replace('-', ':')))
 
     def _post(self, page, payload):
         import json
@@ -1850,7 +1855,7 @@ class CentreBricksTest(TestCase):
                     self.assertEqual([], beside, 'a part of the page that is no brick')
                     catalogues += 1
         self.assertGreater(opened, 30)
-        self.assertGreaterEqual(catalogues, 29, 'the catalogues ported by steps 2 and 3')
+        self.assertGreaterEqual(catalogues, 32, 'the catalogues ported by steps 2 and 3')
         self.assertGreaterEqual(declaring, 1, 'a page that declares its centre : else nothing is measured')
 
     def test_a_part_reserved_to_some_accounts_is_not_marked_for_the_others(self):
@@ -2194,7 +2199,7 @@ class CentreBricksTest(TestCase):
         card = (templates / '_new_item_card_v4.html').read_text(encoding='utf-8')
         bar = (templates / '_toolbar.html').read_text(encoding='utf-8')
         queue = (templates / '_queue.html').read_text(encoding='utf-8')
-        self.assertIn('{% if not compose_only %}data-wama-brick="entry_card"', card)
+        self.assertIn('{% if not compose_only and not inside_brick %}data-wama-brick="entry_card"', card)
         self.assertIn('{% if centre_brick %}data-wama-brick="toolbar"', bar)
         self.assertIn('centre_brick=True', queue)
         self.assertIn('data-wama-brick="queue"', queue)

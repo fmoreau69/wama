@@ -526,7 +526,7 @@ class SurfacesDuGesteTests(TestCase):
         self.assertIn('Niveaux rappelés par défaut', html)
         self.assertEqual(r.context['entry_level'], 'private')
         self.assertIn('<option value="private" selected>', html)
-        self.assertIn(f'<option value="unit:{unit.pk}" >', html)
+        self.assertIn(f'<option value="unit:{unit.pk}">', html)
         self.assertIn(f'data-wama-rag-level="apptest:{self.item.pk}"', html)
         row = html[html.index(f'data-wama-rag-level="apptest:{self.item.pk}"') - 400:]
         self.assertIn('btn-group-actions', row[:400])
@@ -1247,7 +1247,7 @@ class RagSharingTest(TestCase):
                          "un document partagé à MOI se rappelle avec « mon RAG »")
         self.client.force_login(self.outsider)
         page = self.client.get('/common/rag/').content.decode()
-        self.assertIn('Partagés avec moi', page, "un partage se constate chez qui le reçoit")
+        self.assertIn('data-f-provenance="Partagé avec moi"', page, "un partage se constate chez qui le reçoit")
         self.assertIn('de rag_share_owner', page)
         from wama import tool_api
         self.assertEqual([('notes.md', 'rag_share_owner', True)],

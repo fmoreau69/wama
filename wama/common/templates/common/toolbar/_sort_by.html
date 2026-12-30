@@ -2,7 +2,7 @@
 médiathèque). `sort_options` = [(valeur, libellé)], `sort_value` = la valeur courante.
 La brique `wama-filter-bar.js` le lit par `data-f-role="sort"` : en mode `client` elle réordonne
 les éléments affichés (`data-s-<clé>`), en mode `remote` elle le transmet à la page avec la
-recherche et les filtres. Rien n'est rendu sans `sort_options`.
+recherche et les filtres, en mode `server` elle soumet le formulaire (`sort`). Rien n'est rendu sans `sort_options`.
 ⚠ Enveloppe PROPRE (comme `facettes`) : la colonne n'existe que si l'outil a quelque chose à montrer.{% endcomment %}
 {% if sort_options %}
 <div class="col-auto">

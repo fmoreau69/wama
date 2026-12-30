@@ -192,6 +192,7 @@ CENTRE_BRICKS = (
     ('catalog_stats', 4),
     ('brick_opacity', 8),
     ('catalog_addition', 4),
+    ('catalog_reports', 8),
     ('catalog_grid', 48),
 )
 
@@ -233,10 +234,10 @@ def centre_kinds(page: str, user=None) -> tuple:
     from django.urls import reverse
 
     from wama.accounts.permissions import can_open_page
-    from wama.common.app_registry import APP_CATALOG, account_page_of
+    from wama.common.app_registry import APP_CATALOG, page_entry
     if page in APP_CATALOG:
         return QUEUE_BRICKS
-    entry = account_page_of(view_of(page)) or {}
+    entry = page_entry(view_of(page)) or {}
     kinds, reserved = entry.get('centre') or (), entry.get('centre_access') or {}
     if user is None or not reserved:
         return kinds

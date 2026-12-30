@@ -1212,7 +1212,7 @@ def check_library_filter_bar():
         raise SkipScenario('aucun compte de test disponible')
     if SystemAsset.objects.filter(is_active=True, asset_type='voice').count() < 2:
         raise SkipScenario('moins de deux voix système : rien à filtrer ni à trier')
-    host = '#mlFilterBar'
+    host = '.wama-cat-wrap'
     names_js = "els => els.map(e => e.textContent.trim())"
     verdicts = []
     with sync_playwright() as p:
@@ -1232,7 +1232,7 @@ def check_library_filter_bar():
             verdicts.append((page.locator(f'{host} [data-wama-filter-bar][data-mode="remote"]').count() == 1,
                              'barre commune montée (mode remote)'))
             verdicts.append((page.locator(f'{host} [data-f-nature="voice"]:visible').count() >= 1,
-                             'filtres d’attributs de la voix montrés sur son onglet'))
+                             'filtres d’attributs de la voix montrés avec elle'))
 
             asked.clear()
             page.select_option(f'{host} select[data-f-facette="origin"]', 'system')
@@ -1289,10 +1289,10 @@ def check_library_filter_bar():
                              f'{offered} cards se jouent sur place : {opened} ouverte, visionneuse {modal}, '
                              f'la suivante ferme la précédente ({second}), ✕ rend la vignette'))
 
-            page.click('#assetTypeTabs .nav-link[data-type="avatar"]')
+            page.select_option(f'{host} select[data-f-facette="type"]', 'avatar')
             page.wait_for_timeout(1500)
             verdicts.append((page.locator(f'{host} [data-f-nature="voice"]:visible').count() == 0,
-                             'onglet Avatars : les filtres de la voix disparaissent'))
+                             'nature Avatar : les filtres de la voix disparaissent'))
             verdicts.append((not errors, f'erreurs JS : {errors[:1]}'))
         finally:
             browser.close()
@@ -1389,9 +1389,9 @@ def check_media_library_natures_3d(url_path: str = '/media-library/'):
                                                " return !!im && im.textContent.includes('wama/3d-viewer'); }"),
                                  'importmap three déclarant la visionneuse'))
                 card = page.query_selector(f'.asset-card[data-id="{a.pk}"]')
-                verdicts.append((card is not None, 'card du cube dans l’onglet Objet 3D'))
+                verdicts.append((card is not None, 'card du cube parmi les objets 3D'))
                 if card:
-                    verdicts.append((card.query_selector('.fa-cube') is not None, 'icône dérivée de NATURES'))
+                    verdicts.append((card.query_selector('h4 .fa-cube') is not None, 'icône dérivée de NATURES'))
                     card.hover()
                     card.query_selector('.preview-btn').click()
                     page.wait_for_selector('#wamaMediaPreviewModal.show', timeout=8000)
@@ -1437,12 +1437,10 @@ def _add_a_material_on_the_page(page, url_path, object_pk) -> list:
     page.goto(BASE_URL + url_path + '?tab=material', wait_until='networkidle')
     page.wait_for_timeout(1200)
     said = [(page.query_selector(f'.asset-card[data-id="{object_pk}"]') is None, "l'objet n'est pas une matière")]
+    page.click('#mlAddition > summary')
     width = page.query_selector('[data-attr="tile_size"]')
     if width is None or page.query_selector('input[type="file"][accept*=".zip"]') is None:
         return said + [(False, "onglet Matière : ni archive acceptée ni largeur demandée")]
-    if not width.is_visible():                      # la card d'ajout, repliée quand la médiathèque est garnie
-        page.click('[data-library-add] [data-nic-toggle]')
-        page.wait_for_timeout(500)
     width.fill('2,5')
     page.set_input_files('input[type="file"][accept*=".zip"]',
                          {'name': 'wama_temoin_matiere.zip', 'mimeType': 'application/zip',
@@ -1452,7 +1450,7 @@ def _add_a_material_on_the_page(page, url_path, object_pk) -> list:
     except Exception:
         return said + [(False, 'la matière déposée ne donne aucune card')]
     card = page.query_selector('.asset-card:has-text("wama_temoin_matiere")')
-    read = ' '.join(e.text_content().strip() for e in card.query_selector_all('.asset-attr'))
+    read = ' '.join(e.text_content().strip() for e in card.query_selector_all('.wama-cat-chip'))
     said.append(('couleur, normales, rugosité' in read and '64 × 64' in read and '2.5' in read,
                  f'ses attributs, en clair : « {read} »'))
     card.hover()
@@ -1527,9 +1525,8 @@ def check_media_library_thumbnails(url_path: str = '/media-library/'):
                 verdicts.append((page.evaluate("() => !!(window.WamaMediaPreview && WamaMediaPreview.tileHtml)"),
                                  'brique de vignette servie (`WamaMediaPreview.tileHtml`)'))
                 card = page.wait_for_selector(f'.asset-card[data-id="{image.pk}"]', timeout=10000)
-                src = card.eval_on_selector('.asset-preview-wrap img.asset-preview-img',
-                                            'el => el.getAttribute("src")') if card.query_selector(
-                    '.asset-preview-wrap img.asset-preview-img') else ''
+                picture = card.query_selector('.wama-cat-media img')
+                src = picture.get_attribute('src') if picture else ''
                 verdicts.append((src.endswith('.png'), f'la card de l’image montre l’image ({src or "rien"})'))
                 card.hover()
                 card.query_selector('.preview-btn').click()
@@ -1542,8 +1539,8 @@ def check_media_library_thumbnails(url_path: str = '/media-library/'):
 
                 page.goto(BASE_URL + url_path + '?tab=avatar', wait_until='networkidle')
                 card = page.wait_for_selector(f'.asset-card[data-id="{avatar.pk}"]', timeout=10000)
-                verdicts.append((card.query_selector('.asset-preview-wrap img') is None
-                                 and card.query_selector('.asset-preview-wrap i.asset-preview-icon') is not None,
+                verdicts.append((card.query_selector('.wama-cat-media img') is None
+                                 and card.query_selector('.wama-cat-media > i.fas') is not None,
                                  'un avatar glTF a son icône, pas une image cassée'))
 
                 page.evaluate("() => MediaPicker.open({type: 'image'})")
@@ -1616,15 +1613,15 @@ def check_media_library_connected_add(url_path: str = '/media-library/'):
                 problem = page.evaluate(_TREE_DROP, {'sel': '#mlDropZone', 'files': [{
                     'path': f'mounts/{mount.pk}/{source.name}', 'name': source.name, 'mime': 'image/png'}]})
                 verdicts.append((not problem, problem or 'glissé depuis l’arbre sur la card d’ajout'))
-                confirm = page.locator('[data-library-add="ml"] [data-library-confirm]')
-                try:    # une estimation de la nature peut demander de confirmer ses propositions
-                    confirm.wait_for(state='visible', timeout=4000)
-                    confirm.click()
-                except Exception:
-                    pass
+                confirm = page.locator('[data-library-add="ml"] [data-library-confirm]:visible')
                 try:
-                    page.wait_for_function(
-                        "() => /en cours/.test(document.body.innerText || '')", timeout=15000)
+                    # Le message, OU la demande de confirmer ce que la nature a fait estimer : attendre la seconde
+                    # d'abord laissait le message s'effacer (2026-12-30).
+                    copying = page.get_by_text('dans votre médiathèque en cours').first
+                    confirm.or_(copying).first.wait_for(state='visible', timeout=15000)
+                    if confirm.is_visible():
+                        confirm.click()
+                    copying.wait_for(state='visible', timeout=15000)
                     said = True
                 except Exception:
                     said = False
@@ -1701,21 +1698,20 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
             v = _verdict_d_arrivee(page.url, _messages_a_l_ecran(page), resp.status if resp else None, url_path)
             if v is not None:
                 return v
-            page.select_option('#providerTypeSelect', 'object3d')
-            page.wait_for_selector('.provider-btn[data-slug="witness"]', timeout=10000)
-            page.fill('#providerSearchInput', 'banc')
-            page.click('#providerSearchBtn')
-            page.wait_for_selector('#searchResultGrid .sr-card >> nth=2', timeout=10000)
-            cards = page.query_selector_all('#searchResultGrid .sr-card')
-            titles = [c.query_selector('.sr-title').inner_text().strip() for c in cards]
-            counted = page.inner_text('#providerResultCount')
+            page.select_option('[data-f-facette="bank_type"]', 'object3d')
+            page.wait_for_selector('[data-f-facette="provider"] option[value="witness"]', state='attached', timeout=10000)
+            page.fill('.wama-cat-wrap [data-f-role="recherche"]', 'banc')
+            page.wait_for_selector('#assetGrid .sr-card >> nth=2', timeout=10000)
+            cards = page.query_selector_all('#assetGrid .sr-card')
+            titles = [c.query_selector('h4 > span').inner_text().strip() for c in cards]
+            counted = page.inner_text('.wama-cat-wrap .wama-filter-count')
             verdicts.append((titles == ['banc', 'lampe', 'bench'] and 'banc : 2' in counted and 'bench : 2' in counted,
                              f'le mot tapé puis sa traduction, sans doublon : {titles}, « {counted} »'))
-            verdicts.append((cards[0].query_selector('img.sr-thumb') is not None, 'l’objet montre son image'))
+            verdicts.append((cards[0].query_selector('.wama-cat-media img') is not None, 'l’objet montre son image'))
             verdicts.append((cards[1].query_selector('img') is None
-                             and cards[1].query_selector('.sr-thumb-icon i.fas') is not None,
+                             and cards[1].query_selector('.wama-cat-media > i.fas') is not None,
                              'sans image, il garde son icône'))
-            cards[0].query_selector('.sr-title').click()
+            cards[0].query_selector('.wama-cat-media').click()
             page.wait_for_selector('#wamaMediaPreviewModal.show', timeout=8000)
             shown = page.evaluate("() => { const im = document.querySelector('#wamaMediaPreviewModal img');"
                                   " return im ? im.src : ''; }")

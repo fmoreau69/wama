@@ -288,7 +288,8 @@ class QuickPreviewTest(SimpleTestCase):
         """Fabien, 2026-12-29 : the quick preview IN the card. The page builds its cards from the common brick,
         and holds no player of its own."""
         script = (BASE / 'wama/media_library/static/media_library/js/media-library.js').read_text(encoding='utf-8')
-        self.assertEqual(2, script.count('quickPreview('), 'my media and the results of a bank')
+        self.assertEqual(1, script.count('quickPreview('), 'one place dresses a tile')
+        self.assertGreaterEqual(script.count('dressMedia('), 3, 'my media and the results of a bank call it')
         self.assertNotIn('<audio', script)
         self.assertNotIn('<video', script)
         brick = (JS / 'media-preview.js').read_text(encoding='utf-8')

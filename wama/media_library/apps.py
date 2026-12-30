@@ -18,9 +18,10 @@ class MediaLibraryConfig(AppConfig):
         """
         # La médiathèque se DÉCLARE : son monde et sa page (menu, `/apps/` — route §10.6 point 6.1).
         from wama.common.app_registry import register_surface
+        from wama.common.utils.volet import catalog_bricks
         register_surface('media_library', world='transverse', label='Médiathèque',
                          url_name='media_library:index', icon='fa-photo-film',
-                         color='#a78bfa', order=20,
+                         color='#a78bfa', order=20, centre=catalog_bricks('catalog_addition'), adds=('media',),
                          description='Vos fichiers réutilisables, rangés par nature et '
                                      'accessibles depuis toutes les applications.')
 

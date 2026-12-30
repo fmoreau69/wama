@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from wama.common import additions
-from wama.common.app_registry import account_pages
+from wama.common.app_registry import account_pages, surfaces
 from wama.common.registries import MIXED, OWNED, REGISTRIES
 from wama.common.surfaces import BRICKS
 
@@ -37,6 +37,8 @@ class AdditionsTest(TestCase):
             yield f'registry {r.key}', r.adds, r.url_name
         for page in account_pages():
             yield f"page {page['key']}", page['adds'], page['url_name']
+        for page in surfaces():
+            yield f"surface {page['app']}", page.get('adds', ()), page['url_name']
         for brick in BRICKS.values():
             yield f'brick {brick.key}', brick.adds, ''
 
@@ -53,6 +55,32 @@ class AdditionsTest(TestCase):
     def test_a_registry_whose_rows_belong_to_accounts_says_how_one_is_added(self):
         silent = {r.key for r in REGISTRIES.values() if r.provenance in (OWNED, MIXED) and not r.adds}
         self.assertEqual(set(WITHOUT_ADDITION), silent, 'declare `adds`, or say why not')
+
+    def test_a_page_that_holds_an_addition_form_says_so_in_its_title(self):
+        """2026-12-30 — the media library folded its form and its title had no « + » : the only list page so.
+        A form RESERVED to some accounts is no addition (`additions.py` : the MCP servers)."""
+        held = [page for page in (*account_pages(), *surfaces()) if 'catalog_addition' in page.get('centre', ())
+                and 'catalog_addition' not in (page.get('centre_access') or {})]
+        self.assertGreaterEqual(len(held), 5)
+        self.assertEqual([], [page['url_name'] for page in held if not additions.of_page(page['url_name'])])
+
+    def test_the_form_of_the_page_comes_before_the_common_window(self):
+        """2026-12-30 — « + » on the media library opened the window offered everywhere, not the form it holds."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        script = (Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-additions.js').read_text(encoding='utf-8')
+        for held, opened in (('true', 'form'), ('false', 'window')):
+            ctx = MiniRacer()
+            ctx.eval("var window = this, opened = ''; function addEventListener() {}"
+                     "var form = {classList: {contains: function () { return false; }}, scrollIntoView: function () {},"
+                     "  querySelectorAll: function () { return []; }, focus: function () { opened = 'form'; }};"
+                     "var document = {addEventListener: function () {}, getElementById: function () {"
+                     "    return {textContent: JSON.stringify([{key: 'media', opener: 'media', url: '/x/'}])}; },"
+                     "  querySelector: function () { return " + held + " ? form : null; }};" + script +
+                     "; WamaAdditions.on('media', function () { opened = 'window'; }); WamaAdditions.run('media');")
+            self.assertEqual(opened, ctx.eval('opened'))
 
     def test_every_addition_opens_by_a_script_or_by_a_form_of_its_page(self):
         root = Path(settings.BASE_DIR)

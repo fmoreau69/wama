@@ -706,7 +706,16 @@
             return n.dataset && n.dataset.id === acting.dataset.id;
           }) || acting;
         });
+        // Une page de REGISTRE se relit entière (« Mon RAG » après un geste, 2026-12-30) et ses numéros y sont
+        // uniques : l'élément choisi s'y retrouve par le sien ; retiré, le volet ne garde pas sa fiche.
+        if (cfg.uniqueIds && acting === was && acting && itemId && !qc.contains(acting)) {
+          acting = Array.from(qc.querySelectorAll(CARD_SEL)).find(function (n) {
+            return n.dataset.id === was.dataset.id;
+          }) || was;
+          if (acting === was) { deselect(); return; }
+        }
         if (acting === was) return;
+        acting.classList.add(HL);
         actAgain();
         // Rendue à neuf après un réglage : un geste de plus dans son HISTORIQUE — la liste se relit ; au tout
         // premier, la brique paraît.
@@ -1992,13 +2001,13 @@
     var desc = el.querySelector('.wama-cat-desc, .wama-cat-description');
     if (desc) { donnees.description = (desc.textContent || '').replace(/\s+/g, ' ').trim(); }
 
-    Object.keys(el.dataset || {}).forEach(function (k) {
-      // `data-f-<facette>` — le MÊME vocabulaire que la barre de filtrage. `data-f-text` est
+    Array.prototype.forEach.call(el.attributes || [], function (attribute) {
+      // `data-f-<facette>` — le MÊME vocabulaire que la barre de filtrage, dont le libellé se lit par ce nom exact
+      // (`dataset` y mettait une majuscule : « Origin » au lieu d'« Origine » jusqu'au 2026-12-30). `data-f-text` est
       // l'index de recherche, pas une donnée à montrer : on l'écarte.
-      if (k.indexOf('f') !== 0 || k === 'f' || k === 'fText') return;
-      var cle = k.slice(1);
-      if (!cle) return;
-      var valeur = String(el.dataset[k] || '').trim();
+      if (attribute.name.indexOf('data-f-') !== 0 || attribute.name === 'data-f-text') return;
+      var cle = attribute.name.slice(7);
+      var valeur = String(attribute.value || '').trim();
       if (!valeur) return;
       donnees['f_' + cle] = valeur;
       lignes.push({ k: _libelleDeCle(cle), field: 'f_' + cle });
@@ -2074,6 +2083,7 @@
         // s'appliquait, et le panneau restait sur son texte d'invite. Mesuré au navigateur le
         // 2026-09-09 : un geste à moitié branché ne lève rien, il ne fait rien.
         ids: { actions: 'inspectorRegistreDetail' },
+        uniqueIds: true,
         itemLabel: function (id) { return id; },
         renderItemActions: function (hote, el) {
           if (!hote) return;

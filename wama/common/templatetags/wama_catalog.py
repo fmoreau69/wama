@@ -16,7 +16,7 @@ register = template.Library()
 
 @register.simple_tag(takes_context=True)
 def page_heading(context, title='', icon=''):
-    """`{label, icon}` de la page servie : ceux de son ENTRÉE DE MENU (`account_page_of`, lue par
+    """`{label, icon}` de la page servie : ceux de son ENTRÉE DE MENU (`page_entry`, lue par
     la route de la requête) — l'en-tête commun et le titre de l'onglet les lisent, aucun gabarit ne
     les recopie (2026-10-16). Un titre ou une icône PASSÉ explicitement l'emporte : une page hors
     menu (la lecture d'un doc, titrée par le doc lu) dit le sien. '' quand rien ne le déclare —
@@ -24,11 +24,11 @@ def page_heading(context, title='', icon=''):
     `registry` : le registre que la page montre, lu lui aussi de la route (`Registry.url_name`, 2026-12-30) — son bouton
     d'actualisation et ses scènes en viennent ; une page qui en montre plusieurs dit le sien (`registre`)."""
     from ..additions import of_page
-    from ..app_registry import account_page_of
+    from ..app_registry import page_entry
     from .wama_bricks import title_adds
     match = getattr(context.get('request'), 'resolver_match', None)
     route = getattr(match, 'view_name', '') or ''
-    page = account_page_of(route) or {}
+    page = page_entry(route) or {}
     return {'label': title or page.get('label', ''), 'icon': icon or page.get('icon', ''),
             'registry': next((r.key for r in REGISTRIES.values() if route and r.url_name == route), ''),
             'adds': title_adds(context, of_page(route))}

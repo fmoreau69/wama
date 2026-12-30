@@ -19,11 +19,12 @@ from unittest import skipUnless
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.utils.html import escape
 from django.test import SimpleTestCase, TestCase
 
 from wama.common import external_sources
 from wama.common.app_registry import WORLD_SECTIONS, app_identity
-from wama.model_manager.models import AIModel, ModelSource, source_groups, source_identity
+from wama.model_manager.models import AIModel, ModelSource, source_groups, source_identity, source_options
 
 INDEX = (Path(settings.BASE_DIR) / 'wama' / 'model_manager' / 'templates' / 'model_manager'
          / 'index.html')
@@ -135,15 +136,19 @@ class SourceOnTheCatalogueTest(TestCase):
         self.assertEqual('world:lab', rows['face_analyzer:x']['source_group'])
         self.assertIn('abonnement', rows['claude_code:opus']['source_label'])
 
-    def test_the_page_hands_the_declared_groups_to_the_filter(self):
+    def test_the_page_offers_the_sources_of_its_catalogue_under_their_group(self):
+        """Rendered by the server since 2026-12-30 (the common bar): the page no longer builds its options itself."""
+        AIModel.objects.create(model_key='claude_code:opus', name='Opus', model_type='llm', source='claude_code',
+                               execution='cloud', is_available=True)
         admin = get_user_model().objects.create_superuser('source_filter_admin', password='x')
         self.client.force_login(admin)
         html = self.client.get('/model-manager/').content.decode()
-        found = re.search(r'<script id="mm-source-groups" type="application/json">(.*?)</script>',
-                          html, re.S)
-        self.assertIsNotNone(found, 'the groups are not served')
-        self.assertEqual(source_groups(), json.loads(found.group(1)))
-        self.assertIn('for="filter-source">Source :</label>', html)
+        facet = html[html.index('data-f-facette="source"'):]
+        facet = facet[:facet.index('</select>')]
+        named = source_identity('claude_code')
+        group = next(g['label'] for g in source_groups() if g['key'] == named['group'])
+        self.assertIn(f'<optgroup label="{escape(group)}">', facet)
+        self.assertIn(f'<option value="claude_code" >{escape(named["label"])}</option>', facet)
 
     def test_the_admin_filter_names_the_sources_like_the_page(self):
         for key in ('claude_code:opus', 'anthropic:claude-x'):
@@ -233,32 +238,18 @@ class SourceFilterScriptTest(SimpleTestCase):
         self.assertEqual({'badge': 'Anonymizer', 'origin': ''},
                          json.loads(ctx.eval('JSON.stringify(cardSource(%s))' % json.dumps(local))))
 
-    @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
     def test_the_options_are_grouped_by_declared_group_and_named(self):
-        from py_mini_racer import MiniRacer
-        ctx = MiniRacer()
-        ctx.eval("var WamaApp = {escapeHtml: function (s) { return String(s).replace(/&/g, '&amp;')"
-                 ".replace(/</g, '&lt;').replace(/\"/g, '&quot;'); }};"
-                 "var document = {getElementById: function () { return {textContent: %s}; }};"
-                 % json.dumps(json.dumps(source_groups())) + self._function('sourceOptions'))
-        keys = ('openrouter', 'imager', 'huggingface', 'claude_code', 'imager', 'legacy-source')
-        models = [{'source': key, 'source_label': source_identity(key)['label'],
-                   'source_group': source_identity(key)['group']} for key in keys]
-        html = ctx.eval('sourceOptions(%s)' % json.dumps(models))
-        groups = re.findall(r'<optgroup label="([^"]+)">(.*?)</optgroup>', html)
+        offered = source_options(['openrouter', 'imager', 'huggingface', 'claude_code', 'imager', 'legacy-source'])
         labels = {g['key']: g['label'] for g in source_groups()}
-        self.assertEqual([labels['world:media'], labels['kind:llm'], labels['kind:catalogue']],
-                         [label for label, _ in groups])
-        options = [re.findall(r'<option value="([^"]+)">([^<]+)</option>', inner)
-                   for _, inner in groups]
-        self.assertEqual([('imager', app_identity('imager')['label'])], options[0])
-        self.assertEqual(['claude_code', 'openrouter'],
-                         sorted(key for key, _ in options[1]))
-        self.assertEqual([('huggingface', source_identity('huggingface')['label'])], options[2])
+        self.assertEqual([labels['world:media'], labels['kind:llm'], labels['kind:catalogue'], ''],
+                         [g['label'] for g in offered])
+        self.assertEqual({'imager': app_identity('imager')['label']}, offered[0]['options'])
+        self.assertEqual({'claude_code', 'openrouter'}, set(offered[1]['options']))
+        self.assertEqual({'huggingface': source_identity('huggingface')['label']}, offered[2]['options'])
         # A source no declaration ranges stays choosable, outside the groups.
-        self.assertTrue(html.endswith('<option value="legacy-source">legacy-source</option>'))
+        self.assertEqual({'legacy-source': 'legacy-source'}, offered[3]['options'])
         # Counter-check: a group no model carries opens no empty group.
-        self.assertNotIn('optgroup', ctx.eval("sourceOptions([])"))
+        self.assertEqual([], source_options([]))
 
 
 class BrickModelsFiledUnderTheirWeightsSourceTest(TestCase):

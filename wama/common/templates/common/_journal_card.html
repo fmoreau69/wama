@@ -17,7 +17,7 @@ préserve l'alignement vertical d'une card à l'autre, qui est la raison d'être
 
 Contexte : e = Entree (services/journal.py).
 {% endcomment %}
-<div class="card bg-body border-secondary mb-2 wama-card journal-card"
+<div class="card bg-body border-secondary wama-card journal-card"
      data-app="{{ e.app }}" data-id="{{ e.pk }}" data-status="{{ e.statut }}"
      data-app-url="{{ e.url_app }}"
      {% comment %}`data-preview-url` est LE crochet de l'inspecteur commun : `fillDetail()` en
@@ -26,6 +26,7 @@ Contexte : e = Entree (services/journal.py).
      data-preview-url="{{ e.url_preview }}"
      {% if e.saillance %}data-saillance="{{ e.saillance }}"{% endif %}>
 
+  <div class="card-body py-2">
   <div class="wcv3-body">
   {% include 'common/_card_unfold.html' %}
   <div class="wcv3-head">#{{ e.pk }}<span class="sep">·</span>{{ e.date|date:"d/m H:i" }}</div>
@@ -36,7 +37,7 @@ Contexte : e = Entree (services/journal.py).
       <div class="wcv3-in">
         <div class="wcv3-in-lines">
           <span class="wcv3-in-name">{{ e.titre }}</span>
-          <span class="wcv3-in-props">{{ e.app }}</span>
+          <span class="wcv3-in-props">{{ e.app_label }}</span>
         </div>
       </div>
     </div>
@@ -79,11 +80,12 @@ Contexte : e = Entree (services/journal.py).
         TOUTES les actions existent déjà. En rejouer une ici les dupliquerait. Le CLIC sur la
         card, lui, ne navigue plus : il peuple l'inspecteur (volet droit), comme dans les apps.{% endcomment %}
         <button type="button" class="btn btn-sm btn-outline-secondary journal-goto"
-                title="Ouvrir dans {{ e.app }}">
+                title="Ouvrir dans {{ e.app_label }}">
           <i class="fas fa-arrow-right"></i>
         </button>
       </div>
     </div>
+  </div>
   </div>
   </div>
 </div>

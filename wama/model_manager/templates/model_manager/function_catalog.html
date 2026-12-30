@@ -11,7 +11,7 @@
     <span class="wama-cat-stat"><b>{{ stats.pure }}</b> pures</span>
     <span class="wama-cat-stat"><b>{{ stats.app }}</b> liées à une app</span>
     <span class="wama-cat-stat"><b>{{ stats.categories }}</b> catégories</span>
-    <span class="wama-cat-stat"><b>{{ stats.projects }}</b> projets</span>
+    <span class="wama-cat-stat"><b>{{ stats.projects }}</b> projet{{ stats.projects|pluralize }}</span>
 {% endblock %}
 
 {% block catalog_intro %}

@@ -91,8 +91,6 @@ QUOTED = re.compile(r'"[^"\n]*"|\'[^\'\n]*\'|`[^`]*`')
 LIGHT_EXEMPT = {
     ('wama/model_manager/templates/model_manager/index.html', 'text-white'):
         "dans le voile de chargement, rgba(--wama-shadow-rgb, .7) : sombre dans tous les thèmes",
-    ('wama/media_library/templates/media_library/index.html', 'text-white'):
-        "toast dont media-library.js pose le fond (bg-success / bg-danger)",
     ('wama/common/utils/state_presentation.py', 'text-white-50'):
         "classe de texte d'un badge, posée avec le fond `bg-secondary` du même tuple",
 }

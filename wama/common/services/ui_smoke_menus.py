@@ -1818,7 +1818,7 @@ def check_released_files():
                 # The row is born of the gesture, so it is read DURING it: from a bare thread, the
                 # Playwright context refusing the ORM (`SynchronousOnlyOperation`, red on 2026-10-12).
                 released_pk = _in_plain_thread(lambda: ReleasedFile.objects.get(path=kept_rel).pk)
-                kept_row = f'#unusedList [data-unused-row="{released_pk}"]'
+                kept_row = f'#assetGrid [data-unused-row="{released_pk}"]'
                 # La médiathèque ne se tait jamais (ses rafraîchissements s'enchaînent) : « réseau au
                 # repos » n'y arrive pas — rouge à chaque nuit du 11/12 au 24/12. On attend la LIGNE.
                 # Une liste qui ne vient pas est un verdict ROUGE, pas une exception : les gestes qui
@@ -1829,7 +1829,7 @@ def check_released_files():
                               timeout=60000)
                     page.wait_for_selector(kept_row, timeout=60000)
                     verdicts.append((kept_path.name in page.inner_text(kept_row),
-                                     'onglet « Inutilisés » de la médiathèque : le fichier y figure'))
+                                     '« Fichiers inutilisés » de la médiathèque : le fichier y figure'))
                     page.click(f'{kept_row} [data-unused-delete]')
                     page.wait_for_selector(kept_row, state='detached', timeout=15000)
                     verdicts.append((not kept_path.exists(), 'supprimé depuis la liste, un par un'))

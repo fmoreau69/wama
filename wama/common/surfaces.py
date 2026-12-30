@@ -740,10 +740,9 @@ class UIBrick:
     def color(self) -> str:
         """La couleur de l'icône de son titre : celle que le MENU donne à sa page (2026-12-27, Fabien : « alignées
         avec leur couleur dans les menus ») — une page du compte ou une surface ; sans page, sa `tone`."""
-        from wama.common.app_registry import account_page_of, surfaces
+        from wama.common.app_registry import page_entry
         route = self.page[0].partition('?')[0] if self.page else ''
-        entry = account_page_of(route) or next((s for s in surfaces() if route and s['url_name'] == route),
-                                                {'tone': self.tone})
+        entry = page_entry(route) or {'tone': self.tone}
         return entry.get('color') or (f"rgb(var(--bs-{entry['tone']}-rgb))" if entry.get('tone') else '')
 
     #: Ce qu'il lui suffit de trouver pour se poser sur une surface qui ne la DÉCLARE pas — la
@@ -2963,6 +2962,13 @@ register_brick(UIBrick(
     description="Le formulaire par lequel une page catalogue ajoute un élément (un serveur MCP…). Il n'est sur "
                 "la page que pour un compte qui a le droit d'ajouter.",
     mount='common/_catalog_addition.html',
+    declarations=('app',)))
+
+register_brick(UIBrick(
+    key='catalog_reports', name='Relevés',
+    description="Les mesures faites sur les éléments d'une page catalogue (conformité, essais, droits), en tableaux "
+                "repliés sous leur titre.",
+    mount='common/_catalog_reports.html',
     declarations=('app',)))
 
 register_brick(UIBrick(

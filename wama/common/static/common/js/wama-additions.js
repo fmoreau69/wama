@@ -4,7 +4,7 @@
  *
  *   data-wama-adds="binder project"   un bouton : une clé ouvre, plusieurs offrent un menu ; vide, tout le menu.
  *
- * Ouvrir : le script qui l'a pris (`on`), le formulaire de la page (`data-addition-form="<clé>"`), sinon la page qui
+ * Ouvrir : le formulaire de la page (`data-addition-form="<clé>"`), sinon le script qui l'a pris (`on`), sinon la page qui
  * l'a, par `#add=<clé>` — qu'un lien ou l'assistant peuvent donner aussi. Ouvrir n'ajoute rien : c'est à remplir.
  */
 (function (global) {
@@ -30,8 +30,8 @@
     /** Ouvre l'ajout `key` SUR cette page, si elle l'a. */
     function here(key) {
         var row = find(key), form = row && document.querySelector('[data-addition-form="' + row.key + '"]');
+        if (form) { show(form); return true; }              // la médiathèque a le sien ; ailleurs, la fenêtre commune
         if (row && openers[row.opener]) { openers[row.opener](row); return true; }
-        if (form) { show(form); return true; }
         return false;
     }
     function run(key) {

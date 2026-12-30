@@ -1,663 +1,100 @@
-{% extends 'base.html' %}
-{% load wama_catalog %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
 
-{% block title %}WAMA — Catalogue des applications{% endblock %}
+{% comment %}
+  Le catalogue des APPLICATIONS et des pages qui s'ouvrent comme elles (Studio, médiathèque, Lab), sur la forme commune
+  des listes depuis le 2026-12-30. Il montre TOUT — ce qu'on s'est masqué, ce à quoi on n'a pas droit — : c'est le seul
+  endroit où le retrouver (`PROFILES_PERMISSIONS §8`). Ce qu'il a de particulier, et pourquoi :
+    • ses RELEVÉS (`catalog_reports`) : les mesures de conformité, d'essais et de droits, qu'une décision du 2026-11-16
+      garde sur cette page ;
+    • son volet rend la fiche servie (`apps-data`), plus riche que la tuile : ses pages d'édition et leurs touches.
+  `data-abo` : le conteneur d'ABONNEMENT, brique `wama-subscription.js`. Ces bascules ne peuvent RIEN OUVRIR (§8.1) :
+  une app fermée montre son état, jamais une case décochée.
+{% endcomment %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
-<style>
-    .apps-page { padding: 2rem 0; }
-    .app-item { cursor: pointer; position: relative; }
-    /* Bascule d'abonnement des cards-LIEN (surfaces transversales / Lab) : la card est un <a>
-       plein, on ne peut pas y imbriquer un contrôle (clic capturé par le lien, et HTML invalide).
-       Elle est donc posée en surimpression, à la place EXACTE qu'elle occupe sur les cards d'app
-       (coin haut-droit) — même geste, même endroit. */
-    .app-abo-coin { position: absolute; top: 0.9rem; right: 1.1rem; z-index: 2; }
-    .app-item.app-active .app-card { border-color: var(--bs-primary) !important; box-shadow: 0 0 0 1px var(--bs-primary); }
-    .apps-page h1 { font-size: 1.6rem; font-weight: 600; color: var(--wama-text-strong); margin-bottom: 0.25rem; }
-    .apps-page .subtitle { color: var(--wama-text-label); font-size: 0.9rem; margin-bottom: 2rem; }
+{% block page_attributes %} data-abo="app" data-abo-url="{% url 'common:api_subscription' %}"{% endblock %}
 
-    /* App card */
-    .app-card {
-        background: var(--wama-night-surface);
-        border: 1px solid var(--wama-night-border);
-        border-radius: 10px;
-        padding: 1.25rem;
-        height: 100%;
-        transition: border-color 0.2s, transform 0.15s;
-        display: flex;
-        flex-direction: column;
-    }
-    .app-card:hover { border-color: var(--wama-night-border-hover); transform: translateY(-2px); }
-    .app-card-header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
-    .app-icon {
-        width: 36px; height: 36px; border-radius: 8px;
-        display: flex; align-items: center; justify-content: center;
-        font-size: 1rem; flex-shrink: 0;
-    }
-    .app-card-header h3 { font-size: 1rem; font-weight: 600; color: var(--wama-text-strong); margin: 0; }
-    .app-description { font-size: 0.82rem; color: var(--wama-night-desc); margin-bottom: 1rem; line-height: 1.45; flex-grow: 1; }
-
-    /* Extension display */
-    .ext-section { margin-bottom: 0.75rem; }
-    .ext-type-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--wama-text-label); margin-bottom: 0.3rem; }
-    .ext-badges { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.4rem; }
-    .ext-badge {
-        font-size: 0.68rem; padding: 0.15rem 0.45rem; border-radius: 4px;
-        font-family: 'Courier New', monospace;
-        background: var(--wama-night-border); color: var(--wama-text-secondary); border: 1px solid var(--wama-night-badge-border);
-    }
-
-    /* Feature badges */
-    .feature-row {
-        display: flex; flex-wrap: wrap; gap: 0.35rem;
-        margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--wama-night-border);
-    }
-    .feature-badge {
-        font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 12px;
-        display: inline-flex; align-items: center; gap: 0.25rem;
-    }
-    .feature-yes { background: rgba(var(--bs-success-rgb), 0.15); color: var(--bs-success-text-emphasis); border: 1px solid rgba(var(--bs-success-rgb), 0.3); }
-    .feature-no  { background: rgba(var(--bs-secondary-rgb), 0.08); color: var(--wama-text-label); border: 1px solid rgba(var(--bs-secondary-rgb), 0.15); opacity: 0.55; }
-    .feature-out { background: rgba(var(--bs-primary-rgb), 0.1); color: var(--wama-link); border: 1px solid rgba(var(--bs-primary-rgb), 0.25); }
-
-    /* Conformity */
-    .conformity-bar-wrap { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--wama-night-border); }
-    .conformity-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem; }
-    .conformity-label { font-size: 0.72rem; color: var(--wama-text-label); text-transform: uppercase; letter-spacing: 0.05em; }
-    .conformity-score { font-size: 0.8rem; font-weight: 600; }
-    .c-high   { color: var(--bs-success-text-emphasis); }
-    .c-medium { color: var(--bs-warning); }
-    .c-low    { color: var(--bs-danger); }
-    .conformity-bar { height: 5px; border-radius: 3px; background: var(--wama-night-border); overflow: hidden; }
-    .conformity-bar-fill { height: 100%; border-radius: 3px; }
-    .c-fill-high   { background: var(--bs-success); }
-    .c-fill-medium { background: var(--bs-warning); }
-    .c-fill-low    { background: var(--bs-danger); }
-    .conformity-issues { margin-top: 0.4rem; font-size: 0.7rem; color: var(--bs-danger); }
-
-    /* Open button */
-    /* La couleur de l'app est une DONNÉE (`spec.color`) : lue comme texte, elle passe par
-       `--wama-data-ink` — elle-même en sombre, assombrie en clair (une teinte claire sur fond
-       clair tombait à 1,7:1). */
-    .app-open-btn {
-        display: block; margin-top: 1rem; padding: 0.4rem 0;
-        text-align: center; font-size: 0.8rem; font-weight: 500;
-        border-radius: 6px; border: 1px solid; text-decoration: none;
-        transition: opacity 0.15s;
-        color: color-mix(in oklab, var(--app-color) var(--wama-data-ink), rgb(var(--wama-shadow-rgb)));
-        border-color: color-mix(in srgb, var(--app-color) 27%, transparent);
-    }
-    .app-open-btn:hover { opacity: 0.8; text-decoration: none; }
-
-    /* Summary table */
-    .summary-table th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--wama-text-label); }
-    .summary-table td { font-size: 0.82rem; vertical-align: middle; }
-    .mini-badge { font-size: 0.65rem; padding: 0.15rem 0.4rem; border-radius: 3px; }
-    .check-ok   { color: var(--bs-success); }
-    .check-fail { color: var(--bs-danger); }
-    .check-na   { color: var(--wama-text-label); }
-</style>
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ apps_list|length }}</b> applications</span>
+    {% if can_subscribe %}<span class="wama-cat-stat"><b data-abo-compte>{{ abo.abonnes }} sur {{ abo.total }}</b> dans mon menu</span>{% endif %}
+    {% if conformity_measured_at %}<span class="wama-cat-stat">conformité mesurée le <b>{{ conformity_measured_at }}</b></span>{% endif %}
 {% endblock %}
 
-{% block content %}
-{% comment %}`data-abo` : conteneur d'ABONNEMENT (PROFILES_PERMISSIONS §8), brique
-`wama-subscription.js`. La NATURE (`app`) et l'URL sont les seules choses déclarées ici — la page
-n'écrit aucun JS, et un autre catalogue héritera du mécanisme avec les deux mêmes attributs.{% endcomment %}
-<div class="apps-page" data-abo="app" data-abo-url="{% url 'common:api_subscription' %}">
+{% block catalog_intro %}
+    <h3>Tout ce qui s'ouvre dans WAMA</h3>
+    <p>Ce que chaque application prend et produit, et où elle en est.{% if can_subscribe %} L'interrupteur d'une tuile
+       montre l'application dans votre menu, ou l'en retire&nbsp;; elle reste ouvrable d'ici.{% endif %}</p>
+{% endblock %}
 
-    <h1><i class="fas fa-th-large me-2 text-primary"></i>Catalogue des applications WAMA{% page_heading as heading %}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h1>
-    <p class="subtitle">Vue d'ensemble de toutes les applications — extensions, capacités et état de conformité aux conventions UI.</p>
+{% block page_brick %}<div {% include 'common/_catalog_reports.html' %}>{% include 'common/_apps_reports.html' %}</div>{% endblock %}
 
-    {% comment %}ABONNEMENT — le catalogue est le SEUL endroit qui montre tout : ce qu'on s'est
-    masqué comme ce à quoi on n'a pas droit. Le bandeau dit l'état d'un coup d'œil et porte le
-    sélecteur tout/rien ; la bascule fine est sur chaque card.
+{% block grid_container %}{% include 'common/_catalog_grid.html' %}{% endblock %}
 
-    ⚠ Ces boutons ne peuvent RIEN OUVRIR (§8.1) : ils n'agissent que sur des apps déjà
-    autorisées. « Sans accès » n'est pas une case décochée, c'est une card sans bascule.{% endcomment %}
-    {% if user.is_authenticated and user.username != 'anonymous' %}
-    <div class="d-flex align-items-center flex-wrap gap-2 mb-3 p-2 rounded" style="background:var(--wama-night-surface);border:1px solid var(--wama-night-border);">
-        <span class="small text-body-secondary">
-            <i class="fas fa-sliders me-1"></i>Mes applications&nbsp;:
-            <strong class="text-body-emphasis" data-abo-compte>{{ abo.abonnes }} sur {{ abo.total }}</strong>
-        </span>
-        <span class="small text-muted">— celles qui apparaissent dans le menu <em>Applications</em>.</span>
-        <div class="ms-auto d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-abo-all="true">
-                <i class="fas fa-check-double me-1"></i>Tout afficher
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-abo-all="false">
-                <i class="fas fa-eye-slash me-1"></i>Tout masquer
-            </button>
-        </div>
+{% block catalog_tiles %}
+    {% if can_subscribe %}
+    <div class="wama-cat-wide d-flex align-items-center gap-2 flex-wrap">
+        <span class="wama-cat-quiet">Mon menu «&nbsp;Applications&nbsp;»&nbsp;:</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-abo-all="true"><i class="fas fa-check-double me-1"></i>Tout afficher</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-abo-all="false"><i class="fas fa-eye-slash me-1"></i>Tout masquer</button>
     </div>
     {% endif %}
-
-    {% comment %}Barre de filtrage COMMUNE, mode client (les 16 cards sont toutes dans le DOM).
-    Cette page n'en avait AUCUNE : c'est un ajout net, rien à préserver. Les options de la
-    facette « catégorie » se DÉRIVENT du DOM — les catégories sont déjà lisibles telles quelles
-    (« Comprendre », « Créer »…), donc rien à déclarer.{% endcomment %}
-    {% include 'common/_filter_bar.html' with facettes=facets cible='.app-item' mode='client' placeholder='Rechercher une application…' %}
-
-    <!-- ── Cards GROUPÉES par catégorie (APP_CATEGORIES : nature de l'opération — 2026-07-05).
-         Le domaine média est un attribut de l'app (badges d'extensions), pas un groupe. -->
-    {% comment %}`data-f-groupe` EMBRASSE l'en-tête et les cards : la brique masque la section
-    entière quand le filtre n'y laisse plus rien, sinon on lirait « Créer » au-dessus du vide.{% endcomment %}
-    {% for group in apps_grouped %}
-    <div data-f-groupe="{{ group.meta.label }}">
-    <div class="d-flex align-items-baseline gap-2 mt-4 mb-2">
-        <h2 class="h5 mb-0 text-body-emphasis">{{ group.meta.icon }} {{ group.meta.label }}</h2>
-        <small class="text-muted">{{ group.meta.tagline }}</small>
-    </div>
-    <div class="row g-3 mb-4">
-        {% for item in group.apps %}
-        {% with spec=item.spec conf=item.conformity %}
-        {% comment %}Contrat de la barre commune : `data-f-<facette>` + `data-f-text`. Le texte
-        cherchable est CONSTRUIT ici plutôt que laissé au texte rendu — la card affiche aussi des
-        extensions et des badges de conformité, qui feraient remonter n'importe quoi.{% endcomment %}
-        {% comment %}`data-f-abonnement` : la facette DÉCLARÉE par la vue (mes / masquees /
-        fermees). Elle est réécrite en place par la brique après chaque bascule — sinon masquer
-        une app depuis « Mes applications » l'y laisserait affichée jusqu'au rechargement.{% endcomment %}
-        <div class="col-12 col-md-6 col-xl-4 app-item" data-id="{{ item.name }}"
-             data-f-categorie="{{ group.meta.label }}"
-             data-f-abonnement="{% if not item.autorisee %}fermees{% elif item.abonne %}mes{% else %}masquees{% endif %}"
-             data-f-text="{{ item.name|lower }} {{ spec.label|lower }} {{ spec.description|lower }}">
-            <div class="app-card">
-
-                <div class="app-card-header">
-                    <div class="app-icon" style="background:{{ spec.color }}22;color:{{ spec.color }};">
-                        <i class="{{ spec.icon }}"></i>
-                    </div>
-                    <h3>{{ spec.label }}</h3>
-                    {% comment %}Bascule d'ABONNEMENT — présente UNIQUEMENT si l'app est
-                    autorisée. Sur une app fermée, une case décochée laisserait croire qu'un clic
-                    ouvre le droit ; on affiche donc un état, pas un geste (§8.1).{% endcomment %}
-                    {% if user.is_authenticated and user.username != 'anonymous' %}
-                    <div class="ms-auto">
-                        {% if item.autorisee %}
-                        <div class="form-check form-switch m-0" title="Afficher cette application dans le menu">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   id="abo-{{ item.name }}" data-abo-toggle data-abo-id="{{ item.name }}"
-                                   {% if item.abonne %}checked{% endif %}>
-                        </div>
-                        {% elif item.access_request.pending %}
-                        <a class="badge bg-secondary text-decoration-none" href="{% url 'accounts:app-access-page' item.access_request.pending %}"
-                           title="Votre demande attend la réponse du créateur de l'app ou d'un administrateur">
-                            <i class="fas fa-hourglass-half me-1"></i>Demande en attente
-                        </a>
-                        {% elif item.access_request %}
-                        <button type="button" class="btn btn-sm btn-outline-emphasis py-0" data-app-access-request="{{ item.name }}"
-                                title="App du bac à sable : demander à l'utiliser et la tester (le créateur et les administrateurs sont prévenus)">
-                            <i class="fas fa-hand me-1"></i>Demander l'accès
-                        </button>
-                        {% else %}
-                        <span class="badge bg-secondary" title="Votre profil ne donne pas accès à cette application">
-                            <i class="fas fa-lock me-1"></i>Sans accès
-                        </span>
-                        {% endif %}
-                        {% if item.can_grant %}
-                        <button type="button" class="btn btn-sm btn-link py-0" data-app-access-grant="{{ item.name }}"
-                                title="Ouvrir cette app du bac à sable à un développeur (utiliser / tester) — les accès accordés se retirent depuis « Partages »">
-                            <i class="fas fa-user-plus"></i>
-                        </button>
-                        {% endif %}
-                    </div>
-                    {% endif %}
-                </div>
-
-                <p class="app-description">{{ spec.description }}</p>
-
-                <!-- Ce que l'app prend, rangé par nature : sa déclaration (`input_extensions`),
-                     lue par la vue (`app_registry.extensions_by_nature`, 2026-12-16). -->
-                <div class="ext-section">
-                    {% for group in item.extensions %}
-                    <div class="ext-type-label"><i class="fas {{ group.icon }} me-1"></i>{{ group.label }}</div>
-                    <div class="ext-badges">
-                        {% for ext in group.extensions %}<span class="ext-badge">{{ ext }}</span>{% endfor %}
-                    </div>
-                    {% endfor %}
-                </div>
-
-                <!-- Feature badges -->
-                <div class="feature-row">
-                    {% if spec.has_batch %}
-                        <span class="feature-badge feature-yes"><i class="fas fa-layer-group"></i> Batch</span>
-                    {% else %}
-                        <span class="feature-badge feature-no"><i class="fas fa-layer-group"></i> Batch</span>
-                    {% endif %}
-                    {% if spec.has_url_import %}
-                        <span class="feature-badge feature-yes"><i class="fas fa-link"></i> URL</span>
-                    {% endif %}
-                    {% if spec.has_youtube %}
-                        <span class="feature-badge feature-yes"><i class="fab fa-youtube"></i> YouTube</span>
-                    {% endif %}
-                    <span class="feature-badge feature-out">
-                        <i class="fas fa-arrow-right"></i>&nbsp;{% for t in spec.output_types %}{{ t }}{% if not forloop.last %}, {% endif %}{% endfor %}
-                    </span>
-                </div>
-
-                <!-- Conformity bar — une jumelle bac à sable est NOTÉE depuis le 2026-09-29, avec
-                     son ÉCART à la source ; elle reste hors de tout total (WAMA_VERIFICATION §1bis) -->
-                {% if conf.sandbox and not conf.measured %}
-                <div class="conformity-bar-wrap">
-                    <div class="conformity-header">
-                        <span class="conformity-label">Bac à sable</span>
-                        <span class="badge bg-warning text-dark">⚠ pas encore mesurée — générée depuis {{ spec.generated_from }} (« Re-mesurer »)</span>
-                    </div>
-                </div>
-                {% elif conf %}
-                <div class="conformity-bar-wrap">
-                    <div class="conformity-header">
-                        <span class="conformity-label">{% if conf.sandbox %}Bac à sable{% else %}Conformité{% endif %}</span>
-                        <span class="conformity-score {% if conf.pct >= 80 %}c-high{% elif conf.pct >= 50 %}c-medium{% else %}c-low{% endif %}">
-                            {{ conf.score }}/{{ conf.total }}&nbsp;({{ conf.pct }}%)
-                        </span>
-                    </div>
-                    <div class="conformity-bar">
-                        <div class="conformity-bar-fill {% if conf.pct >= 80 %}c-fill-high{% elif conf.pct >= 50 %}c-fill-medium{% else %}c-fill-low{% endif %}"
-                             style="width:{{ conf.pct }}%;"></div>
-                    </div>
-                    {% if conf.sandbox %}
-                    <div class="conformity-issues" title="Cible : un écart explicable, nul pour une jumelle fraîchement générée">
-                        <i class="fas fa-code-compare me-1"></i>générée depuis {{ conf.generated_from }}
-                        {% if conf.source_pct is not None %}({{ conf.source_pct }} %) — écart
-                        <strong>{% if conf.gap > 0 %}+{% endif %}{{ conf.gap }} pt{{ conf.gap|pluralize }}</strong>{% endif %}
-                        · hors du total
-                    </div>
-                    {% endif %}
-                    {% if conf.issues %}
-                    <div class="conformity-issues">
-                        <i class="fas fa-exclamation-triangle me-1"></i>{{ conf.issues|join:", " }}
-                    </div>
-                    {% endif %}
-                </div>
-                {% endif %}
-
-                {% comment %}Open link — l'URL CALCULÉE par la vue (`item.url`, `NoReverseMatch` → vide),
-                jamais un `{% url %}` refait ici : une jumelle dont le routage n'a pas pu se monter
-                (`sandbox_urlpatterns` l'écarte, pour ne pas tuer le routage global) faisait tomber
-                la page entière, pour tout le monde (avatarizer_01, 2026-10-07).{% endcomment %}
-                {% if item.url %}
-                <a href="{{ item.url }}"
-                   class="app-open-btn"
-                   style="--app-color:{{ spec.color }};">
-                    <i class="{{ spec.icon }} me-1"></i>Ouvrir {{ spec.label }}
-                </a>
-                {% else %}
-                <span class="app-open-btn text-muted" title="Cette app n'a pas pu monter ses adresses : voir le journal du serveur">
-                    <i class="fas fa-triangle-exclamation me-1"></i>{{ spec.label }} indisponible
-                </span>
-                {% endif %}
-
-            </div>
-        </div>
-        {% endwith %}
-        {% endfor %}
-        {% comment %}Cards-LIEN : les surfaces TRANSVERSALES (studio, médiathèque, model_manager)
-        et Lab. Elles ne sont pas dans APP_CATALOG — qui est le contrat d'une app générique de
-        traitement de fichiers, pas « la liste des apps » — mais elles sont gardées par le MÊME
-        `accessible()`, donc elles portent la MÊME bascule d'abonnement, sur la même clé (`gate`).
-        Un lien sans `gate` est une surface publique : ni facette, ni bascule.{% endcomment %}
-        {% for link in group.links %}
-        <div class="col-12 col-md-6 col-xl-4 app-item"
-             data-f-categorie="{{ group.meta.label }}"
-             {% if link.gate %}data-f-abonnement="{% if not link.autorisee %}fermees{% elif not link.abonnable or link.abonne %}mes{% else %}masquees{% endif %}"{% endif %}
-             data-f-text="{{ link.label|lower }}">
-            {% comment %}TROIS états, pas deux : autorisée-et-masquable (bascule), fermée (badge),
-            et autorisée-mais-pas-masquable (`nav_hide` : rien — la masquer ne changerait rien
-            nulle part, et une bascule sans effet serait un mécanisme muet).{% endcomment %}
-            {% if link.gate and user.is_authenticated and user.username != 'anonymous' %}
-                {% if not link.autorisee %}
-                <div class="app-abo-coin">
-                    <span class="badge bg-secondary" title="Votre profil ne donne pas accès à cette surface">
-                        <i class="fas fa-lock me-1"></i>Sans accès
-                    </span>
-                </div>
-                {% elif link.abonnable %}
-                <div class="app-abo-coin">
-                    <div class="form-check form-switch m-0" title="Afficher cette surface dans le menu">
-                        <input class="form-check-input" type="checkbox" role="switch"
-                               id="abo-{{ link.gate }}" data-abo-toggle data-abo-id="{{ link.gate }}"
-                               {% if link.abonne %}checked{% endif %}>
-                    </div>
-                </div>
-                {% endif %}
-            {% endif %}
-            <a href="{{ link.url }}" class="app-card d-flex align-items-center gap-3 text-decoration-none">
-                <div class="app-icon" style="background:var(--wama-night-icon-bg);color:var(--wama-night-desc);"><i class="fas {{ link.icon }}"></i></div>
-                <h3 class="mb-0">{{ link.label }}</h3>
-            </a>
-        </div>
-        {% endfor %}
-    </div>
+    {% for t in tiles %}
+    {% comment %}`data-f-abonnement` se réécrit en place après chaque bascule (la brique) : masquer une app depuis « Mes
+    applications » ne l'y laisse pas affichée. Une surface publique n'en porte pas.{% endcomment %}
+    <div class="wama-cat-card" data-id="{{ t.id }}" data-f-categorie="{{ t.section }}"
+         {% if t.state %}data-f-abonnement="{{ t.state }}"{% endif %}
+         data-s-conformity="{{ t.conformity.pct|default_if_none:'' }}"
+         data-f-text="{{ t.id }} {{ t.label }} {{ t.description }}">
+      <h4>
+        {% if t.url %}<a href="{{ t.url }}"><i class="{{ t.icon }} me-1"{% if t.color %} style="color:color-mix(in oklab, {{ t.color }} var(--wama-data-ink), rgb(var(--wama-shadow-rgb)))"{% endif %}></i>{{ t.label }}</a>
+        {% else %}<span><i class="{{ t.icon }} me-1"></i>{{ t.label }}</span>{% endif %}
+        <span class="wama-cat-badge tone-grey">{{ t.section }}</span>
+        {% if t.sandbox %}<span class="wama-cat-badge tone-ochre">Bac à sable</span>{% endif %}
+        {% if t.measured %}<span class="wama-cat-badge tone-{{ t.tone }}" title="{{ t.conformity.score }} critères sur {{ t.conformity.total }}">Conformité {{ t.conformity.pct }}&nbsp;%</span>{% endif %}
+        {% if t.state == 'fermees' %}<span class="wama-cat-badge tone-red" title="Votre profil n'y donne pas accès"><i class="fas fa-lock me-1"></i>Sans accès</span>{% endif %}
+        {% if can_subscribe and t.toggle %}
+        <span class="form-check form-switch m-0 ms-auto" title="Montrer dans le menu Applications">
+          <input class="form-check-input" type="checkbox" role="switch" id="abo-{{ t.toggle }}" aria-label="{{ t.label }} dans le menu Applications"
+                 data-abo-toggle data-abo-id="{{ t.toggle }}" {% if t.state == 'mes' %}checked{% endif %}>
+        </span>
+        {% endif %}
+      </h4>
+      {% if t.description %}<div class="wama-cat-desc">{{ t.description }}</div>{% endif %}
+      {% for group in t.extensions %}
+      <div class="wama-cat-line"><b><i class="fas {{ group.icon }} me-1"></i>{{ group.label }}</b>{% for ext in group.extensions %}<span class="wama-cat-chip">{{ ext }}</span>{% endfor %}</div>
+      {% endfor %}
+      {% if t.outputs %}<div class="wama-cat-line"><b>Produit</b>{% for kind in t.outputs %}<span class="wama-cat-chip">{{ kind }}</span>{% endfor %}</div>{% endif %}
+      {% if t.features %}<div class="wama-cat-line"><b>Prend aussi</b>{% for feature in t.features %}<span class="wama-cat-chip">{{ feature }}</span>{% endfor %}</div>{% endif %}
+      {% if t.sandbox %}
+      <div class="wama-cat-quiet"><i class="fas fa-code-compare me-1"></i>générée depuis {{ t.generated_from }}{% if not t.measured %} — pas encore mesurée («&nbsp;Actualiser&nbsp;»){% elif t.conformity.source_pct is not None %} ({{ t.conformity.source_pct }}&nbsp;%) — écart {% if t.conformity.gap > 0 %}+{% endif %}{{ t.conformity.gap }} pt{{ t.conformity.gap|pluralize }}, hors du total{% endif %}</div>
+      {% endif %}
+      {% if t.conformity.issues %}<div class="wama-cat-warn"><i class="fas fa-exclamation-triangle me-1"></i>{{ t.conformity.issues|join:", " }}</div>{% endif %}
+      {% if not t.url %}<div class="wama-cat-error" title="Voir le journal du serveur"><i class="fas fa-triangle-exclamation me-1"></i>{{ t.label }} indisponible&nbsp;: ses adresses n'ont pas pu se monter.</div>{% endif %}
+      {% if can_subscribe and t.access_request or can_subscribe and t.can_grant %}
+      <div class="wama-cat-actions btn-group-actions">
+        {% if t.access_request.pending %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'accounts:app-access-page' t.access_request.pending %}"
+           title="Votre demande attend la réponse du créateur de l'app ou d'un administrateur"><i class="fas fa-hourglass-half me-1"></i>Demande en attente</a>
+        {% elif t.access_request and t.state == 'fermees' %}
+        <button type="button" class="btn btn-sm btn-outline-emphasis" data-app-access-request="{{ t.id }}"
+                title="App du bac à sable : demander à l'utiliser et la tester (le créateur et les administrateurs sont prévenus)"><i class="fas fa-hand me-1"></i>Demander l'accès</button>
+        {% endif %}
+        {% if t.can_grant %}
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-app-access-grant="{{ t.id }}"
+                title="Ouvrir cette app du bac à sable à un développeur (utiliser / tester) — les accès accordés se retirent depuis « Partages »"><i class="fas fa-user-plus me-1"></i>Ouvrir l'accès</button>
+        {% endif %}
+      </div>
+      {% endif %}
     </div>
     {% endfor %}
-
-    <!-- ── Summary table ── -->
-    {% comment %} Re-mesure = action de PAGE (toute la grille), pas contextuelle → au-dessus
-    de la grille, pas dans l'inspecteur. Même mécanique que manage.py check_app_conformity
-    (brique measure_and_write_conformity). {% endcomment %}
-    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-        <h2 class="h5 text-body-emphasis mb-0"><i class="fas fa-table me-2 text-secondary"></i>Grille de conformité</h2>
-        <div class="d-flex align-items-center gap-2">
-            <small class="text-body-secondary" id="conformityMeasuredAt">{% if conformity_measured_at %}mesurée le {{ conformity_measured_at }}{% endif %}</small>
-            {% comment %}
-              Le script inline qui vivait ici (30 lignes) est remplacé par le tag commun.
-              ⚠ Écrire le bouton À LA MAIN — même avec le bon attribut — perdait deux choses que
-              le tag apporte : la mention de l'exécution en arrière-plan, et surtout l'appel de
-              resynchronisation entre workers gunicorn. Passer par `{% templatetag openblock %} refresh_button {% templatetag closeblock %}` n'est
-              donc pas cosmétique.
-            {% endcomment %}
-            {% refresh_button "apps" %}
-        </div>
-    </div>
-    <div class="table-responsive">
-        <table class="table table-sm table-hover summary-table align-middle">
-            <thead>
-                <tr>
-                    <th>Application</th>
-                    <th class="text-center" title="settings_btn">⚙ Params</th>
-                    <th class="text-center" title="start_btn">▶ Start</th>
-                    <th class="text-center" title="download_btn">⬇ DL</th>
-                    <th class="text-center" title="duplicate_btn">⧉ Dup.</th>
-                    <th class="text-center" title="delete_btn">🗑 Del.</th>
-                    <th class="text-center" title="start_all">▶▶ All</th>
-                    <th class="text-center" title="clear_all">✕ Clear</th>
-                    <th class="text-center" title="download_all">⬇⬇ DL All</th>
-                    <th class="text-center" title="drag_drop">⬆ Drop</th>
-                    <th class="text-center" title="batch">≡ Batch</th>
-                    <th class="text-center">Score</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in apps_list %}
-                {% with spec=item.spec conf=item.conformity conv=item.spec.conventions %}
-                <tr>
-                    <td>
-                        <i class="{{ spec.icon }} me-1" style="color:{{ spec.color }};"></i>
-                        {{ spec.label }}
-                    </td>
-                    <!-- settings_btn -->
-                    <td class="text-center">{% if conv.settings_btn == None %}<span class="check-na">—</span>{% elif conv.settings_btn %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- start_btn -->
-                    <td class="text-center">{% if conv.start_btn == None %}<span class="check-na">—</span>{% elif conv.start_btn %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- download_btn -->
-                    <td class="text-center">{% if conv.download_btn == None %}<span class="check-na">—</span>{% elif conv.download_btn %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- duplicate_btn -->
-                    <td class="text-center">{% if conv.duplicate_btn == None %}<span class="check-na">—</span>{% elif conv.duplicate_btn %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- delete_btn -->
-                    <td class="text-center">{% if conv.delete_btn == None %}<span class="check-na">—</span>{% elif conv.delete_btn %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- start_all -->
-                    <td class="text-center">{% if conv.start_all == None %}<span class="check-na">—</span>{% elif conv.start_all %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- clear_all -->
-                    <td class="text-center">{% if conv.clear_all == None %}<span class="check-na">—</span>{% elif conv.clear_all %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- download_all -->
-                    <td class="text-center">{% if conv.download_all == None %}<span class="check-na">—</span>{% elif conv.download_all %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- drag_drop -->
-                    <td class="text-center">{% if conv.drag_drop == None %}<span class="check-na">—</span>{% elif conv.drag_drop %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- batch -->
-                    <td class="text-center">{% if conv.batch == None %}<span class="check-na">—</span>{% elif conv.batch %}<i class="fas fa-check check-ok"></i>{% else %}<i class="fas fa-times check-fail"></i>{% endif %}</td>
-                    <!-- score badge (jumelle bac à sable : notée, marquée, écart à sa source) -->
-                    <td class="text-center">
-                        {% if conf and not conf.sandbox or conf.measured %}
-                        <span class="mini-badge badge {% if conf.pct >= 80 %}bg-success{% elif conf.pct >= 50 %}bg-warning text-dark{% else %}bg-danger{% endif %}">
-                            {{ conf.pct }}%
-                        </span>
-                        {% endif %}
-                        {% if conf.sandbox %}
-                        <span class="mini-badge badge bg-warning text-dark" title="Jumelle bac à sable — générée depuis {{ spec.generated_from }}{% if conf.source_pct is not None %} ({{ conf.source_pct }} %), écart {{ conf.gap }} pt{% endif %} ; hors du total">sandbox</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endwith %}
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    {% comment %}Ce que l'API de l'assistant COUVRE (2026-11-16, décision de Fabien : dans cette
-    page, sans page neuve). La mesure est celle de `tool_api.route_coverage` — les routes d'action
-    (`api/…`) de chaque page et l'outil qui fait chacune —, tenue par le budget de
-    `tests_tool_api_coverage` ; par app, c'est le critère `tool_routes` de la grille au-dessus.
-    Montrée aux développeurs : une route sans outil est un geste que l'assistant ne sait pas faire.{% endcomment %}
-    {% if api_coverage %}
-    <div class="d-flex align-items-center justify-content-between mb-3 mt-4 flex-wrap gap-2" data-api-coverage>
-        <h2 class="h5 text-body-emphasis mb-0"><i class="fas fa-robot me-2 text-secondary"></i>Outils de l'assistant</h2>
-        <small class="text-body-secondary">routes propres aux pages qui ont leur outil :
-            <strong class="text-body-emphasis" data-api-coverage-total>{{ api_coverage.with_tool }} sur {{ api_coverage.total }}</strong>
-            — une route sans outil est un geste que l'assistant ne sait pas faire</small>
-    </div>
-    <p class="small text-body-secondary mb-2" data-api-coverage-common>
-        Les gestes communs à toutes les apps — déposer, lancer, suivre, et ceux des cards et des lots —
-        ont leur outil pour
-        <strong class="text-body-emphasis">{{ api_coverage.apps.complete }} apps sur {{ api_coverage.apps.total }}</strong>.
-        Le tableau ne compte que ce qu'une page offre EN PLUS : ses routes propres (chemins <code>api/…</code>).
-    </p>
-    <div class="table-responsive">
-        <table class="table table-sm table-hover summary-table align-middle">
-            <thead>
-                <tr>
-                    <th>Page</th>
-                    <th class="text-center">Routes propres avec outil</th>
-                    <th class="text-center">Sans outil</th>
-                    <th>Routes propres sans outil</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in api_coverage.pages %}
-                <tr data-api-coverage-page="{{ row.page }}">
-                    <td>{{ row.label }}{% if row.label != row.page and row.page %} <small class="text-body-secondary">{{ row.page }}</small>{% endif %}</td>
-                    <td class="text-center">{{ row.with_tool|length }} / {{ row.total }}</td>
-                    <td class="text-center">{% if row.without_tool %}<span class="check-fail">{{ row.without_tool|length }}</span>{% else %}<i class="fas fa-check check-ok"></i>{% endif %}</td>
-                    <td><small class="text-body-secondary">{{ row.without_tool|join:", " }}</small></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    {% comment %}L'USAGE réel des outils (2026-11-16, `WAMA_HARNESS §9` chantier 3) : lu dans les fils
-    persistés par `tool_trace.usage`. Les comptes seuls — les messages d'erreur restent au relevé
-    détaillé (`manage.py tool_usage`, opération « Outils de l'assistant » de la page Exploitation).{% endcomment %}
-    {% with usage=api_coverage.usage %}
-    <div class="mt-3" data-tool-usage>
-        <p class="small text-body-secondary mb-2">
-            Usage réel, lu dans les fils de l'assistant ({{ usage.days }} derniers jours) :
-            <strong class="text-body-emphasis" data-tool-usage-total>{{ usage.calls }} appels, {{ usage.failures }} en échec</strong>
-            — {{ usage.never_called|length }} outils jamais appelés. Le détail des erreurs : opération « Outils de l'assistant ».
-        </p>
-        <div class="row g-3">
-            <div class="col-12 col-lg-4">
-                <table class="table table-sm summary-table align-middle">
-                    <thead><tr><th>Famille</th><th class="text-center">Appels</th><th class="text-center">Échecs</th></tr></thead>
-                    <tbody>
-                        {% for row in usage.family_rows %}
-                        <tr data-tool-usage-family="{{ row.label }}">
-                            <td>{{ row.label }} <small class="text-body-secondary">{{ row.tools }} outil{{ row.tools|pluralize }}</small></td>
-                            <td class="text-center">{{ row.calls }}</td>
-                            <td class="text-center">{% if row.failures %}<span class="check-fail">{{ row.failures }}</span>{% else %}<i class="fas fa-check check-ok"></i>{% endif %}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="col-12 col-lg-8">
-                <table class="table table-sm table-hover summary-table align-middle">
-                    <thead><tr><th>Outil en échec</th><th>Famille</th><th class="text-center">Échecs / appels</th><th class="text-center">Durée médiane</th><th>Dernier appel</th></tr></thead>
-                    <tbody>
-                        {% for row in usage.failing %}
-                        <tr data-tool-usage-failing="{{ row.tool }}">
-                            <td><code>{{ row.tool }}</code></td>
-                            <td><small>{{ row.family_label }}</small></td>
-                            <td class="text-center"><span class="check-fail">{{ row.failures }}</span> / {{ row.calls }}</td>
-                            <td class="text-center">{% if row.median_seconds is not None %}{{ row.median_seconds }} s{% else %}<small class="text-body-secondary">non mesurée</small>{% endif %}</td>
-                            <td><small>{{ row.last }}</small></td>
-                        </tr>
-                        {% empty %}
-                        <tr><td colspan="5" class="text-body-secondary">Aucun outil en échec sur la période.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-    {% endwith %}
-    {% endif %}
-
-    {% comment %}2ᵉ grille — FONCTIONNELLE (WAMA_VERIFICATION §2, câblée le 2026-09-01).
-    La grille au-dessus atteste une ADOPTION (le code contient la brique) ; celle-ci atteste
-    un FONCTIONNEMENT (le geste exécuté a produit l'effet — scénarios nocturnes Playwright).
-    Agrégat par SCÉNARIO (dernier verdict de chacun), jamais « le dernier run » : un run est
-    souvent partiel. Le détail ne liste que les échecs/skips — les verts se lisent au compteur.{% endcomment %}
-    <div class="d-flex align-items-center justify-content-between mb-3 mt-4 flex-wrap gap-2">
-        <h2 class="h5 text-body-emphasis mb-0"><i class="fas fa-vial-circle-check me-2 text-secondary"></i>Grille fonctionnelle</h2>
-        <small class="text-body-secondary">le geste exécuté, pas la brique adoptée — dernier verdict de chaque scénario nocturne</small>
-    </div>
-    <div class="table-responsive">
-        <table class="table table-sm table-hover summary-table align-middle">
-            <thead>
-                <tr>
-                    <th>Application</th>
-                    <th class="text-center" title="scénarios au vert (dernier verdict)">✓ OK</th>
-                    <th class="text-center" title="scénarios en échec (dernier verdict)">✗ Échecs</th>
-                    <th class="text-center" title="dépendance absente au moment du run — ni vert ni rouge">⏭ Skips</th>
-                    <th class="text-center" title="scénarios enregistrés jamais exécutés">∅ Jamais</th>
-                    <th class="text-center">Dernière mesure</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for app, g in grille_fonctionnelle.items %}
-                <tr>
-                    <td>{{ app }}</td>
-                    <td class="text-center"><span class="check-ok">{{ g.ok }}</span></td>
-                    <td class="text-center">{% if g.ko %}<span class="badge bg-danger mini-badge">{{ g.ko }}</span>{% else %}<span class="check-na">0</span>{% endif %}</td>
-                    <td class="text-center">{% if g.skip %}<span class="badge bg-warning text-dark mini-badge">{{ g.skip }}</span>{% else %}<span class="check-na">0</span>{% endif %}</td>
-                    <td class="text-center">{% if g.never %}<span class="badge bg-secondary mini-badge">{{ g.never }}</span>{% else %}<span class="check-na">0</span>{% endif %}</td>
-                    <td class="text-center"><small class="text-body-secondary">{{ g.last_at|default:"—" }}</small></td>
-                </tr>
-                {% if g.ko or g.skip or g.never %}
-                <tr><td colspan="6" class="pt-0 border-0">
-                    <details class="small text-body-secondary ms-3">
-                        <summary style="cursor:pointer">détail des non-verts</summary>
-                        <ul class="mb-1 mt-1">
-                        {% for sc in g.scenarios %}{% if not sc.ok or sc.skipped or sc.never_run %}
-                            <li><code>{{ sc.id }}</code> —
-                                {% if sc.never_run %}jamais exécuté{% elif sc.skipped %}skip{% else %}<span class="check-fail">échec</span>{% endif %}
-                                {% if sc.detail %} · {{ sc.detail|truncatechars:140 }}{% endif %}
-                                {% if sc.at %} <span class="text-body-secondary">({{ sc.at }})</span>{% endif %}</li>
-                        {% endif %}{% endfor %}
-                        </ul>
-                    </details>
-                </td></tr>
-                {% endif %}
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    {% comment %}Le SUBSTRAT n'est pas une app (2026-09-19, remarque de Fabien). Le stage `suite`
-    a fait entrer la suite Django dans la grille, et 10 de ses 18 labels sont hors du catalogue
-    d'apps : les mettre dans la table ci-dessus, dont la 1ʳᵉ colonne s'intitule « Application »,
-    ferait mentir la page. Même geste que l'extraction des droits juste en dessous.
-    ⚠ Une page dédiée aux tests reste une DÉCISION différée : le critère est écrit dans
-    WAMA_VERIFICATION §2 — 18 lignes ne la remplissent pas encore.{% endcomment %}
-    {% if grille_substrat %}
-    <div class="d-flex align-items-center justify-content-between mb-3 mt-4 flex-wrap gap-2">
-        <h2 class="h5 text-body-emphasis mb-0"><i class="fas fa-layer-group me-2 text-info"></i>Substrat &amp; mondes (hors apps)</h2>
-        <small class="text-body-secondary">le dépôt est-il sain — suites Django et scénarios transverses</small>
-    </div>
-    <div class="table-responsive">
-        <table class="table table-sm table-hover summary-table align-middle">
-            <thead>
-                <tr>
-                    <th>Module</th>
-                    <th class="text-center" title="scénarios au vert (dernier verdict)">✓ OK</th>
-                    <th class="text-center" title="scénarios en échec (dernier verdict)">✗ Échecs</th>
-                    <th class="text-center" title="dépendance absente au moment du run — ni vert ni rouge">⏭ Skips</th>
-                    <th class="text-center" title="scénarios enregistrés jamais exécutés">∅ Jamais</th>
-                    <th class="text-center">Dernière mesure</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for module, g in grille_substrat.items %}
-                <tr>
-                    <td>{{ module }}</td>
-                    <td class="text-center"><span class="check-ok">{{ g.ok }}</span></td>
-                    <td class="text-center">{% if g.ko %}<span class="badge bg-danger mini-badge">{{ g.ko }}</span>{% else %}<span class="check-na">0</span>{% endif %}</td>
-                    <td class="text-center">{% if g.skip %}<span class="badge bg-warning text-dark mini-badge">{{ g.skip }}</span>{% else %}<span class="check-na">0</span>{% endif %}</td>
-                    <td class="text-center">{% if g.never %}<span class="badge bg-secondary mini-badge">{{ g.never }}</span>{% else %}<span class="check-na">0</span>{% endif %}</td>
-                    <td class="text-center"><small class="text-body-secondary">{{ g.last_at|default:"—" }}</small></td>
-                </tr>
-                {% if g.ko or g.skip or g.never %}
-                <tr><td colspan="6" class="pt-0 border-0">
-                    <details class="small text-body-secondary ms-3">
-                        <summary style="cursor:pointer">détail des non-verts</summary>
-                        <ul class="mb-1 mt-1">
-                        {% for sc in g.scenarios %}{% if not sc.ok or sc.skipped or sc.never_run %}
-                            <li><code>{{ sc.id }}</code> —
-                                {% if sc.never_run %}jamais exécuté{% elif sc.skipped %}skip{% else %}<span class="check-fail">échec</span>{% endif %}
-                                {% if sc.detail %} · {{ sc.detail|truncatechars:180 }}{% endif %}
-                                {% if sc.at %} <span class="text-body-secondary">({{ sc.at }})</span>{% endif %}</li>
-                        {% endif %}{% endfor %}
-                        </ul>
-                    </details>
-                </td></tr>
-                {% endif %}
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% comment %}3ᵉ grille — les DROITS (WAMA_VERIFICATION §3ter, branchée le 2026-09-01).
-    Orthogonale aux deux autres : un geste peut marcher parfaitement pour quelqu'un qui
-    n'aurait pas dû l'atteindre, et ni l'adoption ni la fonctionnelle ne le verraient.
-    Deux scénarios (comptes de profil × surfaces gardées ; le visiteur), verdict + détail
-    complet — le détail EST la mesure (couples, apps discriminantes, désaccords nommés).{% endcomment %}
-    {% if grille_droits %}
-    <div class="d-flex align-items-center justify-content-between mb-3 mt-4 flex-wrap gap-2">
-        <h2 class="h5 text-body-emphasis mb-0"><i class="fas fa-user-shield me-2 text-secondary"></i>Grille des droits</h2>
-        <small class="text-body-secondary">ce qui est octroyé est-il ce qui est appliqué — décision calculée vs requêtes réelles</small>
-    </div>
-    <div class="table-responsive">
-        <table class="table table-sm summary-table align-middle">
-            <thead>
-                <tr><th style="width:14rem">Scénario</th><th class="text-center" style="width:6rem">Verdict</th><th>Dernière mesure — le détail est la mesure</th></tr>
-            </thead>
-            <tbody>
-                {% for sc in grille_droits %}
-                <tr>
-                    <td><code>{{ sc.id }}</code></td>
-                    <td class="text-center">
-                        {% if sc.never_run %}<span class="badge bg-secondary mini-badge">jamais</span>
-                        {% elif sc.skipped %}<span class="badge bg-warning text-dark mini-badge">skip</span>
-                        {% elif sc.ok %}<span class="badge bg-success mini-badge">accord</span>
-                        {% else %}<span class="badge bg-danger mini-badge">désaccord</span>{% endif %}
-                    </td>
-                    <td class="small text-body-secondary">{{ sc.detail }}{% if sc.at %} <span class="text-secondary">({{ sc.at }})</span>{% endif %}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-</div>
-
-{{ apps_list|json_script:"apps-data" }}
 {% endblock %}
 
-{# ── Inspecteur dans le volet droit global (#wama-right-panel) ─────────────── #}
-{% block right_panel_settings_title %}Inspecteur de l'app{% endblock %}
+{% block page_data %}{{ tile_details|json_script:"apps-data" }}{% endblock %}
+
 {% block right_panel_settings %}
-{% comment %}Bandeau = brique COMMUNE depuis le 2026-08-22 (ce markup dupliquait le partial à
-l'identique, aux icônes près). Paramètres = rendu de catalogue : pas de cadre utilitaire (le
-fond/bordure viennent de la règle #inspectorBanner), libellé seul sans « Réglages de ».{% endcomment %}
 {% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-cube text-primary' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
 <div id="inspectorActions">
-    <p class="text-muted small mb-0"><i class="fas fa-hand-pointer me-1"></i>Cliquez une carte d'application pour l'inspecter.</p>
+    <p class="text-muted small mb-0"><i class="fas fa-hand-pointer me-1"></i>Sélectionnez une application pour en voir la fiche.</p>
 </div>
 {% endblock %}
 
@@ -670,8 +107,6 @@ fond/bordure viennent de la règle #inspectorBanner), libellé seul sans « Rég
 
 {% block javascript %}
 {{ block.super }}
-{# wama-inspector.js + wama-inspector-autofill.js : GLOBAUX (base.html) — ne PAS les ré-inclure ici (double inclusion, cf. REMOVAL_LEDGER R7). #}
-{# Abonnement : brique COMMUNE, montage automatique sur `[data-abo]` (PROFILES_PERMISSIONS §8). #}
 <script src="{% static_v 'common/js/wama-subscription.js' %}"></script>
 {% comment %}Forme `as` : un gabarit est lu à chaud par le serveur en service — une route neuve
 qu'il ne connaît pas encore ne doit pas faire tomber la page avant sa relance.{% endcomment %}
@@ -728,7 +163,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const dataEl = document.getElementById('apps-data');
     if (!dataEl || !window.WamaInspector || !window.WamaDetails) return;
 
-    const APPS_HINT = '<p class="text-muted small mb-0"><i class="fas fa-hand-pointer me-1"></i>Cliquez une carte d\'application pour l\'inspecter.</p>';
+    const APPS_HINT = '<p class="text-muted small mb-0"><i class="fas fa-hand-pointer me-1"></i>Sélectionnez une application pour en voir la fiche.</p>';
 
     // Données serveur → lookup par nom (fusion spec + conformity + url).
     const byId = {};
@@ -789,9 +224,9 @@ document.addEventListener('DOMContentLoaded', function () {
     ];
 
     WamaInspector.init({
-        queueContainer: document.querySelector('.apps-page'),
-        cardSelector: '.app-item',
-        highlightClass: 'app-active',
+        queueContainer: document.querySelector('.wama-cat-grid'),
+        cardSelector: '.wama-cat-card',
+        highlightClass: 'wama-cat-active',
         itemLabel: function (id) { const a = byId[id]; return a ? (a.label || a._name) : id; },
         renderItemActions: function (host, card) {
             const a = byId[card.dataset.id];

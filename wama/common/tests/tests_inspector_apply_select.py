@@ -360,6 +360,29 @@ class InspectorApplySelectTest(SimpleTestCase):
         self.v8.eval("api.deselect(); moved([[[c], [b]]]);")
         self.assertEqual(2, self.v8.eval('shown.length'), 'no card is chosen any more')
 
+    def test_a_registry_page_read_again_keeps_its_element_or_lets_it_go(self):
+        """2026-12-30 (« Mon RAG ») : every tile rewritten at once — the element chosen is found by its id, unique
+        there, and marked again ; gone, the panel does not keep its record. A queue (no `uniqueIds`) does neither."""
+        page = """
+            var changed = [], shown = [], now = [cards[1]], was = cards[1];
+            window.MutationObserver = function (f) { this.observe = function () { changed.push(f); }; };
+            cfg.renderItemActions = function (host, c) { shown.push(c); };
+            var byId = document.getElementById, box = {style: {}, classList: card('').classList, addEventListener: function () {},
+              querySelector: function () { return null; }, querySelectorAll: function () { return []; }};
+            document.getElementById = function (id) { return id === 'acts' ? box : byId.call(document, id); };
+            cfg.ids = {actions: 'acts'}; cfg.uniqueIds = %s;
+            queue.contains = function (n) { return now.indexOf(n) >= 0; };
+            queue.querySelectorAll = function () { return now; };
+            function rewritten(tiles) { var old = now; now = tiles; changed.forEach(function (f) {
+              f([{removedNodes: old, addedNodes: []}, {removedNodes: [], addedNodes: tiles}]); }); }"""
+        for unique, follows in (('true', True), ('false', False)):
+            with self.subTest(unique=unique):
+                self._real_panel(page % unique)
+                self.v8.eval("var next = card('1', 'a'); rewritten([card('2', 'a'), next]);")
+                self.assertEqual(follows, self.v8.eval("shown[shown.length - 1] === next && next.classList.contains('inspector-selected')"))
+                self.v8.eval("rewritten([card('2', 'a')]);")
+                self.assertEqual(None if follows else '1', json.loads(self.v8.eval("JSON.stringify(api.state().itemId)")))
+
     def test_a_menu_open_in_the_panel_stays_open_when_its_card_is_rendered_again(self):
         """2026-12-27 : a setting changed, the ⬇ menu opened meanwhile, the card given back — the menu closed."""
         self._real_panel("""

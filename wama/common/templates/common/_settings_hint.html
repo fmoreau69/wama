@@ -2,8 +2,8 @@
 WAMA — « Réglages : volet de droite » : l'indication COMMUNE de la card d'entrée (CARD_DESIGN
 §11.11 Étape 3, règle 2 — décision de Fabien, 2026-09-28). La card porte les ENTRÉES, le volet
 droit et la modale ⚙ portent les RÉGLAGES : l'utilisateur doit le lire, sur toutes les apps, dans
-la même phrase. Inclus par les deux cards communes (`_new_item_card.html`, `_new_item_card_v4.html`),
-jamais par une app.
+la même phrase. Inclus par la card commune des apps (`_new_item_card_v4.html`), jamais par une app — ni par la card
+de la médiathèque (`_new_item_card.html`), qui range un fichier sans rien lancer.
 
 Deux textes, un seul affiché — choisi par CSS (`wama-inspector.css`). Le second quand le volet
 droit est REPLIÉ par sa frontière (`WamaPanels`, 2026-10-10) :
@@ -14,7 +14,7 @@ Le bord se dit tel qu'il est : ce volet se place aussi à gauche, en haut, en ba
 `data-wama-panel-where`, réécrit par `WamaPanels`).
 
 Rien n'est affiché sur une page qui DÉCLARE n'avoir pas de section Paramètres (`volet`,
-`common/utils/volet.py` — la médiathèque, 2026-09-29) : la phrase y renverrait à un volet absent.
+`common/utils/volet.py`) : la phrase y renverrait à un volet absent.
 `is not False` et non `if volet.parametres` : une page qui ne déclare rien (ou un rendu sans
 contexte de requête) garde l'indication — c'est le défaut des 10 apps. La card v4 ne l'inclut pas non
 plus quand elle ne LANCE rien (aucune route ▶ : « Mon RAG », dont le volet ne montre qu'un détail).

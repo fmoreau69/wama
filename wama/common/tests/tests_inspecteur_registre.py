@@ -33,7 +33,7 @@ PAGES = {
     'registres.html': ('.wama-cat-card',),
     'skills.html': ('.wama-cat-card',),
     'backends.html': ('.wama-cat-card',),
-    'rag.html': ('.rag-doc',),
+    'rag.html': ('.wama-cat-card',),
     # 2026-10-16 : la page des briques UI naît avec son volet de détail.
     'ui_bricks.html': ('.wama-cat-card',),
     # 2026-12-25 : la page des langues naît avec son volet de détail.
@@ -164,9 +164,17 @@ class CablageDeLInspecteurDeRegistreTest(SimpleTestCase):
             rel = page.relative_to(RACINE).as_posix()
             if 'data-wama-inspecte' not in src:
                 missing.append(f"{rel} : hôte inclus, aucun conteneur `data-wama-inspecte`")
-            if 'data-id=' not in src:
+            if 'data-id=' not in src and not self._drawn_with_ids(page):
                 missing.append(f"{rel} : aucun `data-id` — la sélection ne peut pas aboutir")
         self.assertEqual([], missing, "\n".join(missing))
+
+    @staticmethod
+    def _drawn_with_ids(page):
+        """The media library (2026-12-30) : its elements are drawn by the page's own script, which gives them their id."""
+        import re
+        own = page.parents[2] / 'static'
+        scripts = [own / name for name in re.findall(r"static_v? '([\w/.-]+\.js)'", page.read_text(encoding='utf-8'))]
+        return any(re.search(r"data-id|dataset\.id\s*=", script.read_text(encoding='utf-8')) for script in scripts if script.exists())
 
     def test_every_page_declaring_a_container_includes_the_host(self):
         """L'inverse : un conteneur sans hôte pose la surbrillance et ne montre rien."""

@@ -1,0 +1,138 @@
+{% comment %}
+Les RELEVÉS de la page des applications. Trois questions distinctes, jamais mêlées (`WAMA_VERIFICATION §1`) : l'app
+ADOPTE-t-elle les briques communes, ses gestes FONCTIONNENT-ils, les DROITS accordés sont-ils ceux appliqués — et ce que
+l'assistant sait faire (2026-11-16, décision de Fabien : « dans cette page, sans page neuve », montré aux développeurs).
+{% endcomment %}
+<details>
+    <summary>Grille de conformité <small>— le code de l'app contient-il les briques communes{% if conformity_measured_at %} ; mesurée le {{ conformity_measured_at }}{% endif %}</small></summary>
+    <div class="table-responsive"><table class="table table-sm align-middle">
+        <thead><tr><th>Application</th>{% for key, label in conformity_columns %}<th class="text-center" title="{{ key }}">{{ label }}</th>{% endfor %}<th class="text-center">Score</th></tr></thead>
+        <tbody>
+        {% for item in apps_list %}
+        <tr><td><i class="{{ item.spec.icon }} me-1"></i>{{ item.spec.label }}</td>
+            {% for held in item.convention_cells %}<td class="text-center">{% if held == None %}<span class="is-none">—</span>{% elif held %}<i class="fas fa-check is-ok"></i>{% else %}<i class="fas fa-times is-bad"></i>{% endif %}</td>{% endfor %}
+            <td class="text-center">{% with conf=item.conformity %}{% if conf and not conf.sandbox or conf.measured %}{{ conf.pct }}&nbsp;%{% endif %}{% if conf.sandbox %} <span class="wama-cat-badge tone-ochre" title="Jumelle du bac à sable, hors du total">bac à sable</span>{% endif %}{% endwith %}</td></tr>
+        {% endfor %}
+        </tbody></table></div>
+</details>
+
+{% if api_coverage %}
+<details data-api-coverage>
+    <summary>Outils de l'assistant <small>— routes propres aux pages qui ont leur outil :
+        <b data-api-coverage-total>{{ api_coverage.with_tool }} sur {{ api_coverage.total }}</b> ; une route sans outil est un geste que l'assistant ne sait pas faire</small></summary>
+    <p class="small text-body-secondary mb-2" data-api-coverage-common>
+        Les gestes communs à toutes les apps — déposer, lancer, suivre, et ceux des cards et des lots —
+        ont leur outil pour
+        <strong class="text-body-emphasis">{{ api_coverage.apps.complete }} apps sur {{ api_coverage.apps.total }}</strong>.
+        Le tableau ne compte que ce qu'une page offre EN PLUS : ses routes propres (chemins <code>api/…</code>).
+    </p>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Page</th>
+                    <th class="text-center">Routes propres avec outil</th>
+                    <th class="text-center">Sans outil</th>
+                    <th>Routes propres sans outil</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in api_coverage.pages %}
+                <tr data-api-coverage-page="{{ row.page }}">
+                    <td>{{ row.label }}{% if row.label != row.page and row.page %} <small class="text-body-secondary">{{ row.page }}</small>{% endif %}</td>
+                    <td class="text-center">{{ row.with_tool|length }} / {{ row.total }}</td>
+                    <td class="text-center">{% if row.without_tool %}<span class="is-bad">{{ row.without_tool|length }}</span>{% else %}<i class="fas fa-check is-ok"></i>{% endif %}</td>
+                    <td><small class="text-body-secondary">{{ row.without_tool|join:", " }}</small></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% comment %}L'USAGE réel des outils (2026-11-16, `WAMA_HARNESS §9` chantier 3) : lu dans les fils
+    persistés par `tool_trace.usage`. Les comptes seuls — les messages d'erreur restent au relevé
+    détaillé (`manage.py tool_usage`, opération « Outils de l'assistant » de la page Exploitation).{% endcomment %}
+    {% with usage=api_coverage.usage %}
+    <div class="mt-3" data-tool-usage>
+        <p class="small text-body-secondary mb-2">
+            Usage réel, lu dans les fils de l'assistant ({{ usage.days }} derniers jours) :
+            <strong class="text-body-emphasis" data-tool-usage-total>{{ usage.calls }} appels, {{ usage.failures }} en échec</strong>
+            — {{ usage.never_called|length }} outils jamais appelés. Le détail des erreurs : opération « Outils de l'assistant ».
+        </p>
+        <div class="row g-3">
+            <div class="col-12 col-lg-4">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Famille</th><th class="text-center">Appels</th><th class="text-center">Échecs</th></tr></thead>
+                    <tbody>
+                        {% for row in usage.family_rows %}
+                        <tr data-tool-usage-family="{{ row.label }}">
+                            <td>{{ row.label }} <small class="text-body-secondary">{{ row.tools }} outil{{ row.tools|pluralize }}</small></td>
+                            <td class="text-center">{{ row.calls }}</td>
+                            <td class="text-center">{% if row.failures %}<span class="is-bad">{{ row.failures }}</span>{% else %}<i class="fas fa-check is-ok"></i>{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="col-12 col-lg-8">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Outil en échec</th><th>Famille</th><th class="text-center">Échecs / appels</th><th class="text-center">Durée médiane</th><th>Dernier appel</th></tr></thead>
+                    <tbody>
+                        {% for row in usage.failing %}
+                        <tr data-tool-usage-failing="{{ row.tool }}">
+                            <td><code>{{ row.tool }}</code></td>
+                            <td><small>{{ row.family_label }}</small></td>
+                            <td class="text-center"><span class="is-bad">{{ row.failures }}</span> / {{ row.calls }}</td>
+                            <td class="text-center">{% if row.median_seconds is not None %}{{ row.median_seconds }} s{% else %}<small class="text-body-secondary">non mesurée</small>{% endif %}</td>
+                            <td><small>{{ row.last }}</small></td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-body-secondary">Aucun outil en échec sur la période.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endwith %}
+</details>
+{% endif %}
+
+<details>
+    <summary>Grille fonctionnelle <small>— le geste exécuté a-t-il produit son effet : dernier verdict de chaque scénario nocturne</small></summary>
+    {% include 'common/_apps_functional.html' with grid=grille_fonctionnelle column='Application' %}
+</details>
+
+{% if grille_substrat %}
+<details>
+    <summary>Substrat et mondes, hors applications <small>— le dépôt est-il sain : suites de tests et scénarios transverses</small></summary>
+    {% include 'common/_apps_functional.html' with grid=grille_substrat column='Module' %}
+</details>
+{% endif %}
+
+{% if grille_droits %}
+<details>
+    <summary>Grille des droits <small>— ce qui est accordé est-il ce qui est appliqué : décision calculée contre requêtes réelles</small></summary>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr><th style="width:14rem">Scénario</th><th class="text-center" style="width:6rem">Verdict</th><th>Dernière mesure — le détail est la mesure</th></tr>
+            </thead>
+            <tbody>
+                {% for sc in grille_droits %}
+                <tr>
+                    <td><code>{{ sc.id }}</code></td>
+                    <td class="text-center">
+                        {% if sc.never_run %}<span class="badge bg-secondary">jamais</span>
+                        {% elif sc.skipped %}<span class="badge bg-warning text-dark">skip</span>
+                        {% elif sc.ok %}<span class="badge bg-success">accord</span>
+                        {% else %}<span class="badge bg-danger">désaccord</span>{% endif %}
+                    </td>
+                    <td class="small text-body-secondary">{{ sc.detail }}{% if sc.at %} <span class="text-secondary">({{ sc.at }})</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</details>
+{% endif %}

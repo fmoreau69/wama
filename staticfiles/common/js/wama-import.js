@@ -34,6 +34,7 @@
  *     attach:         ['melodyInput'],               // optionnel : ATTACHE au 1er input dont l'accept admet le fichier
  *                                                    //   — ou 'card' : les ports de la card, si un dépôt y JOINT
  *     afterAttach:    function (input, file) {…},   // optionnel : l'app pose son état après l'attache
+ *     connected:      true,                         // optionnel : le serveur sait copier un fichier de dossier CONNECTÉ
  *     beforeFile:     function (file) { … },        // optionnel : rendre false = fichier écarté
  *     extraFields:    function (fd, file) { … },    // optionnel : champs POST supplémentaires
  *     onProgress:     function (loaded, size, file, index, total) {…}, // optionnel : REMPLACE la barre commune
@@ -231,6 +232,8 @@
         // Ajouté, mais avec une réserve que le serveur DIT (`warning` : une désignation refusée,
         // une nature hors vocabulaire) — jamais lue avant le 2026-10-13, donc jamais montrée.
         if (data.warning) signaler('Import : ' + data.warning, 'warning');
+        // Reçu, pas encore créé (202, la copie d'un dossier connecté) : dit ICI, `afterImport` attend un élément.
+        if (data.queued && data.message) signaler(data.message, 'info');
         return { ids: global.WamaApp.responseIds(data), data: data };
       } catch (err) {
         signaler('Import : ' + (err && err.message ? err.message : 'erreur réseau'));
@@ -545,7 +548,13 @@
       return handleFiles((items || []).filter(function (i) { return i && i.path; }).map(toDesignation));
     }
 
-    var api = { handleFiles: handleFiles, handleDesignations: handleDesignations,
+    /** Ces fichiers de l'arbre se DÉSIGNENT-ils ici ? Un fichier d'un dossier connecté (`mounts/…`) seulement si la
+     *  voie le déclare (`connected`) : un traitement ne lit pas un disque réseau. */
+    function receives(items) {
+      return !!cfg.connected || (items || []).every(function (i) { return !/^mounts\//.test((i && i.path) || ''); });
+    }
+
+    var api = { handleFiles: handleFiles, handleDesignations: handleDesignations, receives: receives,
                 ingestText: ingestText, brancher: brancher, takes: takenByAPort };
     if (cfg.fileInputId) REGISTRY[cfg.fileInputId] = api;
     if (cfg.dropZoneId) REGISTRY[cfg.dropZoneId] = api;

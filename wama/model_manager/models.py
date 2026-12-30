@@ -957,6 +957,18 @@ def source_identity(source: str) -> dict:
     return {'key': source, 'group': '', 'label': source}
 
 
+def source_options(sources) -> list:
+    """Les OPTIONS de la facette « Source » : `[{'label', 'options': {clé: nom}}]` — les sources données, chacune sous
+    son nom (`source_identity`), rangées dans les groupes déclarés (`source_groups`) et dans leur ordre. Un groupe vide
+    ne s'ouvre pas ; une source qu'aucune déclaration ne range reste choisissable, à la suite, sans titre."""
+    named = sorted((source_identity(s) for s in set(sources)), key=lambda one: one['label'].lower())
+    known = source_groups()
+    keys = {g['key'] for g in known}
+    out = [{'label': g['label'], 'options': {n['key']: n['label'] for n in named if n['group'] == g['key']}} for g in known]
+    out.append({'label': '', 'options': {n['key']: n['label'] for n in named if n['group'] not in keys}})
+    return [g for g in out if g['options']]
+
+
 EXECUTION_LOCAL = 'local'
 EXECUTION_CLOUD = 'cloud'
 EXECUTION_CHOICES = [(EXECUTION_LOCAL, 'Local'), (EXECUTION_CLOUD, 'Distant')]

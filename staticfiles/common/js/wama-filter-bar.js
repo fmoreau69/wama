@@ -94,6 +94,19 @@
         return held === wanted || (held || '').split(MULTIPLE).indexOf(wanted) !== -1;
     }
 
+    /** L'élément porte-t-il une valeur que « Tous » ne montre pas (`data-f-apart`) ? On ne le voit qu'en la demandant. */
+    function setApart(el, select) {
+        return (select.getAttribute('data-f-apart') || '').split(MULTIPLE).some(function (value) {
+            return value && facetHas(el, select.getAttribute('data-f-facette'), value);
+        });
+    }
+
+    /** La valeur d'une facette qui ne restreint rien : « Tous », sinon sa première (une facette `required`). */
+    function neutralOf(select) {
+        var options = Array.prototype.slice.call(select.options || []);
+        return !options.length || options.some(function (o) { return o.value === 'all'; }) ? 'all' : options[0].value;
+    }
+
     /** Construit les <option> d'une facette à partir des valeurs PRÉSENTES dans le DOM. */
     function derivierOptions(select, elements, cle) {
         var vues = {};
@@ -293,7 +306,7 @@
         function actif() {
             if (recherche && recherche.value.trim()) { return true; }
             if (toggleGroups.some(function (g) { return !toggleButtons(g).every(toggleOn); })) { return true; }
-            return $$('[data-f-facette]', bar).some(function (s) { return s.value && s.value !== 'all'; });
+            return $$('[data-f-facette]', bar).some(function (s) { return s.value && s.value !== neutralOf(s); });
         }
 
         function contentHas(card, q) {
@@ -426,7 +439,7 @@
                 var ok = true;
                 for (var i = 0; i < selects.length && ok; i++) {
                     var s = selects[i], v = s.value;
-                    if (v && v !== 'all' && !facetHas(el, s.getAttribute('data-f-facette'), v)) {
+                    if (v && v !== 'all' ? !facetHas(el, s.getAttribute('data-f-facette'), v) : setApart(el, s)) {
                         ok = false;
                     }
                 }
@@ -554,7 +567,7 @@
                 if (ev.target.matches('[data-f-facette], [data-f-role="sort"]')) { surChangement(true); }
             });
         } else {
-            selects.forEach(function (s) {
+            selects.concat(mode === 'server' ? $$('[data-f-role="sort"]', bar) : []).forEach(function (s) {
                 s.addEventListener('change', function () { surChangement(true); });
             });
         }
@@ -584,7 +597,7 @@
             reset.addEventListener('click', function (ev) {
                 ev.preventDefault();
                 if (recherche) { recherche.value = ''; }
-                $$('[data-f-facette]', bar).forEach(function (s) { s.value = 'all'; });
+                $$('[data-f-facette]', bar).forEach(function (s) { s.value = neutralOf(s); });
                 toggleGroups.forEach(function (g) {
                     toggleButtons(g).forEach(function (b) { setToggle(b, true); });
                 });
@@ -593,11 +606,19 @@
         }
 
         // Tri déclaré dans la barre (`<select data-f-role="sort">`, options « clé:sens ») :
-        // client seulement — une liste paginée se trie côté serveur.
+        // client seulement — une liste paginée se trie côté serveur, son changement soumet (plus haut).
         var sorter = $('[data-f-role="sort"]', bar);
         if (sorter && mode === 'client') {
             elements.forEach(servedRank);
-            sorter.addEventListener('change', function () { sortElements(elements, sorter.value); });
+            // Le tri choisi se retient d'une visite à l'autre, page par page (né sur celle des modèles) : confort de
+            // ce navigateur seulement.
+            var keptAs = 'wama.sort:' + global.location.pathname, kept = null;
+            try { kept = global.localStorage.getItem(keptAs); } catch (e) { /* stockage refusé */ }
+            if (kept && $$('option', sorter).some(function (o) { return o.value === kept; })) { sorter.value = kept; }
+            sorter.addEventListener('change', function () {
+                try { global.localStorage.setItem(keptAs, sorter.value); } catch (e) { /* stockage refusé */ }
+                sortElements(elements, sorter.value);
+            });
             if (sorter.value) { sortElements(elements, sorter.value); }
         }
 

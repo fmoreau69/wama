@@ -108,10 +108,11 @@ def offered(user) -> list:
 
 
 def of_page(url_name: str) -> tuple:
-    """Les clés qu'offre le titre de la page servie par `url_name` : celles de ses registres et de sa page du compte."""
-    from wama.common.app_registry import account_page_of
+    """Les clés qu'offre le titre de la page servie par `url_name` : celles de ses registres et de sa page
+    (celle du compte, ou d'une app : `page_entry`)."""
+    from wama.common.app_registry import page_entry
     from wama.common.registries import REGISTRIES
     if not url_name:
         return ()
     keys = [key for r in REGISTRIES.values() if r.url_name == url_name for key in r.adds]
-    return tuple(dict.fromkeys(keys + list((account_page_of(url_name) or {}).get('adds', ()))))
+    return tuple(dict.fromkeys(keys + list((page_entry(url_name) or {}).get('adds', ()))))

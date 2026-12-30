@@ -1,0 +1,27 @@
+{% comment %}Le dernier verdict de chaque scénario nocturne, par application ou par module du substrat (`grid`, `functional_grid`) :
+un run est souvent partiel, on ne lit donc jamais « le dernier run ». Les verts se lisent au compteur ; les autres se déplient.{% endcomment %}
+<div class="table-responsive"><table class="table table-sm align-middle">
+    <thead><tr><th>{{ column }}</th>
+        <th class="text-center" title="scénarios au vert (dernier verdict)">✓ OK</th>
+        <th class="text-center" title="scénarios en échec (dernier verdict)">✗ Échecs</th>
+        <th class="text-center" title="dépendance absente au moment du run — ni vert ni rouge">⏭ Sautés</th>
+        <th class="text-center" title="scénarios enregistrés jamais exécutés">∅ Jamais</th>
+        <th class="text-center">Dernière mesure</th></tr></thead>
+    <tbody>
+    {% for name, g in grid.items %}
+    <tr><td>{{ name }}</td>
+        <td class="text-center is-ok">{{ g.ok }}</td>
+        <td class="text-center {{ g.ko|yesno:'is-bad,is-none' }}">{{ g.ko }}</td>
+        <td class="text-center is-none">{{ g.skip }}</td>
+        <td class="text-center is-none">{{ g.never }}</td>
+        <td class="text-center"><small>{{ g.last_at|default:"—" }}</small></td></tr>
+    {% if g.ko or g.skip or g.never %}
+    <tr><td colspan="6" class="pt-0 border-0"><details class="ms-3"><summary><small>détail des non-verts</small></summary>
+        <ul class="mb-1 mt-1">
+        {% for sc in g.scenarios %}{% if not sc.ok or sc.skipped or sc.never_run %}
+            <li><code>{{ sc.id }}</code> — {% if sc.never_run %}jamais exécuté{% elif sc.skipped %}sauté{% else %}<span class="is-bad">échec</span>{% endif %}{% if sc.detail %} · {{ sc.detail|truncatechars:180 }}{% endif %}{% if sc.at %} ({{ sc.at }}){% endif %}</li>
+        {% endif %}{% endfor %}
+        </ul></details></td></tr>
+    {% endif %}
+    {% endfor %}
+    </tbody></table></div>

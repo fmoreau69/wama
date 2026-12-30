@@ -16,7 +16,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
 from wama.common.services.released_files import count_unused
-from wama.common.utils.volet import VOLET_AUCUN
+from wama.common.utils.volet import volet
 
 from .models import (UserAsset, SystemAsset, MediaProvider, PromptKeyword,
                      ASSET_TYPE_CATEGORY, ASSET_TYPES, ALLOWED_EXTENSIONS, TYPE_GROUPS)
@@ -76,7 +76,7 @@ def _origin_facet() -> dict:
     toute page à auteur — la médiathèque les recopiait (écart 8 de `WAMA_COLLABORATION §4.8`,
     2026-12-07). Ordre de la confiance : les siens, ceux qu'on partage, ceux du système."""
     from wama.common.manifests.ownership import PROVENANCE_GROUPS
-    return {'cle': 'origin', 'label': 'Origine', 'tous': 'Toutes',
+    return {'cle': 'origin', 'label': 'Origine', 'tous': 'Toutes', 'nature': 'library',
             'options': {k: PROVENANCE_GROUPS[k] for k in ('mine', 'shared', 'system')}}
 
 
@@ -203,39 +203,43 @@ def _serialize_system_asset(a):
 # Page principale
 # ---------------------------------------------------------------------------
 
+#: Les listes de la page qui ne sont pas des médias de la médiathèque : leur source change, pas leur forme.
+OTHER_LISTS = {'keywords': 'Mots-clés de prompt', 'unused': 'Fichiers inutilisés', 'search': 'Banques de médias'}
+
+
+def _list_facets(user, shown: str) -> list:
+    """Les filtres de la page. Le premier dit la LISTE montrée — une nature de média, ou l'une des trois autres
+    (`OTHER_LISTS`) — et chacun des suivants les listes où il a un sens (`nature` ; `library` : toutes les natures)."""
+    from .natures import ASSET_NATURES
+    return [
+        {'cle': 'type', 'label': 'Nature', 'tous': 'Toutes les natures', 'valeur': shown,
+         'groups': [{'label': 'Mes médias', 'options': {k: n.label for k, n in ASSET_NATURES.items()}},
+                    {'label': 'Autres listes', 'options': OTHER_LISTS}]},
+        _origin_facet(), *_attribute_facets(user),
+        {'cle': 'bank_type', 'label': 'Chercher', 'nature': 'search', 'required': True, 'options': dict(ASSET_TYPES)},
+        # Ses options viennent des connecteurs que CE compte peut appeler (`api_providers_list`), lus à l'ouverture.
+        {'cle': 'provider', 'label': 'Banque', 'tous': 'La première prête', 'nature': 'search', 'options': {}}]
+
+
 @login_required
 def index(request):
-    tab = request.GET.get('tab', 'voice')
-    # Compteur des mots-clés de la palette (le système et les siens, `keywords.py`).
+    """La médiathèque : la page de liste commune, chargée par son script (`media-library.js`). `?tab=` : la liste
+    demandée (une nature, ou l'une d'`OTHER_LISTS`)."""
     from .keywords import palette_keywords
-    keyword_count = palette_keywords(request.user).count()
     from .natures import ASSET_NATURES
+    shown = request.GET.get('tab', '')
     context = {
-        'asset_types':   ASSET_TYPES,
-        # Les ONGLETS : clé, libellé et icône DÉCLARÉS par la nature (`natures.py`). Les icônes
-        # étaient écrites dans le gabarit, nature par nature — la dernière arrivée (« Parole
-        # enregistrée ») s'affichait donc sans icône (2026-09-29).
-        'asset_tabs':    [(k, n.label, n.icon) for k, n in ASSET_NATURES.items()],
-        'active_tab':    tab,
-        'keyword_count': keyword_count,
-        # Source unique du regroupement « audio » (voice/audio_music/audio_sfx) — consommée ici
-        # par le JS de la page (affichage lecteur audio) ET par le picker (`TYPE_GROUPS` dans
-        # `models.py`, filtrage serveur). Avant 2026-07-09 : dupliqué en dur (`AUDIO_TYPES` codé
-        # dans media-library.js) — retiré, ne reste que cette source.
+        'lists': [*((k, n.label, n.icon, 0) for k, n in ASSET_NATURES.items()),
+                  ('keywords', OTHER_LISTS['keywords'], 'fa-tags', palette_keywords(request.user).count()),
+                  ('unused', OTHER_LISTS['unused'], 'fa-file-circle-exclamation', count_unused(request.user))],
+        # Source unique du regroupement « audio » (`TYPE_GROUPS`), lue aussi par le picker.
         'audio_types_json': json.dumps(TYPE_GROUPS['audio']),
-        # La DÉCLARATION des natures (libellé, icône, formats admis, schéma d'attributs) : le JS
-        # de la page en dérive ses trois tables au lieu de les recopier (A′, 2026-09-13).
+        # La DÉCLARATION des natures (libellé, icône, formats admis, schéma d'attributs).
         'natures_json': json.dumps(natures_as_json()),
-        # La médiathèque a sa PROPRE mise en page (grille + onglets) et son propre aperçu :
-        # le volet n'y portait que 3 cadres vides (WAMA_VOLETS §2). ⚠ Elle expose un index,
-        # donc `discoverable_apps()` la voit — mais ce n'est PAS une app du catalogue, d'où
-        # son absence du test de non-régression des 10 apps (`tests_volet.PagesDAppTest`).
-        'volet': VOLET_AUCUN,
-        # La barre commune (mode `remote`) : origine + attributs DÉRIVÉS des natures, tris déclarés.
-        'library_facets': [_origin_facet(), *_attribute_facets(_get_user(request))],
-        'library_sorts': [(k, label) for k, (label, _order) in LIST_SORTS.items()],
-        # Onglet « Inutilisés » (2026-10-01) : les fichiers que plus aucune card n'utilise.
-        'unused_count': count_unused(request.user),
+        'volet': volet(medias=False, actions=False),
+        'can_add': True, 'list_mode': 'remote', 'placeholder': 'Rechercher par nom ou tag…',
+        'facets': _list_facets(_get_user(request), shown),
+        'sort_options': [(k, label) for k, (label, _order) in LIST_SORTS.items()],
     }
     return render(request, 'media_library/index.html', context)
 

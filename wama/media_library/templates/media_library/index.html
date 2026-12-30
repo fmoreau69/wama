@@ -1,436 +1,84 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'common/catalog_page.html' %}
 {% load wama_static %}
 {% load wama_json %}
-
-{% block title %}Médiathèque — WAMA{% endblock %}
-
-{% block extra_css %}
 {% comment %}
-  Importmap three.js : c'est elle qui rend l'aperçu 3D possible — media-preview.js importe
-  `wama/3d-viewer` à la demande et retombe sur le téléchargement si elle manque. Elle est
-  GLOBALE (`base.html`) depuis le 2026-09-22 : ne pas la ré-inclure ici, une seule par document.
+La MÉDIATHÈQUE — la page de liste commune (2026-12-30, `WAMA_VOLETS §3-ter`, étape ③). Quatre listes, une seule forme :
+les médias, les mots-clés de prompt, les fichiers inutilisés et les banques de médias sont des SOURCES que choisit le
+filtre « Nature » (`views._list_facets`) ; `media-library.js` charge celle qu'on demande et la rend en tuiles.
+Ses onglets, sa barre de recherche de banques et ses quatre panneaux à elle sont partis avec cette forme.
 {% endcomment %}
-<style>
-/* ── Header ────────────────────────────────────────────────────── */
-.ml-header {
-    background: linear-gradient(135deg, var(--wama-page-bg-start) 0%, var(--wama-page-bg-end) 100%);
-    border-bottom: 1px solid var(--wama-ml-header-border);
-    padding: 1.4rem 0 0;
-}
-.ml-header h1 { font-size: 1.5rem; font-weight: 600; color: var(--wama-text-bright); }
 
-/* ── Onglets ────────────────────────────────────────────────────── */
-.ml-tabs .nav-link {
-    color: var(--wama-ml-tab); border: none;
-    border-bottom: 3px solid transparent; border-radius: 0;
-    padding: .55rem 1.1rem; font-size: .88rem;
-    transition: color .15s, border-color .15s;
-    white-space: nowrap;
-}
-.ml-tabs .nav-link:hover { color: var(--wama-ml-text-strong); }
-.ml-tabs .nav-link.active { color: var(--wama-text-bright); border-bottom-color: var(--bs-primary); background: transparent; }
-.ml-tabs .nav-link i { margin-right: .35rem; }
-.ml-badge {
-    background: var(--wama-ml-badge); color: var(--wama-ml-label);
-    font-size: .65rem; padding: .1rem .4rem;
-    border-radius: 10px; margin-left: .3rem;
-    transition: background .3s, color .3s;
-}
-.ml-tabs .nav-link.active .ml-badge { background: var(--wama-ml-active-tint); color: var(--wama-link); }
+{% block console_app_name %}media_library{% endblock %}
 
-/* ── Recherche des fournisseurs (la grille, elle, a la barre commune) ── */
-.ml-search { flex: 1; min-width: 200px; max-width: 360px; }
-.ml-search .input-group-text { background: var(--wama-ml-field); border-color: var(--wama-ml-field-border); color: var(--wama-ml-field-icon); }
-.ml-search input {
-    background: var(--wama-ml-field); border-color: var(--wama-ml-field-border); color: var(--wama-ml-field-text);
-    border-left: none;
-}
-.ml-search input:focus { background: var(--wama-ml-field); border-color: var(--wama-ml-field-focus); color: var(--wama-text-bright); box-shadow: none; }
-.ml-search input::placeholder { color: var(--wama-text-label); }
-
-/* ── Grille ─────────────────────────────────────────────────────── */
-.asset-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: .85rem;
-}
-.asset-card {
-    background: var(--wama-night-surface); border: 1px solid var(--wama-ml-card-border);
-    border-radius: 8px; overflow: hidden;
-    transition: border-color .2s, box-shadow .2s;
-    position: relative; cursor: default;
-}
-.asset-card:hover { border-color: var(--wama-night-border-hover); box-shadow: 0 4px 16px var(--wama-ml-card-shadow); }
-.asset-card.system-asset { background: var(--wama-ml-system-bg); border-color: var(--wama-ml-system-border); }
-
-/* Overlay actions — apparaît au survol de la carte par la convention commune
-   (`wama-reveal-host` / `wama-reveal`, wama-touch.css) : toujours visible au doigt. */
-.card-actions-overlay {
-    position: absolute; top: .4rem; right: .4rem;
-    display: flex; gap: .3rem;
-    z-index: 10;  /* passe au-dessus de la couche GPU de <video> */
-}
-.asset-badge-system {
-    position: absolute; top: .4rem; left: .4rem;
-    background: var(--wama-ml-system-border); color: var(--wama-ml-system-text);
-    font-size: .62rem; padding: .12rem .35rem;
-    border-radius: 4px; pointer-events: none;
-}
-/* Un aperçu rapide ouvert dans la card (`quickPreview`) n'est pas une vignette : rien n'y zoome. */
-.asset-preview-wrap.is-quick, .sr-thumb-wrap.is-quick { cursor: default; background: var(--wama-ml-thumb-bg); }
-.asset-preview-wrap {
-    width: 100%; background: var(--wama-ml-thumb-bg);
-    display: flex; align-items: center; justify-content: center;
-    min-height: 70px;
-}
-.asset-preview-img, .asset-preview-video {
-    width: 100%; height: 130px;
-    object-fit: cover; display: block; cursor: zoom-in;
-}
-/* pointer-events: none permet à l'overlay de recevoir les clics malgré la couche GPU vidéo */
-.asset-preview-video { pointer-events: none; }
-.asset-preview-icon {
-    font-size: 2.5rem; color: var(--wama-ml-icon); padding: 1rem;
-}
-.asset-card-body { padding: .65rem .75rem .75rem; }
-.asset-name {
-    font-size: .83rem; font-weight: 600; color: var(--wama-ml-text-strong);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    cursor: pointer;
-}
-.asset-name:hover { color: var(--wama-text-bright); text-decoration: underline dotted var(--wama-ml-underline); }
-/* `#666` sur le fond des cards faisait 2,98:1 (`common.contrast`, 2026-10-16) ; `#a0a8b0` : 7,1:1. */
-.asset-meta { font-size: .72rem; color: var(--wama-ml-meta); margin-top: .2rem; }
-.asset-meta span { margin-right: .5rem; }
-/* Attributs DÉCLARÉS par la nature (langue, âge, genre…) — distincts des tags, qui sont
-   libres et cliquables : ceux-ci sont du vocabulaire, on les lit, on ne filtre pas avec. */
-.asset-attrs { margin-top: .3rem; display: flex; flex-wrap: wrap; gap: .25rem; }
-.asset-attr {
-    display: inline-block; border: 1px solid var(--wama-ml-attr-border); color: var(--wama-ml-attr-text);
-    font-size: .66rem; padding: .05rem .35rem; border-radius: 10px;
-}
-.asset-tags { margin-top: .35rem; }
-.asset-tag {
-    display: inline-block; background: var(--wama-ml-tag); color: var(--wama-ml-tag-text);
-    font-size: .65rem; padding: .1rem .35rem; border-radius: 3px;
-    margin: .1rem .1rem 0 0; cursor: pointer;
-}
-.asset-tag:hover { background: var(--wama-ml-tag-hover); }
-
-/* ── Onglet Rechercher ──────────────────────────────────────────── */
-#searchPanel { display: none; }
-.provider-btn {
-    background: var(--wama-night-surface); border: 1px solid var(--wama-ml-card-border); border-radius: 6px;
-    padding: .45rem .85rem; color: var(--wama-ml-provider-text); font-size: .82rem; cursor: pointer;
-    transition: border-color .15s, color .15s;
-    display: inline-flex; align-items: center; gap: .4rem;
-}
-.provider-btn:hover { border-color: var(--wama-ml-provider-hover); color: var(--wama-text-bright); }
-.provider-btn.active { border-color: var(--bs-primary); color: var(--wama-link); background: var(--wama-ml-provider-tint); }
-.provider-btn .provider-dot {
-    width: 7px; height: 7px; border-radius: 50%; background: var(--wama-ml-dot-idle);
-    display: inline-block;
-}
-.provider-btn.ready .provider-dot { background: var(--wama-state-success-edge); }
-
-.search-result-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: .75rem;
-    margin-top: 1rem;
-}
-.sr-card {
-    background: var(--wama-night-surface); border: 1px solid var(--wama-ml-card-border); border-radius: 8px;
-    overflow: hidden; position: relative;
-    transition: border-color .2s, box-shadow .2s;
-}
-.sr-card:hover { border-color: var(--wama-night-border-hover); box-shadow: 0 4px 16px var(--wama-ml-card-shadow); }
-.sr-thumb {
-    width: 100%; height: 120px; object-fit: cover; display: block; background: var(--wama-ml-thumb-bg);
-}
-.sr-thumb-icon {
-    width: 100%; height: 80px; display: flex; align-items: center; justify-content: center;
-    background: var(--wama-ml-thumb-bg); font-size: 2rem; color: var(--wama-ml-icon);
-}
-.sr-body { padding: .5rem .65rem .65rem; }
-.sr-title { font-size: .8rem; font-weight: 600; color: var(--wama-ml-text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sr-meta  { font-size: .68rem; color: var(--wama-text-label); margin-top: .15rem; }
-/* Révélé au survol du résultat (convention commune `wama-reveal`, wama-touch.css). */
-.sr-import-btn {
-    position: absolute; bottom: .4rem; right: .4rem;
-}
-.sr-license { font-size: .65rem; padding: .1rem .3rem; border-radius: 3px; background: var(--wama-ml-system-border); color: var(--wama-ml-system-text); }
-
-/* ── Load more ──────────────────────────────────────────────────── */
-#loadMoreBtn { display: none; }
-
-
-/* ── Modal édition ──────────────────────────────────────────────── */
-#editModal .modal-content { background: var(--wama-ml-modal); border: 1px solid var(--wama-ml-card-border); }
-#editModal .modal-header { border-bottom: 1px solid var(--wama-ml-card-border); }
-#editModal label { color: var(--wama-ml-label); font-size: .82rem; }
-#editModal .form-control {
-    background: var(--wama-ml-field); border-color: var(--wama-ml-modal-field-border);
-    color: var(--wama-ml-field-text); font-size: .88rem;
-}
-#editModal .form-control:focus { background: var(--wama-ml-field); border-color: var(--wama-ml-modal-field-focus); box-shadow: none; color: var(--wama-text-bright); }
-</style>
+{% block catalog_stats %}
+{% for key, label, icon, count in lists %}
+<div class="wama-cat-stat"><i class="fas {{ icon }} me-1"></i><b id="badge-{{ key }}">{{ count }}</b> {{ label }}</div>
+{% endfor %}
 {% endblock %}
 
-{% block content %}
-<!-- ── Header + onglets ─────────────────────────────────────────── -->
-<div class="ml-header">
-    <div class="container-fluid px-4">
-        <div class="d-flex align-items-center mb-3">
-            <i class="fas fa-photo-film me-3" style="font-size:1.7rem;color:var(--wama-link);"></i>
-            <div>
-                <h1 class="mb-0">Médiathèque</h1>
-                <small class="text-muted">Assets réutilisables dans toutes les applications</small>
-            </div>
-        </div>
-        <ul class="nav ml-tabs" id="assetTypeTabs">
-            {% for type_val, type_label, type_icon in asset_tabs %}
-            <li class="nav-item">
-                <a class="nav-link {% if active_tab == type_val %}active{% endif %}"
-                   href="#" data-type="{{ type_val }}">
-                    <i class="fas {{ type_icon }}"></i>
-                    {{ type_label }}
-                    <span class="ml-badge" id="badge-{{ type_val }}">0</span>
-                </a>
-            </li>
-            {% endfor %}
-            <!-- Onglet Mots-clés de prompt (bibliothèque locale) -->
-            <li class="nav-item">
-                <a class="nav-link {% if active_tab == 'keywords' %}active{% endif %}"
-                   href="#" data-type="keywords">
-                    <i class="fas fa-tags"></i> Mots-clés
-                    <span class="ml-badge" id="badge-keywords">{{ keyword_count }}</span>
-                </a>
-            </li>
-            <!-- Onglet Inutilisés (2026-10-01) : les fichiers que plus aucune card n'utilise -->
-            <li class="nav-item">
-                <a class="nav-link {% if active_tab == 'unused' %}active{% endif %}"
-                   href="#" data-type="unused">
-                    <i class="fas fa-file-circle-exclamation"></i> Inutilisés
-                    <span class="ml-badge" id="badge-unused">{{ unused_count }}</span>
-                </a>
-            </li>
-            <!-- Onglet Rechercher (providers externes) -->
-            <li class="nav-item">
-                <a class="nav-link {% if active_tab == 'search' %}active{% endif %}"
-                   href="#" data-type="search">
-                    <i class="fas fa-search"></i> Rechercher
-                </a>
-            </li>
-        </ul>
+{% block catalog_intro %}
+<h3>Vos médias, réutilisables dans toutes les applications</h3>
+<p>Voix, musiques, images, objets 3D : ce que vous rangez ici se choisit ensuite depuis chaque application, à côté de ce
+  que WAMA fournit et de ce qu'on vous partage.</p>
+<p>Le filtre « Nature » montre aussi vos mots-clés de prompt, les fichiers que plus rien n'utilise, et cherche dans les
+  banques de médias.</p>
+{% endblock %}
+
+{% block addition_attributes %} id="mlAddition" data-addition-form="media"{% endblock %}
+{% block addition_title %}Ajouter un média{% endblock %}
+{% block catalog_addition %}
+{% include 'common/_new_item_card_library.html' with prefix='ml' %}
+{% endblock %}
+
+{% block grid_attributes %} id="assetGrid"{% endblock %}
+{% block catalog_tiles %}<div class="wama-cat-empty"><i class="fas fa-spinner fa-spin me-1"></i>Chargement…</div>{% endblock %}
+
+{% block page_data %}
+<div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title" id="editTitle">Modifier le média</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label small" for="editName">Nom *</label>
+        <input type="text" class="form-control form-control-sm mb-3" id="editName">
+        <label class="form-label small" for="editDescription">Description</label>
+        <textarea class="form-control form-control-sm mb-3" id="editDescription" rows="2"></textarea>
+        <label class="form-label small" for="editTags">Tags <small class="text-muted">(séparés par des virgules)</small></label>
+        <input type="text" class="form-control form-control-sm" id="editTags" placeholder="voix, adulte, français">
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Annuler</button>
+        <button type="button" class="btn btn-primary btn-sm" id="saveEditBtn"><i class="fas fa-save me-1"></i>Enregistrer</button>
+      </div>
     </div>
-</div>
-
-<!-- ── Contenu principal ────────────────────────────────────────── -->
-<div class="container-fluid px-4 py-3" style="background:var(--wama-ml-page); min-height: calc(100vh - 175px);">
-
-    {% comment %}La BARRE COMMUNE (2026-10-01, demande de Fabien) — recherche, filtres, tri, compteur,
-    en mode `remote` : la page charge sa grille elle-même (paginée), la barre dit QUOI charger
-    (`wama:filter-change`). Les filtres sont DÉRIVÉS des natures (`views._attribute_facets`) et
-    portent leur nature : la page ne montre que ceux de l'onglet ouvert. Elle remplace le champ de
-    recherche propre à la page.{% endcomment %}
-    <div id="mlFilterBar" class="mb-3">
-    {% include 'common/_filter_bar.html' with mode='remote' facettes=library_facets sort_options=library_sorts sort_value='recent' placeholder='Rechercher par nom ou tag…' %}
-    </div>
-
-    {% comment %}Card d'AJOUT COMMUNE (2026-09-29, demande de Fabien ; partagée avec la fenêtre commune
-    de sélection le 2026-09-30) — remplace la zone « Ajouter » propre à la page. Les gestes de
-    toutes les apps : déposer un ou plusieurs fichiers, un dossier, glisser depuis l'arbre, et
-    ENREGISTRER quand la nature le déclare (voix, parole). La NATURE est celle de l'onglet ouvert
-    (jamais devinée) ; le nom est celui du fichier et se corrige ensuite par « Modifier » — on
-    ajoute, puis on règle. Voie : `WamaLibraryAdd` → `WamaImport` → `api_upload` →
-    `services.add_file_to_library`. La page n'a pas de volet (`VOLET_AUCUN`).
-    ⚠ JAMAIS de {# #} multi-ligne ici.{% endcomment %}
-    <div id="mlNewItemWrap">
-    {% include 'common/_new_item_card_library.html' with prefix='ml' collapsible=True %}
-    </div>
-
-    <!-- ── Panneau Mots-clés de prompt (tronc commun + perso) ──── -->
-    <div id="keywordsPanel" style="display:none;">
-        <div class="d-flex align-items-center mb-2">
-            <i class="fas fa-tags me-2" style="color:var(--wama-link);"></i>
-            <div>
-                <div class="fw-semibold">Bibliothèque de mots-clés</div>
-                <small class="text-muted">Le tronc commun (système), vos mots-clés et ceux qu'on vous partage.
-                    Réutilisés dans les prompts (Imager, etc.) : sous un prompt, seuls le système et les vôtres
-                    sont proposés. Cliquez un mot-clé pour le partager, le copier ou demander sa promotion ;
-                    « + » en ajoute un, la croix le supprime.</small>
-            </div>
-        </div>
-        <div id="keywordsManager"></div>
-    </div>
-
-    {% comment %}Panneau INUTILISÉS (2026-10-01, décision de Fabien : « la médiathèque est l'endroit où
-    l'on gère ses médias ») — les fichiers qu'une card retirée a laissés et que plus rien n'utilise
-    (`common/services/released_files.list_unused`). On les supprime un par un ou par sélection ; rien
-    ne part sans ce geste. Ce sont des FICHIERS, pas des assets : ils ne sont pas dans la grille.{% endcomment %}
-    <div id="unusedPanel" style="display:none;" data-released-files-list>
-        <div class="d-flex align-items-start mb-3 gap-2">
-            <i class="fas fa-file-circle-exclamation mt-1" style="color:var(--bs-warning);"></i>
-            <div>
-                <div class="fw-semibold">Fichiers inutilisés</div>
-                <small style="color:var(--wama-ml-note);">Plus aucune card ni la médiathèque ne les utilise. Ils occupent
-                    encore votre espace : supprimez ceux dont vous n'avez plus besoin.</small>
-            </div>
-        </div>
-        <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
-            <div class="form-check mb-0">
-                <input class="form-check-input" type="checkbox" id="unusedSelectAll">
-                <label class="form-check-label" for="unusedSelectAll">Tout sélectionner</label>
-            </div>
-            <button type="button" class="btn btn-sm btn-outline-danger" id="unusedDeleteSelected" disabled>
-                <i class="fas fa-trash me-1"></i>Supprimer la sélection
-            </button>
-            {% comment %}« Garder » n'a de sens qu'avec une rétention FINIE (le fichier partirait à son
-            terme) : le JS ne le montre que si le serveur annonce une durée.{% endcomment %}
-            <button type="button" class="btn btn-sm btn-outline-emphasis" id="unusedRenewSelected" disabled hidden>
-                <i class="fas fa-clock-rotate-left me-1"></i>Garder la sélection
-            </button>
-            <span class="ms-auto small" style="color:var(--wama-ml-note);" id="unusedSummary"></span>
-        </div>
-        <div id="unusedRetention" class="small mb-2" style="color:var(--wama-ml-retention);" hidden></div>
-        <div id="unusedList"></div>
-    </div>
-
-    <!-- ── Panneau Rechercher (providers externes) ─────────────── -->
-    <div id="searchPanel">
-        <!-- Sélecteur de provider -->
-        <div class="mb-3">
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-                <span class="text-muted small">Source :</span>
-                <div id="providerButtons" class="d-flex flex-wrap gap-2">
-                    <span class="text-muted small"><i class="fas fa-spinner fa-spin me-1"></i>Chargement…</span>
-                </div>
-                {% url 'accounts:connections' as connections_url %}<a href="{{ connections_url|default:'/accounts/profile/' }}?family=key" class="btn btn-outline-secondary btn-sm ms-auto">
-                    <i class="fas fa-key me-1"></i>Gérer mes clés API
-                </a>
-            </div>
-        </div>
-
-        <!-- Barre de recherche provider -->
-        <div class="d-flex gap-2 mb-3 flex-wrap">
-            <div class="ml-search input-group input-group-sm" style="max-width:360px;">
-                <span class="input-group-text"><i class="fas fa-search"></i></span>
-                <input type="text" id="providerSearchInput" class="form-control"
-                       placeholder="Rechercher dans la source sélectionnée…">
-            </div>
-            <select id="providerTypeSelect"
-                    class="form-select form-select-sm bg-body text-body-emphasis border-secondary"
-                    style="max-width:140px;">
-                {% for type_val, type_label in asset_types %}
-                <option value="{{ type_val }}">{{ type_label }}</option>
-                {% endfor %}
-            </select>
-            <button id="providerSearchBtn" class="btn btn-primary btn-sm">
-                <i class="fas fa-search me-1"></i>Rechercher
-            </button>
-            <small class="text-muted ms-auto align-self-center" id="providerResultCount"></small>
-        </div>
-
-        <!-- Résultats de recherche -->
-        <div id="searchResultGrid" class="search-result-grid"></div>
-
-        <!-- Pagination résultats -->
-        <div class="text-center mt-4">
-            <button class="btn btn-outline-secondary btn-sm px-4" id="loadMoreSearchBtn" style="display:none;">
-                <i class="fas fa-chevron-down me-1"></i> Charger plus
-            </button>
-        </div>
-    </div>
-
-    <!-- Grille -->
-    <div id="assetGrid" class="asset-grid">
-        <div class="text-muted text-center w-100 py-5 col-span-all">
-            <i class="fas fa-spinner fa-spin fa-2x mb-2 d-block"></i>
-            Chargement…
-        </div>
-    </div>
-
-    <!-- Pagination -->
-    <div class="text-center mt-4">
-        <button class="btn btn-outline-secondary btn-sm px-4" id="loadMoreBtn">
-            <i class="fas fa-chevron-down me-1"></i> Charger plus
-        </button>
-    </div>
-</div>
-
-<!-- ── Modal preview ─────────────────────────────────────────────── -->
-<!-- Prévisualisation : composant commun (wamaMediaPreviewModal créé par media-preview.js) -->
-
-<!-- ── Modal édition ─────────────────────────────────────────────── -->
-<div class="modal fade" id="editModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header py-2 px-3">
-                <h6 class="modal-title text-body-emphasis">Modifier l'asset</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body px-3 py-3">
-                <input type="hidden" id="editAssetId">
-                <div class="mb-3">
-                    <label class="form-label">Nom *</label>
-                    <input type="text" class="form-control" id="editName">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Description</label>
-                    <textarea class="form-control" id="editDescription" rows="2"></textarea>
-                </div>
-                <div class="mb-1">
-                    <label class="form-label">Tags <small class="text-muted">(séparés par des virgules)</small></label>
-                    <input type="text" class="form-control" id="editTags" placeholder="voix, adulte, français">
-                </div>
-            </div>
-            <div class="modal-footer border-0 py-2 px-3">
-                <button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Annuler</button>
-                <button class="btn btn-primary btn-sm" id="saveEditBtn">
-                    <i class="fas fa-save me-1"></i>Enregistrer
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Toast -->
-<div class="position-fixed bottom-0 end-0 p-3" style="z-index:9999;">
-    <div id="mlToast" class="toast align-items-center text-white border-0" role="alert">
-        <div class="d-flex">
-            <div class="toast-body" id="mlToastBody"></div>
-            <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast"></button>
-        </div>
-    </div>
+  </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
+{{ block.super }}
 <script>
 const ML_URLS = {
     counts:          "{% url 'media_library:api_counts' %}",
     list:            "{% url 'media_library:api_list' %}",
-    upload:          "{% url 'media_library:api_upload' %}",
     edit:            "{% url 'media_library:api_edit' pk=0 %}",      // l'identifiant prend la place du 0 (`assetUrl`)
     delete:          "{% url 'media_library:api_delete' pk=0 %}",
     systemList:      "{% url 'media_library:api_system_list' %}",
     providers:       "{% url 'media_library:api_providers_list' %}",
     providerSearch:  "{% url 'media_library:api_provider_search' %}",
     providerDownload:"{% url 'media_library:api_provider_download' %}",
+    keys:            "{% url 'accounts:connections' %}?family=key",
 };
 const CSRF_TOKEN = "{{ csrf_token }}";
-// Regroupement « audio » (voice/audio_music/audio_sfx) — source unique = TYPE_GROUPS
-// (media_library/models.py), plus de liste dupliquée en dur dans media-library.js.
 const AUDIO_TYPES = {{ audio_types_json|script_json }};
-// La DÉCLARATION des natures (natures.py) — libellé, icône, formats admis, schéma d'attributs.
-// media-library.js en DÉRIVE ses tables ; avant le 2026-09-13 il en recopiait trois en dur.
 const NATURES = {{ natures_json|script_json }};
 </script>
 <link rel="stylesheet" href="{% static_v 'common/css/wama-prompt-chips.css' %}">
 <script src="{% static_v 'common/js/wama-prompt-chips.js' %}"></script>
-<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>  {# « Demander la promotion » d'un mot-clé (gestion, ROADMAP §29) #}
-<script src="{% static_v 'common/js/wama-import.js' %}"></script>  {# voie d'import COMMUNE de la card d'entrée (WamaImport) #}
+<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
+<script src="{% static_v 'common/js/wama-import.js' %}"></script>
 <script src="{% static_v 'media_library/js/media-library.js' %}"></script>
 {% endblock %}

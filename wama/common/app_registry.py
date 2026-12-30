@@ -1370,10 +1370,20 @@ def register_app_world(app_id: str, world: str) -> None:
     _DECLARED_WORLDS[app_id] = world
 
 
+def _check_centre(key: str, centre: tuple) -> None:
+    """Refuse une page dont la zone centrale nomme une brique qui n'en est pas une."""
+    if not centre:
+        return
+    from wama.common.utils.volet import CENTRE_BRICKS
+    unknown = set(centre) - {kind for kind, _h in CENTRE_BRICKS}
+    if unknown:
+        raise ValueError(f"{key!r} : {sorted(unknown)} n'est pas une brique du centre (`volet.CENTRE_BRICKS`)")
+
+
 def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon: str,
                      description: str = '', color: str | None = None,
                      nav_hide: bool = False, order: int = 50, media_folders: tuple = (),
-                     gate: str = '', app_page: bool = False) -> None:
+                     gate: str = '', app_page: bool = False, centre: tuple = (), adds: tuple = ()) -> None:
     """Déclare la PAGE d'une app hors catalogue : son monde et son identité (libellé, route,
     icône, description, couleur). Le menu Applications, l'accueil, `/apps/`, le journal et le
     calendrier la lisent.
@@ -1393,7 +1403,11 @@ def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon
     `app_page` : la page est une PAGE D'APP — elle étend `common/app_modern_base.html` et porte ses
     onglets (`navigation.APP_PAGE_TABS`, que l'assistant dit et ouvre). Les apps du catalogue le
     sont toutes ; une surface le déclare (2026-12-16).
+
+    `centre`, `adds` : ce que CONTIENT sa zone centrale et le « + » de son titre, comme pour une page du compte
+    (2026-12-30, la médiathèque).
     """
+    _check_centre(app_id, centre)
     register_app_world(app_id, world)
     surface = {'app': app_id, 'gate': gate or app_id, 'world': world, 'label': label,
                'url_name': url_name, 'icon': icon, 'description': description, 'order': order}
@@ -1405,6 +1419,10 @@ def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon
         surface['media_folders'] = tuple(media_folders)
     if app_page:
         surface['app_page'] = True
+    if centre:
+        surface['centre'] = tuple(centre)
+    if adds:
+        surface['adds'] = tuple(adds)
     _SURFACES[app_id] = surface
 
 
@@ -1576,10 +1594,7 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
     briques que son gabarit marque ; rien : le centre de la page ne s'arrange pas. `centre_access` : celles que la
     page ne montre qu'à certains comptes, `{brique: accès}` au vocabulaire d'`access` (`volet.centre_kinds`).
     """
-    from wama.common.utils.volet import CENTRE_BRICKS
-    unknown = set(centre) - {kind for kind, _h in CENTRE_BRICKS}
-    if unknown:
-        raise ValueError(f"{key!r} : {sorted(unknown)} n'est pas une brique du centre (`volet.CENTRE_BRICKS`)")
+    _check_centre(key, centre)
     centre_access = dict(centre_access or {})
     if not set(centre_access) <= set(centre) or not set(centre_access.values()) <= set(ACCOUNT_PAGE_ACCESS):
         raise ValueError(f"{key!r} : `centre_access` {centre_access} — une brique de `centre`, un accès de "
@@ -1630,6 +1645,12 @@ def account_page_of(url_name: str) -> dict | None:
     if not url_name:
         return None
     return next((p for p in account_pages() if p['url_name'] == url_name), None)
+
+
+def page_entry(url_name: str) -> dict | None:
+    """Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
+    dans le menu Applications) — son nom, son icône, ce que contient sa zone centrale."""
+    return account_page_of(url_name) or next((s for s in surfaces() if url_name and s['url_name'] == url_name), None)
 
 
 def surfaces(world: str | None = None) -> list:

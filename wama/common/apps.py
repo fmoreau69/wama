@@ -238,12 +238,14 @@ class CommonConfig(AppConfig):
                  description="Votre activité sur l'axe du temps : traitements réalisés, prévus "
                              "et programmés, et les fenêtres de maintenance de WAMA.")
             page('journal', section='mine', label='Mon journal', icon='fa-clock-rotate-left',
-                 tone='info', access='account', url_name='common:journal', order=30,
+                 tone='info', access='account', url_name='common:journal', order=30, centre=CATALOG_BRICKS,
                  description="Tout ce que vous avez produit, dans toutes les applications.")
             page('rag', section='mine', label='Mon RAG', icon='fa-book-open-reader',
-                 tone='success', access='account', url_name='common:rag', order=40, centre=('entry_card',))
+                 tone='success', access='account', url_name='common:rag', order=40,
+                 centre=catalog_bricks('catalog_addition'))
             page('memories', section='mine', label='Mes souvenirs', icon='fa-brain',
-                 tone='warning', access='account', url_name='common:memories', order=50)
+                 tone='warning', access='account', url_name='common:memories', order=50,
+                 centre=CATALOG_BRICKS)
             # Les DISCUSSIONS avec l'assistant (registre `discussions`, 2026-12-23) : celles du menu
             # du chat, à renommer, reprendre, supprimer et partager en lecture.
             page('discussions', section='mine', label='Mes discussions', icon='fa-comments',
@@ -296,7 +298,8 @@ class CommonConfig(AppConfig):
                  description="Tous les projets : leurs membres, leurs rôles et leur propriétaire, pour "
                              "débloquer un projet. Ce qui y est partagé reste à ses membres.")
             page('apps', section='wama', label='Apps', icon='fa-th-large', tone='primary',
-                 access='public', url_name='common:apps_catalog', order=10)
+                 access='public', url_name='common:apps_catalog', order=10,
+                 centre=catalog_bricks('catalog_reports'))
             page('docs', section='wama', label='Documentation', icon='fa-file-lines',
                  tone='success', access='account', url_name='common:docs_catalog', order=20, centre=CATALOG_BRICKS)
             page('licenses', section='wama', label='Licences', icon='fa-scale-balanced',

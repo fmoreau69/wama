@@ -163,9 +163,7 @@ class NothingRevealedOnHoverAloneTest(SimpleTestCase):
             # morte — est retirée le 2026-10-13, ses fichiers s'ouvrent dans la visionneuse commune)
             COMMON / 'js' / 'media-preview.js': ("'preview-image-wrapper wama-reveal-host'",
                                                  "'preview-fullscreen-btn wama-reveal'"),
-            BASE / 'wama' / 'media_library' / 'static' / 'media_library' / 'js' / 'media-library.js': (
-                'asset-card wama-reveal-host', 'btn-group-actions wama-reveal',
-                "'sr-card wama-reveal-host'", 'sr-import-btn wama-reveal'),
+            # (la médiathèque n'est plus un site : ses tuiles montrent leur rangée de gestes, 2026-12-30)
             COMMON / 'js' / 'wama-panel-toggle.js': ("'wama-panel-edge wama-reveal-host'",
                                                      'wama-panel-edge-pill wama-reveal'),
             # Panneau de la cloche (2026-10-13), porté sur la convention le 2026-10-16 : il écrivait
