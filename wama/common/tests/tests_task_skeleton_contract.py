@@ -890,6 +890,31 @@ class TaskSkeletonOutcomeContractTest(TestCase):
             cuda.is_initialized = lambda: True
             self.assertTrue(release_cached_vram())
             self.assertEqual([0, 1], emptied, 'every GPU of the process is emptied')
+            if sys.platform == 'linux':
+                self.assertLess(self._ram_kept_after(release_cached_vram), 30, 'Mo of RAM freed and still held')
+
+    @staticmethod
+    def _ram_kept_after(release) -> float:
+        """2026-12-30: a process that unloaded a model kept 11 Go the C library held for itself. 150 Mo freed under a block
+        still in use, then `release`: the Mo the process still holds of them."""
+        import ctypes
+        libc = ctypes.CDLL(None)
+        libc.malloc.restype, libc.malloc.argtypes, libc.free.argtypes = ctypes.c_void_p, [ctypes.c_size_t], [ctypes.c_void_p]
+
+        def held():
+            with open('/proc/self/statm') as handle:
+                return int(handle.read().split()[1]) * 4096 / 2 ** 20
+        release()
+        before, size = held(), 100_000
+        blocks = [libc.malloc(size) for _ in range(1500)]
+        for block in blocks:
+            ctypes.memset(block, 1, size)
+        for block in blocks[:-1]:
+            libc.free(block)
+        release()
+        kept = held() - before
+        libc.free(blocks[-1])
+        return kept
 
     def test_every_cache_release_of_the_model_manager_goes_through_the_governor(self):
         """Revérification of 2026-12-16 : the release after unloading, the « Clear GPU » button and
