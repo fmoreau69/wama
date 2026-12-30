@@ -11053,7 +11053,7 @@ de mots et une piste d'oculométrie).
 >   montage rapide) puis le Monteur / Movie Maker, qui en hérite (« si on veut les réunir
 >   ultérieurement, on pourra toujours le faire, le code est principalement commun »). Le document
 >   reste au Writer. ⏳ Fabien repose la question le 2026-12-30 (une seule app, et le son au Composer ?) :
->   `ROADMAP §34.3`, `decision:editor-perimetre`.
+>   `ROADMAP §34.2 bis`, `decision:editor-perimetre`.
 > - *Les effets* : voir le résultat EN DIRECT en réglant un effet, dans la page d'édition et
 >   idéalement l'aperçu ; « le plus rapide est le mieux », quitte à un système universel qui dégrade
 >   la qualité le temps que le traitement s'applique (les médias PROXY des logiciels de montage).

@@ -12707,7 +12707,7 @@ trouvée : mesure locale).
 ## 34. App **Editor** (média : image, vidéo, son) — dossier de création (ouvert le 2026-12-04, demande de Fabien) 💡
 
 > ⏳ `decision:editor-perimetre` — une seule app **Editor** pour l'image et la vidéo, montage et régie compris, et le montage du son
-> dans le Composer ? Faits, avis du concile et recommandation : §34.3.
+> dans le Composer ? Faits, avis du concile et recommandation : §34.2 bis.
 
 > Fabien : « on a le projet d'ajouter des plugins et librairies d'effets qui combleront les manques via
 > l'app Editor. Je veux bien que tu consignes tout ça pour ne rien oublier à la création de l'app Editor. »
@@ -12751,7 +12751,7 @@ trouvée : mesure locale).
 Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
 pas par elle qu'on les reprendra.
 
-### 34.3 Une app ou deux, et le son (Fabien, 2026-12-30)
+### 34.2 bis Une app ou deux, et le son (Fabien, 2026-12-30)
 
 > *« faut-il que l'Editor prenne l'ensemble ? […] L'Editor pourrait alors être le même pour image et vidéo en 1 seul domaine. Et de la
 > même façon que j'envisage une app de montage, j'envisage une app de montage/mixage audio. Mais peut-être qu'il faut le faire

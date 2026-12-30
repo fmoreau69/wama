@@ -639,7 +639,7 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 ## §PALIER — 2026-12-30, « LSL ET RTMAPS RELUS À NEUF DEUX FOIS, LA DÉRIVE CORRIGÉE D'OFFICE, L'EDITOR AU CONCILE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 `decision:editor-perimetre`, puis un essai avec un vrai poste
 
 **Demande de Fabien** : *« J'ai des doutes concernant LSL et RTMaps »* ; *« D'accord pour la correction automatique »* ; l'avis du concile sur l'Editor, le montage et
-le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.3` (Editor, faits confrontés au code, avis du concile, recommandation).
+le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bis` (Editor, faits confrontés au code, avis du concile, recommandation).
 - **Les doutes étaient fondés** : un émetteur LSL redémarré déplaçait toute la prise d'avant, un texte mal codé arrêtait l'écoute de tous les flux. Deux relectures à
   neuf ; la seconde a trouvé un défaut grave dans la correction de dérive elle-même (une horloge remise à l'heure réseau coupé). Tout est corrigé et gardé.
 - **La dérive se corrige au ▶**, et la card le dit (pastille « N remarque(s) »). Les fichiers du poste se téléchargent sur « Formats de données ».
