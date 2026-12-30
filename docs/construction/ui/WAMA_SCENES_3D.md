@@ -36,7 +36,7 @@ Trois principes en découlent, qui valent pour toute scène de ce document :
 | Constellation des utilisateurs | page admin `accounts:user-constellation`, et la frame `constellation` de la présentation (iframe, `?embed=1`) | `wama/accounts/constellation.py` | la brique commune (§4) ; son adaptateur `wama/accounts/static/accounts/js/user-constellation.js` met les faits au contrat et rend le volet d'une personne |
 | Licences (C1) ✅ 2026-10-21 | `common:scene` `licenses`, bouton « Constellation » du catalogue des licences | `wama/common/services/license_scene.py` (`license_audit`) | la brique commune, sans adaptateur |
 | Modèles (C2) ✅ 2026-10-21 | `common:scene` `models`, bouton de la gestion des modèles | `wama/model_manager/services/model_scene.py` (catalogue visible du demandeur) | la brique commune, sans adaptateur |
-| **Ce qui entre dans WAMA** 🔄 2026-12-29 (jouée sur un serveur jetable, pas encore en service) | `common:scene` `entries` ; bouton « Partage 3D » de CHAQUE page de registre (`?focus=<registre>`) ; page des registres ; présentation, frame `entrees` | `wama/common/services/entry_scene.py` (registres, règles de partage et de protection) | la brique commune, sans adaptateur |
+| **Ce qui entre dans WAMA** ✅ 2026-12-29 (jouée en service le 30) | `common:scene` `entries` ; bouton « Partage 3D » de CHAQUE page de registre (`?focus=<registre>`) ; page des registres ; présentation, frame `entrees` | `wama/common/services/entry_scene.py` (registres, règles de partage et de protection) | la brique commune, sans adaptateur |
 
 Et, hors de ce domaine, la visionneuse d'objets 3D (`wama/common/static/common/js/wama-3d-viewer.js`)
 et l'avatar (TalkingHead). Tous lisent three.js 0.180 vendorisé par l'importmap commune
