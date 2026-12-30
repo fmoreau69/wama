@@ -482,21 +482,25 @@ class PassLinesTest(TestCase):
 
     def test_the_filtered_track_follows_the_rotation_as_soon_as_it_is_measured(self):
         """2026-12-29 — les passes d'amont lisent la trace filtrée, qui intègre la rotation vue : refaite au seul
-        tracking, elle leur arrivait avec un calcul de retard."""
+        tracking, elle leur arrivait avec un calcul de retard. Et sur une session neuve (2026-12-30), elle est
+        d'abord calculée : la mesure en prend la vitesse, et le premier « ▶ Calculs » échouait."""
         from wama_lab.cam_analyzer import tasks
         from wama_lab.cam_analyzer.utils import ego_pose, visual_yaw
         seen = []
         measured = ({'fx_px': 256.0, 'rows': [[1.0, 0.5]]},
                     {'pairs': 1, 'lost_share': 0.0, 'rotation_total_abs_deg': 0.5, 'fx_px': 256.0})
-        for on, expected in ((True, [[[1.0, 0.5]]]), (False, [])):
+        done = [[1.0, 0.5]]
+        for on, stored, expected in ((True, {}, [None, done]), (False, {}, []),
+                                     (True, {'shuttle_filter': {'track': [{'ts': 0.0}]}}, [done])):
             self.session.config = {'features': {'shuttle_filter': on}}
+            self.session.results_summary = stored
             self.session.save()
             seen.clear()
             with mock.patch.object(visual_yaw, 'compute_visual_yaw', return_value=measured), \
                     mock.patch.object(tasks, '_console'), \
                     mock.patch.object(tasks, 'close_old_connections'), \
                     mock.patch.object(ego_pose, 'compute_shuttle_filter',
-                                      lambda s: seen.append(s.results_summary['visual_yaw']['rows'])):
+                                      lambda s: seen.append((s.results_summary.get('visual_yaw') or {}).get('rows'))):
                 self.assertNotIn('error', tasks.compute_visual_yaw_task.run(str(self.session.id)))
             self.assertEqual(seen, expected)
 
@@ -508,7 +512,8 @@ class PassLinesTest(TestCase):
         import shutil
         from django.conf import settings
         from wama_lab.cam_analyzer import models as m
-        from wama_lab.cam_analyzer.utils.session_copy import copied_tables, copy_session
+        from wama_lab.cam_analyzer.utils.session_copy import (copied_tables, copy_output_files, copy_session,
+                                                              output_folders)
         self.session.config = {'features': {'shuttle_filter': True}, 'ground_calib': {'front': {'pitch_deg': 13.05}}}
         self.session.results_summary = {'visual_yaw': {'rows': [[1.5, 0.25]]}}
         self.session.save()
@@ -537,13 +542,31 @@ class PassLinesTest(TestCase):
         before = {model: rows(self.session, model, fields) for model, fields in tables.items()}
         self.assertEqual([model.__name__ for model, got in before.items() if not got], [], 'table sans témoin')
         config, summary = json.dumps(self.session.config), json.dumps(self.session.results_summary)
+        # ses sorties sur le disque (vidéos anonymisées, tableaux) : oubliées par la copie jusqu'au 2026-12-30
+        for folder in output_folders(self.session):
+            os.makedirs(folder)
+            self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+            with open(os.path.join(folder, 'out.bin'), 'wb') as f:
+                f.write(folder.encode())
 
         new = copy_session(self.session, name='essai')
+        for theirs, mine in zip(output_folders(self.session), output_folders(new)):
+            self.addCleanup(shutil.rmtree, mine, ignore_errors=True)
+            self.assertNotEqual(theirs, mine)
+            with open(os.path.join(mine, 'out.bin'), 'rb') as f:
+                self.assertEqual(f.read(), theirs.encode())
+            with open(os.path.join(mine, 'out.bin'), 'wb') as f:
+                f.write(b'copy')
+        self.assertEqual(copy_output_files(self.session, new), 0, 'un fichier à elle n\'est jamais remplacé')
         self.assertEqual((new.name, new.config, new.results_summary),
                          ('essai', self.session.config, self.session.results_summary))
         for model, fields in tables.items():
             self.assertEqual(rows(new, model, fields), before[model], model.__name__)
             self.assertEqual(rows(self.session, model, fields), before[model], f'original : {model.__name__}')
+        # sa vidéo annotée aussi, même quand les deux noms sont les mêmes jusqu'au 30e caractère
+        from wama_lab.cam_analyzer.tasks import annotated_video_name
+        self.session.name = new.name = 'x' * 40
+        self.assertNotEqual(annotated_video_name(self.session, 'front'), annotated_video_name(new, 'front'))
         # les cartes de profondeur sont des fichiers À ELLE : leur passe les réécrit en place
         mine = m.DepthFrame.objects.get(camera__session=new)
         self.addCleanup(shutil.rmtree, os.path.dirname(mine.abs_path), ignore_errors=True)

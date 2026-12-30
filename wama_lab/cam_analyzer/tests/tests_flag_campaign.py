@@ -14,7 +14,7 @@ from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES, FEATURES
 def _result(case='a=1', positions=1000, inputs='same', **blocks):
     """Un essai rangé : 20 blocs à 10 %, sauf les mesures données."""
     flat = {judge: [[b, 10, 100] for b in range(20)] for judge in campaign.JUDGES}
-    return {'case': case, 'inputs': inputs, 'stored_upstream': [], 'info': {'positions': positions},
+    return {'case': case, 'changes': {}, 'relearned': False, 'inputs': inputs, 'stored_upstream': [], 'info': {'positions': positions},
             'blocks': {**flat, **{k: [[b, n(b) if callable(n) else n, 100] for b in range(20)]
                                   for k, n in blocks.items()}}}
 
@@ -41,6 +41,17 @@ class CampaignRulesTest(SimpleTestCase):
         self.assertIn('lane_map_recalage', campaign.stored_upstream({'gps_latency': False}))
         self.assertTrue(campaign.relearns({'range_correction': False}))
         self.assertFalse(campaign.relearns({'parked_off_road': False}))
+        from wama_lab.cam_analyzer.utils.pass_tracking import TRACKING_SIDE_INPUTS
+        self.assertLessEqual(set(TRACKING_SIDE_INPUTS), set(campaign.UPSTREAM_PASSES))
+
+    def test_the_witness_changes_no_toggle_and_a_frozen_one_is_never_tried(self):
+        witness = campaign.parse_changes('relearn=1')
+        self.assertEqual((witness, campaign.case_name(witness)), ({campaign.WITNESS: True}, 'relearn=1'))
+        self.assertTrue(campaign.relearns(witness))
+        self.assertNotIn(campaign.WITNESS, {f.key for f in FEATURES})
+        for key in campaign.FROZEN:
+            with self.assertRaises(ValueError):
+                campaign.replay(mock.Mock(), {key: False})
 
     def test_a_gain_must_hold_on_both_halves_and_cost_nothing(self):
         base = _result('base')
@@ -65,6 +76,43 @@ class CampaignRulesTest(SimpleTestCase):
         spread = _result()
         spread['blocks']['camera_gap'] = [[b, 10, 200] for b in range(20)]
         self.assertEqual(campaign.compare(_result('base'), spread)['gains'], ['camera_gap'])
+
+    def test_a_share_that_rises_because_good_positions_left_is_a_loss(self):
+        """Autant de défauts sur moins de bonnes positions : l'inverse d'un gain dilué n'est pas « égal »."""
+        fewer = _result()
+        fewer['blocks']['off_road'] = [[b, 10, 80] for b in range(20)]
+        self.assertEqual(campaign.compare(_result('base'), fewer)['losses'], ['off_road'])
+
+    def test_what_was_not_measured_is_not_called_even(self):
+        short = [_result(name) for name in ('base', 'a=1')]
+        for side in short:
+            side['blocks'] = {judge: rows[:5] for judge, rows in side['blocks'].items()}
+        row = campaign.compare(*short)
+        self.assertEqual((row['decision'], row['unmeasured']), ('unmeasured', list(campaign.JUDGES)))
+        partial = _result()
+        partial['blocks']['crossing_gap'] = []
+        row = campaign.compare(_result('base'), partial)
+        self.assertEqual((row['decision'], row['unmeasured']), ('even', ['crossing_gap']))
+
+    def test_the_command_judges_a_geometry_toggle_against_the_witness(self):
+        import io
+        import os
+        import tempfile
+        from wama_lab.cam_analyzer.management.commands.cam_flag_campaign import Command
+        cases = {'base': _result('base'), 'relearn=1': _result('relearn=1', off_road=5), 'g=1': _result('g=1', off_road=5),
+                 'p=1': _result('p=1', off_road=5)}
+        cases['relearn=1'].update(changes={campaign.WITNESS: True}, relearned=True)
+        cases['g=1'].update(changes={'g': True}, relearned=True)
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(campaign, 'inputs_signature', return_value='same'):
+            for name, case in cases.items():
+                with open(os.path.join(folder, f'{name}.json'), 'w') as f:
+                    json.dump(case, f)
+            Command(stdout=io.StringIO())._report(campaign, None, folder)
+            with open(os.path.join(folder, 'report.json'), encoding='utf-8') as f:
+                rows = {r['case']: (r['reference'], r['decision']) for r in json.load(f)}
+        self.assertEqual(rows, {'relearn=1': ('base', 'gain'), 'g=1': ('relearn', 'even'), 'p=1': ('base', 'gain')},
+                         'le gain de g est tout entier celui du réapprentissage')
 
     def test_a_recomputed_ground_plane_is_said(self):
         tilted = _result()
@@ -156,6 +204,19 @@ class ReplayTest(TestCase):
             campaign.replay(self._load(), {'parked_off_road': False})
         self.assertEqual(len(served), 1)
 
+    def test_the_crossings_are_judged_with_the_measures_of_the_judged_run(self):
+        from wama_lab.cam_analyzer.utils import multicam_tracker as mt, ortho_markings
+        real, seen = mt.annotate_global_tracks, []
+        learned = lambda session, **kw: {**real(session, **kw), 'offset_pitch': {'front': {'pitch_deg': 99.0}}}
+        session = self._load()
+        session.config['features']['stable_learned_measures'] = False
+        session.config['offset_pitch'] = {'front': {'pitch_deg': 12.0}}
+        with mock.patch.object(mt, 'annotate_global_tracks', learned), \
+                mock.patch.object(ortho_markings, 'camera_marking_control',
+                                  lambda s, evidence: seen.append(s.config['offset_pitch']['front']['pitch_deg'])):
+            campaign.replay(session, {})
+        self.assertEqual(seen, [12.0], 'pas celles que ce calcul laisse au suivant')
+
     def test_the_inputs_signature_follows_what_the_cases_read(self):
         session = self._load()
         first = campaign.inputs_signature(session)
@@ -163,3 +224,9 @@ class ReplayTest(TestCase):
         self.assertEqual(campaign.inputs_signature(session), first, 'une sortie du tracking n\'est pas une entrée')
         session.results_summary['visual_yaw'] = {'fx_px': 256.0}
         self.assertNotEqual(campaign.inputs_signature(session), first)
+        for field, value in (('gps_time_offset', 1.5), ('gps_time_scale', 0.96), ('imu_track', [{'ts': 0}])):
+            session = self._load()
+            setattr(session, field, value)
+            self.assertNotEqual(campaign.inputs_signature(session), first, field)
+        DetectionFrame.objects.filter(camera__session=self.session).first().delete()
+        self.assertNotEqual(campaign.inputs_signature(self._load()), first, 'une image de moins')

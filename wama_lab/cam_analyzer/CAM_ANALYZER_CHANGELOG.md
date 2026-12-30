@@ -119,11 +119,17 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-30
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **Relecture à neuf de la campagne, et retrait de quatre sessions de travail.** (1) La vidéo annotée porte l'identifiant de la session (`annotated_video_name`) : redétecter sur une copie réécrivait celle de l'originale. (2) « Cap visuel » calcule la trace filtrée si elle manque : sur une session neuve, le premier « ▶ Calculs » échouait là. (3) Une copie reçoit les vidéos anonymisées et les tableaux de l'originale (`session_copy.output_folders`) : ses passes s'annonçaient terminées sans leurs fichiers, et les vraies vidéos s'affichaient à la place des floutées. (4) Campagne de bascules : témoin réappris, dilution à sens unique, « non mesuré » dit, signature complète, bascules du socle refusées. (5) La comparaison par blocs rejoint `wama_data/functions/uncertainty` (elle y doublait le rééchantillonnage) ; son module d'origine, au cœur du monde Data, est retiré (`REMOVAL_LEDGER R333`). (6) Cas de contrôle de l'image 6176 en test. (7) Rapports régénérés. | /reverif de Fabien ; « on ne casse rien sur ce qui est utile ». | Rejeu de la base identique à celui du 29/12 ; 51 décisions inchangées ; témoin = base. 14 contre-épreuves rouges. Sessions gardées inchangées (empreintes) ; la sauvegarde et la copie ont été complétées de leurs fichiers, sans rien remplacer. ⚠ Pas vérifié au navigateur. Annulation : revenir au commit précédent ; les sessions retirées ne reviennent que par la sauvegarde de base du 29/12. |
+
 ## 2026-12-29
 
 | Commit | Quoi | Pourquoi | Validation/annulation |
 |---|---|---|---|
-| (ce commit) | **L'ordre des calculs d'amont, et la campagne de bascules sur une copie.** (1) Ordre de « ▶ Calculs » : focale → rotation vue → plan de sol → recalage voie (le recalage passait le premier) ; la trace filtrée de la navette est refaite dès que la rotation est mesurée, plus seulement au tracking. (2) `manage.py cam_flag_campaign` : essais rejoués en mémoire, base en lecture seule, comparés par blocs avec intervalle (`utils/flag_campaign.py`, `wama_data/core/comparison.py`) ; `--against` compare deux sessions. (3) `utils/tracking_inputs.py` : la préparation du tracking, sortie de `tasks`, commune à la passe et aux essais. (4) `utils/session_copy.py` : la duplication, sortie de `views`, donne à la copie une ligne pour CHAQUE ligne liée à l'originale et ses propres cartes de profondeur. (5) `road_side_m` prépare l'emprise (`shapely.prepare`) : rejeu d'un tracking 905 → 342 s, résultats identiques. | Fabien, 2026-12-29 : « automatiser les combinaisons à tester sur des copies de sessions », « attention à l'ordre des calculs », « on ne perd rien, on ne casse rien ». | Rejeu de l'originale = résultats en base, au chiffre près ; originale non écrite (empreinte identique). Résultats et limites : CHAINE, « La campagne du 2026-12-29 ». Contre-épreuves : 19 mutations rouges. Aucune bascule changée. Annulation : revenir au commit précédent (aucune donnée ni migration). |
+| (ce commit) | **L'ordre des calculs d'amont, et la campagne de bascules sur une copie.** (1) Ordre de « ▶ Calculs » : focale → rotation vue → plan de sol → recalage voie (le recalage passait le premier) ; la trace filtrée de la navette est refaite dès que la rotation est mesurée, plus seulement au tracking. (2) `manage.py cam_flag_campaign` : essais rejoués en mémoire, base en lecture seule, comparés par blocs avec intervalle (`utils/flag_campaign.py` et une comparaison par blocs, rangée depuis dans `wama_data/functions/uncertainty`) ; `--against` compare deux sessions. (3) `utils/tracking_inputs.py` : la préparation du tracking, sortie de `tasks`, commune à la passe et aux essais. (4) `utils/session_copy.py` : la duplication, sortie de `views`, donne à la copie une ligne pour CHAQUE ligne liée à l'originale et ses propres cartes de profondeur. (5) `road_side_m` prépare l'emprise (`shapely.prepare`) : rejeu d'un tracking 905 → 342 s, résultats identiques. | Fabien, 2026-12-29 : « automatiser les combinaisons à tester sur des copies de sessions », « attention à l'ordre des calculs », « on ne perd rien, on ne casse rien ». | Rejeu de l'originale = résultats en base, au chiffre près ; originale non écrite (empreinte identique). Résultats et limites : CHAINE, « La campagne du 2026-12-29 ». Contre-épreuves : 19 mutations rouges. Aucune bascule changée. Annulation : revenir au commit précédent (aucune donnée ni migration). |
 
 ## 2026-12-28
 
@@ -606,6 +612,7 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
    les fragments résiduels d'édition — cf. hotfix du 2026-07-17) :
    `python -c "import esprima; esprima.parseScript(open('wama_lab/cam_analyzer/static/cam_analyzer/js/index.js', encoding='utf-8').read().replace('?.', '.').replace('??', '||'))"`
 3. Si formule géométrique : smoke test numérique sur un cas réel documenté
-   (référence : frame 6176, session `8cecc4a6`, véhicules #537/#499/#546).
+   (référence : image 6176, véhicules #537/#499/#546, jouée par
+   `tests/tests_lateral_geometry.py::ReferenceFrameTest` ; sa session, `8cecc4a6`, est retirée depuis le 2026-12-30).
 4. Sync `staticfiles/` si JS/CSS.
 5. Validation visuelle par l'utilisateur (navigateur) AVANT de considérer l'entrée « validée ».

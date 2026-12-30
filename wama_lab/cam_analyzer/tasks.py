@@ -727,6 +727,14 @@ def _await_road_model(task, session, profile) -> None:
         redeliver_later(task, wait)
 
 
+def annotated_video_name(session, position) -> str:
+    """Nom du fichier de la vidéo annotée d'une caméra. L'identifiant en fait partie : le nom seul, coupé à 30
+    caractères, est le même pour une session et sa copie, et redétecter sur la copie réécrivait la vidéo de
+    l'originale (2026-12-30)."""
+    name = (session.name or '').replace(' ', '_')[:30]
+    return '_'.join(part for part in (name, str(session.id)[:8], position, 'annotated.avi') if part)
+
+
 @shared_task(bind=True)
 def process_session_task(self, session_id: str, force_rerun: bool = False,
                          chain_sam3: bool = True, positions: list = None,
@@ -1042,9 +1050,7 @@ def process_session_task(self, session_id: str, force_rerun: bool = False,
                                       app_media_dir('cam_analyzer', user_id, 'output'))
             os.makedirs(output_dir, exist_ok=True)
 
-            session_name = session.name.replace(' ', '_')[:30] if session.name else str(session_id)[:8]
-            output_filename = f"{session_name}_{position}_annotated.avi"
-            output_path = os.path.join(output_dir, output_filename)
+            output_path = os.path.join(output_dir, annotated_video_name(session, position))
 
             if completion_scope:
                 # Complétion : PAS de vidéo annotée incrémentale (design §complétion :
@@ -2379,6 +2385,13 @@ def compute_visual_yaw_task(self, session_id: str):
         session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
         mark_started(session, 'visual_yaw', session.profile)
         _console(session.user_id, "Cap visuel : rotation vue par la caméra avant quand la navette roule…")
+        # Sur une session neuve, la trace filtrée dont la mesure prend la vitesse n'existe pas encore : seul le
+        # tracking, joué bien après, la calculait, et le premier « ▶ Calculs » échouait ici (2026-12-30).
+        from .utils.ego_pose import compute_shuttle_filter
+        from .utils.features import enabled as _feat_on
+        if (_feat_on(session, 'shuttle_filter')
+                and not ((session.results_summary or {}).get('shuttle_filter') or {}).get('track')):
+            compute_shuttle_filter(session)
         data, report = compute_visual_yaw(session)
         if data is None:
             mark_failed(session, 'visual_yaw', report.get('skipped') or 'mesure impossible')
@@ -2401,9 +2414,7 @@ def compute_visual_yaw_task(self, session_id: str):
         # La trace filtrée de la navette intègre cette rotation (⚑ visual_heading) : refaite ICI (2026-12-29),
         # parce que les passes qui suivent (plan de sol, recalage sur la voie, contrôle, correction ortho) la
         # lisent. Elle ne l'était qu'au tracking, après elles : toutes travaillaient sur la trace d'avant.
-        from .utils.features import enabled as _feat_on
         if _feat_on(session, 'shuttle_filter'):
-            from .utils.ego_pose import compute_shuttle_filter
             compute_shuttle_filter(session)
         mark_completed(session, 'visual_yaw', output_summary=report)
         _console(session.user_id,

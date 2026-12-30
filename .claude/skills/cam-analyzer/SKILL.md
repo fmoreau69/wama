@@ -27,7 +27,8 @@ description: Travailler sur WAMA Lab Cam Analyzer — tracking 360°, projection
   | « améliorons l'optique de l'homographie » | `8a19577` : **k1 saturé sans gain** (3,05 → 3,05). Le résiduel vient de l'**ancrage pinhole**, pas de la distorsion |
   | « les seuils des garés sont arbitraires » | `4e78e78` : ≥ 4 s et < 0,7 m/s posés contre les véhicules **ROULANTS** vus brièvement |
   Et sa **procédure de non-régression** (fin de fichier) fournit un **cas de référence chiffré**
-  pour toute formule géométrique : frame 6176, session `8cecc4a6`, véhicules #537/#499/#546.
+  pour toute formule géométrique : image 6176, véhicules #537/#499/#546 — jouée par
+  `tests/tests_lateral_geometry.py::ReferenceFrameTest` (sa session est retirée depuis le 2026-12-30).
 - ⚠ Lire aussi l'**EN-TÊTE du fichier qu'on modifie**, pas seulement la fonction qu'on touche :
   le 2026-09-12, la décision « le TTC se place au PINHOLE, plus fiable que l'homographie » était
   dans le docstring du module en cours d'édition. *Une frontière VOULUE se lit comme une

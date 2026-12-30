@@ -1,2 +1,3 @@
 """uncertainty/ — l'incertitude d'une mesure : rééchantillonnage, comparaison de deux mesures."""
-from .resampling import paired_rate_difference, indistinguishable  # noqa: F401
+from .resampling import (BETTER, SAME, UNKNOWN, WORSE, change_verdict, indistinguishable,  # noqa: F401
+                         paired_block_change, paired_rate_difference)

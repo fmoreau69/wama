@@ -669,6 +669,15 @@ caméra, elle, l'effaçait sans regarder. Les caméras se déclarent sur le mod�
 (`utils/display_anonymization.py`) et cartes de profondeur (`DepthFrame`). Les effacer demande de regarder
 d'abord si une session dupliquée lit les mêmes : la duplication recopie les lignes, pas les fichiers.
 Mesuré le 2026-12-27 : aucun n'est aujourd'hui sans sa session (une session, 96 cartes, 8 vidéos, 850 Mo).
+↳ *(2026-12-30 : une copie reçoit désormais ses propres fichiers — cartes, vidéos anonymisées, tableaux
+(`session_copy.output_folders`) — donc aucun n'est partagé ; les retirer avec leur session reste à faire, comme le
+profil « (copie) » qu'une session dupliquée laisse derrière elle.)*
+
+**Quatre sessions de travail retirées le 2026-12-30** (accord de Fabien) : `fdad2686`, `d7b8a6cd`, `cf6bea64`,
+`8cecc4a6`. Les mesures citées sous ces identifiants dans ce document et au CHANGELOG restent valables comme traces
+datées ; elles ne se rejouent plus. Le cas de contrôle de `8cecc4a6` (image 6176) vit dans
+`tests/tests_lateral_geometry.py::ReferenceFrameTest`. Vérifié : vidéos intactes, sessions gardées inchangées
+(empreintes), aucune ligne orpheline.
 
 ## Autres limites connues / chantiers ouverts
 
@@ -1591,7 +1600,7 @@ juste. Quelques véhicules relevés sur le terrain (question Navya) vaudraient p
 `4da52df3` n'a pas été écrite (empreinte complète identique après la campagne). Copie de travail : `bb74ef6f`.
 Outil : `manage.py cam_flag_campaign` (`utils/flag_campaign.py`) : le tracking rejoué en mémoire, connexion en
 lecture seule, jugé sur huit mesures fixes par tranches de 2 minutes, intervalle à 95 % apparié
-(`wama_data/core/comparison.py`), « confirmé » = le même verdict sur chaque moitié de la session.
+(`wama_data/functions/uncertainty`, `paired_block_change`), « confirmé » = le même verdict sur chaque moitié de la session.
 
 *L'ordre des calculs, deux défauts corrigés.* « ▶ Calculs » jouait le recalage sur la voie AVANT la mesure de la
 focale et de la rotation vue ; et la trace filtrée de la navette n'était refaite qu'au tracking, donc le plan de
@@ -1646,6 +1655,41 @@ essais annoncés « gain » : éteindre `artifact_filter`, `ortho_correction`, `
 piétons, et 0,11 m, non confirmé, sur l'accord entre caméras. (2) 51 essais × 8 mesures : des écarts non confirmés sont
 attendus par le seul hasard ; ne lire que les confirmés. (3) Une bascule lue aussi en amont n'est essayée que dans le
 tracking (« amont non rejoué »). (4) Une seule session.
+
+*Relecture à neuf du 2026-12-30 — ce qu'elle a changé.*
+- **Le témoin réappris.** Les 31 essais de géométrie, de pose et de placement réapprennent l'inclinaison par
+  l'écartement et les courbes de distance ; la base gardait les siennes. L'écart pouvait donc venir du réapprentissage
+  et non de la bascule. Témoin joué (aucune bascule changée, mesures réapprises) : identique à la base sur les huit
+  mesures. Les 31 verdicts tiennent. L'outil joue désormais ce témoin lui-même (`relearn=1`) et juge contre lui.
+- **Règles corrigées** : une part qui MONTE à défauts égaux compte (de bonnes positions perdues) ; une mesure sans
+  intervalle s'affiche « non mesuré », plus « égal » ; la signature des entrées couvre l'horloge GPS, les traces, le
+  profil et les images. Les 51 décisions sont inchangées ; sept essais ont un détail qui bouge (`vehicle_center_placement`
+  éteinte n'est plus dite « mieux » sur les mobiles affichés). ⚠ La signature ne couvre pas le CODE : après une
+  modification du tracker, rejouer dans un autre dossier.
+- **Contradictions levées** : à égalité, l'outil dit « reste comme elle est » — le point 5.6 (« éteint ») est une règle de
+  choix, à appliquer à la main ; les passages piétons ne jugent pas `marking_pitch`, `lane_map_recalage` ni
+  `ortho_correction`, qui s'en servent ou s'y rapportent ; « Recalage ortho » (carte graphique) se joue AVANT le recalage sur
+  la voie, pas après comme l'écrit 5.1.
+- ⏳ Restes, non corrigés : `visual_heading` et `imu_command` ne périment que le tracking alors que la trace filtrée, lue
+  aussi par le recalage sur la voie, la profondeur et le contrôle, en dépend (`features.py`, exemption dans
+  `tests_feature_scopes`) — le corriger marquerait des passes périmées sur les sessions existantes ; les segments
+  temporels (`tasks._detect_intersection_insertion`) comparent des fenêtres en temps GPS à des images en temps vidéo,
+  et `delta_t_s` porte le signe inverse de sa définition (`models.py`) : dits au rapport, sans effet sur les tableaux par
+  véhicule.
+
+**Les leviers pas encore essayés, par ordre d'intérêt (2026-12-30, question de Fabien)** — aucune bascule existante ne les
+couvre ; chacun entrerait derrière la sienne.
+1. **Des positions vraies** : quelques véhicules garés relevés sur le terrain, et l'antenne et les caméras mesurées sur la
+   navette. Ce n'est pas une correction, c'est ce qui permettrait de dire laquelle est juste (`far_object_height` : deux
+   juges se contredisent).
+2. **Le relief du sol** (plan « La pente du SOL », ci-dessous) : tout est placé sur un sol plat ; un sol 20 cm plus haut à 20 m
+   déplace l'objet d'environ 1,7 m. Terrain IGN, sans carte graphique, rejouable sur la copie. C'est le levier de calcul le
+   plus prometteur : il attaque la distance lointaine sans se régler sur elle.
+3. **L'apparence** (couleur, signature du détecteur) pour l'identité : identités mêlées 3,6 %, seule mesure qui n'a pas
+   baissé. Demande de relire les vidéos (carte graphique) ; §H. `profile.tracker` n'atteint toujours pas `model.track()`.
+4. **La continuité de taille** entre deux images, quand l'objet ne touche aucun bord (§H, prérequis fait) : sans carte graphique.
+5. **Pondérer les caméras par leur incertitude** quand deux voient le même objet (§E), au lieu d'une règle fixe.
+6. **Une seconde session**, pour savoir si les réglages retenus valent ailleurs.
 
 **Les dimensions de la navette et la position de l'antenne (2026-12-23, question de Fabien)** — « on utilise
 des dimensions approximatives ; l'antenne est peut-être 50 cm plus vers le centre (courbure, carrosserie) ».

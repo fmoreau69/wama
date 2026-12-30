@@ -17,7 +17,11 @@ import copy
 import hashlib
 import json
 
-from wama_data.core.comparison import BETTER, SAME, UNKNOWN, WORSE, change_verdict, paired_block_change
+from django.db.models import Count, Max
+
+from wama_data.functions.uncertainty import BETTER, SAME, UNKNOWN, WORSE, change_verdict, paired_block_change
+
+from .pass_tracking import TRACKING_SIDE_INPUTS
 
 #: Tranche de temps d'un bloc (s) : assez longue pour que deux blocs ne voient guère les mêmes objets.
 BLOCK_S = 120.0
@@ -48,9 +52,11 @@ JUDGES = {
 #: Familles dont une bascule change la GÉOMÉTRIE ou la POSE : les deux mesures apprises sur les garés compensent
 #: celles d'avant, elles se réapprennent donc pour chaque essai (un tracking apprend, le suivant applique).
 RELEARN_FAMILIES = ('shuttle_pose', 'camera_geometry', 'object_placement')
+#: Le TÉMOIN de ces essais : aucune bascule changée, les deux mesures seulement réapprises. Sans lui, l'écart d'une
+#: bascule de géométrie contre l'état de la session additionne le sien et celui du réapprentissage (2026-12-30).
+WITNESS = 'relearn'
 #: Passes dont le résultat RANGÉ sert au tracking : une bascule qu'elles lisent aussi n'est essayée qu'à moitié.
-UPSTREAM_PASSES = ('camera_intrinsics', 'depth_calc', 'lane_map_recalage', 'ortho_recalage', 'ortho_correction',
-                   'marking_control', 'visual_yaw', 'object_dimensions')
+UPSTREAM_PASSES = TRACKING_SIDE_INPUTS + ('ortho_recalage', 'marking_control')
 #: Condition de toute comparaison (elles empêchent un calcul de se régler sur le précédent) : jamais essayées.
 FROZEN = ('stable_ground_calib', 'stable_learned_measures')
 #: Lues APRÈS le tracker, par la passe (branches et marquages agrégés) : aucune mesure du tableau ne les voit.
@@ -73,6 +79,8 @@ def stored_upstream(changes):
 
 def relearns(changes):
     from .features import FEATURE_FAMILIES
+    if WITNESS in changes:
+        return True
     keys = {k for family in FEATURE_FAMILIES if family.key in RELEARN_FAMILIES for k in family.features}
     return bool(keys & set(changes))
 
@@ -80,7 +88,7 @@ def relearns(changes):
 def parse_changes(text):
     """'a=1,b=0' → {'a': True, 'b': False} ; une bascule inconnue ou une autre valeur est une erreur dite."""
     from .features import FEATURES
-    known, out = {f.key for f in FEATURES}, {}
+    known, out = {f.key for f in FEATURES} | {WITNESS}, {}
     for part in filter(None, (p.strip() for p in (text or '').split(','))):
         key, _, value = part.partition('=')
         if key not in known or value not in ('0', '1'):
@@ -94,17 +102,22 @@ def case_name(changes):
 
 
 def one_at_a_time(session, keys=None):
-    """Les essais d'une première passe : l'état de la session, puis chaque bascule inversée, seule."""
+    """Les essais d'une première passe : l'état de la session, le témoin, puis chaque bascule inversée, seule."""
     from .features import effective
     state = effective(session)
-    return [{}] + [{k: not state[k]} for k in (keys or candidates())]
+    return [{}, {WITNESS: True}] + [{k: not state[k]} for k in (keys or candidates())]
 
 
 def inputs_signature(session):
     """Empreinte de ce que lisent tous les essais d'une même campagne. Deux essais d'empreintes différentes ne
     se comparent pas : entre eux, ce n'est pas la bascule seule qui a changé."""
-    rs = session.results_summary or {}
-    read = {'config': session.config, 'upstream': {k: rs.get(k) for k in (
+    from ..models import DetectionFrame
+    rs, profile = session.results_summary or {}, session.profile
+    found = DetectionFrame.objects.filter(camera__session=session).aggregate(Count('id'), Max('id'))
+    read = {'config': session.config, 'clock': [session.gps_time_offset, session.gps_time_scale],
+            'tracks': [session.gps_track, session.imu_track], 'windows': session.intersection_windows,
+            'profile': profile and {f.attname: getattr(profile, f.attname) for f in profile._meta.concrete_fields},
+            'images': found, 'upstream': {k: rs.get(k) for k in (
         'camera_intrinsics', 'visual_yaw', 'lane_map_recalage', 'ortho_markings', 'ortho_correction',
         'marking_control', 'object_dimensions', 'calibration_reference_gids')}}
     return hashlib.md5(json.dumps(read, sort_keys=True, default=str).encode()).hexdigest()
@@ -160,6 +173,9 @@ def judge_blocks(evidence, crossings=()):
 def replay(session, changes, say=lambda message: None):
     """Joue le tracking de `session` sous `changes`, EN MÉMOIRE : ni détection, ni config, ni passe écrites.
     `session` est modifiée en mémoire (la charger pour cet essai seul). Rend le résultat à ranger."""
+    set_aside = sorted(set(changes) & set(FROZEN))
+    if set_aside:
+        raise ValueError(f"{', '.join(set_aside)} : condition de toute comparaison, jamais essayée")
     from .features import compute_snapshot
     from .homography_estimator import LEARNED_MEASURES, with_learned_measures
     from .multicam_tracker import annotate_global_tracks
@@ -169,7 +185,7 @@ def replay(session, changes, say=lambda message: None):
     # les préparateurs rangent leur résultat dans la session et l'enregistrent : ici, seule la mémoire
     session.save = lambda *args, **kwargs: None
     config = copy.deepcopy(session.config or {})
-    config['features'] = {**(config.get('features') or {}), **changes}
+    config['features'] = {**(config.get('features') or {}), **{k: v for k, v in changes.items() if k != WITNESS}}
     relearn = relearns(changes)
     if relearn:
         for key in LEARNED_MEASURES + ('learned_basis',):
@@ -182,10 +198,13 @@ def replay(session, changes, say=lambda message: None):
         result = annotate_global_tracks(session, persist=False, evidence=evidence if last else None)
         if not isinstance(result, dict):
             raise ValueError('prérequis manquants (GPS ou détections) : rien à rejouer')
-        session.config = with_learned_measures(session.config, basis, states, {
-            'range_bias': {p: {k: v[k] for k in ('ground', 'box', 'objects', 'reference', 'pitch_deg') if k in v}
-                           for p, v in (result.get('range_bias') or {}).items()},
-            'offset_pitch': result.get('offset_pitch') or {}})
+        if not last:
+            # au dernier, la config reste CELLE DU CALCUL JUGÉ : le contrôle des passages piétons, plus bas, lit
+            # l'inclinaison dans `offset_pitch`
+            session.config = with_learned_measures(session.config, basis, states, {
+                'range_bias': {p: {k: v[k] for k in ('ground', 'box', 'objects', 'reference', 'pitch_deg') if k in v}
+                               for p, v in (result.get('range_bias') or {}).items()},
+                'offset_pitch': result.get('offset_pitch') or {}})
     crossings = []
     camera_marking_control(session, evidence=crossings)
     agreement, continuity = result.get('camera_agreement') or {}, result.get('continuity') or {}
@@ -205,14 +224,15 @@ def replay(session, changes, say=lambda message: None):
 
 def _judged(judge, base, case, min_blocks=8):
     """L'écart d'une mesure et son verdict. Deux écarts sûrs ne comptent pas : celui qui est trop petit pour servir
-    (`MIN_EFFECT`), et celui d'une PART dont le nombre de défauts n'a pas bougé dans le même sens — de faux objets
-    de plus la font baisser sans qu'aucun défaut ait disparu (`artifact_filter` éteinte, le jour de la règle)."""
+    (`MIN_EFFECT`), et le GAIN d'une part dont le nombre de défauts n'a pas baissé — de faux objets de plus la font
+    baisser sans qu'aucun défaut ait disparu (`artifact_filter` éteinte, le jour de la règle). L'inverse compte :
+    une part qui monte à défauts égaux, ce sont de bonnes positions perdues."""
     change = paired_block_change(base, case, min_blocks=min_blocks)
     verdict = change_verdict(change)
     if verdict in (BETTER, WORSE):
         small = abs(change['change']) < MIN_EFFECT * abs(change['before'])
         defects = sum(n for n, _d in case.values()) - sum(n for n, _d in base.values())
-        diluted = JUDGES[judge][1] == '%' and (defects >= 0 if verdict == BETTER else defects <= 0)
+        diluted = JUDGES[judge][1] == '%' and verdict == BETTER and defects >= 0
         verdict = SAME if small or diluted else verdict
     return {**change, 'verdict': verdict}
 
@@ -225,6 +245,7 @@ def compare(base, case, same_inputs=True):
     · 'loss'  — une mesure au moins se dégrade, aucune ne gagne ainsi ;
     · 'mixed' — les deux à la fois : c'est un arbitrage, pas un résultat ;
     · 'population' — le nombre de positions jugées a trop changé pour que les parts se comparent ;
+    · 'unmeasured' — aucune mesure n'a assez de morceaux pour un intervalle : rien n'est dit, ce n'est pas « égal » ;
     · 'even'  — rien au-delà du bruit d'échantillonnage : à égalité, une bascule reste comme elle est.
 
     `same_inputs=False` compare deux SESSIONS du même enregistrement (une copie contre son originale) : l'écart est
@@ -250,16 +271,19 @@ def compare(base, case, same_inputs=True):
     losses = [k for k, c in judges.items() if c['verdict'] == WORSE]
     if population is None or abs(population) > POPULATION_TOLERANCE:
         decision = 'population'
+    elif all(c['verdict'] == UNKNOWN for c in judges.values()):
+        decision = 'unmeasured'
     elif gains and losses:
         decision = 'mixed'
     else:
         decision = 'gain' if gains else 'loss' if losses else 'even'
     return {'case': case['case'], 'decision': decision, 'gains': gains, 'losses': losses,
+            'unmeasured': [k for k, c in judges.items() if c['verdict'] == UNKNOWN], 'relearned': case.get('relearned', False),
             'population_change': population, 'judges': judges, 'stored_upstream': case['stored_upstream'],
             # une bascule de géométrie fait recalculer le plan de sol : l'écart mesure alors les deux
             'ground_recomputed': base['info'].get('pitch_deg') != case['info'].get('pitch_deg'),
             'info': case['info']}
 
 
-__all__ = ['JUDGES', 'SAME', 'UNKNOWN', 'candidates', 'case_name', 'compare', 'inputs_signature', 'judge_blocks',
+__all__ = ['JUDGES', 'SAME', 'UNKNOWN', 'WITNESS', 'candidates', 'case_name', 'compare', 'inputs_signature', 'judge_blocks',
            'one_at_a_time', 'parse_changes', 'relearns', 'replay', 'stored_upstream']

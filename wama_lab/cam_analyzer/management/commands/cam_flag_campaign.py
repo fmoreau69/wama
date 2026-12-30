@@ -2,7 +2,9 @@
 
     manage.py cam_flag_campaign <session> --run                       chaque bascule inversée, seule
     manage.py cam_flag_campaign <session> --run --cases "a=1,b=0;c=1" des combinaisons données
-    manage.py cam_flag_campaign <session> --report                    le tableau, contre l'état de la session
+    manage.py cam_flag_campaign <session> --report                    le tableau, contre l'état de la session — et,
+                                                                      pour une bascule de géométrie, contre le témoin
+                                                                      « relearn=1 » (mesures réapprises, rien d'autre)
     manage.py cam_flag_campaign <session> --copy "a=1,b=0" --name "…" une vraie copie, réglée ainsi
     manage.py cam_flag_campaign <copie> --against <originale>         deux sessions, chacune dans son état
 
@@ -18,7 +20,8 @@ import time
 
 from django.core.management.base import BaseCommand, CommandError
 
-DECISIONS = {'gain': 'GAIN', 'loss': 'PERTE', 'mixed': 'PARTAGÉ', 'even': 'égal', 'population': 'population changée'}
+DECISIONS = {'gain': 'GAIN', 'loss': 'PERTE', 'mixed': 'PARTAGÉ', 'even': 'égal', 'population': 'population changée',
+             'unmeasured': 'NON MESURÉ'}
 
 
 class Command(BaseCommand):
@@ -58,6 +61,8 @@ class Command(BaseCommand):
             if options['run']:
                 cases = ([{}] + [campaign.parse_changes(c) for c in options['cases'].split(';')]
                          if options['cases'] else campaign.one_at_a_time(session))
+                if any(campaign.relearns(c) for c in cases):
+                    cases.insert(1, {campaign.WITNESS: True})
                 self._run(campaign, session, cases, folder, max(1, options['jobs']))
             if options['report'] or options['run']:
                 self._report(campaign, session, folder)
@@ -99,6 +104,7 @@ class Command(BaseCommand):
 
     def _run(self, campaign, session, cases, folder, jobs):
         signature = campaign.inputs_signature(session)
+        cases = list({campaign.case_name(c): c for c in cases}.values())      # le même essai demandé deux fois
         waiting = [c for c in cases if not self._load(folder, campaign.case_name(c), signature)]
         self.stdout.write(f"{len(cases)} essais, {len(waiting)} à jouer, {jobs} à la fois → {folder}")
         running = {}
@@ -138,6 +144,7 @@ class Command(BaseCommand):
         base = self._load(folder, 'base', signature)
         if base is None:
             raise CommandError("aucune référence jouée sur les entrées actuelles de la session : lancer --run")
+        witness = self._load(folder, campaign.case_name({campaign.WITNESS: True}), signature)
         rows = []
         for entry in sorted(os.listdir(folder)):
             if entry.endswith('.json') and entry not in ('base.json', 'report.json'):
@@ -145,7 +152,9 @@ class Command(BaseCommand):
                 if case is None:
                     self.stdout.write(f"{entry[:-5]} : autres entrées que celles du moment, écarté")
                 else:
-                    rows.append(campaign.compare(base, case))
+                    judged_by_witness = bool(case['relearned'] and witness and campaign.WITNESS not in case['changes'])
+                    rows.append({**campaign.compare(witness if judged_by_witness else base, case),
+                                 'reference': 'relearn' if judged_by_witness else 'base'})
         with open(self._path(folder, 'report'), 'w', encoding='utf-8') as f:
             json.dump(rows, f, ensure_ascii=False, indent=1)
         order = list(DECISIONS)
@@ -157,7 +166,11 @@ class Command(BaseCommand):
         self.stdout.write(f"\n{DECISIONS[row['decision']]:<9} {row['case']}"
                           + (f"  (amont non rejoué : {', '.join(row['stored_upstream'])})"
                              if row['stored_upstream'] else '')
-                          + ('  (plan de sol recalculé)' if row['ground_recomputed'] else ''))
+                          + ('  (plan de sol recalculé)' if row['ground_recomputed'] else '')
+                          + ('' if not row['relearned'] else '  (contre le témoin réappris)'
+                             if row.get('reference') == 'relearn' else '  (mesures réapprises)'))
+        if row['unmeasured']:
+            self.stdout.write(f"    ? non mesuré : {', '.join(campaign.JUDGES[j][0] for j in row['unmeasured'])}")
         for judge, change in row['judges'].items():
             moved = change['verdict'] in ('better', 'worse')
             if moved or (everything and change['verdict'] == campaign.SAME):

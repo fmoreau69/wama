@@ -8,7 +8,9 @@ Ce qui est recopié ne s'énumère pas à la main : ce sont les tables qui point
 de l'originale, et la comparaison des deux aurait mesuré cet oubli.
 
 Les vidéos sont PARTAGÉES (jamais réécrites ; `delete_session` ne les libère pas tant qu'une copie s'en sert).
-Les cartes de profondeur sont recopiées, fichiers compris : leur passe les réécrit en place.
+Les cartes de profondeur sont recopiées, fichiers compris : leur passe les réécrit en place. De même les sorties
+rangées sur le disque sous l'identifiant de la session (`output_folders`) : oubliées jusqu'au 2026-12-30, les
+passes d'une copie s'annonçaient terminées alors que ses tableaux et ses vidéos anonymisées n'existaient pas.
 """
 import os
 import shutil
@@ -81,6 +83,26 @@ def _own_depth_maps(cameras):
         DepthFrame.objects.bulk_update(moved, ['depth_path'], batch_size=500)
 
 
+def output_folders(session) -> list:
+    """Les dossiers de sortie PROPRES à une session, dits par les modules qui les écrivent : vidéos anonymisées et
+    tableaux par véhicule. (Les cartes de profondeur ont leurs lignes : `_own_depth_maps`.)"""
+    from . import display_anonymization, vehicle_tables
+    return [display_anonymization.output_dir(session), os.path.dirname(vehicle_tables.output_path(session))]
+
+
+def copy_output_files(source, copy) -> int:
+    """Donne à `copy` ses fichiers de sortie ; un fichier qu'elle a déjà n'est jamais remplacé. Rend le nombre copié."""
+    copied = 0
+    for theirs, mine in zip(output_folders(source), output_folders(copy)):
+        for name in sorted(os.listdir(theirs)) if os.path.isdir(theirs) else ():
+            origin, target = os.path.join(theirs, name), os.path.join(mine, name)
+            if os.path.isfile(origin) and not os.path.exists(target):
+                os.makedirs(mine, exist_ok=True)
+                shutil.copy2(origin, target)
+                copied += 1
+    return copied
+
+
 def duplicate_profile(profile):
     """Une copie du profil, au même propriétaire, sous un nom libre (« … (copie) », puis « (copie 2) »…) —
     par la brique commune de duplication. Mêmes réglages : rien de la session copiée ne devient périmé."""
@@ -127,6 +149,7 @@ def copy_session(source, name=None):
             for model, (session_field, camera_field) in copied_tables().items():
                 _copy_rows(cursor, model, session_field, camera_field, source, new, ids)
         _own_depth_maps(cameras.values())
+        copy_output_files(source, new)
 
         # Passes = lignes d'exécution communes (`ProcessRun`) : la copie est « à l'identique », passes
         # comprises — leurs lignes suivent, réadressées sur la nouvelle session.

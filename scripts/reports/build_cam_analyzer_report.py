@@ -22,6 +22,7 @@ from wama_lab.cam_analyzer.models import (AnalysisSession, CameraView, ConflictE
 from wama_lab.cam_analyzer.utils.ortho_markings import SHUTTLE_TRACK_LABELS
 from wama_lab.cam_analyzer.utils.features import FEATURES, effective
 from wama_lab.cam_analyzer.utils.pass_tracking import PASSES
+from wama_lab.cam_analyzer.utils.vehicle_tables import read_tables
 
 HERE = Path('scripts/reports')
 sys.path.insert(0, str(HERE))
@@ -119,6 +120,12 @@ READER = {
                        "au niveau d'un passage. Une mesure, que seule la correction de trajectoire lit, "
                        "quand la bascule « Correction ortho : navette au niveau du passage piéton » est "
                        "cochée (ses passages en deviennent les ancres).",
+    'vehicle_tables': "Rassemble tout ce qui précède en deux tableaux, une ligne par véhicule : les insertions aux "
+                      "intersections et les dépassements.",
+    'anonymize_detect': "Repère les visages et les plaques d'immatriculation dans les passages d'intersection, "
+                        "pour l'affichage seulement.",
+    'anonymize_blur': "Floute ces visages et ces plaques dans une copie des vidéos, montrée à la place des "
+                      "originales ; l'analyse, elle, lit toujours les originales.",
 }
 unwritten = [p.key for p in PASSES if p.key not in READER]
 if unwritten:
@@ -280,6 +287,8 @@ sev = Counter(conf.values_list('severity', flat=True))
 seg_types = Counter(TemporalSegment.objects.filter(session=s).values_list('segment_type', flat=True))
 lane_in = LaneEvent.objects.filter(camera__session=s).exclude(intersection_window_idx=-1).count()
 
+vehicle_rows = read_tables(s) or {}
+
 body = f'''
 <p>WAMA Lab Cam Analyzer analyse les vidéos d'une <strong>navette autonome</strong> (projet ENA) pour mesurer
 ses <strong>interactions avec les autres usagers de la route aux intersections</strong> : qui s'insère devant la
@@ -338,7 +347,10 @@ porter qu'un véhicule. Chaque calcul de suivi le mesure et l'affiche. Dernier c
 <tbody>{quality_html}</tbody></table></div>
 <p>Chaque amélioration de méthode est une <strong>bascule</strong> qu'on active session par session, et qu'on
 ne garde qu'après une comparaison chiffrée. {len(flags_on)} des {len(compute_flags)} bascules de calcul sont
-actives sur cette session. Désactivées : {flags_off_text}. Actives :</p>
+actives sur cette session. Désactivées : {flags_off_text}. Fin décembre 2026, celles
+du suivi ont été inversées une à une sur une copie de la session : aucune combinaison essayée n'a fait mieux que
+celle-ci sans rien dégrader. C'est la combinaison la plus cohérente avec les cartes de l'IGN ; sans position vraie
+de véhicules, on ne peut pas dire qu'elle est la plus juste. Actives :</p>
 <ul style="columns:2 260px;column-gap:32px">{flag_items}</ul>
 
 <h2>Le placement, en schémas</h2>
@@ -359,12 +371,13 @@ sont calculés.</p>
 {nb(seg_types.get("insertion_front", 0))} insertions devant la navette et
 {nb(seg_types.get("intersection_stop", 0))} attentes détectées par la caméra avant, et {nb(lane_in)} présences
 de véhicules dans une voie pendant un passage.</p>
-<p>Le rapport centré sur les véhicules présents aux intersections — s'insèrent-ils avant la navette, dans
-quelle voie, avec quel niveau de criticité selon le TTC et le PET, à quelle distance et à quelle vitesse — est
-<strong>en préparation</strong>. Plusieurs pièces existent déjà mais ne sont pas encore reliées entre elles, et
-quatre points sont à corriger avant de s'y fier :</p>
+<p>Les véhicules présents aux intersections ont depuis leurs propres tableaux, une ligne par véhicule :
+<strong>{len(vehicle_rows.get('insertions') or [])} véhicules susceptibles de s'insérer</strong> et
+<strong>{len(vehicle_rows.get('overtakes') or [])} dépassements</strong>, avec la voie, l'ordre de passage, les
+distances, les vitesses, le TTC et le PET observés. Leurs colonnes sont décrites dans le
+<a href="/reports/cam-analyzer-exports/">rapport des exports</a>. Trois points restent à corriger dans les sorties
+plus anciennes (situations de conflit, insertions et attentes ci-dessus) :</p>
 <ul>
-<li>le PET est calculé pour chaque véhicule suivi, mais n'entre encore dans aucune sortie ;</li>
 <li>l'écart de temps entre le passage de la navette et celui du véhicule est enregistré avec le signe
 opposé à sa définition (l'indication « la navette est passée en premier », elle, est juste) ;</li>
 <li>la détection des insertions et des attentes refait ses fenêtres d'intersection sur l'horloge du GPS et

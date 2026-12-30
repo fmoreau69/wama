@@ -658,3 +658,13 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
   relues à neuf ; la page « Formats de données » n'a pas été vue servie ; aucun vrai poste, aucun vrai flux.
 - ⏳ `decision:recorder-jeton-du-poste`, `decision:librairie-pyxdf`, `decision:recorder-journal-wlive`, `decision:regie-boitier`. Restent aussi le registre des appareils, le dossier
   distant, le Data Analyzer, le repère éclair + bip, et juger `recorder_01` puis le promouvoir.
+
+## §PALIER — 2026-12-30, « CAM ANALYZER : LA CAMPAGNE RELUE À NEUF, QUATRE SESSIONS DE TRAVAIL RETIRÉES » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers) — 🔚 Fabien choisit entre l'originale et la copie
+
+- ✅ **Quatre sessions retirées** (accord de Fabien), leur cas de contrôle sorti d'abord en test ; vidéos intactes, sessions gardées inchangées. Restent l'originale
+  `4da52df3`, la copie `bb74ef6f`, la sauvegarde `3c76d784`, et `f62586ec`. ⏳ Les profils 2, 3, 6 et 7 n'ont plus de session : non retirés, Fabien n'a pas été interrogé.
+- ✅ **Relecture à neuf de `518e9437c`** : la vidéo annotée d'une copie ne réécrit plus celle de l'originale ; « Cap visuel » marche sur une session neuve ; une copie a ses
+  vidéos anonymisées et ses tableaux ; les règles de la campagne corrigées, et un témoin joué. **Aucune des 51 décisions ne change.** Les deux rapports sont régénérés.
+- **Preuves** : 514 tests du Cam Analyzer verts, 14 contre-épreuves rouges, base rejouée à l'identique. Gardes transverses : 4 erreurs dans `tests_media_tests_hygiene`, étrangères
+  (un compte `wama_nightly_test` resté dans la base de test partagée depuis le 27/12). ⚠ Rien vérifié au navigateur ; les corrections ne sont pas relues à neuf.
+- ⏳ Restes et leviers non essayés (positions vraies, relief du sol, apparence…) : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Relecture à neuf du 2026-12-30 ».

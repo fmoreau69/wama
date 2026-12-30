@@ -24,17 +24,21 @@ BOOTSTRAP_LEVEL = 0.95
 
 def paired_rate_difference(items: Iterable[Sequence[float]], *, draws: int = BOOTSTRAP_DRAWS,
                            level: float = BOOTSTRAP_LEVEL,
-                           seed: int = 0) -> Optional[Tuple[float, float]]:
+                           seed: int = 0, one_sided: bool = False) -> Optional[Tuple[float, float]]:
     """L'intervalle de la DIFFÉRENCE de deux taux mesurés sur les mêmes items — `items` :
     `[(erreurs_a, longueur_a, erreurs_b, longueur_b), …]`, un par item commun. Rend `(bas, haut)`
     de `taux_a − taux_b`, ou None sans item mesurable (aucune longueur).
 
     Chaque tirage reprend des items AVEC remise, les mêmes pour les deux modèles (c'est
     l'appariement : la difficulté d'un item pèse sur les deux à la fois), puis recalcule les deux
-    taux de corpus. Un intervalle qui contient 0 dit qu'on ne sait pas les distinguer."""
+    taux de corpus. Un intervalle qui contient 0 dit qu'on ne sait pas les distinguer.
+
+    `one_sided` : garder l'item que l'un des deux n'a pas mesuré (il y compte pour rien). Une référence de texte
+    existe pour les deux modèles ; un morceau d'enregistrement où un traitement ne trouve plus AUCUN objet, lui,
+    est un résultat : l'écarter cacherait ce que l'autre y trouvait."""
     rows = [tuple(float(v or 0) for v in item) for item in items]
-    rows = [r for r in rows if r[1] > 0 and r[3] > 0]
-    if not rows:
+    rows = [r for r in rows if (r[1] > 0 or r[3] > 0 if one_sided else r[1] > 0 and r[3] > 0)]
+    if not sum(r[1] for r in rows) or not sum(r[3] for r in rows):
         return None
     rng = random.Random(seed)
     n = len(rows)
@@ -47,7 +51,10 @@ def paired_rate_difference(items: Iterable[Sequence[float]], *, draws: int = BOO
             length_a += l_a
             errors_b += e_b
             length_b += l_b
-        differences.append(errors_a / length_a - errors_b / length_b)
+        if length_a and length_b:
+            differences.append(errors_a / length_a - errors_b / length_b)
+    if not differences:
+        return None
     differences.sort()
     tail = (1.0 - level) / 2.0
     low = differences[int(tail * (len(differences) - 1))]
@@ -105,3 +112,36 @@ def indistinguishable(items: Iterable[Sequence[float]], **options) -> bool:
             return False
     interval = paired_rate_difference(rows, **options)
     return interval is not None and interval[0] <= 0.0 <= interval[1]
+
+
+# ── Deux TRAITEMENTS des mêmes données, mesurés par morceaux (2026-12-29, bascules du Cam Analyzer) ──────────
+BETTER, WORSE, SAME, UNKNOWN = 'better', 'worse', 'same', 'unknown'
+
+
+def paired_block_change(base, variant, *, min_blocks: int = 8, **options) -> dict:
+    """Écart `variant − base` d'une grandeur mesurée par BLOC (une tranche de temps, une intersection). `base` et
+    `variant` : {bloc: (numérateur, dénominateur)} ; un bloc absent d'un côté y compte pour (0, 0). Rend {'before',
+    'after', 'change', 'low', 'high', 'blocks'} — `low`/`high` = l'intervalle de `paired_rate_difference`. Sans
+    `min_blocks` blocs mesurés, ou sans dénominateur d'un côté, il est None : trop peu pour en dire un."""
+    blocks = sorted({k for side in (base, variant) for k, (_n, d) in side.items() if d}, key=str)
+    out = {'before': None, 'after': None, 'change': None, 'low': None, 'high': None, 'blocks': len(blocks)}
+    rows = [(*variant.get(k, (0, 0)), *base.get(k, (0, 0))) for k in blocks]
+    n_after, d_after, n_before, d_before = (sum(r[i] for r in rows) for i in range(4))
+    if not d_before or not d_after:
+        return out
+    before, after = n_before / d_before, n_after / d_after
+    out.update(before=float(before), after=float(after), change=float(after - before))
+    interval = paired_rate_difference(rows, one_sided=True, **options) if len(blocks) >= min_blocks else None
+    if interval:
+        out.update(low=interval[0], high=interval[1])
+    return out
+
+
+def change_verdict(change, *, lower_is_better: bool = True) -> str:
+    """'better' / 'worse' quand l'intervalle ne contient pas zéro, 'same' sinon, 'unknown' sans intervalle."""
+    low, high = change.get('low'), change.get('high')
+    if low is None or high is None:
+        return UNKNOWN
+    if low <= 0 <= high:
+        return SAME
+    return BETTER if (high < 0) == lower_is_better else WORSE

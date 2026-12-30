@@ -258,3 +258,55 @@ class CalibrationGeometryTest(SimpleTestCase):
         from wama_lab.cam_analyzer.utils import homography_estimator as he
         self.assertIn("'geometry': r.get('geometry')", inspect.getsource(he.store_ground_calib))
         self.assertEqual(inspect.getsource(he.estimate_camera).count("'geometry': calibration_geometry(geo)"), 2)
+
+
+#: Le CAS DE CONTRÔLE de toute formule géométrique (`CAM_ANALYZER_CHANGELOG.md`, procédure de non-régression) :
+#: caméra avant d'ENA_CASA, image 6176 (t = 514,67 s), trois voitures — boîte (px) et distance écrite à
+#: l'annotation (m, champ vertical supposé de 60°). Il vivait dans la session `8cecc4a6` ; recopié ici le
+#: 2026-12-30, avant le retrait de cette session.
+REFERENCE_IMAGE = (384, 248)
+REFERENCE_CARS = {
+    537: {'bbox': [204.2, 78.1, 236.3, 91.8], 'distance_m': 23.52},
+    499: {'bbox': [1.8, 88.3, 74.1, 122.9], 'distance_m': 9.31},
+    546: {'bbox': [148.5, 74.3, 158.7, 82.4], 'distance_m': 39.77},
+}
+#: L'homographie que SAM3 avait tirée d'un passage piéton : celle qui a été DÉBRANCHÉE (`43cf064`).
+REJECTED_HOMOGRAPHY = [[0.07000660792863922, -0.008792497069167038, -1.9999999999996143],
+                       [0.07803794719552849, -0.17287094986939994, 40.03928801777236],
+                       [0.021228391889291938, 0.0043962485345825884, 1.0]]
+
+
+class ReferenceFrameTest(SimpleTestCase):
+    """Image 6176 : où les trois voitures sont placées, et ce qui avait fait écarter l'homographie."""
+
+    def _placed(self, track):
+        """Position dans le repère de la navette (droite, avant), par la hauteur de boîte — la voie du TTC."""
+        from wama_lab.cam_analyzer.utils.prediction_adapter import camera_geometry, cam_to_vehicle, pinhole_ego
+        geo = camera_geometry(SimpleNamespace(config={}))['front']
+        ego = pinhole_ego(REFERENCE_CARS[track], *REFERENCE_IMAGE, fov_h_deg=geo['fov_h'],
+                          dist_scale=geo['dist_scale'], k1=geo['k1'])
+        return ego and cam_to_vehicle(*ego, geo['yaw'], geo['mount'])
+
+    def test_the_cars_land_where_the_reference_says(self):
+        right, ahead = self._placed(537)
+        self.assertAlmostEqual(right, 4.8, delta=0.1)      # valeurs écrites au journal (`43cf064`)
+        self.assertAlmostEqual(ahead, 27.6, delta=0.1)
+        right, ahead = self._placed(546)
+        self.assertAlmostEqual(right, -11.1, delta=0.1)    # à gauche dans l'image, à gauche au sol
+        self.assertAlmostEqual(ahead, 43.5, delta=0.1)     # plus petite que 537, donc plus loin
+
+    def test_a_car_cut_by_the_image_edge_has_no_position(self):
+        """499 touche le bord gauche (x = 1,8 px) : son centre est faux. Le journal lui donnait −10,7 m avant
+        que la boîte coupée ne soit écartée."""
+        self.assertIsNone(self._placed(499))
+
+    def test_the_rejected_homography_still_shows_why_it_was_rejected(self):
+        """Elle met 546 à DROITE et ne sépare 537 de 546 que de 1,4 m en profondeur, contre 16 m par la
+        hauteur de boîte : une formule neuve qui rend ces valeurs a repris la calibration écartée."""
+        from wama_lab.cam_analyzer.utils.ground_projection import GroundProjector
+        projector = GroundProjector({'homography': REJECTED_HOMOGRAPHY}, REFERENCE_IMAGE)
+        found = {k: projector.distances_for_bbox(car['bbox'])['ground_xy'] for k, car in REFERENCE_CARS.items()}
+        self.assertEqual(found, {537: [2.075, 6.803], 499: [-0.181, 9.274], 546: [1.737, 8.173]})
+        self.assertGreater(found[546][0], 0)
+        self.assertLess(self._placed(546)[0], 0)
+        self.assertGreater(self._placed(546)[1] - self._placed(537)[1], 10 * (found[546][1] - found[537][1]))
