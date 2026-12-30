@@ -331,6 +331,13 @@ class SpeechSmokeContractTest(SimpleTestCase):
             self._smoke('Bonjour à tous.', [(0.0, 1.5, 'Bonjour à tous.')])
             self.assertNotEqual(16000, self.asked_rate)
 
+    def test_a_token_of_the_model_left_in_the_text_is_named(self):
+        """2026-12-31 (Parakeet Ultra): `<blank>` in every sentence was called « 80 % of errors, nothing to do
+        with speech », and a single `<fr-FR>` would have passed. Counter-check: the same text without it."""
+        for text, ok in (('Bonjour<blank> à tous.', False), ('Bonjour à tous. <fr-FR>', False), ('Bonjour à tous.', True)):
+            res = self._smoke(text, [(0.0, 1.5, text)])
+            self.assertEqual((ok, not ok), (res['ok'], 'skip_special_tokens' in res.get('error', '')), res)
+
     def test_the_segments_say_the_text_that_was_heard(self):
         """2026-12-30 (Nemotron 3.5 ASR) : times given per PIECE of word, taken for words — the correction page
         would have read « la person ne ». Counter-check: the same words, cut otherwise, pass."""

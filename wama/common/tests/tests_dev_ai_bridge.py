@@ -1925,6 +1925,8 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
 
         def llm(provider, model, system, user_msg, **kw):
             calls.append(user_msg)
+            if isinstance(answers[len(calls) - 1], Exception):
+                raise answers[len(calls) - 1]
             return f"```python\n{answers[len(calls) - 1]}\n```"
 
         def output(_role, _slug, payload):
@@ -2152,6 +2154,17 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
         self.assertIn(self.TRIAL, calls[1], 'the reprise must carry the trial word for word')
         self.assertEqual('second', written['code'].strip())
         self.assertTrue(written['smoke']['ok'])
+
+    def test_an_empty_answer_to_a_reprise_is_asked_again_once(self):
+        """2026-12-31 (Parakeet Ultra): the provider answered nothing to the first reprise, and the four others
+        never took place. Counter-checks: twice empty stops there; any other failure is not asked again."""
+        from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
+        smokes = {'first': {'ran': True, 'ok': False, 'error': self.TRIAL}, 'second': {'ran': True, 'ok': True}}
+        empty = RuntimeError(f'ilaas : {EMPTY_RESPONSE_ERROR}')
+        for answers, asked, kept in ((['first', empty, 'second'], 3, 'second'), (['first', empty, empty, 'second'], 3, 'first'),
+                                     (['first', RuntimeError('ilaas : 401'), 'second'], 2, 'first')):
+            calls, written = self._run(answers, {'first': [], 'second': []}, smokes=smokes)
+            self.assertEqual((asked, kept), (len(calls), written['code'].strip()))
 
     def test_reprises_whose_trials_all_fail_keep_the_first_module_and_its_trial(self):
         """Each reprise fails further — they go on up to the ceiling, no more (clearvoice,

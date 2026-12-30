@@ -8569,6 +8569,13 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   un extrait à 44,1 kHz, puis deux secondes en demi-précision (`backend_proposals.half_precision_refusal`). Un réglage déclaré
   mais seulement journalisé (`supports_vad_filter`) est refusé aussi (`_working_statements`). Nemotron, validé la veille, a été
   joué sur la carte aux deux fréquences : juste.
+- ✅ **Dixième trou (2026-12-31, même modèle)** : la proposition de 0 h 38 laissait « <blank> » dans chaque phrase. L'essai la refusait
+  sans dire pourquoi ; il nomme désormais tout jeton du modèle resté dans le texte (`SPEECH_MODEL_TOKEN`). La reprise avait reçu une
+  réponse vide du fournisseur : elle se redemande une fois.
+- ✅ **Nemotron 3.5 ASR à plusieurs longueurs de passage** (2026-12-31, quatre premières minutes de six enregistrements français,
+  trois réunions et trois entretiens, sur la carte, WER moyen) : **39,2 % à 300 s**, sa déclaration ; 42,0 % à 30 s ; 41,6 % à 10 s ;
+  avec 0,25 s de silence, 41,6 % et 41,0 %. Rien à changer. 🔄 Entré le même jour dans les 19 lots d'évaluation
+  (`measure_models --enroll`).
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.

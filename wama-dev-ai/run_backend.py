@@ -46,6 +46,8 @@ django.setup()
 from role_utils import (  # noqa: E402
     LONG_WRITE_NUM_CTX, add_llm_arguments, call_llm, local_llm_guard, resolve_model, write_output)
 
+from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR  # noqa: E402
+
 PROMPT = (Path(__file__).parent / 'prompts' / 'backend.txt').read_text(encoding='utf-8')
 CONTRACT_CHARS = 11500
 BASE_CHARS = 7000
@@ -901,13 +903,19 @@ def main():
                    + '\n'.join(f'- {e}' for e in defects)
                    + "\n\nCorrige ce qui est refusé, garde le reste, et rends le module complet "
                      "(un seul bloc ```python).")
-        try:
-            return extract_code(call_llm(args.provider, model, PROMPT, request,
-                                         num_ctx=LONG_WRITE_NUM_CTX, keep_alive=keep_alive,
-                                         timeout=1800))
-        except (RuntimeError, ValueError) as e:
-            print(f'[backend] reprise sans réponse ({e}) : la première est gardée')
-            return None
+        # Une réponse VIDE du fournisseur se redemande une fois : elle ne dit rien du module, et elle mettait fin
+        # aux cinq reprises (Parakeet Ultra, 2026-12-31, à la première).
+        for last in (False, True):
+            try:
+                return extract_code(call_llm(args.provider, model, PROMPT, request,
+                                             num_ctx=LONG_WRITE_NUM_CTX, keep_alive=keep_alive,
+                                             timeout=1800))
+            except (RuntimeError, ValueError) as e:
+                if EMPTY_RESPONSE_ERROR in str(e) and not last:
+                    print(f'[backend] reprise : {e} — redemandée une fois')
+                    continue
+                print(f'[backend] reprise sans réponse ({e}) : la première est gardée')
+                return None
 
     def check(code):
         return bp.check_source(code, engine=engine, model_id=model_id, contract=contract)

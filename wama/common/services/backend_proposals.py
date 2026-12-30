@@ -1067,7 +1067,10 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
     out = {'ran': True, 'ok': True, 'seconds': seconds, 'clip': clip.name,
            'window': [round(begin, 2), round(end, 2)], 'segments': len(segments),
            'text': text[:200]}
-    if expected:
+    if marks := SPEECH_MODEL_TOKEN.findall(text):
+        out.update(ok=False, error=f"le texte porte des jetons du modèle ({', '.join(sorted(set(marks))[:4])}) : les "
+                                   'écarter au décodage, `skip_special_tokens=True`')
+    elif expected:
         from .text_metrics import word_error_rate
         wer = word_error_rate(expected, text, language).rate
         out['wer'] = round(wer, 3) if wer is not None else None
@@ -1082,6 +1085,8 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
     return out
 
 
+#: Un jeton du modèle resté dans un texte transcrit (`<blank>`, `<fr-FR>`, `<|endoftext|>`) : personne ne le dit.
+SPEECH_MODEL_TOKEN = re.compile(r'<[^<>\s]{1,30}>')
 #: La fréquence de l'extrait de parole : celle d'un enregistrement courant, pas celle d'un modèle.
 SMOKE_SPEECH_RATE = 44100
 #: Ce que torch dit d'une entrée et de poids qui n'ont pas la même précision.
