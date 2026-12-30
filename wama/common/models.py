@@ -2592,6 +2592,25 @@ class MemoryItem(Embedded, ScopedVisibility):
     def __str__(self):
         return f"[{self.kind}/{self.provenance}] {self.content[:60]}"
 
+    @classmethod
+    def worth_examining(cls, rows):
+        """Ce que la suppression d'un compte donne à examiner de ses souvenirs (`accounts/closure`, Fabien, 2026-12-30) :
+        ses faits et ses procédures en vigueur, validés ou non — une manière de faire peut servir à tous. Un
+        événement ne fait que tracer une card : il part avec le compte."""
+        return rows.exclude(kind=cls.KIND_EPISODIC).filter(valid_to__isnull=True, superseded_by__isnull=True)
+
+    def review_label(self) -> str:
+        """Comment le nommer à qui examine ce que laisse un compte supprimé : son genre ; son texte se lit dessous."""
+        return self.get_kind_display()
+
+    def review_text(self) -> str:
+        return self.content
+
+    def settle_kept(self, person, scope: str = '') -> None:
+        """Il vient d'être gardé par `person`, qui l'examinait (`accounts/closure_review`)."""
+        from .memory.store import settle_kept
+        settle_kept(self, par=person, scope=scope)
+
     @property
     def is_active(self):
         """Approuvé ET non invalidé. Le rappel n'expose QUE des souvenirs actifs."""
@@ -2690,6 +2709,10 @@ class RagDocument(ScopedVisibility):
 
     def chunks(self):
         return RagChunk.objects.filter(user_id=self.user_id, source_id=self.source_id)
+
+    def review_text(self) -> str:
+        """Son début, pour qui examine ce que laisse un compte supprimé."""
+        return '\n'.join(self.chunks().order_by('ordinal').values_list('content', flat=True)[:2])
 
     def change_hands(self, new_owner):
         """Il change de propriétaire (`card_transfer._make_theirs`) : ses fragments le suivent, sinon le
@@ -2801,6 +2824,11 @@ class Conversation(ScopedVisibility):
         premier au web, son message privé d'un canal. Elle devient une discussion du web, à une clé neuve."""
         import uuid
         self.surface, self.thread_key = 'web', uuid.uuid4().hex[:12]
+
+    def review_url(self) -> str:
+        """Où la lire, pour qui examine ce que laisse un compte supprimé."""
+        from django.urls import reverse
+        return reverse('common:discussion_read', args=[self.pk])
 
     user = models.ForeignKey('auth.User', on_delete=models.CASCADE,
                              related_name='conversations')

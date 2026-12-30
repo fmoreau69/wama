@@ -3335,7 +3335,7 @@ def discussion_read_view(request, pk):
 
     from .services import user_discussions as ud
     try:
-        row = ud._row(request.user, pk)
+        row = ud.readable_row(request.user, pk)
     except ud.DiscussionRefused:
         raise Http404("Discussion introuvable.")
     return render(request, 'common/discussion_read.html', {

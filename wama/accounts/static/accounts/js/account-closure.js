@@ -8,7 +8,7 @@
 
     function plural(n, one, many) { return n + ' ' + (n > 1 ? many : one); }
 
-    /** Les phrases qui disent ce que contient un compte et ce qu'il en adviendra : `[{text, strong}]`. */
+    /** Les phrases qui disent ce que contient un compte et ce qu'il en adviendra : `[{text, strong, url}]`. */
     function describe(data) {
         var lines = [];
         function say(text, strong) { lines.push({ text: text, strong: !!strong }); }
@@ -16,6 +16,10 @@
             say('Sa suppression est en cours.', true);
             if (data.waiting) say(plural(data.waiting, 'élément partagé attend', 'éléments partagés attendent')
                 + ' la réponse de la personne à qui sa reprise est proposée.');
+            if (data.to_review) {
+                say(plural(data.to_review, 'élément attend', 'éléments attendent') + ' d’être examiné' + (data.to_review > 1 ? 's' : '') + '.');
+                if (data.review_url) lines.push({ text: 'Examiner ce qu’il laisse', url: data.review_url });
+            }
             (data.left || []).forEach(function (row) { say(plural(row.count, 'élément', 'éléments') + ' : ' + row.reason + '.'); });
             say('Réactiver le compte annule la suppression ; ce qui est déjà parti ne revient pas.');
         }
@@ -30,17 +34,19 @@
         function counted(rows) {
             return rows.map(function (p) {
                 return p.label + ' (' + [p.total, p.shared ? 'dont ' + plural(p.shared, 'partagé', 'partagés') : '',
-                    p.held ? 'dont ' + plural(p.held, 'protégé', 'protégés') : ''].filter(Boolean).join(', ') + ')';
+                    p.held ? 'dont ' + plural(p.held, 'protégé', 'protégés') : '',
+                    p.examined ? 'dont ' + p.examined + ' à examiner' : ''].filter(Boolean).join(', ') + ')';
             }).join(', ');
         }
         var personal = data.personal || [];
         var follow = personal.filter(function (p) { return p.becomes === 'follows'; });
-        var leave = personal.filter(function (p) { return p.becomes !== 'follows'; });
-        if (follow.length) say(counted(follow) + ' : remis à la personne désignée, les classeurs avec ce qu’ils rangent ;'
-            + ' sans personne désignée, ils partent avec le compte.'
-            + (follow.some(function (p) { return p.held; }) ? ' Ce qui est protégé n’est remis à personne.' : ''));
-        if (leave.length) say('Partent avec le compte : ' + counted(leave) + ', ses réglages, ses profils et ses clés.'
-            + (leave.some(function (p) { return p.shared; }) ? ' Ce qui en est partagé n’est plus lisible par personne.' : ''));
+        var rest = personal.filter(function (p) { return p.becomes !== 'follows'; });
+        if (follow.length) say(counted(follow) + ' : examinés ou remis à la personne désignée, selon votre choix, les classeurs'
+            + ' avec ce qu’ils rangent ; sinon ils partent avec le compte.'
+            + (follow.some(function (p) { return p.held; }) ? ' Ce qui est protégé n’est transféré à personne.' : ''));
+        if (rest.length) say(counted(rest) + ' : examinés avec le reste si vous le faites examiner ; sinon ils partent avec le compte.'
+            + (rest.some(function (p) { return p.shared; }) ? ' Ce qui en est partagé n’est alors plus lisible par personne.' : ''));
+        say('Ses réglages, ses profils et ses clés partent toujours avec le compte.');
         if (data.apps) say(plural(data.apps, 'app du bac à sable passe', 'apps du bac à sable passent')
             + ' à la personne désignée si elle est développeur, sinon à ses autres développeurs ou aux administrateurs.');
         if (data.projects) say(plural(data.projects, 'projet reste à ses membres', 'projets restent à leurs membres')
@@ -56,14 +62,17 @@
         var contents = form.querySelector('[data-contents]'), choices = form.querySelector('[data-choices]');
         var error = form.querySelector('[data-error]'), submit = form.querySelector('[type="submit"]');
         var recipient = form.elements.recipient, someone = form.querySelector('[data-someone]');
-        var asked = form.querySelector('[data-personal]'), opened = null, reviewer = '', written = false;
+        var asked = form.querySelector('[data-personal]'), forced = form.querySelector('[data-forced]');
+        var opened = null, reviewer = '', written = false, talks = false;
 
         function fail(text) { error.textContent = text || ''; error.classList.toggle('d-none', !text); }
         function follow() {
             var choice = form.elements.choice.value, review = choice === 'review';
             someone.classList.toggle('d-none', choice === 'erase');
-            someone.querySelector('[data-someone-label]').textContent = review ? 'Qui examine' : 'Qui reçoit';
+            someone.querySelector('[data-someone-label]').textContent = review ? 'Qui est prévenu' : 'Qui reçoit';
             recipient.required = choice === 'transfer';
+            asked.classList.toggle('d-none', choice !== 'transfer' || !talks);      // qui examine lit déjà chaque élément
+            forced.classList.toggle('d-none', review);                              // et décide de chacun : rien à forcer
             if (!written) recipient.value = review ? reviewer : '';   // proposé pour examiner, jamais pour recevoir
         }
         form.addEventListener('change', follow);
@@ -86,12 +95,16 @@
                         contents.textContent = '';
                         describe(data).forEach(function (line) {
                             var row = document.createElement('div');
-                            row.textContent = line.text;
+                            if (line.url) {
+                                var link = document.createElement('a');
+                                link.href = line.url; link.textContent = line.text;
+                                row.appendChild(link);
+                            } else row.textContent = line.text;
                             if (line.strong) row.className = 'fw-semibold mt-1';
                             contents.appendChild(row);
                         });
                         reviewer = data.reviewer || '';
-                        asked.classList.toggle('d-none', !(data.personal || []).some(function (p) { return p.becomes === 'asked'; }));
+                        talks = (data.personal || []).some(function (p) { return p.becomes === 'asked'; });
                         follow();
                         choices.classList.remove('d-none'); submit.disabled = false;
                     })

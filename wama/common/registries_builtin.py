@@ -12,7 +12,7 @@ Relevé du 2026-08-22 avant écriture :
 """
 from __future__ import annotations
 
-from .registries import (AGGREGATE, ASKED, DERIVED, FOLLOWS, HANDED, LEAVES, MEASURE, MIXED, OWNED, REDECLARATION, SCAN, SYSTEM,
+from .registries import (AGGREGATE, ASKED, DERIVED, EXAMINED, FOLLOWS, HANDED, MEASURE, MIXED, OWNED, REDECLARATION, SCAN, SYSTEM,
                          TO_CARRY, Registry, RefreshResult, register)
 
 
@@ -313,6 +313,8 @@ register(Registry(
     provenance=MIXED, owner_model='studio.StudioPipeline', owner_key='name',
     gestures='wama.studio.services.user_pipelines', share_modes=('read',),
     protection=('locked',),
+    missing=("Il ne se partage encore qu'en lecture, et qui le reçoit ne voit pas le résultat de son auteur : la modification et la "
+             "collaboration, qui donnent aussi le droit de l'exécuter, sont décidées, pas construites (ROADMAP §29).",),
     doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
     description="Les chaînes de traitement de WAMA, tous mondes confondus : celles que les apps "
                 "déclarent (système, ouvertes au Studio pour être vues) et celles qu'un compte "
@@ -938,8 +940,9 @@ register(Registry(
     # l'accueil 8 comptes actifs sur 18 — ceux-là mêmes à qui l'assistant donne son adresse.
     account_page=True,
     provenance=OWNED, owner_model='common.MemoryItem', protection=('locked', 'sensitive'),
-    # Un souvenir parle DE la personne ; chez une autre, son assistant le prendrait pour le sien.
-    when_account_closes=LEAVES,
+    # Un souvenir parle DE la personne : il ne se transfère pas. Mais une manière de faire peut servir à tous : ses faits et
+    # ses procédures, validés ou non, s'examinent (Fabien, 2026-12-30 ; `MemoryItem.worth_examining`).
+    when_account_closes=EXAMINED,
     # Son auteur ne le partage pas seul (`store.approve`, décision du 2026-11-25).
     own_levels=(('private', 'à son auteur seul'), ('unit', "porté par un administrateur, à sa validation"),
                 ('public', "porté par un administrateur, à sa validation")),

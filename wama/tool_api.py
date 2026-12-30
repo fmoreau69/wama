@@ -7740,12 +7740,12 @@ def _account_admin_refusal(user, action: str) -> dict | None:
     return None
 
 
-def _page_link(route: str) -> dict:
+def _page_link(route: str, *args) -> dict:
     """La page où le geste se fait aussi, pour la réponse d'un outil : `{page, link}` (l'adresse
     relative, et l'adresse publique que l'assistant donne à l'utilisateur)."""
     from django.urls import reverse
     from wama.common.services.navigation import absolute_url
-    url = reverse(route)
+    url = reverse(route, args=args)
     return {'page': url, 'link': absolute_url(url)}
 
 
@@ -7897,7 +7897,7 @@ def get_account_contents(user, username: str) -> dict:
         {"username", "families": [{"label", "total", "shared", "held"}], "total",
          "shared", "held", "personal": [{"label", "total", "shared", "held" (protected), "becomes"}], "projects", "apps",
          "reviewer", "files", "size_mb",
-         "closing", "choice", "waiting", "left": [{"count", "reason"}], "page", "link"} or {"error"}
+         "closing", "choice", "waiting", "to_review", "review_url", "left": [{"count", "reason"}], "page", "link"} or {"error"}
     """
     if refusal := _account_admin_refusal(user, "Lecture du contenu d'un compte"):
         return refusal
@@ -7915,18 +7915,18 @@ def delete_account(user, username: str, choice: str = 'review', recipient: str =
                    confirm: bool = False) -> dict:
     """
     Delete a WAMA account. It is closed at once; what it shared is offered to those who received it,
-    the rest is reviewed by an administrator or a unit manager, transferred or erased, and the
+    the rest is reviewed (kept or rejected one by one: list_account_review), transferred or erased, and the
     account goes once nothing waits any more. Read get_account_contents first and tell the user what it holds. Reserved to administrators.
 
     Args:
         username:        the account to delete.
-        choice:          for what is shared with nobody: review (it goes to a person who decides, item
-                         by item, to share it, to ask for its promotion or to delete it), transfer or erase.
-        recipient:       username of the person who receives it (transfer) or reviews it (review; by
+        choice:          for what is shared with nobody: review (nothing moves; a manager of its unit or an
+                         administrator keeps or rejects each item), transfer or erase.
+        recipient:       username of the person who receives it (transfer) or is told to review it (review; by
                          default a manager of the account's unit, else the administrator who asks).
-        include_blocked: also erase, for everyone, what nobody can take over (default: it is kept
-                         and the account stays closed until an administrator chooses).
-        include_discussions: also hand over the account's discussions: that person will read them. Ask first.
+        include_blocked: transfer or erase only: also erase, for everyone, what nobody can take over (default:
+                         it is kept and the account stays closed until an administrator chooses).
+        include_discussions: transfer only: also hand over the account's discussions: that person will read them. Ask first.
         confirm:         true once the user has agreed to these choices.
 
     Returns:
@@ -7953,6 +7953,86 @@ def delete_account(user, username: str, choice: str = 'review', recipient: str =
     except closure.ClosureRefused as refused:
         return {'error': str(refused)}
     return {**report, 'started': True, **_accounts_page()}
+
+
+@tool_effect(READ)
+def list_account_review(user, username: str = '', limit: int = 25) -> dict:
+    """
+    List what a deleted WAMA account left to review: one line per element (a card, a batch, a skill, a
+    document, a discussion, a memory...) to keep or to reject. Without username: the reviews waiting for
+    the user. Open to administrators and to the managers of that account's unit. A protected element,
+    a discussion and a memory are listed without their name: they are read on the page.
+
+    Args:
+        username: the deleted account; empty lists the reviews the user can do.
+        limit:    how many elements to list (25 at most).
+
+    Returns:
+        {"reviews": [{"account", "count", "url"}]} without username, else
+        {"username", "count", "reserved" (left to an administrator), "waiting" (offered to those who
+         received them), "elements": [{"key", "family", "kind", "label", "cards", "cannot_keep",
+         "cannot_reject", "scopes": [{"value", "label"}]}], "page", "link"} or {"error"}
+    """
+    from wama.accounts import closure_review
+    if not (username or '').strip():
+        return {'reviews': [{key: row[key] for key in ('account', 'count', 'url')} for row in closure_review.waiting(user)]}
+    account, refused = _reviewed_account(username)
+    if refused:
+        return refused
+    try:
+        found = closure_review.board(user, account.pk, limit=max(1, min(int(limit or 25), closure_review.AT_ONCE)))
+    except closure_review.ReviewRefused as refusal:
+        return {'error': str(refusal)}
+    return {'username': account.get_username(), **{key: found[key] for key in ('count', 'reserved', 'waiting')},
+            'elements': [{'key': tile['key'], 'family': tile['family'], 'kind': tile['nature'], 'label': tile['outside'],
+                          'cards': len(tile['cards']), 'cannot_keep': tile['cannot_keep'],
+                          'cannot_reject': tile['cannot_reject'], 'scopes': tile['scopes']} for tile in found['tiles']],
+            **_page_link('accounts:account-review', account.pk)}
+
+
+def _reviewed_account(username) -> tuple:
+    """`(compte, None)` ou `(None, refus)` — un compte supprimé n'est plus dans l'annuaire des comptes ouverts ; le
+    refus est celui d'une revue fermée, qui ne dit pas si le compte existe."""
+    from django.contrib.auth import get_user_model
+
+    from wama.accounts.closure_review import OVER
+    account = get_user_model().objects.filter(username__iexact=str(username).strip(), is_active=False).first()
+    return (account, None) if account is not None else (None, {'error': OVER})
+
+
+@tool_effect(WRITE, approval=True)
+def decide_account_review(user, username: str, keys: list, keep: bool, scope: str = '', confirm: bool = False) -> dict:
+    """
+    Keep or reject elements left by a deleted WAMA account (list_account_review). Kept, an element becomes
+    the user's, opened in the same gesture to `scope`; rejected, it is erased for good. The account
+    goes, with the files left in its space, once everything is decided.
+
+    Args:
+        username: the deleted account.
+        keys:     the `key` of each element, as list_account_review gives them (25 at most).
+        keep:     true to keep them, false to reject them.
+        scope:    who will see what is kept: one `value` of the element's `scopes`; empty: the user alone.
+        confirm:  true once the user has agreed to this decision.
+
+    Returns:
+        {"results": [{"key", "done", "reason"}], "remaining", "finished", "page", "link"} or {"error"}
+    """
+    from wama.accounts import closure_review
+    account, refused = _reviewed_account(username)
+    if refused:
+        return refused
+    keys = [keys] if isinstance(keys, str) else list(keys or [])
+    try:
+        closure_review.opened(user, account.pk)
+        if not keys:
+            return {'error': "keys requis : les éléments à décider (list_account_review)."}
+        if not _truthy(confirm):
+            return _unconfirmed(f"{'Garder' if _truthy(keep) else 'Rejeter et effacer'} {len(keys)} élément(s) du compte "
+                                f"{account.get_username()}", keys=keys, scope=scope)
+        done = closure_review.decide(user, account.pk, keys, _truthy(keep), scope or '')
+    except closure_review.ReviewRefused as refusal:
+        return {'error': str(refusal)}
+    return {**done, **_page_link('accounts:account-review', account.pk)}
 
 
 @tool_effect(READ)
@@ -10568,6 +10648,8 @@ TOOL_REGISTRY = {
     'activate_accounts':       activate_accounts,
     'get_account_contents':    get_account_contents,
     'delete_account':          delete_account,
+    'list_account_review':     list_account_review,
+    'decide_account_review':   decide_account_review,
     'get_account_details':     get_account_details,
     # Les responsables des unités (2026-12-23, marche M3 de `WAMA_COLLABORATION §4.8`).
     'set_account_managed_units': set_account_managed_units,

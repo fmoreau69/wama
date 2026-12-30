@@ -52,6 +52,21 @@ GESTURES = OwnedGestures(visible_discussions, "Discussion introuvable.", Discuss
 _row, share, promote = GESTURES.row, GESTURES.share, GESTURES.promote
 
 
+def readable_row(user, pk):
+    """La discussion `pk` si `user` peut la LIRE à son adresse : une qu'il liste, ou celle que laisse un compte supprimé
+    qu'il examine (`accounts/closure_review`) — elle n'entre dans aucune de ses listes."""
+    from wama.accounts.closure_review import readable
+
+    from .conversation_store import discussion_rows, listed
+    try:
+        return _row(user, pk)
+    except DiscussionRefused:
+        found = listed(discussion_rows()).filter(pk=pk).select_related('user').first()
+        if not readable(user, found):
+            raise
+        return found
+
+
 def writable(user) -> set:
     """Les numéros des discussions où `user` ÉCRIT — celles du menu de son chat, décidées par le
     magasin (`conversation_store.discussions_of`) et jamais redécidées ici."""
@@ -109,7 +124,7 @@ def transcript(user, pk, limit: int = 200) -> list:
     """Ce qu'on LIT d'une discussion qu'on voit — la sienne ou une partagée : ses messages, au format
     d'affichage du chat (`conversation_store.display_entries`)."""
     from . import conversation_store
-    return conversation_store.display_entries(_row(user, pk), limite=limit)
+    return conversation_store.display_entries(readable_row(user, pk), limite=limit)
 
 
 # ── UNE DISCUSSION EN FICHIER, ET LE DOCUMENT QUE L'ASSISTANT REND (2026-12-25) ────────────────
@@ -199,10 +214,10 @@ def _turn_sections(turn, speaker: str) -> list:
 
 def export_parts(user, pk) -> tuple:
     """`(titre, en-tête, sections)` d'une discussion ENTIÈRE qu'on voit — la sienne ou une partagée
-    (`_row`, la règle de lecture) : tous ses messages, du premier au dernier, sans la borne
+    (`readable_row`, la règle de lecture) : tous ses messages, du premier au dernier, sans la borne
     d'affichage de `transcript`."""
     from django.utils import timezone
-    row = _row(user, pk)
+    row = readable_row(user, pk)
     shown = as_dict(row, user)
     turns = list(row.turns.order_by('created_at', 'pk'))
     meta = [('Discussion', f"{shown['ref']} — née {row.get_surface_display()}"),

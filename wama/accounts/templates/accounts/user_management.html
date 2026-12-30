@@ -505,9 +505,9 @@ Sa logique : `accounts/js/account-closure.js`.{% endcomment %}
                     <div class="form-check">
                         <input class="form-check-input" type="radio" name="choice" value="review" id="closeReview" checked>
                         <label class="form-check-label" for="closeReview">Le faire examiner, élément par élément</label>
-                        <div class="text-body-secondary">Tout arrive chez un administrateur ou un responsable de son unité,
-                                rangé dans un classeur (médias et modèles dans leurs propres listes). Il décide : partager à un
-                                niveau, demander la promotion, ou supprimer.</div>
+                        <div class="text-body-secondary">Rien ne bouge : une page liste chaque élément, à garder (en choisissant
+                                qui le verra) ou à rejeter. Un responsable de son unité ou un administrateur décide ; le compte
+                                disparaît quand tout est décidé.</div>
                     </div>
                     <div class="form-check">
                         <input class="form-check-input" type="radio" name="choice" value="transfer" id="closeTransfer">
@@ -518,7 +518,7 @@ Sa logique : `accounts/js/account-closure.js`.{% endcomment %}
                         <label class="form-check-label" for="closeErase">Le supprimer, fichiers compris</label>
                     </div>
                     <div class="mt-2" data-someone>
-                        <label class="form-label mb-1" for="closeRecipient" data-someone-label>Qui examine</label>
+                        <label class="form-label mb-1" for="closeRecipient" data-someone-label>Qui est prévenu</label>
                         <input type="text" class="form-control form-control-sm" name="recipient" id="closeRecipient" autocomplete="off"
                                placeholder="Identifiant ou adresse e-mail">
                         <div class="form-check mt-2" data-personal>
@@ -528,11 +528,13 @@ Sa logique : `accounts/js/account-closure.js`.{% endcomment %}
                                     toujours celles qui sont protégées ou nées dans un salon.</div>
                         </div>
                     </div>
-                    <div class="form-check mt-3">
+                    <div class="mt-3" data-forced>
+                    <div class="form-check">
                         <input class="form-check-input" type="checkbox" name="force" value="1" id="closeForce">
                         <label class="form-check-label" for="closeForce">Effacer aussi, chez tout le monde, ce que personne ne peut reprendre</label>
                     </div>
                     <div class="text-body-secondary ms-4">Sinon le compte reste fermé, et vous choisirez à ce moment-là.</div>
+                    </div>
                 </fieldset>
                 <div class="alert alert-danger py-2 mt-3 mb-0 d-none" data-error role="alert"></div>
             </div>

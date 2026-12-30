@@ -69,6 +69,9 @@ urlpatterns = [
     # Ce que contient un compte, puis sa suppression avec des choix (`closure`, 2026-12-29).
     path('users/<int:user_id>/contents/', views.user_contents, name='user-contents'),
     path('users/<int:user_id>/delete/', views.user_delete, name='user-delete'),
+    # Ce que laisse un compte supprimé, à garder ou rejeter (`closure_review`, 2026-12-30).
+    path('users/<int:user_id>/review/', views.account_review, name='account-review'),
+    path('users/<int:user_id>/review/decide/', views.account_review_decide, name='account-review-decide'),
     path('users/<int:user_id>/role/', views.user_update_role, name='user-update-role'),
     path('users/<int:user_id>/edit/', views.user_edit, name='user-update-identity'),
     path('users/<int:user_id>/metier-role/', views.user_toggle_metier_role, name='user-toggle-metier-role'),

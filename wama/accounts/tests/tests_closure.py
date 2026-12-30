@@ -4,7 +4,6 @@ What the account shared goes to those who received it, the rest follows the admi
 nothing disappears without having been said. The contract is tested on the FAMILIES as they are declared
 (journal sources, registries, scoped models) : a new app, a new catalogue enters without a line here."""
 import json
-import re
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -13,7 +12,6 @@ from unittest import mock
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import transaction
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -22,7 +20,7 @@ from wama.accounts import closure, closure_review
 from wama.accounts.models import UserProfile
 from wama.accounts.permissions import set_account_tier, set_managed_units
 from wama.common import sandbox
-from wama.common.models import (Binder, BinderEntry, Conversation, Manifest, MemoryItem, Notification, ObjectGrant, OrgUnit, Project,
+from wama.common.models import (Conversation, Manifest, MemoryItem, Notification, ObjectGrant, OrgUnit, Project,
                                 PromptSkill, Pronunciation, RagChunk, RagDocument, ScopedVisibility, owner_field_of)
 from wama.common.registries import CARRIED, MIXED, REGISTRIES
 from wama.common.services.access_requests import answer_any
@@ -546,13 +544,10 @@ class ClosingAnAccountTest(ClosingScene):
 
 
 class AnotherPersonReviewsTest(ClosingScene):
-    """« Faire examiner » (`closure_review`) : what nobody received goes to a person who decides, in ONE binder."""
+    """« Faire examiner » (`closure_review`): nothing moves until a person keeps or rejects each element, on one page."""
 
     def _review(self, who='cl_admin', **options):
         return self._close(closure.REVIEW, who, **options)
-
-    def _box(self, person=None):
-        return Binder.objects.get(user=person or self.admin, name__startswith='Compte de cl_leaver')
 
     def _binder(self, name='Essais'):
         from wama.common.services import binders
@@ -560,43 +555,307 @@ class AnotherPersonReviewsTest(ClosingScene):
         binders.file(self.leaver, row.pk, [('converter', binders.BATCH, self.lot.pk)])
         return row
 
-    def test_everything_unshared_arrives_in_one_binder_of_the_reviewer(self):
-        skill, _manifest = self._rows()
-        self.assertTrue(self._review()['deleted'])
+    def _responsible(self):
+        unit = OrgUnit.objects.create(code='CLU', name='clu')
+        UserProfile.objects.update_or_create(user=self.leaver, defaults={'org_entity_code': 'CLU'})
+        UserProfile.objects.update_or_create(user=self.heir, defaults={'org_entity_code': 'CLU'})
+        set_managed_units(self.heir, ['CLU'])
+        for account in (self.leaver, self.heir):
+            account.refresh_from_db()
+        return unit
+
+    def _memory(self, kind=MemoryItem.KIND_PROCEDURAL, **fields):
+        return MemoryItem.objects.create(user=self.leaver, content='convert first, then crop', kind=kind, **fields)
+
+    def _key(self, obj):
+        return closure_review._key(obj)
+
+    def _decide(self, objects, keep, scope='', person=None):
+        with mock.patch.object(closure, '_launch') as launched, self.captureOnCommitCallbacks(execute=True):
+            said = closure_review.decide(person or self.admin, self.leaver.pk, [self._key(o) for o in objects], keep, scope)
+        self.launched = launched.called
+        return said
+
+    def _tiles(self, person=None):
+        return {tile['key']: tile for tile in closure_review.board(person or self.admin, self.leaver.pk)['tiles']}
+
+    def _held(self, *held):
+        """`held` protected (`protection.protected_elements`, where every reader asks)."""
+        from wama.common.services import protection
+        wanted = {(type(o), o.pk) for o in held}
+        patch = mock.patch.object(protection, 'protected_elements',
+                                  side_effect=lambda found: [(o, 'sensitive') for o in found if (type(o), o.pk) in wanted])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    # ── Nothing moves before a decision ───────────────────────────────────────────────
+
+    def test_everything_stays_until_it_is_decided_and_the_reviewer_is_told_once(self):
+        skill, manifest = self._rows()
+        report = self._review()
+        self.assertEqual((3, False, {}), (report['to_review'], report['deleted'], report['left']))
         self.private.refresh_from_db()
-        skill.refresh_from_db()
-        self.assertEqual((self.admin.pk, self.admin.pk), (self.private.user_id, skill.owner_id))
-        filed = set(self._box().entries.values_list('family', 'nature', 'element_id'))
-        self.assertLessEqual({('converter', 'lot', str(self.lot.pk)), ('skills', 'element', str(skill.pk))}, filed)
+        self.assertEqual(self.leaver.pk, self.private.user_id)
+        self.assertEqual({self._key(o) for o in (self.lot, skill, manifest)}, set(self._tiles()))
         told = Notification.objects.get(recipient=self.admin, kind='account_review')
-        self.assertIn(str(self._box().pk), told.url)
+        self.assertEqual(closure_review.review_url(self.leaver.pk), told.url)
+        self.assertNotIn('witness', told.title + told.body)
+        self._advance()
+        self.assertEqual(1, Notification.objects.filter(kind='account_review').count())
 
-    def test_what_has_no_place_in_a_binder_is_named_to_the_reviewer(self):
-        with mock.patch.object(closure_review, 'coordinate', return_value=None):
-            self.assertTrue(self._review()['deleted'])
-        told = Notification.objects.get(recipient=self.admin, kind='account_review')
-        self.assertIn('Hors du classeur', told.body)
-        self.assertIn('Converter', told.body)
-        self.assertEqual('', told.url, 'no binder to open')
-
-    def test_what_is_told_is_what_the_binder_counts(self):
-        self._rows()
+    def test_kept_is_theirs_rejected_is_erased_and_the_account_goes_when_all_is_decided(self):
+        path = self._file('review.txt')
+        type(self.private).objects.filter(pk=self.private.pk).update(
+            input_file=str(path.relative_to(settings.MEDIA_ROOT)).replace('\\', '/'))
+        skill, manifest = self._rows()
         self._review()
-        told = Notification.objects.get(recipient=self.admin, kind='account_review')
-        outside = sum(int(n) for n in re.findall(r'\((\d+)\)', told.body))
-        self.assertIn(f": {closure_review.waiting(self.admin)[0]['count'] + outside} élément", told.title)
+        said = self._decide([skill], True)
+        self.assertEqual((True, 2, False), (said['results'][0]['done'], said['remaining'], said['finished']))
+        self.assertFalse(self.launched)
+        skill.refresh_from_db()
+        self.assertEqual((self.admin.pk, 'private'), (skill.owner_id, skill.visibility))
+        said = self._decide([manifest, self.lot], False)
+        self.assertEqual(([True, True], True), ([r['done'] for r in said['results']], said['finished']))
+        self.assertEqual([False] * 3, [self._exists(o) for o in (manifest, self.lot, self.private)])
+        self.assertTrue(self.launched)
+        self.assertTrue(self._advance()['deleted'])
+        self.assertFalse(path.exists(), 'its file goes with the account')
+        self.assertTrue(self._exists(skill))
 
-    def test_a_late_arrival_leaves_the_binder_its_reviewer_already_shared(self):
-        from wama.common.services import binders, sharing
-        own = self._binder()
-        self._close(closure.TRANSFER, 'cl_admin')
-        own.refresh_from_db()
-        self.lot.refresh_from_db()
-        sharing.partager(self.admin, own, 'public')
-        with transaction.atomic():
-            closure_review.receive(User.objects.create_user('cl_late'), self.admin, {}, self.lot, _job_model(), True)
-        kept = set(BinderEntry.objects.filter(family='converter', element_id=str(self.lot.pk)).values_list('binder__name', flat=True))
-        self.assertEqual({'Compte de cl_late, à examiner'}, kept)
+    def test_what_is_kept_opens_to_the_chosen_level_in_the_same_gesture(self):
+        skill, _manifest = self._rows()
+        self._review()
+        for obj in (skill, self.lot):
+            self.assertIn('public', [c['value'] for c in self._tiles()[self._key(obj)]['scopes']])
+        said = self._decide([skill, self.lot], True, 'public')
+        self.assertEqual([True, True], [r['done'] for r in said['results']], said)
+        for obj in (skill, self.lot, self.private):
+            obj.refresh_from_db()
+            self.assertEqual('public', obj.visibility)
+
+    def test_a_level_that_is_refused_keeps_nothing(self):
+        """Kept without its level, it would be private with the reviewer while they believe it shared."""
+        from wama.common.services import sharing
+        skill, _manifest = self._rows()
+        self._review()
+        self.assertIn('offerte', self._decide([skill], True, 'unit:999999')['results'][0]['reason'])
+        with mock.patch.object(sharing, 'share_scope', side_effect=sharing.RefusDePartage('no')):
+            said = self._decide([skill], True, 'public')['results'][0]
+        self.assertEqual((False, 'no'), (said['done'], said['reason']))
+        skill.refresh_from_db()
+        self.assertEqual(self.leaver.pk, skill.owner_id)
+
+    def test_one_card_of_a_batch_is_decided_alone(self):
+        other = _job(self.leaver, batch=self.lot)
+        self._review()
+        tile = self._tiles()[self._key(self.lot)]
+        self.assertEqual({self._key(self.private), self._key(other)}, {card['key'] for card in tile['cards']})
+        self.assertTrue(self._decide([other], False)['results'][0]['done'])
+        self.assertEqual((False, True), (self._exists(other), self._exists(self.private)))
+        self.assertTrue(self._decide([self.private], True)['results'][0]['done'])
+        self.private.refresh_from_db()
+        self.assertEqual(self.admin.pk, self.private.user_id)
+
+    def test_an_element_already_decided_or_never_left_is_not_touched(self):
+        foreign = _job(self.reader, batch=_batch(self.reader))
+        self._review()
+        self._decide([self.lot], True)
+        for obj in (self.lot, foreign):
+            with self.assertRaises(closure_review.ReviewRefused) if not closure.plan_of(self.leaver) else mock.MagicMock():
+                self.assertFalse(self._decide([obj], False)['results'][0]['done'])
+            self.assertTrue(self._exists(obj))
+
+    # ── Every nature of element ───────────────────────────────────────────────────
+
+    def test_every_family_of_its_author_comes_to_the_review(self):
+        """A binder, a document, a discussion, a memory: each one is a card to check."""
+        binder = self._binder()
+        document = RagDocument.objects.create(user=self.leaver, source_id='adhoc:cl', source_ref='note')
+        RagChunk.objects.create(user=self.leaver, source_kind='doc', source_id='adhoc:cl', content='texte', content_hash='h')
+        talk = Conversation.objects.create(user=self.leaver, surface='discord', thread_key='42', title='direct')
+        memory = self._memory()
+        unlisted = [Conversation.objects.create(user=self.leaver, surface='api', thread_key='k', title='api'),
+                    Conversation.objects.create(user=self.leaver, surface='discord', thread_key='7', title='room', shared=True)]
+        self._review()
+        tiles = self._tiles()
+        kept = (binder, document, talk, memory)
+        self.assertEqual({self._key(o) for o in (self.lot, *kept)}, set(tiles))
+        self.assertEqual('texte', tiles[self._key(document)]['text'])
+        self.assertIn('convert first', tiles[self._key(memory)]['text'])
+        self.assertEqual(reverse('common:discussion_read', args=[talk.pk]), tiles[self._key(talk)]['url'])
+        said = self._decide((self.lot, *kept), True)
+        self.assertEqual([True] * 5, [r['done'] for r in said['results']], said)
+        for row in kept:
+            row.refresh_from_db()
+            self.assertEqual(self.admin.pk, row.user_id)
+        self.assertEqual(1, document.chunks().count())
+        from wama.common.services import binders
+        self.assertEqual([str(self.lot.pk)], [i['element_id'] for g in binders.contents(self.admin, binder.pk) for i in g['items']])
+        self.assertTrue(self._advance()['deleted'])
+        self.assertEqual([False, False], [self._exists(row) for row in unlisted])
+
+    def test_memories_not_validated_are_examined_but_not_the_trace_of_a_card_nor_a_forgotten_one(self):
+        wanted = [self._memory(), self._memory(MemoryItem.KIND_SEMANTIC, approved_at=timezone.now())]
+        self._memory(MemoryItem.KIND_EPISODIC)
+        self._memory(valid_to=timezone.now())
+        self._review()
+        found = {key for key in self._tiles() if key.startswith('common.memoryitem')}
+        self.assertEqual({self._key(m) for m in wanted}, found)
+        line = next(p for p in closure.inventory(self.leaver)['personal'] if p['becomes'] == 'examined')
+        self.assertEqual((4, 2), (line['total'], line['examined']))
+
+    def test_a_memory_kept_is_validated_and_only_an_administrator_opens_it_to_all(self):
+        self._responsible()
+        first, second = self._memory(), self._memory(MemoryItem.KIND_SEMANTIC)
+        self._review()
+        self.assertEqual([], self._tiles(self.heir)[self._key(first)]['scopes'])
+        self.assertIn('public', [c['value'] for c in self._tiles()[self._key(first)]['scopes']])
+        self.assertTrue(self._decide([first], True, 'public')['results'][0]['done'])
+        self.assertTrue(self._decide([second], True, person=self.heir)['results'][0]['done'])
+        for memory in (first, second):
+            memory.refresh_from_db()
+        self.assertEqual((True, 'public'), (first.is_active, first.visibility))
+        self.assertEqual((True, 'private', self.heir.pk), (second.is_active, second.visibility, second.user_id))
+
+    def test_a_transfer_never_hands_over_a_memory_and_a_discussion_only_when_asked(self):
+        talk = Conversation.objects.create(user=self.leaver, surface='web', thread_key='a', title='a')
+        held = Conversation.objects.create(user=self.leaver, surface='web', thread_key='b', title='b')
+        self._memory()
+        self._held(held)
+        def read(**plan):
+            return {o.pk for o in closure.personal_rows(self.leaver, plan)}
+        self.assertEqual(set(), read(choice=closure.TRANSFER, personal=False))
+        self.assertEqual({talk.pk}, read(choice=closure.TRANSFER, personal=True))
+        self.assertEqual(set(), read(choice=closure.ERASE, personal=True))
+        self.assertEqual(3, len(closure.personal_rows(self.leaver, {'choice': closure.REVIEW})))
+
+    def test_two_first_threads_never_collide(self):
+        """The empty key is EVERYONE's first thread."""
+        mine = Conversation.objects.create(user=self.admin, surface='web', thread_key='', title='mine')
+        first = Conversation.objects.create(user=self.leaver, surface='web', thread_key='', title='first')
+        self._review()
+        self.assertTrue(self._decide([first], True)['results'][0]['done'])
+        first.refresh_from_db()
+        self.assertEqual((self.admin.pk, 'web'), (first.user_id, first.surface))
+        self.assertNotEqual(mine.thread_key, first.thread_key)
+
+    # ── What cannot be decided, and by whom ───────────────────────────────────────
+
+    def test_what_is_protected_or_shared_is_left_to_an_administrator_and_never_named(self):
+        self._responsible()
+        skill, manifest = self._rows()
+        self._held(skill)
+        self._review()
+        board = closure_review.board(self.heir, self.leaver.pk)
+        self.assertEqual(({self._key(self.lot), self._key(manifest)}, 1), ({t['key'] for t in board['tiles']}, board['reserved']))
+        self.assertEqual(closure_review.RESERVED, self._decide([skill], True, person=self.heir)['results'][0]['reason'])
+        self.assertEqual([2, 3], [closure_review.waiting(p)[0]['count'] for p in (self.heir, self.admin)])
+        self.assertEqual((True, False), (closure_review.readable(self.admin, skill), closure_review.readable(self.heir, skill)))
+        self.assertEqual([], self._tiles()[self._key(skill)]['scopes'], 'opened later, with the consent it asks for')
+        self.assertTrue(self._decide([skill], True)['results'][0]['done'])
+        skill.refresh_from_db()
+        self.assertEqual(self.admin.pk, skill.owner_id)
+
+    def test_the_consent_to_a_protected_element_is_written_in_the_name_of_who_decided(self):
+        from wama.common.models import ShareConsent
+        skill, _manifest = self._rows()
+        self._held(skill)
+        self._review()
+        before = set(ShareConsent.objects.values_list('pk', flat=True))
+        self._decide([skill], True)
+        found = ShareConsent.objects.exclude(pk__in=before)
+        self.assertEqual([self.admin.pk], [row.user_id for row in found])
+
+    def test_the_voice_or_the_face_of_a_person_is_never_kept_by_another(self):
+        skill, _manifest = self._rows()
+        from wama.common.services import sharing
+        with mock.patch.object(sharing, 'consent_subject', side_effect=lambda o: 'voice' if o == skill else ''):
+            self._review()
+            self.assertTrue(self._tiles()[self._key(skill)]['cannot_keep'])
+            self.assertFalse(self._decide([skill], True)['results'][0]['done'])
+            self.assertTrue(self._exists(skill))
+            self.assertTrue(self._decide([skill], False)['results'][0]['done'])
+
+    def test_an_installed_model_is_kept_or_uninstalled_never_rejected(self):
+        from wama.model_manager.models import AIModel
+        row = AIModel.objects.create(model_key='cl:model', name='cl', source='cl', model_type='llm',
+                                     is_downloaded=True, visibility='private', **{owner_field_of(AIModel): self.leaver})
+        self._review()
+        self.assertTrue(self._tiles()[self._key(row)]['cannot_reject'])
+        self.assertFalse(self._decide([row], False)['results'][0]['done'])
+        self.assertTrue(self._exists(row))
+
+    def test_only_an_administrator_or_a_responsible_of_its_unit_reviews(self):
+        with self.assertRaises(closure.ClosureRefused):
+            self._review('cl_heir')
+        self.leaver.refresh_from_db()
+        self.assertTrue(self.leaver.is_active, 'a refusal closes nothing')
+        OrgUnit.objects.create(code='CLO', name='clo')
+        self._responsible()
+        set_managed_units(self.heir, ['CLO'])
+        self.assertFalse(closure_review.may_review(self.heir, self.leaver))
+        set_managed_units(self.heir, ['CLU'])
+        self.assertEqual('cl_heir', closure.inventory(self.leaver, self.admin)['reviewer'])
+        self._review('')
+        self.assertEqual([self.heir.pk], list(Notification.objects.filter(kind='account_review').values_list('recipient', flat=True)))
+        self.assertTrue(self._tiles(self.heir) and self._tiles(self.admin), 'an administrator always has a hand in it')
+        for call in (lambda: closure_review.board(self.reader, self.leaver.pk),
+                     lambda: self._decide([self.lot], False, person=self.reader)):
+            with self.assertRaises(closure_review.ReviewRefused):
+                call()
+        self.assertTrue(self._exists(self.lot))
+
+    def test_a_reviewer_reads_at_its_address_what_enters_none_of_their_lists(self):
+        from wama.common.services import user_discussions
+        from wama.common.utils.media_paths import readable_by
+        from wama.common.utils.scoping import can_view, listable_by
+        self._responsible()
+        path = self._file('read.txt')
+        rel = str(path.relative_to(settings.MEDIA_ROOT)).replace('\\', '/')
+        type(self.private).objects.filter(pk=self.private.pk).update(input_file=rel)
+        talk = Conversation.objects.create(user=self.leaver, surface='web', thread_key='a', title='a')
+        self.private.refresh_from_db()
+
+        def seen(person):
+            self.private.refresh_from_db()
+            try:
+                user_discussions.readable_row(person, talk.pk)
+                talks = True
+            except user_discussions.DiscussionRefused:
+                talks = False
+            return can_view(self.private, person), readable_by(rel, person), talks
+        self.assertEqual((False, False, False), seen(self.heir), 'not before the review')
+        self._review()
+        self.assertEqual((True, True, True), seen(self.heir))
+        self.assertEqual((False, False, False), seen(self.reader))
+        self.assertFalse(listable_by(type(self.private).objects.filter(pk=self.private.pk), self.heir).exists())
+        User.objects.filter(pk=self.leaver.pk).update(is_active=True)                          # whatever reopened it
+        self.assertEqual((False, False, False), seen(self.heir), 'reopened, it is theirs alone again')
+
+    # ── What the review does not change ──────────────────────────────────────────────
+
+    def test_what_was_shared_still_goes_to_those_who_received_it(self):
+        job = self._shared()
+        report = self._review()
+        self.assertEqual((1, 1), (report['waiting'], report['to_review']))
+        self.assertEqual(self.reader.pk, self._offer().beneficiary_id)
+        self.assertEqual({self._key(self.lot)}, set(self._tiles()), 'the one offered to its reader is not decided here')
+        self._decide([self.lot], False)
+        self.assertFalse(self._advance()['deleted'], 'the shared one still waits for its answer')
+        answer_any(self.reader, self._offer(), True)
+        self.assertTrue(self._advance()['deleted'])
+        self.assertTrue(self._exists(job))
+
+    def test_what_was_shared_and_nobody_takes_is_decided_by_an_administrator(self):
+        job = self._shared()
+        self._responsible()
+        with mock.patch('wama.common.services.card_transfer._stages', return_value=[]):
+            self.assertEqual(2, self._review()['to_review'])
+            self.assertEqual(1, closure_review.board(self.heir, self.leaver.pk)['reserved'])
+            lot = next(o for o in closure_review.to_review(self.leaver, closure.plan_of(self.leaver)) if o.target.pk != self.lot.pk)
+            self.assertTrue(self._decide([lot.target], True)['results'][0]['done'])
+        job.refresh_from_db()
+        self.assertEqual(self.admin.pk, job.user_id)
 
     def test_an_unknown_choice_never_erases(self):
         """A worker still on older code (or a plan written by newer code) must keep, not destroy."""
@@ -619,18 +878,6 @@ class AnotherPersonReviewsTest(ClosingScene):
         self.leaver.refresh_from_db()
         self.assertEqual((False, True), (answer['success'], self.leaver.is_active))
 
-    def test_what_arrives_after_the_binder_was_shared_is_not_shown_with_it(self):
-        from wama.common.services import binder_sharing, sharing
-        self._review()
-        first = self._box()
-        sharing.partager(self.admin, first, 'public')
-        late = User.objects.create_user('cl_late')
-        plan = {'binder': first.pk}
-        with transaction.atomic():
-            fresh = closure_review.binder_for(late, self.admin, plan)
-        self.assertNotEqual(first.pk, fresh.pk)
-        self.assertEqual((fresh.pk, []), (plan['binder'], binder_sharing.sharing_binders(fresh)))
-
     def test_an_unfinished_review_is_recalled_once(self):
         self._review()
         self.assertEqual(0, closure_review.remind())
@@ -648,109 +895,53 @@ class AnotherPersonReviewsTest(ClosingScene):
         set_managed_units(self.heir, ['CLT'])
         self.assertEqual([self.heir], closure_review.unit_responsibles(self.leaver))
 
-    def test_a_binder_of_the_account_arrives_with_what_it_files_and_never_took_it_along(self):
-        own = self._binder()
-        self._review()
-        own.refresh_from_db()
-        self.assertEqual(self.admin.pk, own.user_id)
-        from wama.common.services import binders
-        self.assertEqual([str(self.lot.pk)], [i['element_id'] for g in binders.contents(self.admin, own.pk) for i in g['items']])
-        self.assertTrue(self._box().entries.filter(family=binders.BINDERS, element_id=str(own.pk)).exists())
-
     def test_erasing_removes_a_binder_as_before_and_a_transfer_hands_it_over(self):
         own = self._binder()
         self.assertTrue(self._close(closure.TRANSFER, 'cl_heir')['deleted'])
         own.refresh_from_db()
         self.assertEqual(self.heir.pk, own.user_id)
-        self.assertFalse(Binder.objects.filter(name__startswith='Compte de').exists(), 'a transfer files nothing')
 
-    def test_what_is_left_to_decide_is_read_from_the_binder_and_ends_with_the_decisions(self):
-        from wama.accounts.supervision import pending_reviews
-        from wama.common.services import binders
+    # ── The page, the supervision, the assistant ─────────────────────────────────────
+
+    def test_the_page_shows_a_tile_per_element_and_the_supervision_leads_to_it(self):
         from wama.common.supervision import waiting
         skill, _manifest = self._rows()
         self._review()
-        count = lambda: sum(row['count'] for row in closure_review.waiting(self.admin))         # noqa: E731
-        first = count()
-        self.assertGreaterEqual(first, 2)
+        url = closure_review.review_url(self.leaver.pk)
         row = next(r for r in waiting(self.admin, 'account_review'))
-        self.assertFalse(row['decidable'], 'decided in the binder, with the gestures of each element')
-        self.assertEqual(closure_review.binder_url(self._box().pk), row['inspect_url'])
-        PromptSkill.objects.filter(pk=skill.pk).update(visibility='public')                      # shared to a level
-        self.assertEqual(first - 1, count())
-        for family, nature, pk in list(self._box().entries.values_list('family', 'nature', 'element_id')):
-            binders.unfile(self.admin, self._box().pk, [(family, nature, pk)])                   # kept for oneself
-        self.assertEqual([], pending_reviews(self.admin))
+        self.assertEqual((False, url), (row['decidable'], row['inspect_url']))
+        self.client.force_login(self.admin)
+        page = self.client.get(url).content.decode()
+        for key in self._tiles():
+            self.assertIn(f'data-review-key="{key}"', page)
+        with mock.patch.object(closure, '_launch'):
+            said = self.client.post(url + 'decide/', {'keys': [self._key(skill)], 'keep': '0'}).json()
+        self.assertTrue(said['ok'] and said['results'][0]['done'], said)
+        self.assertFalse(self._exists(skill))
+        self.client.force_login(self.reader)
+        self.assertEqual(404, self.client.get(url).status_code)
+        said = self.client.post(url + 'decide/', {'keys': [self._key(self.lot)], 'keep': '0'}).json()
+        self.assertEqual((False, True), (said['ok'], self._exists(self.lot)))
 
-    def test_only_an_administrator_or_a_responsible_of_its_unit_reviews(self):
-        with self.assertRaises(closure.ClosureRefused):
-            self._review('cl_heir')
-        self.leaver.refresh_from_db()
-        self.assertTrue(self.leaver.is_active, 'a refusal closes nothing')
-        unit = OrgUnit.objects.create(code='CLU', name='clu')
-        other = OrgUnit.objects.create(code='CLO', name='clo')
-        UserProfile.objects.update_or_create(user=self.leaver, defaults={'org_entity_code': 'CLU'})
-        self.leaver.refresh_from_db()
-        set_managed_units(self.heir, ['CLO'])
-        self.assertFalse(closure_review.may_review(self.heir, self.leaver), other.code)
-        set_managed_units(self.heir, [unit.code])
-        self.assertEqual('cl_heir', closure.inventory(self.leaver, self.admin)['reviewer'])
-        self.assertTrue(self._review('')['deleted'], 'nobody named: the responsible of its unit')
-        self.assertEqual(self.heir.pk, self._box(self.heir).user_id)
-
-    def test_its_discussions_are_read_by_nobody_unless_it_is_asked_and_never_when_protected(self):
-        """And a family says itself what becomes of it: a memory is never handed over."""
-        def rows():
-            return (Conversation.objects.create(user=self.leaver, surface='web', thread_key='a', title='a'),
-                    Conversation.objects.create(user=self.leaver, surface='web', thread_key='b', title='b'),
-                    MemoryItem.objects.create(user=self.leaver, content='x',
-                                              kind=MemoryItem._meta.get_field('kind').choices[0][0]))
-        plain, held, memory = rows()
-        from wama.common.services import protection
-        with mock.patch.object(protection, 'protected_elements',
-                               side_effect=lambda found: [(o, 'locked') for o in found if o.pk == held.pk
-                                                          and isinstance(o, Conversation)]):
-            plan = {'choice': closure.REVIEW, 'personal': False}
-            read = lambda: {(type(o).__name__, o.pk) for o in closure.personal_rows(self.leaver, plan)}  # noqa: E731
-            self.assertEqual(set(), read())
-            plan['personal'] = True
-            self.assertEqual({('Conversation', plain.pk)}, read())
-            plan['choice'] = closure.ERASE
-            self.assertEqual(set(), read())
-        self.assertTrue(self._review()['deleted'])
-        for gone in (plain, held, memory):
-            self.assertFalse(self._exists(gone))
-
-    def test_discussions_asked_for_arrive_even_when_both_have_their_first_thread(self):
-        """The empty key is EVERYONE's first thread; an API thread or a channel read by others is nobody's discussion."""
-        mine = Conversation.objects.create(user=self.admin, surface='web', thread_key='', title='mine')
-        first = Conversation.objects.create(user=self.leaver, surface='web', thread_key='', title='first')
-        direct = Conversation.objects.create(user=self.leaver, surface='discord', thread_key='42', title='direct')
-        unlisted = [Conversation.objects.create(user=self.leaver, surface='api', thread_key='k', title='api'),
-                    Conversation.objects.create(user=self.leaver, surface='discord', thread_key='7', title='room', shared=True),
-                    Conversation.objects.create(user=self.leaver, surface='web', thread_key='blank')]
-        self.assertTrue(self._review(personal=True)['deleted'])
-        for row in (first, direct):
-            row.refresh_from_db()
-            self.assertEqual((self.admin.pk, 'web'), (row.user_id, row.surface))
-            self.assertTrue(self._box().entries.filter(family='discussions', element_id=str(row.pk)).exists())
-        self.assertEqual(4, len({mine.thread_key, first.thread_key, direct.thread_key, '42'}))
-        for gone in unlisted:
-            self.assertFalse(self._exists(gone))
-
-    def test_a_document_of_the_rag_arrives_with_its_text(self):
-        document = RagDocument.objects.create(user=self.leaver, source_id='adhoc:cl', source_ref='note')
-        RagChunk.objects.create(user=self.leaver, source_kind='doc', source_id='adhoc:cl', content='texte', content_hash='h')
-        self.assertTrue(self._review()['deleted'])
-        document.refresh_from_db()
-        self.assertEqual((self.admin.pk, 1), (document.user_id, document.chunks().count()))
-
-    def test_what_was_shared_still_goes_to_those_who_received_it(self):
-        job = self._shared()
-        self.assertEqual(1, self._review()['waiting'])
-        self.assertEqual(self.reader.pk, self._offer().beneficiary_id)
-        job.refresh_from_db()
-        self.assertNotEqual(self.admin.pk, job.user_id)
+    def test_the_assistant_lists_without_naming_what_is_private_and_asks_before_deciding(self):
+        from wama import tool_api
+        skill, _manifest = self._rows()
+        memory = self._memory()
+        self._held(skill)
+        self._review()
+        self.assertEqual([4], [r['count'] for r in tool_api.list_account_review(self.admin)['reviews']])
+        found = tool_api.list_account_review(self.admin, 'cl_leaver')
+        self.assertEqual(4, len(found['elements']))
+        for hidden in ('cl-skill', 'convert first'):
+            self.assertNotIn(hidden, str(found))
+        self.assertIn('error', tool_api.list_account_review(self.reader, 'cl_leaver'))
+        self.assertIn('error', tool_api.decide_account_review(self.reader, 'cl_leaver', [self._key(memory)], False, confirm=True))
+        self.assertTrue(tool_api.decide_account_review(self.admin, 'cl_leaver', [self._key(memory)], False)['awaiting_confirmation'])
+        self.assertTrue(self._exists(memory))
+        with mock.patch.object(closure, '_launch'):
+            said = tool_api.decide_account_review(self.admin, 'cl_leaver', [self._key(memory)], False, confirm=True)
+        self.assertTrue(said['results'][0]['done'], said)
+        self.assertFalse(self._exists(memory))
 
     def _twins(self, *entries):
         path = Path(tempfile.mkdtemp()) / 'sandbox_apps.json'
@@ -788,14 +979,34 @@ class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
         engine.eval('var window = this;' + source)
         said = engine.eval("""WamaAccountClosure.describe({total: 3, shared: 1, held: 0, projects: 2, files: 4, size_mb: 1.5,
             families: [{label: 'Converter', total: 3, shared: 1}], apps: 2,
-            personal: [{label: 'Discussions', total: 5, becomes: 'asked'}, {label: 'Classeurs', total: 4, held: 1, becomes: 'follows'}]})
+            personal: [{label: 'Discussions', total: 5, becomes: 'asked'}, {label: 'Classeurs', total: 4, held: 1, becomes: 'follows'},
+                       {label: 'Souvenirs', total: 9, examined: 2, becomes: 'examined'}]})
             .map(function (line) { return line.text; }).join('\\n')""")
-        for part in ('Converter : 3 (dont 1 partagé)', '1 élément est partagé', 'Partent avec le compte : Discussions (5)',
-                     'Classeurs (4, dont 1 protégé) : remis à la personne désignée', 'n’est remis à personne', '2 apps du bac à sable passent',
+        for part in ('Converter : 3 (dont 1 partagé)', '1 élément est partagé', 'Discussions (5), Souvenirs (9, dont 2 à examiner) : examinés avec le reste',
+                     'Classeurs (4, dont 1 protégé) : examinés ou remis à la personne désignée', 'n’est transféré à personne', '2 apps du bac à sable passent',
                      '2 projets restent', '4 (1.5 Mo)'):
             self.assertIn(part, said)
         self.assertNotIn('en cours', said)
-        closing = engine.eval("""WamaAccountClosure.describe({closing: true, total: 1, waiting: 1,
+        closing = engine.eval("""WamaAccountClosure.describe({closing: true, total: 1, waiting: 1, to_review: 2, review_url: '/r/',
             left: [{count: 2, reason: 'sont partagés'}]}).map(function (line) { return line.text; }).join('\\n')""")
-        for part in ('en cours', '1 élément partagé attend', '2 éléments : sont partagés'):
+        for part in ('en cours', '1 élément partagé attend', '2 éléments attendent d’être examinés', 'Examiner ce qu’il laisse',
+                     '2 éléments : sont partagés'):
             self.assertIn(part, closing)
+
+    def test_the_review_asks_before_deciding_and_offers_only_what_every_element_may_have(self):
+        from py_mini_racer import MiniRacer
+        source = (Path(settings.BASE_DIR) / 'wama/accounts/static/accounts/js/account-review.js').read_text(encoding='utf-8')
+        engine = MiniRacer()
+        engine.eval('var window = this;' + source)
+        self.assertEqual('[["a","b"],["c"]]', engine.eval("JSON.stringify(WamaAccountReview.packs(['a', 'b', 'c'], 2))"))
+        scopes = "{a: [{value: 'unit:1'}, {value: 'public'}], b: [{value: 'public'}], c: []}"
+        for keys, expected in (("['a']", 'unit:1,public'), ("['a', 'b']", 'public'), ("['a', 'c']", ''), ("['a', 'z']", '')):
+            self.assertEqual(expected, engine.eval(
+                f"WamaAccountReview.common({scopes}, {keys}).map(function (c) {{ return c.value; }}).join()"), keys)
+        keep, private, reject = (engine.eval(f"JSON.stringify(WamaAccountReview.question({args}))") for args in (
+            "true, ['x'], [{value: 'public', label: 'Public'}]", "true, ['x'], []", "false, ['x', 'y'], []"))
+        self.assertIn('"value":"private"', keep)
+        self.assertNotIn('choice', private)
+        for part in ('2 éléments', 'sans retour possible', '"danger":true', '• x', '• y'):
+            self.assertIn(part, reject)
+        self.assertIn('restent privés', engine.eval("WamaAccountReview.question(true, ['x', 'y'], []).text"))

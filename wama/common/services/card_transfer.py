@@ -346,6 +346,7 @@ def _keep_protection(objects) -> None:
 
 
 def _record_consents(user, subjects, recipient):
+    """`user` : qui a donné l'accord — le propriétaire, ou qui examine ce que laisse un compte supprimé."""
     from wama.common.models import ShareConsent
     for obj, subject, told in subjects:
         ShareConsent.objects.create(
@@ -377,11 +378,12 @@ def _still_shared(objects, new_owner, it: str) -> str:
 
 
 def transfer_card(user, element, recipient, consent: bool = False, *,
-                  keep_shares: bool = False, accepted: bool = False) -> dict:
+                  keep_shares: bool = False, accepted: bool = False, agreed_by=None) -> dict:
     """Cède `element` (une card de `user`) à `recipient`. Rend un compte-rendu
     `{'to', 'moved', 'copied', 'lot'}` ; lève `RefusDePartage` (motif pour l'utilisateur) ou
     `TransferConsentRequired` (le texte à valider). `keep_shares` : la REPRISE d'un élément dont
-    `user` se dessaisit (`answer_cession`) — ses partages restent, la reprise prévient elle-même."""
+    `user` se dessaisit (`answer_cession`) — ses partages restent, la reprise prévient elle-même.
+    `agreed_by` : qui a donné `consent` quand ce n'est pas `user` (son compte est supprimé)."""
     from wama.common.utils.notifications import notify_in_app
     _check_transferable(user, [element])
     subjects = _consent(user, [element], recipient, consent, accepted)
@@ -399,7 +401,7 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
         key = (element._meta.label, element.pk)
         _make_theirs(element, recipient, handed['fields'].get(key), handed['lists'].get(key),
                      keep_shares=keep_shares)
-        _record_consents(user, subjects, recipient)
+        _record_consents(agreed_by or user, subjects, recipient)
 
     if keep_shares:
         return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],
@@ -416,13 +418,13 @@ def transfer_card(user, element, recipient, consent: bool = False, *,
 
 
 def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
-                 keep_shares: bool = False, accepted: bool = False) -> dict:
+                 keep_shares: bool = False, accepted: bool = False, agreed_by=None) -> dict:
     """Cède un LOT ENTIER (2026-10-01, demande de Fabien : « un trou important ; le fonctionnement
     d'un batch est proche de celui d'une card ») : le lot ET toutes ses cards changent de
     propriétaire d'un bloc. Rien ne sort du lot — c'est le lot qui part, rangé tel quel chez le
     nouveau. Mêmes gardes que la card (propriétaire, rien en cours, consentement si une card porte
-    une personne) ; règle des fichiers jugée sur l'ENSEMBLE (`_hand_over_files`). `keep_shares` :
-    comme pour une card (`transfer_card`)."""
+    une personne) ; règle des fichiers jugée sur l'ENSEMBLE (`_hand_over_files`). `keep_shares`,
+    `agreed_by` : comme pour une card (`transfer_card`)."""
     from wama.common.utils.batch_common import batch_elements
     from wama.common.utils.notifications import notify_in_app
     elements = list(batch_elements(lot, element_model))
@@ -443,7 +445,7 @@ def transfer_lot(user, lot, element_model, recipient, consent: bool = False, *,
             key = (obj._meta.label, obj.pk)
             _make_theirs(obj, recipient, handed['fields'].get(key), handed['lists'].get(key),
                          keep_shares=keep_shares)
-        _record_consents(user, subjects, recipient)
+        _record_consents(agreed_by or user, subjects, recipient)
 
     if keep_shares:
         return {'to': recipient.username, 'moved': handed['moved'], 'copied': handed['copied'],

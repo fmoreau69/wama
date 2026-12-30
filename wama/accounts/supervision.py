@@ -49,10 +49,10 @@ def pending_accounts(user) -> list:
 
 
 def pending_reviews(user) -> list:
-    """Ce qu'un compte supprimé a laissé et que `user` n'a pas fini d'examiner (`closure_review.waiting`) : UNE ligne
-    par compte, qui mène à son classeur — c'est là, avec les gestes de chaque élément, que tout se tranche."""
-    from .closure_review import binder_url, waiting
-    return [{'id': found['binder'], 'can_decide': False, 'inspect_url': binder_url(found['binder']),
+    """Ce qu'un compte supprimé a laissé et que `user` peut examiner (`closure_review.waiting`) : UNE ligne par compte,
+    qui mène à sa page de revue — c'est là que tout se tranche, élément par élément."""
+    from .closure_review import waiting
+    return [{'id': found['id'], 'can_decide': False, 'inspect_url': found['url'],
              'label': f"Compte de {found['account']} : {found['count']} élément(s) à examiner"}
             for found in waiting(user)]
 
@@ -98,8 +98,7 @@ def register_kinds() -> None:
     from wama.common.supervision import PAGE, WORD, PendingKind, register
     register(PendingKind('account_review', "Compte supprimé à examiner", 'fa-box-archive', PAGE,
                          'wama.accounts.supervision:pending_reviews',
-                         how="dans son classeur : partager, demander la promotion ou supprimer ; en retirer ce "
-                             "qu'on garde pour soi"))
+                         how="sur sa page de revue : garder chaque élément, en choisissant qui le verra, ou le rejeter"))
     register(PendingKind('app_access', "Accès à une app du bac à sable", 'fa-flask', WORD,
                          'wama.accounts.supervision:pending_app_access',
                          'wama.accounts.supervision:decide_app_access'))

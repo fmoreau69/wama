@@ -246,8 +246,9 @@ class Registry:
     #: vide : la famille ne se protège pas.
     protection: Tuple[str, ...] = ()
     #: Ce que devient un élément PRIVÉ de cette famille quand son compte est supprimé (`accounts/closure`,
-    #: 2026-12-29) : `FOLLOWS`, le choix de l'administrateur, comme une card ; `ASKED`, il ne passe à une
-    #: personne que sur son accord exprès, parce qu'elle pourra le lire ; `LEAVES`, il part avec le compte. EXIGÉ d'une
+    #: 2026-12-29) : `FOLLOWS`, le choix de l'administrateur, comme une card ; `ASKED`, il s'examine, et ne se
+    #: transfère que sur un accord exprès, parce que la personne pourra le lire ; `EXAMINED`, il s'examine et ne se
+    #: transfère jamais (son modèle dit ce qui mérite d'être lu : `worth_examining`). EXIGÉ d'une
     #: famille à son auteur (`register`) : l'oublier la remettrait à quelqu'un. Vide ailleurs : `FOLLOWS`.
     when_account_closes: str = ''
     #: Les niveaux qu'un élément atteint autrement que par « Partager… » — `((niveau de `entry_scene.LEVELS`,
@@ -266,11 +267,11 @@ class Registry:
 
 
 #: Les valeurs de `Registry.when_account_closes`, et ce qu'on en dit.
-FOLLOWS, ASKED, LEAVES, HANDED = 'follows', 'asked', 'leaves', 'handed'
+FOLLOWS, ASKED, EXAMINED, HANDED = 'follows', 'asked', 'examined', 'handed'
 WHEN_ACCOUNT_CLOSES = {
     FOLLOWS: "suit le choix fait pour le compte : examiné, transféré ou supprimé",
-    ASKED: "part avec le compte, sauf accord exprès de le faire lire",
-    LEAVES: "part avec le compte",
+    ASKED: "examiné avec le reste ; transféré seulement sur un accord exprès, sinon il part avec le compte",
+    EXAMINED: "examiné avec le reste ; jamais transféré : sans revue, il part avec le compte",
     HANDED: "passe à la personne désignée si elle est développeur ; sinon reste à ses autres développeurs, à défaut aux administrateurs",
 }
 

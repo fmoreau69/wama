@@ -11706,7 +11706,9 @@ partage et se verrouille ; thèmes et agencements se partagent.
 3. ⏳ **Protéger une session du Lab ou une exécution du Studio** : ni verrou, ni « données sensibles ». Les sessions du Lab
    portent des données de recherche : le plus pressé des manques de protection.
 4. ⏳ **Passer ces deux familles à un autre compte** (`closure.movable`) : à la suppression du leur, elles s'effacent si l'on choisit de
-   tout effacer ; examinées ou transférées, elles retiennent le compte.
+   tout effacer ou si l'examen les rejette ; transférées, elles retiennent le compte.
+   → *Décision de Fabien, 2026-12-30, pour 3 et 4 : la protection et le passage d'une session du Lab se font à son PORTAGE, après la
+   fin du chantier des briques d'interface et des cards unifiées. Pas de rustine d'ici là.*
 5. ⏳ **Un écran pour créer une fonction** : l'administration de Django ou un manifeste, rien d'autre.
 6. ⏳ **Qui a apporté une librairie** : sa ligne ne le garde pas ; qui a ajouté un serveur MCP est gardé (`McpServer.added_by`) mais ne
    se voit nulle part.
@@ -11721,6 +11723,11 @@ partage et se verrouille ; thèmes et agencements se partagent.
 13. ⏳ **Le nom de l'auteur après une promotion** : une ligne promue garde son identifiant (`source.proposed_by`), que la suppression du
     compte n'efface pas ; un compte neuf du même identifiant en serait crédité dans la constellation (`accounts/constellation.py:242-246`).
     Les apps du bac à sable y échappent déjà (`sandbox.replace_contributor`).
+14. ⏳ **Les modes de partage d'un pipeline du Studio, et le résultat d'une exécution** (décidé le 2026-12-30, ci-dessous). Mesuré : un
+    pipeline ne se partage qu'en LECTURE (`registries_builtin.py`, `pipelines`, `share_modes=('read',)`), et qui le reçoit ainsi peut
+    pourtant le lancer (`studio/services/launch.py`, `check_graph` : il suffit de le voir) ; une exécution ne se lit que par qui l'a
+    lancée (`studio/views.py`, `api_run_status` et `api_run_download`, `user=request.user`) : personne ne voit le résultat de l'auteur.
+15. ⏳ **Figer l'agencement et le thème d'une app PUBLIÉE** (décidé le 2026-12-30) : avec l'app publiée, `WAMA_VOLETS` « L'app publiée ».
 
 **Ce qui est DÉCIDÉ, et n'est donc pas un manque** : un modèle, une librairie, une app ne se protègent pas (`§16.4bis`) ; une
 session du Lab se partagera une fois portée en card (`WAMA_COLLABORATION §4.7`) ; un souvenir n'est porté à une unité ou à tous
@@ -11728,8 +11735,13 @@ que par un administrateur ; un pipeline ou une fonction d'un compte ne devient j
 développeurs ; à une unité, on partage en lecture.
 
 **Ce qui attend Fabien** :
-- ⏳ `decision:verrou-themes-agencements` Un thème et un agencement de page prennent-ils le verrou, comme une consigne ou un pipeline ?
-- ⏳ `decision:partage-executions-studio` Une exécution du Studio se partage-t-elle, ou seul son pipeline ?
+- ✅ *`decision:verrou-themes-agencements` tranchée par Fabien le 2026-12-30* : non, pas en général. Seulement pour une app finalisée et
+  publiée (sa page web dédiée), et pour ses UTILISATEURS : l'agencement y est figé, et le thème qui le suit avec lui ; un
+  développeur déverrouille et modifie. Reste 15.
+- ✅ *`decision:partage-executions-studio` tranchée par Fabien le 2026-12-30* : le partage d'un pipeline suit les règles de partage, son mode
+  dit ce que peut faire qui le reçoit. En lecture, on voit le RÉSULTAT ; en modification ou en collaboration, on peut aussi l'EXÉCUTER.
+  Ce qui est commun, c'est l'entrée, le pipeline et la sortie ; le traitement, lui, se fait dans WAMA quel que soit le compte
+  qui le lance. Reste 14.
 - et `decision:retirer-un-modele-a-son-auteur`, `decision:partage-cle-uuid` (`WAMA_COLLABORATION`).
 
 **Pas établi, à mesurer** : celui qui reçoit un pipeline dont un nœud désigne un fichier de l'auteur peut-il le lancer ; où se lit

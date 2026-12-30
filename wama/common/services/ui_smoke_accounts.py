@@ -356,16 +356,17 @@ JS_CLOSURE = """() => { const f = document.getElementById('closeAccountForm');
 
 def check_account_closure(screenshot=None, page_hook=None):
     """(ok, détail) de la SUPPRESSION d'un compte, avec ses choix (2026-12-29), sur un compte créé pour l'occasion :
-    deux skills, l'un partagé avec un autre compte de test.
+    trois skills, l'un partagé avec un autre compte de test.
 
     1. « Supprimer » ouvre la fenêtre : elle COMPTE ce que contient le compte, dit ce qui est partagé, ne nomme rien, et
        propose de faire EXAMINER, par quelqu'un qu'elle nomme ;
     2. « Transférer » demande la personne, et n'envoie rien sans elle ; « Annuler » non plus ;
-    3. à examiner : la ligne dit « Suppression en cours », ce qui n'était pas partagé est dans le classeur de qui examine,
-       la supervision le lui rappelle, le reste attend ;
-    4. la fenêtre rouverte le dit ; la personne accepte, le geste refait finit : le compte n'est plus, le skill
-       partagé est à elle ;
-    et zéro erreur JS. Les étapes 3 et 4 passent par le worker (`common.close_account`)."""
+    3. à examiner : la ligne dit « Suppression en cours », rien n'a bougé, le partagé attend ; la fenêtre rouverte le dit et
+       mène à la page de revue ;
+    4. la page de revue : une tuile par élément, pas le partagé ; « Rejeter… » demande, Annuler ne fait rien, confirmé
+       l'élément est effacé ; « Garder… » demande qui le verra, l'élément est à qui examine ;
+    5. la personne accepte, le geste refait finit : le compte n'est plus, le skill partagé est à elle ;
+    et zéro erreur JS. Les étapes 3 et 5 passent par le worker (`common.close_account`)."""
     import time
 
     from django.contrib.auth import get_user_model
@@ -373,14 +374,14 @@ def check_account_closure(screenshot=None, page_hook=None):
     from playwright.sync_api import sync_playwright
 
     from wama.accounts.closure_review import waiting
-    from wama.common.models import Binder, ObjectGrant, PromptSkill
+    from wama.common.models import ObjectGrant, PromptSkill
     from wama.common.services.access_requests import answer_any
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.services.sharing import share_with_person
 
     from .ui_smoke import console_text
     User = get_user_model()
-    names = {'private': 'wama_temoin_closure_private', 'shared': 'wama_temoin_closure_shared'}
+    names = {'kept': 'wama_temoin_closure_kept', 'rejected': 'wama_temoin_closure_rejected', 'shared': 'wama_temoin_closure_shared'}
     reader = User.objects.filter(username=LEAVING_READER, is_active=True).first()
     if reader is None:
         raise SkipScenario(f"compte de test `{LEAVING_READER}` absent")
@@ -388,7 +389,6 @@ def check_account_closure(screenshot=None, page_hook=None):
 
     def clean():
         PromptSkill.objects.filter(name__in=names.values()).delete()
-        Binder.objects.filter(user__username=ACCOUNT, name__startswith=f'Compte de {LEAVING_ACCOUNT}').delete()
         User.objects.filter(username=LEAVING_ACCOUNT).delete()
 
     def until(condition, seconds=60):
@@ -437,7 +437,7 @@ def check_account_closure(screenshot=None, page_hook=None):
                     return wrong
                 # 1. Ce que la fenêtre dit.
                 seen = window()
-                if ': 2 (dont 1 partagé)' not in seen['said'] or '1 élément est partagé' not in seen['said']:
+                if ': 3 (dont 1 partagé)' not in seen['said'] or '1 élément est partagé' not in seen['said']:
                     faults.append(f"la fenêtre ne compte pas ce que contient le compte : « {seen['said'][:200]} »")
                 if any(name in seen['said'] for name in names.values()):
                     faults.append("la fenêtre nomme un élément privé")
@@ -460,7 +460,7 @@ def check_account_closure(screenshot=None, page_hook=None):
                     faults.append("« Annuler » a envoyé une requête")
                 steps.append('transfert sans destinataire retenu, Annuler')
 
-                # 3. Faire examiner : fermé, le privé dans le classeur de qui examine, le partagé attend.
+                # 3. Faire examiner : fermé, rien n'a bougé, le partagé attend.
                 window()
                 with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
                     page.click('#closeAccountForm [type="submit"]')
@@ -469,25 +469,59 @@ def check_account_closure(screenshot=None, page_hook=None):
                     faults.append(f"la ligne du compte ne le dit pas : « {row.inner_text()[:120]} »")
                 offers = lambda: ObjectGrant.objects.filter(                                   # noqa: E731
                     granted_by=leaving, level=ObjectGrant.LEVEL_OWN, offered=True, state=ObjectGrant.STATE_OFFERED)
-                private = lambda: PromptSkill.objects.filter(pk=skills['private'].pk, owner=user)      # noqa: E731
-                if not until(lambda: offers().exists() and private().exists()):
+                left = lambda: [w['count'] for w in waiting(user) if w['account'] == LEAVING_ACCOUNT]   # noqa: E731
+                if not until(lambda: offers().exists() and left() == [2]):
                     return False, ' · '.join(faults + ["60 s après, la suppression n'a pas avancé : le worker sert-il "
                                                        "`common.close_account` ?"])
-                left = _in_plain_thread(lambda: [w['count'] for w in waiting(user) if w['account'] == LEAVING_ACCOUNT])
-                if left != [1]:
-                    faults.append(f"ce qui reste à examiner n'est pas compté : {left}")
-                steps.append('« Suppression en cours », le privé à examiner dans un classeur, le partagé proposé')
-
-                # 4. Rouverte, la fenêtre dit ce qui attend ; la reprise acceptée, le geste refait finit.
+                if _in_plain_thread(lambda: PromptSkill.objects.filter(owner=leaving).count()) != 3:
+                    faults.append("un élément a bougé avant toute décision")
                 page.wait_for_timeout(1500)
                 seen = window()
-                if 'en cours' not in seen['said'] or '1 élément partagé attend' not in seen['said']:
+                if not all(part in seen['said'] for part in ('en cours', '1 élément partagé attend', '2 éléments attendent')):
                     faults.append(f"la fenêtre rouverte ne dit pas ce qui attend : « {seen['said'][:200]} »")
+                steps.append('« Suppression en cours », deux éléments à examiner, le partagé proposé')
+
+                # 4. La page de revue, par le lien de la fenêtre.
+                with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
+                    page.click('#closeAccountForm [data-contents] a')
+                shown = page.eval_on_selector_all('[data-review-key]', 'tiles => tiles.map(t => t.dataset.id)')
+                if sorted(shown) != sorted([names['kept'], names['rejected']]):
+                    faults.append(f"tuiles de la revue : {shown}")
+
+                def decide(key, gesture, confirm=True):
+                    page.click(f'[data-id="{names[key]}"] .wama-cat-actions [data-decide="{gesture}"]')
+                    page.wait_for_selector('.wama-confirm.show', timeout=10000)
+                    page.wait_for_timeout(400)
+                    asked = page.inner_text('.wama-confirm.show')
+                    scopes = page.locator('.wama-confirm.show [data-confirm-choice] option').count()
+                    page.click('.wama-confirm.show ' + ('[data-confirm-ok]' if confirm else '[data-confirm-cancel]'))
+                    page.wait_for_selector('.wama-confirm', state='detached', timeout=10000)
+                    page.wait_for_timeout(300)
+                    return asked, scopes
+
+                exists = lambda key: _in_plain_thread(PromptSkill.objects.filter(pk=skills[key].pk).exists)   # noqa: E731
+                asked, _scopes = decide('rejected', 'reject', confirm=False)
+                if 'sans retour possible' not in asked or not exists('rejected'):
+                    faults.append(f"« Rejeter… » : « {asked[:120]} », élément encore là : {exists('rejected')}")
+                decide('rejected', 'reject')
+                page.wait_for_selector(f'[data-id="{names["rejected"]}"]', state='detached', timeout=20000)
+                if exists('rejected'):
+                    faults.append("rejeté, l'élément est toujours là")
+                _asked, scopes = decide('kept', 'keep')
+                if scopes < 2:
+                    faults.append(f"« Garder… » n'offre que {scopes} portée(s)")
+                if not until(lambda: PromptSkill.objects.filter(pk=skills['kept'].pk, owner=user).exists(), 20):
+                    faults.append("gardé, l'élément n'est pas à qui l'examine")
+                steps.append('la revue : rejeter après confirmation, garder en choisissant qui verra')
+
+                # 5. La reprise acceptée, le geste refait finit.
+                page.goto(users_url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                window()
                 _in_plain_thread(lambda: answer_any(reader, offers().get(), True))
                 with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
                     page.click('#closeAccountForm [type="submit"]')
                 if not until(lambda: not User.objects.filter(pk=leaving.pk).exists()):
-                    faults.append("la reprise acceptée, le compte est toujours là")
+                    faults.append("tout décidé et la reprise acceptée, le compte est toujours là")
                 owner = _in_plain_thread(lambda: PromptSkill.objects.filter(
                     pk=skills['shared'].pk).values_list('owner__username', flat=True).first())
                 if owner != LEAVING_READER:

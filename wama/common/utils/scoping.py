@@ -39,6 +39,10 @@ def visible_or_404(model, user, **kwargs):
         found = model._default_manager.filter(**kwargs).first()
         if consultable(user, found):
             return found
+        # Ce que laisse un compte supprimé se lit de même, par qui l'examine (2026-12-30).
+        from wama.accounts.closure_review import readable
+        if readable(user, found):
+            return found
     # Une card de démonstration se lit par son adresse, sans entrer dans aucune liste (2026-12-27) ; c'est la
     # SEULE chose qu'un visiteur lise.
     from wama.common.services.demo_replay import demo_rows
@@ -96,6 +100,9 @@ def can_view(instance, user, owner_field: str = '') -> bool:
         return True
     from wama.common.services.fork_review import consultable
     if consultable(user, instance):
+        return True
+    from wama.accounts.closure_review import readable
+    if readable(user, instance):
         return True
     # Le jumeau de `visible_or_404` : une card de démonstration, lue par son adresse.
     return demo_rows(type(instance)).filter(pk=instance.pk).exists()

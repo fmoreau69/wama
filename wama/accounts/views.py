@@ -1395,6 +1395,37 @@ def user_delete(request, user_id):
                                     "Vous serez prévenu quand elle sera finie, ou s'il reste un choix à faire."})
 
 
+@login_required
+@require_GET
+def account_review(request, user_id):
+    """Ce que laisse un compte supprimé, UNE tuile par élément, à garder ou à rejeter (`closure_review`) — pour un
+    administrateur ou un responsable de l'unité de ce compte."""
+    from wama.common.services.journal import TRIS
+
+    from .closure_review import AT_ONCE, ReviewRefused, board
+    try:
+        found = board(request.user, user_id)
+    except ReviewRefused as refusal:
+        return render(request, 'accounts/account_review.html', {'over': str(refusal), 'volet': VOLET_AUCUN}, status=404)
+    return render(request, 'accounts/account_review.html', {
+        **found, 'at_once': AT_ONCE, 'scopes': {tile['key']: tile['scopes'] for tile in found['tiles']},
+        'facettes': [{'cle': 'famille', 'label': 'Famille', 'tous': 'Toutes'}, {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes'}],
+        'sort_options': [('since:desc', TRIS['recent']), ('since:asc', TRIS['oldest']), ('label:asc', TRIS['name']), ('family:asc', 'Famille')],
+        'volet': volet(actions=False)})
+
+
+@login_required
+@require_POST
+def account_review_decide(request, user_id):
+    """POST `keys` (répété), `keep` (1|0), `scope` — garder ou rejeter des éléments d'une revue (`closure_review.decide`)."""
+    from .closure_review import ReviewRefused, decide
+    try:
+        return JsonResponse({'ok': True, **decide(request.user, user_id, request.POST.getlist('keys'),
+                                                  request.POST.get('keep') == '1', request.POST.get('scope') or '')})
+    except ReviewRefused as refusal:
+        return JsonResponse({'ok': False, 'reason': str(refusal)})
+
+
 @admin_required
 def user_update_role(request, user_id):
     """Update a user's role."""

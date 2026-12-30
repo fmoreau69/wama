@@ -821,6 +821,23 @@ def approve(item, *, par, visibility=None, scope_org_unit=None, scope_project=No
 
 # ──────────────────────────────────────────────────────── file de revue ───────
 
+def settle_kept(item, *, par, scope: str = '') -> None:
+    """Le souvenir d'un compte supprimé, que `par` vient de garder en l'examinant (`accounts/closure_review`, 2026-12-30) :
+    le garder le VALIDE, et un administrateur le porte au niveau choisi dans le même geste (`approve`) ; déjà validé, il ne
+    change que de portée. Lève `RefusDePartage`."""
+    from ..models import ScopedVisibility
+    from ..services.sharing import RefusDePartage, moderate_scope, scope_parts
+    visibility, target = scope_parts(scope)
+    wide = visibility != ScopedVisibility.VIS_PRIVATE
+    unit = target if visibility == ScopedVisibility.VIS_UNIT else None
+    project = target if visibility == ScopedVisibility.VIS_PROJECT else None
+    if item.approved_at is None:
+        if approve(item, par=par, visibility=visibility if wide else None, scope_org_unit=unit, scope_project=project) is None:
+            raise RefusDePartage("ce souvenir n'a pas pu être validé à cette portée")
+    elif wide:
+        moderate_scope(par, item, visibility, org_unit_id=unit, project_id=project)
+
+
 def review_queue(user):
     """
     Les souvenirs que CE compte peut VALIDER — la règle, lue par la page, l'adresse de

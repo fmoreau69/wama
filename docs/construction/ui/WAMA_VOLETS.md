@@ -1878,6 +1878,10 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     musique) ; le **Prompteur** de texte — une entrée document et le texte qui défile à
     l'horizontale, comme la partition sur une ligne (`score_view`, `options.line`)
     (`WAMA_VISION_COMPLET §6.6`).
+  - **Figée pour ses utilisateurs** (Fabien, 2026-12-30) : *« uniquement dans des cas précis, comme une app finalisée et publiée
+    (page web dédiée à une app figée) et uniquement pour les utilisateurs. Le développeur peut déverrouiller et remodifier
+    l'agencement »*, et le thème qui suit cet agencement est figé avec lui. Ailleurs, ni un thème ni un agencement ne se
+    verrouille. ⏳ à construire avec la publication (`ROADMAP §29`, relevé du 2026-12-30, point 15).
   - **Complément** : dans l'app générale, une card peut porter les fichiers et l'adresse de l'app
     simplifiée qu'elle sert.
   - ⏳ Reste à construire : la route d'une app publiée et l'interface d'application qui regroupe les

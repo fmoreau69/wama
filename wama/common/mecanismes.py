@@ -5720,16 +5720,18 @@ MECHANISMS = (
     Mechanism('account_closure', "Suppression d'un compte, avec ses choix",
               "Vide un compte par les gestes d'un élément, jamais par la cascade de la base : ce qu'il a "
               "partagé change de propriétaire (la décision de `card_transfer`, celle de la purge), le reste "
-              "est EXAMINÉ par un administrateur ou un responsable de l'unité (`closure_review` : un classeur, "
-              "compté à la supervision), transféré à une personne ou supprimé, ce que personne ne peut reprendre attend le choix "
+              "est EXAMINÉ par un administrateur ou un responsable de l'unité (`closure_review` : une page, une "
+              "card par élément à garder ou rejeter, rien ne bouge avant), transféré à une personne ou supprimé, ce que personne ne peut reprendre attend le choix "
               "exprès d'un administrateur, ses fichiers partent sauf ceux qu'un autre compte emploie. En deux "
               "temps : fermé aussitôt, supprimé quand plus rien n'attend de réponse (`advance`, rejouable, "
               "repris chaque nuit). `element_models` lit les déclarations : une app neuve y entre seule. "
-              "Page des utilisateurs, et l'assistant (`get_account_contents`, `delete_account`)",
+              "Page des utilisateurs, et l'assistant (`get_account_contents`, `delete_account`, `list_account_review`, "
+              "`decide_account_review`)",
               'wama/accounts/closure.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
               annexes=('wama/accounts/closure_review.py',
                        'wama/accounts/static/accounts/js/account-closure.js',
+                       'wama/accounts/static/accounts/js/account-review.js',
                        'wama/accounts/tests/tests_closure.py')),
     Mechanism('directory_consent', "Données d'annuaire choisies par la personne, rôle demandé",
               "Ce que l'annuaire propose d'ajouter à un profil (unité — la principale, la seule "
