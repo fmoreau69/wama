@@ -7,9 +7,14 @@ here, the models a glue resolves itself — a process of a pipeline, a model cho
 secondary one. Each test gives the glue a context whose `ensure_model` WAITS, and checks the key
 it was asked for and that the wait is not turned into a failure.
 """
+import ast
+import re
+from collections import Counter
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from django.conf import settings
 from django.test import SimpleTestCase
 
 from wama.common.utils.task_skeleton import ServiceNotReady
@@ -19,12 +24,127 @@ def _waiting_context(stop_at=None):
     """A context whose `ensure_model` records the keys and WAITS at `stop_at` (the first if None)."""
     asked = []
 
-    def ensure_model(key):
+    def ensure_model(key, **_options):
         asked.append(key)
         if stop_at is None or key == stop_at:
             raise ServiceNotReady(f'Installation de « {key} » en cours')
         return key
     return mock.MagicMock(ensure_model=mock.MagicMock(side_effect=ensure_model)), asked
+
+
+def _sources(*words):
+    """`(path, tree)` of every module of the three worlds that cites one of `words` — no test, twin nor vendor."""
+    for root in ('wama', 'wama_lab', 'wama_data'):
+        for path in (Path(settings.BASE_DIR) / root).rglob('*.py'):
+            relative = path.relative_to(settings.BASE_DIR)
+            if ('vendor' in relative.parts or 'tests' in relative.as_posix()
+                    or any(re.search(r'_\d\d$', part) for part in relative.parts)):
+                continue
+            source = path.read_text(encoding='utf-8', errors='replace')
+            if any(word in source for word in words):
+                yield relative.as_posix(), ast.parse(source)
+
+
+def _named(node) -> set:
+    return {getattr(n, 'id', getattr(n, 'attr', '')) for n in ast.walk(node)} if node is not None else set()
+
+
+#: What a handler may do before letting an error through : clear what it was showing, never say « Erreur ».
+CLEARING = {'reset_progress', '_clear_during', 'append'}
+
+
+def _only_passes(handler) -> bool:
+    *before, last = handler.body
+    return (isinstance(last, ast.Raise) and last.exc is None
+            and all(isinstance(step, ast.Expr) and isinstance(step.value, ast.Call)
+                    and _named(step.value.func) & CLEARING for step in before))
+
+
+def _hands_its_task(body) -> bool:
+    """`body` gives its `ctx` to what may wait : handed to a call, or asked for a model itself."""
+    for node in ast.walk(ast.Module(body, [])):
+        if isinstance(node, ast.Call):
+            given = [*node.args, *(k.value for k in node.keywords)]
+            if any(getattr(value, 'id', '') == 'ctx' for value in given) or any(
+                    'ensure_model' in (getattr(asked, 'attr', ''), getattr(asked, 'id', ''))
+                    for asked in (node.func, *given)):
+                return True
+    return False
+
+
+def _swallowed_waits(tree) -> list:
+    """Lines where a wait is read as a failure : ONE passes (`ServiceNotReady`) and not the others, or a
+    listening, a model asked through `ctx`, whose every error is swallowed, renamed or shown."""
+    lines = []
+    plain = any(isinstance(n, ast.Assign) and isinstance(n.value, ast.Dict) and 'ctx' in _named(n.targets[0])
+                for n in ast.walk(tree))        # a module whose `ctx` is a dictionary, not a task
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try):
+            caught = [_named(handler.type) or {'Exception'} for handler in node.handlers]
+            redelivers = any('redeliver_later' in _named(ast.Module(handler.body, [])) for handler in node.handlers)
+            if (any('ServiceNotReady' in names for names in caught) and any('Exception' in names for names in caught)
+                    and not redelivers and not any({'WAITS', '_HandOver'} & names for names in caught)):
+                lines.append(node.lineno)
+            elif not any({'WAITS', 'ServiceNotReady'} & names for names in caught) and not plain and _hands_its_task(node.body):
+                lines += [handler.lineno for handler, names in zip(node.handlers, caught) if 'Exception' in names
+                          and not _only_passes(handler)]
+        elif (isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'isinstance'
+              and 'ServiceNotReady' in _named(node.args[1])):
+            lines.append(node.lineno)
+    return lines
+
+
+class EveryAppWaitsAndListensTheSameWayTest(SimpleTestCase):
+    """2026-12-30, two fresh readings of the listening of mixed languages."""
+
+    def test_no_wait_is_read_as_a_failure(self):
+        """A glue let the installation through and swallowed the room on the card (`_HandOver`) : a lyric was
+        dated by an estimate, a score said « Erreur », because the card was busy for a minute."""
+        found = {path: lines for path, tree in _sources('ServiceNotReady', 'ctx')
+                 if path != 'wama/common/utils/task_skeleton.py'       # it sorts them, one by one
+                 and (lines := _swallowed_waits(tree))}
+        self.assertEqual({}, found, 'let `task_skeleton.WAITS` through')
+
+    def test_counter_proof_the_wait_guard_sees_what_it_guards(self):
+        alone = 'try:\n    f()\nexcept ServiceNotReady:\n    raise\nexcept Exception:\n    g()\n'
+        self.assertEqual([1], _swallowed_waits(ast.parse(alone)))
+        self.assertEqual([], _swallowed_waits(ast.parse(alone.replace('ServiceNotReady', 'WAITS'))))
+        self.assertEqual([1], _swallowed_waits(ast.parse('isinstance(exc, ServiceNotReady)')))
+        renamed = 'try:\n    play(ctx=ctx)\nexcept Exception as exc:\n    raise RuntimeError(exc)\n'
+        self.assertEqual([3], _swallowed_waits(ast.parse(renamed)))
+        passed = renamed.replace('RuntimeError(exc)', '')
+        self.assertEqual([], _swallowed_waits(ast.parse(passed)))
+        self.assertEqual([], _swallowed_waits(ast.parse(passed.replace('    raise', '    ctx.reset_progress()\n    raise'))))
+        shown = passed.replace('    raise', '    _show_failure(exc)\n    raise')
+        self.assertEqual([3], _swallowed_waits(ast.parse(shown)), 'the score that said « Erreur » and passed it on')
+        self.assertEqual([3], _swallowed_waits(ast.parse('try:\n    play(ctx=ctx)\nexcept:\n    g()\n')))
+
+    def test_every_listening_gives_its_task_and_follows_the_common_passes(self):
+        """An app that forgot its `ctx` kept one language of a mixed audio, said nowhere ; one that calls the
+        engine ITSELF ignores the length it needs (30 s given to Parakeet, that wants 10)."""
+        silent, direct, seen = [], [], 0
+        for path, tree in _sources('transcribe'):
+            if path == 'wama/common/utils/whisper_utils.py':
+                continue
+            aliases = {'transcribe_audio'} | {
+                name.asname for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+                for name in node.names if name.name == 'transcribe_audio' and name.asname}
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                if getattr(node.func, 'id', '') in aliases:
+                    seen += 1
+                    if 'ctx' not in {k.arg for k in node.keywords}:
+                        silent.append(f'{path}:{node.lineno}')
+                elif (getattr(node.func, 'attr', '') == 'transcribe'
+                      and not path.startswith('wama/common/backends/')):
+                    direct.append(path)
+        self.assertEqual([], silent)
+        self.assertEqual({'wama/transcriber/workers.py': 1,             # the common passes
+                          'wama/common/services/backend_proposals.py': 2,   # the trial of a proposed engine
+                          'wama/common/tts/service.py': 1,            # one spoken sentence, no card
+                          'wama/common/tts/speech_input.py': 1}, dict(Counter(direct)))
+        self.assertGreater(seen, 2, 'the callers are read')
 
 
 class GlueInstallsItsModelTest(SimpleTestCase):

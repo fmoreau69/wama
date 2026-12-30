@@ -583,6 +583,42 @@ class TranscriberEvaluationTest(TestCase):
             with self.assertRaises(RuntimeError):
                 workers._align_document(item, ctx)
         self.assertEqual([('named', DEFAULT_MODEL_KEY), ('loaded', 'whisper')], order)
+        # Loaded : it hears the languages of the card, reads the stop, and teaches no speed (2026-12-30).
+        whisper.load.side_effect = None
+        ctx.unusual_pace = False
+        with patch.object(workers, '_needs_acoustic_alignment', return_value=True), \
+                patch.object(workers, '_anchor_words_for', return_value=([], '', '')), \
+                patch.object(workers, 'get_backend', return_value=whisper), \
+                patch.object(workers, '_language_plan', return_value=('multi', None, 'fr')), \
+                patch.object(workers, '_transcribe_maybe_chunked', return_value=MagicMock(
+                    success=True, segments=[], by_sentence=True)) as heard, \
+                patch.object(type(item), 'audio', MagicMock(path='/nowhere.wav')):
+            with self.assertRaisesMessage(RuntimeError, 'aucun mot horodaté'):
+                workers._align_document(item, ctx)
+        given = heard.call_args.args[3]
+        self.assertEqual((True, 'fr', True),
+                         (given['multilingual'], given['fallback_language'], ctx.unusual_pace))
+        given['progress_callback'](0.5)
+        ctx.check_current.assert_called_once_with()
+        # The aligner WAITS (installed, or no room on the card) : what was heard is kept, the task coming back
+        # does not listen to the whole audio again (2026-12-30).
+        from wama.common.backends.speech_to_text_base import TranscriptionResult, TranscriptionSegment
+        from wama.common.services import acoustic_alignment
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        said = TranscriptionResult(success=True, text='bonjour', language='fr', segments=[TranscriptionSegment(
+            speaker_id='', start_time=1.0, end_time=2.0, text='bonjour',
+            words=[{'word': 'bonjour', 'start': 1.0, 'end': 2.0}])])
+        with patch.object(workers, '_needs_acoustic_alignment', return_value=True), \
+                patch.object(workers, '_anchor_words_for', return_value=([], '', '')), \
+                patch.object(workers, 'get_backend', return_value=whisper), \
+                patch.object(workers, '_language_plan', return_value=('single', 'fr', None)), \
+                patch.object(workers, '_transcribe_maybe_chunked', return_value=said) as heard, \
+                patch.object(acoustic_alignment, 'refine', side_effect=ServiceNotReady('installing')), \
+                patch.object(type(item), 'audio', MagicMock(path='/nowhere.wav')):
+            for _delivery in range(2):
+                with self.assertRaises(ServiceNotReady):
+                    workers._align_document(item, ctx)
+        self.assertEqual((1, 1.0), (heard.call_count, item.segments_json[0]['start_time']))
 
     def test_a_timed_import_schedules_nothing(self):
         item = self._transcript(text='', status='PENDING')

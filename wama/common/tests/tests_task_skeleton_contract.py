@@ -1123,15 +1123,16 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
     card ends as if it had run here. ⚠ Knowing the model needs the app to pass `model_key` to the
     skeleton — the routing itself is played here by a patch."""
 
-    def _run(self, app, model, glue, written=None):
+    def _run(self, app, model, glue, written=None, there=True):
+        from contextlib import nullcontext
         from django.contrib.auth import get_user_model
         from wama.common.utils.task_skeleton import run_item_task
-        user = get_user_model().objects.create_user(f'elsewhere_{app}_{glue.__name__}',
+        user = get_user_model().objects.create_user(f'elsewhere_{app}_{glue.__name__}_{there}',
                                                     password='x')
         item = _instance(model, user)
         model.objects.filter(pk=item.pk).update(status='RUNNING')
         writer = (lambda element, pct, msg: written.append((pct, msg))) if written is not None else None
-        with _in_another_environment(), \
+        with (_in_another_environment() if there else nullcontext()), \
                 mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
             run_item_task(_task(), app_id=app, model=model, item_id=item.pk, process=glue,
                           progress_fn=writer)
@@ -1159,15 +1160,28 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
         self.assertEqual({'other': 'kept'}, KEPT_THERE)
 
     def test_a_duration_that_is_not_the_pace_of_the_model_is_not_learned(self):
-        """2026-12-30 (a listening cut by sentence) : said over there, held here ; counter-proof : an
-        ordinary glue teaches its duration."""
+        """2026-12-30 (a listening cut by sentence) : said over there or in the worker, held in both ;
+        counter-proof : an ordinary glue teaches its duration. The next step starts at its own pace."""
+        from types import SimpleNamespace
+        from wama.common.utils.task_skeleton import TaskContext
         app, model = next(iter(_adopters()))
-        for glue, learned in ((_glue_at_an_unusual_pace, 0), (_glue_at_its_own_pace, 1)):
-            with mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
-                item = self._run(app, model, glue)
-            self.assertEqual('SUCCESS', item.status)
-            self.assertEqual(learned, len([c for c in record.call_args_list
-                                           if c.args and c.args[0] == 'contract:unusual']), glue.__name__)
+        for there in (True, False):
+            for glue, learned in ((_glue_at_an_unusual_pace, 0), (_glue_at_its_own_pace, 1)):
+                with self.subTest(there=there, glue=glue.__name__), \
+                        mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
+                    item = self._run(app, model, glue, there=there)
+                    self.assertEqual('SUCCESS', item.status)
+                    self.assertEqual(learned, len([c for c in record.call_args_list
+                                                   if c.args and c.args[0] == 'contract:unusual']))
+        asking = SimpleNamespace(item=None, console=None, redelivered=False, step_models=[], await_vram=None)
+        with mock.patch('wama.common.utils.model_readiness.ensure_installed') as installed:
+            for key, named in (('engine', True), ('probe', False)):
+                self.assertEqual(key, TaskContext.ensure_model(asking, key, named=named))
+        self.assertEqual((2, ['engine']), (installed.call_count, asking.step_models),
+                         'the language probe is installed, never blamed for the step')
+        following = SimpleNamespace(unusual_pace=True)
+        TaskContext.enter_step(following, 'next', 0.0, 50.0)
+        self.assertFalse(following.unusual_pace)
 
     def test_a_model_loaded_over_there_reaches_the_worker(self):
         """The max duration of a step does not count the load (decision of 2026-12-22), wherever

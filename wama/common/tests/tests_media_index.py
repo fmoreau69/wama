@@ -260,7 +260,7 @@ class SearchTest(_MediaCase):
         """2026-12-19: each search reloaded the model (5 to 5.6 s measured, the second one too) —
         the query is a gesture that calls others, like the RAG recall it now shares the rule with."""
         addresses = [('describer', self.car.pk)]
-        for granted, expected in ((True, '5m'), (False, None)):
+        for granted, expected in ((True, '300s'), (False, None)):
             with self.subTest(granted=granted), \
                     mock.patch('wama.common.vectors.service_client.residency_allowed',
                                return_value=(granted, 'test')), \

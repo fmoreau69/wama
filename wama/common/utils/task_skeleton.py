@@ -453,7 +453,7 @@ class TaskContext:
             name = os.path.basename(default_storage.get_available_name(f'{rel_dir}/{name}'))
         return f'{rel_dir}/{name}', os.path.join(abs_dir, name)
 
-    def ensure_model(self, model_key: str, room: bool = True) -> str:
+    def ensure_model(self, model_key: str, room: bool = True, named: bool = True) -> str:
         """Le modèle que la glu va employer est-il installé ? Sinon la ROUTE l'installe, la card
         le dit et la tâche attend (`model_readiness.ensure_installed`, décision de Fabien du
         2026-10-16) — le geste de la glu qui tire un modèle autre que celui de la card (un
@@ -462,11 +462,15 @@ class TaskContext:
 
         `room=False` (2026-12-13) : installé et nommé à la ligne du process, sans attendre sa place
         sur la carte — un modèle de langage local, servi par Ollama hors du worker (`ROUTE §10.6`,
-        bloc du 2026-12-12, point 6 ; `llm_utils.card_llm_choice`)."""
+        bloc du 2026-12-12, point 6 ; `llm_utils.card_llm_choice`).
+
+        `named=False` (2026-12-30) : installé, sans être nommé parmi les modèles de l'étape — la sonde
+        qui écoute les langues avant une transcription n'est ni ce qui la joue, ni ce qu'on accuse
+        quand elle échoue (`_failure`), ni ce pour quoi on refait de la place (`_retry_with_room`)."""
         from wama.common.utils.model_readiness import ensure_installed
         ensure_installed(model_key, user=getattr(self.item, 'user', None), console=self.console,
                          redelivered=self.redelivered)
-        if model_key and model_key not in self.step_models:
+        if named and model_key and model_key not in self.step_models:
             self.step_models.append(model_key)
         # La place de CE modèle, pour un process qui n'emploie pas celui de la card (2026-12-10,
         # lot #3871) : il attendait la place du modèle de la card — la cohérence attendait 11,6 Go

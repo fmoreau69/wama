@@ -245,6 +245,16 @@ class LanguageTest(SimpleTestCase):
         self.assertFalse(result.success)
         self.assertIn('zh', result.error)
 
+    def test_a_probe_that_cannot_listen_leaves_the_known_language(self):
+        """2026-12-30 : a missing probe stopped the whole listening, though the language was known."""
+        from unittest import mock
+        captured = {}
+        backend, audio = self._canary(captured)
+        with audio, mock.patch('wama.common.utils.spoken_language._identifier', side_effect=OSError('no weights')):
+            self.assertIn('no weights', backend.transcribe('clip.wav').error, 'nothing known : said, never guessed')
+            backend.transcribe('clip.wav', fallback_language='fr')
+        self.assertEqual('fr', captured['source_lang'])
+
     def test_each_pass_listens_with_the_cards_language_model(self):
         """2026-12-14 (`ROUTE §10.6` 5.5) : the transcriber offers its card's probe model to
         every engine ; NeMo, which listens again pass by pass, hears with it."""

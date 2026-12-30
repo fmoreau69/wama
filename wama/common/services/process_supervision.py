@@ -78,10 +78,12 @@ WAIT_CUT_TEXT = 'Attente de ressources interrompue'
 #: La place manquait : le refus du gouverneur de VRAM d'un rôle (`role_utils.local_llm_guard`), et ces deux textes.
 GPU_BUSY = re.compile(rf'\[gpu\] REFUS\b|{re.escape(CARD_HELD_TEXT)}|{re.escape(WAIT_CUT_TEXT)}')
 
-#: Deux échecs dont l'écrit ne dit pas s'ils viennent du travail ou de la machine : coupé avec son worker
+#: Trois échecs dont l'écrit ne dit pas s'ils viennent du travail ou de la machine : coupé avec son worker
 #: (`process_control` : WAMA relancé, ou un worker que ce travail a fait tomber) ; mémoire de la carte
-#: épuisée (trop gros, ou un autre process venait de charger).
-UNSETTLED = re.compile(r'Traitement interrompu\b|out of memory', re.I)
+#: épuisée (trop gros, ou un autre process venait de charger) ; « aucun backend… » sous toutes ses formes (il vient
+#: d'être validé et le worker n'est pas relancé, ou il manque vraiment — 2026-12-30, seize mesures de Cohere
+#: attendaient sept jours un moteur servi une heure après).
+UNSETTLED = re.compile(r'Traitement interrompu\b|out of memory|\baucun (?:backend|moteur)\b', re.I)
 
 
 def failure_class(text: str) -> str:

@@ -118,9 +118,12 @@ class BenchEntryTest(TestCase):
 
         from django.utils import timezone
 
+        from wama.common.backends.manager import ModelNotServed, backend_instance_for_key
         from wama.common.utils.network_retry import LOCAL_TIMEOUT_TEXT
         from wama.common.services.process_supervision import CARD_HELD_TEXT
         key, model = self._set().key, 'test:up-new'
+        with self.assertRaises(ModelNotServed) as unserved:     # the text a run really gets
+            backend_instance_for_key('test:nothing-serves-it')
 
         def due():
             cell = next(c for c in measures.missing_cells([model]) if c['set'] == key)
@@ -132,6 +135,9 @@ class BenchEntryTest(TestCase):
         for error, expected in ((CARD_HELD_TEXT, [True, True]), ('HTTP 503', [True, True]),
                                 ('shapes do not match', [False, False]),
                                 ('CUDA out of memory', [True, False]), (LOCAL_TIMEOUT_TEXT, [True, False]),
+                                (str(unserved.exception), [True, False]),
+                                ('« x » : aucun backend résolu depuis le catalogue.', [True, False]),
+                                ('Aucun backend de transcription ne sait appeler « x ».', [True, False]),
                                 ("Traitement interrompu (worker arrêté)", [True, False])):
             with self.subTest(error), mock.patch('wama.model_manager.tasks.replay_bench_task.delay'):
                 evaluation.forget_entry(model, key)

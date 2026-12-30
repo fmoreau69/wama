@@ -749,17 +749,34 @@ class PlacementTest(SimpleTestCase):
             self.assertEqual((2, ''), (left['total'], left['unfinished']))
 
     def test_a_commit_made_in_a_worktree_counts_as_development(self):
-        import os
+        """… and a tree opened or realigned does not (2026-12-30 : it held the campaign for an hour)."""
         import tempfile
         from pathlib import Path
+
+        def line(moment, action, old='a1'):
+            return f'{old} b2 Some One <one@example.org> {moment} +0100' + (f'\t{action}' if action else '')
         with tempfile.TemporaryDirectory() as folder:
-            for log, moment in (('logs', 1_000), ('worktrees/a/logs', 3_000), ('worktrees/b/logs', 2_000)):
+            for log, lines in (
+                    ('logs', [line(1_000, 'commit: x')]),
+                    ('worktrees/a/logs', [line(500, '', old='0000'), line(3_000, ''),        # `update-ref`
+                                          line(4_000, 'checkout: moving from a to b'),
+                                          line(5_000, 'reset: moving to dev'),
+                                          line(5_100, 'merge dev: Fast-forward'),
+                                          line(5_200, 'rebase (start): checkout dev'),
+                                          line(5_300, 'rebase (finish): returning to refs/heads/a'),
+                                          line(5_350, 'pull --rebase origin dev (start): checkout x'),
+                                          line(5_360, 'rebase -i (abort): returning to refs/heads/a'),
+                                          line(5_400, 'merge dev: nothing', old='b2')]),
+                    ('worktrees/b/logs', [line(6_000, '', old='0000')])):
                 head = Path(folder, '.git', log, 'HEAD')
                 head.parent.mkdir(parents=True)
-                head.touch()
-                os.utime(head, (moment, moment))
+                head.write_text('\n'.join(lines) + '\n', encoding='utf-8')
             with self.settings(BASE_DIR=Path(folder)):
                 self.assertEqual(3_000, self.plan.last_commit_at().timestamp())
+                branch = Path(folder, '.git', 'logs', 'refs', 'heads', 'side', 'x')
+                branch.parent.mkdir(parents=True)
+                branch.write_text(line(3_500, '') + '\n' + line(7_000, 'branch: Reset to dev') + '\n', encoding='utf-8')
+                self.assertEqual(3_500, self.plan.last_commit_at().timestamp(), 'a commit put straight on a branch')
         with self.settings(BASE_DIR=Path(folder)):
             self.assertIsNone(self.plan.last_commit_at())
 

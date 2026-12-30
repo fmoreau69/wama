@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import statistics
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
@@ -168,16 +169,39 @@ HELD_BY_DEVELOPMENT = 'développement en cours'
 HELD_BY_A_PERSON = "traitement d'une personne sur la carte"
 
 
+#: Ce que git écrit quand une branche ou une copie de travail change de place SANS rien commiter.
+_MOVES_WITHOUT_COMMIT = re.compile(r'checkout|reset|branch|(?:rebase|pull)\b[^:]*\((?:start|finish|abort)\)')
+
+
+def _commit_moment(line: str) -> Optional[float]:
+    """L'heure d'une ligne du journal de git (« ancien neuf auteur heure fuseau<TAB>geste »), ou None si
+    elle ne dit pas un commit : un arbre qu'on ouvre (aucun ancien) ou qu'on réaligne."""
+    head, _tab, action = line.partition('\t')
+    fields = head.split()
+    if (len(fields) < 4 or not fields[0].strip('0') or fields[0] == fields[1]
+            or _MOVES_WITHOUT_COMMIT.match(action) or action.endswith('Fast-forward')):
+        return None
+    return float(fields[-2]) if fields[-2].isdigit() else None
+
+
 def last_commit_at() -> Optional[datetime]:
-    """Quand une branche a bougé pour la dernière fois, ici ou dans un `git worktree` (les journaux de
-    git, relus sans lancer git), ou None — une installation sans dépôt."""
+    """Quand un commit a été fait pour la dernière fois, ici, dans un `git worktree` ou posé droit sur une
+    branche (`update-ref` depuis un arbre détaché : HEAD n'en dit rien) — les journaux de git, relus sans lancer git —, ou None — une installation sans dépôt. L'heure se lit sur la LIGNE, pas
+    sur le fichier : réaligner une copie de travail l'écrit aussi, et a retenu les tests une heure dans
+    la nuit du 2026-12-30."""
     from django.conf import settings
     git, moved = Path(settings.BASE_DIR) / '.git', []
-    for log in (git / 'logs' / 'HEAD', *git.glob('worktrees/*/logs/HEAD')):
+    for log in (git / 'logs' / 'HEAD', *git.glob('worktrees/*/logs/HEAD'),
+                *(p for p in (git / 'logs' / 'refs' / 'heads').rglob('*') if p.is_file())):
         try:
-            moved.append(log.stat().st_mtime)
+            with log.open('rb') as stream:
+                stream.seek(max(0, log.stat().st_size - 65536))      # sa fin suffit
+                lines = stream.read().decode('utf-8', 'replace').splitlines()
         except OSError:
             continue
+        last = next((moment for line in reversed(lines) if (moment := _commit_moment(line))), None)
+        if last:
+            moved.append(last)
     return datetime.fromtimestamp(max(moved), _tz()) if moved else None
 
 

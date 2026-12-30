@@ -63,12 +63,12 @@ def _settle_on_voice(job, turns, audio_path, language, ctx):
     vidéo se fait toujours — un aligneur absent du catalogue, ou en échec, garde l'étage A. Un
     aligneur à installer fait ATTENDRE la tâche (la route l'installe), comme tout modèle."""
     from wama.common.services import acoustic_alignment
-    from wama.common.utils.task_skeleton import ServiceNotReady
+    from wama.common.utils.task_skeleton import WAITS
     try:
         if not acoustic_alignment.doubt_words_over_silence(turns, audio_path):
             return turns
         refined = acoustic_alignment.refine(turns, audio_path, language, ctx=ctx)
-    except ServiceNotReady:
+    except WAITS:
         raise
     except Exception as exc:
         logger.warning("[Avatarizer] alignement acoustique du job #%s : %s", job.pk, exc)
@@ -412,14 +412,16 @@ def _animate(job, ctx):
                 words, turns, lang = None, None, (job.language or 'fr')
                 text = (job.text_content or '').strip()
                 _console(job.user_id, "Avatar 3D : transcription de l'audio (mots datés)…", 'info')
-                from wama.common.utils.task_skeleton import ServiceNotReady
+                from wama.common.utils.task_skeleton import WAITS
                 from wama.common.utils.whisper_utils import transcribe_audio
+                from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
                 try:
+                    ctx.ensure_model(DEFAULT_MODEL_KEY)      # l'écoute, demandée à la route comme ailleurs
                     heard = transcribe_audio(audio_path, language=(job.language or None),
                                              word_timestamps=True, ctx=ctx)
                     heard_words = [w for seg in (heard.segments or []) for w in (seg.words or [])]
-                except ServiceNotReady:
-                    raise                   # la route installe la sonde des langues : la tâche attend
+                except WAITS:
+                    raise                   # un modèle de l'écoute s'installe : la tâche attend
                 except Exception as exc:
                     if not text:
                         raise

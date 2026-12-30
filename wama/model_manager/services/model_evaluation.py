@@ -136,7 +136,7 @@ def held_by_the_machine(entry: dict) -> bool:
     """L'échec de cette entrée vient-il d'ailleurs que du modèle (2026-12-28, Fabien : « pourquoi ne pas
     les faire passer dès que le GPU est disponible ») ? La carte occupée, une panne passagère
     (`process_supervision.failure_class`) : oui. Coupée avec son worker, mémoire de la carte épuisée,
-    modèle local en délai : oui, une fois — reprise et retombée (`again`), c'est elle."""
+    modèle local en délai, moteur pas encore servi : oui, une fois — reprise et retombée (`again`), c'est elle."""
     from wama.common.services.process_supervision import TRANSIENT, failure_class
     error = entry.get('own_error') or ''
     if _unsettled(error):

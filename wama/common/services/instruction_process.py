@@ -127,7 +127,7 @@ def _translator(item, ctx, used: list, raised: list):
     la pipeline décide qu'une traduction est due. Installé par la route, nommé à la ligne.
     La pipeline de prompts avale ses erreurs (elle sert aussi hors du squelette) : ce que le tirage
     lève est gardé dans `raised`, que `process_instruction` relève après elle — l'attente d'une
-    installation (`ServiceNotReady`) remonte au squelette, le reste se DIT sur la face.
+    installation ou d'une file (`WAITS`) remonte au squelette, le reste se DIT sur la face.
     `relay` : le traducteur tiré passe au suivant s'il ne répond pas, celui que la card désigne non
     (`translation_process.translator_chosen`). `used` ne reçoit que celui qui a RÉPONDU
     (`process_instruction`) : le tiré qui a échoué se dit parmi les relais, pas comme traducteur."""
@@ -152,7 +152,7 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
     """`({champ: entrée « sent »}, [traducteurs employés])` : chaque consigne déclarée de l'élément,
     traitée pour le modèle de ce lancement. Rien n'est écrit ici (`instruction_step` le garde)."""
     from wama.common.utils.app_metadata import effective_prompt, process_prompt_for
-    from wama.common.utils.task_skeleton import ServiceNotReady
+    from wama.common.utils.task_skeleton import WAITS
     app = app or ctx.app_id
     user = getattr(item, 'user', None)
     used, raised = [], []
@@ -168,9 +168,9 @@ def process_instruction(item, ctx, app: str = None, console=None) -> dict:
             model_id=model, enrich=False if already else None,
             glossary=list(getattr(item, 'prompt_keywords', None) or []) or None,
             full=True, translator=draw)
-        waiting = next((exc for exc in raised if isinstance(exc, ServiceNotReady)), None)
+        waiting = next((exc for exc in raised if isinstance(exc, WAITS)), None)
         if waiting is not None:
-            raise waiting                       # le traducteur s'installe : la tâche attend
+            raise waiting                       # le traducteur s'installe, ou change de file : la tâche attend
         # Le traducteur qui a RÉPONDU — seul nommé : ceux qui n'ont pas répondu sont ses relais.
         if res.get('translator') and res['translator'] not in used:
             used.append(res['translator'])

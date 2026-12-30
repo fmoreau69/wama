@@ -5990,7 +5990,25 @@ débruitage, génération de texte (une seule note de code).
    ✅ Validé par Fabien et servi le 2026-12-29 à 21 h 30, puis joué par le Transcriber sur trois lots d'évaluation : le service « transformers »
    s'allume à la demande (moins de 2 min), 19 min d'audio en 35 s et 26 min en 4 min au premier chargement ; erreur par mot 24,9 % (réunion
    `012c`) et 66,7 % (`008a`). Le troisième, bilingue, perdait la moitié de ses mots : défaut de la découpe commune, pas du
-   modèle, corrigé pour tous les moteurs (`TRANSCRIBER_CORRECTION §5quater`). ⏳ Ses seize autres lots entrent la nuit.
+   modèle, corrigé pour tous les moteurs (`TRANSCRIBER_CORRECTION §5quater`). ✅ Ses seize autres lots relancés et mesurés le
+   2026-12-30 au matin : 19 sur 19, sans échec. À enregistrements et réglages égaux, erreur moyenne par mot :
+
+   | moteur | 15 audios de plusieurs langues (FLEURS-CS) | 4 réunions en français (SUMM-RE) |
+   |---|---|---|
+   | **Cohere Transcribe 2.0** | 7,7 % | **35,6 %** |
+   | Fluid Speech Pro | 7,2 % | 38,7 % |
+   | Whisper | 7,2 % | 38,8 % |
+   | Qwen3-ASR 1.7B | 7,4 % | 39,7 % |
+   | Parakeet | 8,5 % | 86,9 % (avant ses passages de 10 s, à rejouer) |
+   | Canary 1B v2 | 8,6 % | 44,9 % |
+   | Qwen3-ASR 0.6B | 9,5 % | 41,2 % |
+   | VibeVoice-ASR-HF | 11,6 % | 62,8 % |
+
+   Un enregistrement lui coûte sa moyenne : `seed53` (34,2 %, contre 4,2 % chez Fluid Speech Pro et 5,0 % chez Parakeet) contient du russe, hors de ses quatorze
+   langues ; il l'écrit en lettres latines ou japonaises, sans le dire. Sans lui, 5,8 %. Pour un audio où passe une langue qu'il
+   n'a pas, prendre un autre moteur.
+   ✅ Ces seize lots avaient échoué AVANT que son moteur soit servi, et attendaient sept jours : « aucun backend ne sert ce modèle »
+   passait pour un échec du modèle. Il se reprend désormais une fois, une heure après (`process_supervision.UNSETTLED`).
    ✅ Rejoué après la correction : 5,3 % au lieu de 50,8 sur l'audio bilingue ; mode propre servi (6 hésitations au lieu de 43 sur `012c`),
    et le verbatim revient mot pour mot ensuite. Relecture à neuf du 2026-12-30, ce qui valait pour tous est corrigé au commun : langue et
    temps qu'un moteur ne dit pas, espaces en chinois et japonais, mémoire du service d'un environnement (une card relancée avec un autre
@@ -6000,6 +6018,10 @@ débruitage, génération de texte (une seule note de code).
    30 min, dit désormais la durée où la mémoire a été mesurée. ⏳ Sans effet aujourd'hui, au manifeste : le motif `*.safetensors`
    désigne d'abord `fp8_scales.safetensors`. ⏳ Le contrôle d'un backend proposé ne suit pas une méthode qui délègue sa lecture
    (`declared_unread`), ni un modèle rangé dans un dictionnaire (`_reload_refusal`).
+   ⏳ Trois restes propres à son moteur, lus et jamais vus en service, à reprendre si son rôle est relancé : torchaudio, dont son
+   alignement a besoin, manque à `REQUIRED_PACKAGES` (l'environnement « transformers » le porte déjà) ; une langue imposée hors de ses
+   quatorze part telle quelle au modèle, sans refus dit ; dans un long bloc, un morceau que l'alignement ne sait pas dater laisse
+   l'enregistrement ENTIER sans heures (un seul segment), au lieu de ce morceau-là.
 - ✅ **La carte occupée n'est pas un échec du modèle** (2026-12-28, Fabien : *« Pourquoi 7 jours avant la reprise ? Pourquoi ne
   pas les faire passer dès que le GPU est disponible sans changer son niveau de priorité »*). Relevé : 16 cards de VibeVoice-ASR-HF
   refusées pour de bon à 14:07 (15,5 Go demandés, 10,5 « au mieux ») alors qu'à 15:00 la carte en rendait 22,0 ; puis des cards de

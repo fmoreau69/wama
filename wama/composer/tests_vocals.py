@@ -324,7 +324,8 @@ class TheWriteButtonLivesOnTheFieldTest(TestCase):
     def test_nothing_written_is_said_and_a_visitor_is_refused(self):
         with mock.patch('wama.common.utils.app_metadata.write_lyrics_for', return_value=''):
             self.assertIn('error', self._post({'app': 'imager', 'description': 'x'}).json())
-        self.assertEqual(401, self._post({'app': 'composer'}, login=False).status_code)
+        # The door answers first since 2026-12-27 : no app opens without an account.
+        self.assertEqual(403, self._post({'app': 'composer'}, login=False).status_code)
 
 
 class TheSettingTravelsThroughTheRoutesTest(TestCase):

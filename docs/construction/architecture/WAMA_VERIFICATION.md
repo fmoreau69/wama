@@ -2706,7 +2706,8 @@ fini. Construit :
   regarde à nouveau toutes les dix minutes, et la lance au plus tard une heure avant la fin de la plage (17 critiques, 24 min
   mesurées). Partie dès l'ouverture, elle attendait dans son worker, et une relance de WAMA la perdait pour la nuit ;
 - **un réglage** sur « Seuils et limites » : « calme attendu après un commit », 60 min (`tests_calm_minutes` ; 0 = ne pas
-  attendre). Un commit fait dans un `git worktree` compte aussi. Sans dépôt git ni commit, comme en production, rien n'attend.
+  attendre). Un commit fait dans un `git worktree` compte aussi ; une copie de travail qu'on ouvre ou qu'on réaligne (avance rapide comprise), non
+  (2026-12-30 : lue à la date du fichier de git, elle a retenu la campagne une heure). Sans dépôt git ni commit, comme en production, rien n'attend.
   30 min d'abord, trop court : du 21 au 26/12, entre 2 h et 8 h, treize écarts de 30 à 96 min entre deux commits, dont trois
   au-delà de l'heure (`git log`, date de commit, recompté le même jour) : 60 min en laisse donc encore passer.
 

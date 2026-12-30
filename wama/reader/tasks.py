@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.db import close_old_connections
 
 from wama.common.utils.param_schema import sampling_of
-from wama.common.utils.task_skeleton import ServiceNotReady
+from wama.common.utils.task_skeleton import WAITS
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ def _read(item, ctx):
             'console_success': f"[Reader] ✓ {item.filename} — "
                                f"{len(result_text)} caractères extraits",
         }
-    except ServiceNotReady:
+    except WAITS:
         raise                              # une ATTENTE, pas une erreur : la card la dit
     except Exception as exc:
         _show_failure(item, exc)
@@ -485,7 +485,7 @@ def _read_score(item, ctx):
         abc_rel, abc_abs = ctx.output_place('.abc', nature='score', model=model_id(key))
         with open(abc_abs, 'w', encoding='utf-8') as handle:
             handle.write(abc)
-    except ServiceNotReady:
+    except WAITS:
         raise                              # une ATTENTE, pas une erreur : la card la dit
     except Exception as exc:
         _show_failure(item, exc)

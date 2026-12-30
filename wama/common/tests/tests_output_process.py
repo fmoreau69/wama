@@ -51,6 +51,22 @@ class WhatAReplayedEngineRemovesTest(TestCase):
         output_process.drop_previous_outputs(self._card(render, [original]), 'audio_output')
         self.assertEqual((False, False), (self._exists(render), self._exists(original)))
 
+    def test_a_transformation_that_waits_is_not_a_failed_output(self):
+        """2026-12-30 : the face model of an avatar being installed made the whole card fail."""
+        from unittest import mock
+        from wama.common.utils.task_skeleton import ServiceNotReady, _HandOver
+        card = self._card(self._file(f'{self.home}/voice_2.wav'))
+
+        def play(error):
+            ctx = mock.Mock()
+            output_process.output_step('audio_output', domain='audio', app_id='synthesizer', what='Visage',
+                                       transform=lambda item: True, apply=mock.Mock(side_effect=error))(card, ctx)
+        for wait in (ServiceNotReady('installing'), _HandOver('later')):
+            with self.assertRaises(type(wait)):
+                play(wait)
+        with self.assertRaisesMessage(RuntimeError, 'Visage : broken'):
+            play(ValueError('broken'))
+
     def test_a_file_outside_the_home_of_the_app_is_never_removed(self):
         """The rule the brick lacked : a card that only DESIGNATES a file (the user's temp, the
         media library) does not own it."""

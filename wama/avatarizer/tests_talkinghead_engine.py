@@ -189,10 +189,14 @@ class EngineFromAvatarNatureTest(TestCase):
         """Le sens inverse du TTS : audio → Transcriber (brique commune) → mots DATÉS → lèvres."""
         words = [{'word': ' Hello', 'start': 0.1, 'end': 0.4}, {'word': ' world', 'start': 0.5, 'end': 0.9}]
         with patch('wama.common.utils.whisper_utils.transcribe_audio',
-                   return_value=self._heard(words)) as heard:
+                   return_value=self._heard(words)) as heard, \
+                patch('wama.common.utils.model_readiness.ensure_installed') as asked:
             job, keys = self._run(self._audio_only_job())
         self.assertEqual('SUCCESS', job.status, job.error_message)
         heard.assert_called_once()
+        from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
+        self.assertIn(DEFAULT_MODEL_KEY, [call.args[0] for call in asked.call_args_list],
+                      'the model that listens is asked to the route')
         self.assertEqual([workers.TALKINGHEAD_KEY], keys)
         call = FakeRender.calls[0]
         self.assertEqual(words, call['words'], 'les mots datés vont au moteur tels quels')

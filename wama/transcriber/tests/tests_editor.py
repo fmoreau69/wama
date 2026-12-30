@@ -151,7 +151,7 @@ class WriteModesTest(TestCase):
 
         spans = []
 
-        def hear(backend, path, start, end, language=None, clean_mode=False):   # signature de workers._transcribe_span
+        def hear(backend, path, start, end, options=None):   # signature de workers._transcribe_span
             spans.append((start, end))
             return [{'word': ' bonjour', 'start': start + 0.1, 'end': start + 0.6, 'probability': 0.9}]
 
@@ -494,6 +494,65 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual('pass 1\npass 2', result.text)
         self.assertAlmostEqual(1.0, ratios[-1])
         self.assertAlmostEqual(0.6, ratios[0], msg='the first pass is 1.5 s of 2.5 s kept')
+        self.assertFalse(result.by_sentence)
+
+    def test_a_span_is_heard_by_the_passes_and_in_the_languages_of_its_card(self):
+        """2026-12-30 : writing along the playback gave 30 s to an engine that wants 10, and imposed the
+        most spoken language of the card on every slice. Cut by sentence under the cut too : said."""
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import TranscriptionResult, TranscriptionSegment
+        from wama.transcriber import workers
+        given = []
+
+        def transcribe(audio_path, **kwargs):
+            given.append((sf.info(audio_path).duration, kwargs))
+            return TranscriptionResult(True, 'mot', language='fr', segments=[TranscriptionSegment(
+                '', 1.0, 1.5, 'mot', words=[{'word': 'mot', 'start': 1.0, 'end': 1.5}])])
+
+        def card(*languages, **settings):
+            return SimpleNamespace(**{'language': 'fr', 'language_mode': 'auto', 'hotwords': '', 'segments_json': [
+                {'start_time': 0.0, 'end_time': 5.0, 'language': one} for one in languages], **settings})
+        heard_with = mock.patch.object(workers, 'language_identifier', return_value='probe')
+        heard_with.start()
+        self.addCleanup(heard_with.stop)
+
+        def options_of(one, **engine):
+            return workers._span_options(one, SimpleNamespace(**engine), 'x.wav')
+        self.assertEqual({'language': 'fr'}, options_of(card('fr', 'fr')))
+        self.assertEqual({'language': 'fr', 'hotwords': 'UGE', 'vad_filter': False},
+                         options_of(card('fr', hotwords='UGE', vad_mode='off'), supports_vad_filter=True))
+        self.assertEqual({'language': 'fr'}, options_of(card('fr', 'en', language_mode='single')))
+        self.assertEqual({}, options_of(card(language='')))
+        mixed = {'multilingual': True, 'fallback_language': 'fr', 'language_model': 'probe'}
+        self.assertEqual(mixed, options_of(card('fr', 'en')))
+        self.assertEqual({**mixed, 'clean_mode': True},
+                         options_of(card(language_mode='multi', clean_mode=True)))
+        with tempfile.TemporaryDirectory() as folder:
+            path = f'{folder}/sixty.wav'
+            sf.write(path, np.zeros(60 * 8000, dtype='float32'), 8000)
+            for engine, options in (({'max_audio_seconds': 10}, {'language': 'fr'}),
+                                    ({'max_audio_seconds': None}, mixed)):
+                given.clear()
+                words = workers._transcribe_span(SimpleNamespace(transcribe=transcribe, **engine), path,
+                                                 20.0, 50.0, options)
+                self.assertLessEqual(max(seconds for seconds, _ in given), 10.01, engine)
+                self.assertEqual(21.0, words[0]['start'], 'dated on the audio of the card')
+                self.assertEqual(len(given), len(words))
+            undated = SimpleNamespace(transcribe=lambda audio_path, **kw: TranscriptionResult(
+                True, 'un deux', segments=[TranscriptionSegment('', 0.0, 5.0, 'un deux')]))
+            spread = workers._transcribe_span(undated, path, 20.0, 25.0)
+            self.assertEqual([' un', ' deux'], [w['word'] for w in spread], 'never an empty slice called done')
+            self.assertEqual((20.0, 25.0, {'interpolated'}),
+                             (spread[0]['start'], spread[-1]['end'], {w['timing'] for w in spread}))
+            cut = workers._transcribe_maybe_chunked(
+                SimpleNamespace(transcribe=transcribe, max_audio_seconds=None), path, 60.0, dict(mixed),
+                kept=[[0.0, 15.0], [30.0, 45.0]])
+        self.assertTrue(cut.by_sentence)
 
     def test_an_unknown_duration_is_read_never_taken_for_a_short_one(self):
         """2026-12-28 : a card at 0 s sent 26 minutes in one piece to an engine bounded at 30 s."""

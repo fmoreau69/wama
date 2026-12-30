@@ -13,7 +13,7 @@ import logging
 
 from wama.common.utils.console_utils import push_console_line
 from wama.common.utils.param_schema import seed_for_launch
-from wama.common.utils.task_skeleton import ServiceNotReady
+from wama.common.utils.task_skeleton import WAITS
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +247,7 @@ def _render_output(generation, ctx):
         extra_fields=lambda item, finals: {'completed_at': timezone.now()})
     try:
         result = step(generation, ctx)
-    except ServiceNotReady:
+    except WAITS:
         raise                       # une ATTENTE (installation du modèle) n'est pas un échec
     except Exception:
         _fail_stamp(generation, ctx)
@@ -505,7 +505,7 @@ def _generate_image(generation, ctx):
             console_success=(f"[Imager] \u2713 Generated {len(generated_paths)} image(s) for "
                              f"#{generation_id} (seed: {result.seed_used})"),
             models=[model_key], employed=_employed(params, result.seed_used))
-    except ServiceNotReady:
+    except WAITS:
         raise                       # une ATTENTE (installation du modèle) n'est pas un échec
     except Exception:
         _fail_stamp(generation, ctx)
@@ -929,7 +929,7 @@ def _generate_video(generation, ctx):
             label=(generation.prompt or '')[:50] or f"vidéo #{generation_id}",
             console_success=f"[Imager Video] ✓ SUCCESS! Generation #{generation_id}",
             models=[model_key], employed=_employed(params, result.seed_used))
-    except ServiceNotReady:
+    except WAITS:
         raise                       # une ATTENTE (installation du modèle) n'est pas un échec
     except Exception:
         _fail_stamp(generation, ctx)

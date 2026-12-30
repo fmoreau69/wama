@@ -171,9 +171,9 @@ class NemoASRBackend(SpeechToTextBackend):
         try:
             language, probability = detect_spoken_language(audio, supported=NEMO_LANGUAGES,
                                                            model_key=model_key)
-        except ValueError as exc:
+        except Exception as exc:        # hors de ses langues, ou sonde illisible (absente : elle le dit)
             if fallback:
-                logger.info(f"[NeMo] {exc} — langue du repli : {fallback}")
+                logger.warning(f"[NeMo] {exc} — langue du repli : {fallback}")
                 return fallback
             raise
         if fallback and language != fallback and probability < NemoASRBackend.UNSURE_PROBABILITY:

@@ -209,7 +209,7 @@ class RefineWithCatalogueAlignerTest(TestCase):
 
     def test_a_second_listening_that_cannot_be_installed_keeps_the_estimate_one_on_its_way_waits(self):
         from wama.common.services import acoustic_alignment
-        from wama.common.utils.task_skeleton import ServiceNotReady
+        from wama.common.utils.task_skeleton import ServiceNotReady, _HandOver, _StepRefused
         turns = [SimpleNamespace(start=0.0, end=3.0, text='la mer revient', words=None)]
 
         def heard(error):
@@ -218,8 +218,13 @@ class RefineWithCatalogueAlignerTest(TestCase):
         got = heard(RuntimeError('no room'))
         self.assertEqual((3, ''), (len(got['words']), got['aligner']))
         self.assertIn('no room', got['reason'])
-        with self.assertRaises(ServiceNotReady):
-            heard(ServiceNotReady('installing'))
+        # Its room on the card too (2026-12-30) : it was read as a failed listening, the words estimated.
+        for wait in (ServiceNotReady('installing'), _HandOver('later'), _StepRefused()):
+            with self.assertRaises(type(wait)):
+                heard(wait)
+            with mock.patch.object(acoustic_alignment, 'refine', side_effect=wait), \
+                    self.assertRaises(type(wait)):
+                heard(None)
 
     def test_words_already_dated_are_not_listened_to_again(self):
         dated = [{'start': 0.0, 'end': 1.0, 'text': 'la', 'words': [{'word': 'la', 'start': .2, 'end': .5}]}]

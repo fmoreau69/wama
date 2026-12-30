@@ -12,7 +12,7 @@ from django.db import close_old_connections
 
 from .models import Transcript, TranscriptSegment
 from wama.common.utils.console_utils import push_console_line
-from wama.common.utils.task_skeleton import ServiceNotReady
+from wama.common.utils.task_skeleton import WAITS, ServiceNotReady
 
 # Import backend system
 try:
@@ -645,7 +645,8 @@ def language_plan(audio_path: str, backend, *, mode: str = 'auto', duration: flo
     if ensure_model is not None:
         from wama.common.utils.model_readiness import ModelInstallRefused
         try:
-            ensure_model(key)
+            # Ni nommée (elle n'est pas ce qui joue l'étape), ni en attente de la carte : elle écoute sur le processeur.
+            ensure_model(key, room=False, named=False)
         except ModelInstallRefused as exc:
             say(f"Sonde des langues impossible ({exc}) — une langue par passage.", level='warning')
             return ('multi' if mode == 'multi' else 'single'), None, None
@@ -1073,6 +1074,8 @@ def _transcribe_step(t, ctx):
         }
     except ServiceNotReady as wait:            # une ATTENTE, pas une erreur : la tâche revient
         _set_partial_text(t.id, f"⏳ {wait}")
+        raise
+    except WAITS:                              # la place sur la carte, l'autre file : pas une erreur non plus
         raise
     except Exception as e:
         ctx.reset_progress()
@@ -1559,7 +1562,14 @@ def _align_document(t: Transcript, ctx=None) -> dict:
             if not asr.load():
                 raise RuntimeError("Whisper indisponible")
             try:
-                heard = _transcribe_maybe_chunked(asr, audio_path, float(t.duration_seconds or 0), {})
+                options = {}
+                if ctx is not None:      # les langues de la card, et l'arrêt lu pendant l'écoute (2026-12-30)
+                    options = language_options(_language_plan(
+                        t, audio_path, asr, ensure_model=ctx.ensure_model, ctx=ctx))
+                    options['progress_callback'] = lambda ratio: ctx.check_current()
+                heard = _transcribe_maybe_chunked(asr, audio_path, float(t.duration_seconds or 0), options)
+                if ctx is not None and heard.by_sentence:
+                    ctx.unusual_pace = True
             finally:
                 asr.unload()
             if not heard.success:
@@ -1571,6 +1581,10 @@ def _align_document(t: Transcript, ctx=None) -> dict:
             raise RuntimeError("aucun mot horodaté sur lequel s'ancrer")
         turns, report = anchored
         t.language = t.language or language or ''
+        # Gardé AVANT de demander l'aligneur : s'il s'installe ou attend la carte, la tâche revient ici et
+        # l'écoute entière serait refaite à chaque fois (2026-12-30).
+        _save_turns(t, turns)
+        t.save(update_fields=['language'])
         _console(t.user_id, _anchoring_said(report, source, 0))
 
     refined = acoustic_alignment.refine(turns, audio_path, t.language, ctx=ctx,
@@ -1614,11 +1628,37 @@ def write_channel(transcript_id):
     return Channel('transcriber_write', transcript_id)
 
 
-def _transcribe_span(backend, audio_path: str, start: float, end: float, language: str = None,
-                     clean_mode: bool = False):
-    """Les mots horodatés (temps ABSOLUS) qu'entend `backend` dans [start, end] de l'audio — au
-    texte édité si la card le demande, comme sa transcription (`clean_mode`)."""
+def _span_options(t, backend, audio_path: str) -> dict:
+    """Ce que le moteur reçoit de la card pour une PLAGE de son audio, lu une fois par écoute : ses mots-clés,
+    son filtre de parole et le texte édité, comme sa transcription (`_transcribe_step`), et
+    sa langue — ou, quand elle en porte plusieurs (réglage, ou segments déjà transcrits), celle de chaque
+    passage, la sienne en repli. Jusqu'au 2026-12-30, la plus parlée était imposée à chaque tranche : une
+    phrase dans l'autre langue y était tue ou traduite. L'audio entier n'est pas réécouté pour cela : la card a
+    déjà ses langues ; un moteur qui reconnaît celle de chaque passage le fait avec le modèle de la card."""
+    from wama.common.utils.spoken_language import language_shares
+    mode = getattr(t, 'language_mode', 'auto') or 'auto'
+    several = mode == 'multi' or (mode == 'auto' and len(language_shares(t.segments_json)) > 1)
+    known = t.language or None
+    options = language_options(('multi', None, known) if several else ('single', known, None))
+    if several:
+        options['language_model'] = language_identifier(t)
+    if t.hotwords:
+        options['hotwords'] = t.hotwords
+    if getattr(t, 'clean_mode', False):
+        options['clean_mode'] = True
+    if getattr(backend, 'supports_vad_filter', False):
+        options['vad_filter'] = _vad_filter_for(t, audio_path)
+    return options
+
+
+def _transcribe_span(backend, audio_path: str, start: float, end: float, options: dict = None):
+    """Les mots horodatés (temps ABSOLUS) qu'entend `backend` dans [start, end] de l'audio, par la règle des
+    passages de la transcription (`_transcribe_maybe_chunked`, 2026-12-30 : la plage entière partait au moteur,
+    30 s à Parakeet et LinTO qui en veulent 10). Les mots d'un moteur qui ne les date pas sont RÉPARTIS dans
+    leur segment et le disent (`turn_words`, `interpolated`) : la plage revenait vide, marquée faite.
+    `options` : `_span_options`."""
     import soundfile as sf
+    from wama.common.services.word_anchoring import turn_words
     from wama.common.utils.audio_decode import write_kept
     from wama.common.utils.work_dir import work_dir
 
@@ -1629,19 +1669,19 @@ def _transcribe_span(backend, audio_path: str, start: float, end: float, languag
                           rate=16000, channels=1)
         if not sf.info(path).frames:
             return []
-        kwargs = {'language': language} if language else {}
-        if clean_mode:
-            kwargs['clean_mode'] = True
-        result = backend.transcribe(audio_path=path, **kwargs)
+        result = _transcribe_maybe_chunked(backend, path, end - start, dict(options or {}))
     if not result.success:
         raise RuntimeError(result.error or 'transcription de la plage échouée')
     words = []
     for seg in _offset_segments(result.segments, start):
-        for w in seg.words or []:
-            if isinstance(w, dict) and w.get('start') is not None and w.get('end') is not None \
-                    and start <= (w['start'] + w['end']) / 2 <= end:
+        dated = [w for w in seg.words or []
+                 if isinstance(w, dict) and w.get('start') is not None and w.get('end') is not None]
+        for w in dated or turn_words({'text': seg.text, 'start_time': seg.start_time,
+                                      'end_time': seg.end_time if seg.end_time > seg.start_time else end}) or []:
+            if start <= (w['start'] + w['end']) / 2 <= end:
                 words.append({'word': w.get('word') or '', 'start': round(w['start'], 3),
-                              'end': round(w['end'], 3), 'probability': w.get('probability')})
+                              'end': round(w['end'], 3), 'probability': w.get('probability'),
+                              **({'timing': w['timing']} if w.get('timing') else {})})
     return words
 
 
@@ -1655,6 +1695,7 @@ def live_write_task(self, transcript_id: int):
     transcriptions de la file passent AVANT l'écoute d'un utilisateur.
     """
     from wama.common.models import JOB_AWAITING_RESOURCES, JOB_RUNNING
+    from wama.common.services.light_inputs import read_path
     from wama.common.services.playhead_follow import append_result, follow
     from wama.common.services.word_anchoring import spoken_text
     from wama.common.utils.intervals import merge_intervals, subtract_intervals
@@ -1667,7 +1708,7 @@ def live_write_task(self, transcript_id: int):
     from wama.common.services.protection_context import note
     note(t)                                    # ce qui la protège borne le modèle qui l'écoute
     channel = write_channel(t.pk)
-    state = {'backend': None}
+    state = {'backend': None, 'options': {}}
 
     def start():
         from .backends.manager import TranscriberBackendManager
@@ -1679,6 +1720,7 @@ def live_write_task(self, transcript_id: int):
         if not (backend.load(wanted) if wanted else backend.load()):
             raise RuntimeError(f"{backend.display_name} indisponible")
         state['backend'] = backend
+        state['options'] = _span_options(t, backend, read_path(t.audio.name))
         _console(t.user_id, f"Écriture au fil de la lecture : {backend.display_name} chargé "
                             f"(libéré après 90 s sans lecture)")
 
@@ -1700,9 +1742,7 @@ def live_write_task(self, transcript_id: int):
         at = float(cursor.get('t') or 0.0)
         a, b = min(missing, key=lambda r: (r[1] < at, abs(r[0] - at)))   # devant d'abord
         b = min(b, a + WRITE_SLICE_SECONDS)
-        from wama.common.services.light_inputs import read_path
-        words = _transcribe_span(state['backend'], read_path(t.audio.name), a, b, t.language or None,
-                                 clean_mode=getattr(t, 'clean_mode', False))
+        words = _transcribe_span(state['backend'], read_path(t.audio.name), a, b, state['options'])
         append_result(channel, {'mode': mode, 'start': round(a, 3), 'end': round(b, 3),
                                 'words': words, 'text': spoken_text(words)}, WRITE_TTL)
         done[mode] = merge_intervals((done.get(mode) or []) + [[a, b]])

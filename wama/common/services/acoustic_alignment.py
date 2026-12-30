@@ -137,12 +137,12 @@ def timed_words(segments, audio_path: str, language: str, *, audio_end: Optional
     if not turns:
         out['reason'] = 'aucun mot'
         return out
+    from wama.common.utils.task_skeleton import WAITS
     try:
         refined = refine(turns, audio_path, language, audio_end=audio_end, ctx=ctx)
+    except WAITS:
+        raise                                 # une attente (installation, place sur la carte) n'est pas un échec
     except Exception as exc:                  # l'étage A reste : une estimation dite, jamais perdue
-        from wama.common.utils.task_skeleton import ServiceNotReady
-        if isinstance(exc, ServiceNotReady):
-            raise
         refined, out['reason'] = None, f"aligneur en échec : {exc}"
     if refined is None:
         out['reason'] = out['reason'] or f"aucun aligneur pour la langue « {language or '?'} »"
@@ -177,7 +177,7 @@ def _anchored_on_listening(turns: List[dict], audio_path: str, audio_end, ctx) -
     le modèle est déchargé aussitôt. La langue est celle du TEXTE quand elle est sûre, jamais celle que la
     première oreille a dite. Une écoute en échec, ou impossible, garde l'estimation."""
     from wama.common.services.word_anchoring import UNSURE_TIMINGS, anchor_turns
-    from wama.common.utils.task_skeleton import ServiceNotReady
+    from wama.common.utils.task_skeleton import WAITS
     from wama.common.utils.whisper_utils import transcribe_audio
     from wama.model_manager.services.memory_manager import MemoryManager
     from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
@@ -192,8 +192,8 @@ def _anchored_on_listening(turns: List[dict], audio_path: str, audio_end, ctx) -
                                      duration=audio_end or 0, ctx=ctx)
         finally:
             MemoryManager.unload_model(DEFAULT_MODEL_KEY)
-    except ServiceNotReady:
-        raise                             # la route installe le modèle : la tâche attend
+    except WAITS:
+        raise                             # le modèle s'installe, ou attend sa place : la tâche attend
     except Exception as exc:
         return None, f"seconde écoute en échec : {exc}"
     found = anchor_turns(turns, [w for s in heard.segments for w in s.words or () if isinstance(w, dict)])

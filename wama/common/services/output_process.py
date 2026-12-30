@@ -208,6 +208,7 @@ def output_step(field, *, domain, app_id: str, console=None, extra_fields=None,
     pas rejoué au ▶ suivant) ; une conversion ratée garde le format d'origine et le dit."""
 
     def step(item, ctx):
+        from wama.common.utils.task_skeleton import WAITS
         name = _field_of(item, field)
         sources = output_sources(item, name)
         if not sources or not all(os.path.isfile(p) for p in sources):
@@ -232,6 +233,8 @@ def output_step(field, *, domain, app_id: str, console=None, extra_fields=None,
                 apply=(lambda copy: apply(item, copy, ctx)) if apply is not None else None,
                 previous=[p for p in rendered_files(item, name) if _replaceable(item, p, name)],
                 input_size=input_size, then_settings=then_settings)
+        except WAITS:
+            raise                 # le modèle de `apply` s'installe, ou attend sa place : la tâche attend
         except Exception as exc:
             ctx.reset_progress()
             raise RuntimeError(f"{what} : {exc}") from exc

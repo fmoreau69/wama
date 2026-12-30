@@ -335,8 +335,17 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   lit à chaque passage ; cette écoute lente n'apprend plus sa VITESSE au modèle (tirage « auto », attente annoncée) ; la
   console ne promet plus « chaque passage dans la sienne » à un modèle distant. VibeVoice garde son bloc : la langue s'y lit
   segment par segment. Les autres apps qui écoutent (composer, describer, avatarizer, seconde écoute de l'aligneur) reçoivent le
-  même plan, Whisper compris, et leur vitesse n'apprend rien non plus d'une écoute découpée (`whisper_utils._heard`,
-  `TaskContext.unusual_pace`).
+  même plan, Whisper compris, SAUF quand elles donnent la langue (réglage de la card avatar, texte à dater : c'est elle qui est
+  suivie), et leur vitesse n'apprend rien non plus d'une écoute découpée (`whisper_utils._heard`, `TaskContext.unusual_pace`).
+- ✅ **Deux écoutes du Transcriber y échappaient encore** (2026-12-30, seconde relecture à neuf) : l'écoute de repères de
+  l'alignement (`_align_document`) reçoit le plan des langues de la card et lit l'arrêt ; l'écriture au fil de la lecture
+  (`_transcribe_span`, §9.1ter) suit la règle des passages (10 s pour Parakeet et LinTO, au lieu de 30) et n'impose plus la
+  langue dominante à une card qui en porte plusieurs (`_span_options`). Et une ATTENTE — la place sur la carte, l'autre file —
+  n'y est plus prise pour un échec de l'écoute (`task_skeleton.WAITS`, dans toutes les apps).
+- ⚠ **Ce que la langue lue au TEXTE ne sait pas faire** : une chanson dont le refrain change de langue compte pour bilingue ; un
+  texte de moins de 20 caractères n'est pas jugé (il suit la langue du passage précédent) ; en « plusieurs », un moteur sans
+  durée maximale n'a pas la langue de repli de la sonde ; le thaï, le lao et le khmer, écrits sans espace, se recollent encore
+  avec des espaces (`speech_to_text_base._UNSPACED`).
 - ⏳ `decision:duree-max-d-une-ecoute-decoupee` — chaque passage FINI doit-il reculer la durée max d'une étape ? Elle vaut
   400 % de la durée prévue, 15 min au moins (règle de Fabien, 2026-12-22), et la prévision est celle du bloc entier. Calculé,
   jamais vu : un moteur six fois plus lent phrase par phrase (Fluid Speech, 0,15 s de calcul par seconde d'audio) serait arrêté
@@ -346,6 +355,29 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et Cohere), 4 h 25 de calcul à l'ancienne découpe, davantage à la
   neuve. Sans cela, les tableaux du 29/09 ci-dessus et les notes de ces lots sous-estiment tous ces moteurs face à Cohere, noté
   avec la neuve, et à VibeVoice.
+  ✅ **Rejouées le 2026-12-30** (finies entre 0 h 05 et 8 h 42, aucun échec), erreur moyenne par mot sur les mêmes cards :
+
+  | moteur | cards | avant | après | calcul par card (5 min d'audio) |
+  |---|---|---|---|---|
+  | Fluid Speech Pro | 15 | 49,0 % | **7,2 %** | 117 s |
+  | Qwen3-ASR 1.7B | 45 | 37,5 % | **7,4 %** | 84 s |
+  | Whisper | 45 | 40,6 % | **7,5 %** | 88 s |
+  | Canary 1B v2 | 45 | 44,3 % | **8,5 %** | 75 s |
+  | Parakeet | 15 | 31,7 % | **8,5 %** | 114 s |
+  | Qwen3-ASR 0.6B | 15 | 34,5 % | **9,5 %** | 79 s |
+  | Kyutai, français et anglais | 23 | 39,6 % | 25,8 % | 179 s |
+  | LinTO, français seul | 23 | 52,5 % | 49,7 % | 93 s |
+  | FrWhisper, français seul | 23 | 66,4 % | 62,5 % | 69 s |
+
+  Aucun recul sur les six premiers. Treize cards sont moins bonnes, toutes chez les trois derniers (FrWhisper 8, Kyutai 3,
+  LinTO 2) : ils taisaient les passages hors de leurs langues, ils les écrivent maintenant de travers (`seed846` chez
+  FrWhisper : 328 mots → 1 107). Leur note mesure ici les langues qu'ils n'ont pas, pas leur français.
+  ⏳ Restes relevés par les relectures à neuf du 2026-12-30, sans effet vu en service : les paroles du Composer
+  (`composer/tasks.py::_heard_lyrics`) réécoutent le morceau entier si l'aligneur s'installe ou attend la carte, l'écoute n'étant
+  gardée nulle part (les repères du Transcriber, eux, le sont désormais) ; l'écriture au fil de la lecture passe en « plusieurs
+  langues » dès qu'une seconde apparaît dans les segments, même une fois (`_span_options`) ; elle ne demande pas ses modèles à
+  la route (absents, elle s'arrête en le disant) ; pendant une attente, la barre du Composer, de l'Avatarizer et du Synthesizer
+  revient à zéro.
 - ⏳ **Ce qui ne lit encore qu'UNE langue** : résumé, cohérence, aligneur acoustique (choisi par
   langue) et mesure `text_v2` (nombres en chiffres dans la langue de la card). Les faire lire la
   langue PAR SEGMENT est l'étape suivante ; et Canary serait plus sûr découpé AUX CHANGEMENTS de
@@ -845,7 +877,8 @@ de la plage, ✗ garde le texte actuel, et un clic sur la proposition la fait é
 l'enregistrement, un voyant **● REC** s'allume. Chaque écriture s'annule avec `Ctrl+Z`.
 
 Le modèle de transcription reste chargé pendant l'écoute ; il est libéré une minute et demie
-après la dernière lecture. Si une transcription de la file doit démarrer, elle passe d'abord :
+après la dernière lecture. Un modèle qui ne donne pas l'heure de chaque mot (Qwen3-ASR,
+VibeVoice…) écrit quand même : ses mots sont répartis dans la plage, leur place y est approchée. Si une transcription de la file doit démarrer, elle passe d'abord :
 l'écriture s'interrompt, relancez la lecture ensuite.
 
 ### 9.2 La bande de qualité

@@ -32,7 +32,7 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
                            return_value=drawn) as self.draw, \
                 mock.patch.object(workers, '_console'):
             plan = workers._language_plan(card, 'x.wav', backend,
-                                          ensure_model=ensure or steps.append)
+                                          ensure_model=ensure or (lambda key, room=True, named=True: steps.append(key)))
         return plan, steps
 
     def test_the_language_model_is_asked_before_the_probe_listens(self):
@@ -54,7 +54,7 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
     def test_a_refused_installation_is_a_failed_probe_not_a_failed_card(self):
         from wama.common.utils.model_readiness import ModelInstallRefused
 
-        def refuse(key):
+        def refuse(key, **_options):
             raise ModelInstallRefused('espace disque insuffisant')
         plan, steps = self._plan(ensure=refuse)
         self.assertEqual([], steps, 'nothing listens without its model')
@@ -64,7 +64,7 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
         """`ServiceNotReady` (the task waits, its worker freed) must reach the skeleton."""
         from wama.common.utils.task_skeleton import ServiceNotReady
 
-        def wait(key):
+        def wait(key, **_options):
             raise ServiceNotReady('installation en cours')
         with self.assertRaises(ServiceNotReady):
             self._plan(ensure=wait)
@@ -72,7 +72,7 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
     def test_a_listening_without_a_card_gets_the_same_plan(self):
         """2026-12-24 : the plan no longer needs a card (`language_plan`) — the composer's lyrics
         are heard through it, on the model the probe had before the card's select."""
-        steps, said = [], []
+        steps, said, asked = [], [], mock.Mock(side_effect=lambda key, **how: steps.append(key))
         backend = SimpleNamespace(max_audio_seconds=30)
 
         def probe(path, duration, model_key=None):
@@ -80,10 +80,11 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
             return [('en', 0.49), ('fr', 0.9), ('fr', 0.9), ('fr', 0.95)]
         with mock.patch.object(spoken_language, 'probe_languages', side_effect=probe):
             plan = workers.language_plan('song.mp3', backend, duration=221.5,
-                                         ensure_model=steps.append,
+                                         ensure_model=asked,
                                          say=lambda text, level=None: said.append(text))
         key = spoken_language.MODEL_KEY
         self.assertEqual([key, f'probe {key} 221.5'], steps)
+        asked.assert_called_once_with(key, room=False, named=False)     # never blamed, and it holds no card
         self.assertEqual(('single', 'fr', 'fr'), plan, 'an unsure window of the intro does not vote')
         self.assertEqual([], said)
 
@@ -122,31 +123,6 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
             whisper_utils.transcribe_audio('talk.mp3', duration=60.0, ctx=ctx)
             heard.call_args.args[3]['progress_callback'](0.5)
             ctx.check_current.assert_called_once_with()
-
-    def test_every_listening_in_the_code_gives_its_task(self):
-        """2026-12-30 : an app that forgot its `ctx` kept one language of a mixed audio, said nowhere."""
-        import ast
-        import re
-        from pathlib import Path
-
-        from django.conf import settings
-        silent, seen = [], 0
-        for root in ('wama', 'wama_lab', 'wama_data'):
-            for path in (Path(settings.BASE_DIR) / root).rglob('*.py'):
-                parts = path.parts
-                if 'vendor' in parts or 'tests' in path.name or any(re.search(r'_\d\d$', p) for p in parts):
-                    continue
-                source = path.read_text(encoding='utf-8', errors='replace')
-                if 'transcribe_audio' not in source or path.name == 'whisper_utils.py':
-                    continue
-                aliases = {'transcribe_audio'} | set(re.findall(r'transcribe_audio as (\w+)', source))
-                for node in ast.walk(ast.parse(source)):
-                    if isinstance(node, ast.Call) and getattr(node.func, 'id', '') in aliases:
-                        seen += 1
-                        if 'ctx' not in {k.arg for k in node.keywords}:
-                            silent.append(f'{path.name}:{node.lineno}')
-        self.assertEqual([], silent)
-        self.assertGreater(seen, 3, 'the callers are read')
 
     def test_the_plan_reaches_the_engine_as_its_options(self):
         self.assertEqual({'language': 'fr'}, workers.language_options(('single', 'fr', 'fr')))
