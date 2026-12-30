@@ -125,6 +125,9 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   migrations recopiées comptent trois fichiers SUIVIS, en CRLF. ✅ Tout commité, dans SON worktree seulement :
   `git reset -q --hard dev`, `git cherry-pick <mon sha>`, recopier les migrations, rejouer les tests. Un bloc GÉNÉRÉ que
   l'arbre principal porte déjà périmé se remplace par le blob neuf, il ne se fusionne pas.
+  ✅ **L'arrivée sur `dev`** (2026-12-30, 32 fichiers à côté de quarante fichiers d'autrui en cours) : la branche rejouée sur `dev`,
+  testée, puis depuis l'arbre principal, index vide : `git merge --ff-only <branche>`. Git refuse de lui-même si `dev` a bougé ou si un
+  de ces fichiers est en cours d'édition ; aucun index à construire, aucun travail d'autrui emporté.
 - **Patch de venv** → `patches/apply_patches.py` ; **migration** → additive, le code en service la
   lit sans casser.
 - **Un geste ou un rendu NEUF de l'interface a son geste NAVIGATEUR, dans le même livrable** —

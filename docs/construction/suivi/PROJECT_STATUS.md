@@ -481,7 +481,7 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - **Preuves** : un millier de tests du périmètre, seize contre-épreuves rouges, les quatre pages exercées dans un navigateur (filtres, tri, volet). Une
   relecture à neuf : cinq écarts, corrigés ; ces corrections-là ne sont pas relues à neuf.
 - **Restes de la session, hors de cette liste** :
-  - ⏳ trois choix de la revue d'un compte supprimé à confirmer (`decision:revue-compte-discussions-souvenirs`) ;
+  - ✅ les trois choix de la revue d'un compte supprimé, tranchés par Fabien le 2026-12-30 (`7bdf34fd0`) ;
   - ⏳ les outils de l'assistant réservés aux administrateurs se refusent à l'appel, mais restent annoncés à tous (assistant, MCP, API, page) :
     `accessible_tools` ne filtre que par app, aucun outil ne déclare son niveau ;
   - ⏳ `run_nightly_tests` ne garde que le DERNIER `--id` quand on en donne plusieurs, sans le dire ;
@@ -602,3 +602,22 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 4. **À mesurer** : `sample=False` de VibeVoice sur huit enregistrements. **À relire à neuf** : `67ebb88ab` (ses dernières corrections), `f91e6b2ec`,
    `5321c9401`, `031607785`.
 5. **À lire** : la première nuit sur le code relancé (mesures reprises seules, pause des tests sur un vrai commit seulement).
+
+## §CLÔTURE — 2026-12-30 (12:37), « UN COMPTE SUPPRIMÉ S'EXAMINE CARD PAR CARD » — ✅ commité, sans migration, rien de servi avant relance — 🔴 relancer WAMA (web et tous les workers) — 🔚 session neuve : choisir dans la liste du `ROADMAP §29`, « Relevé du 2026-12-30 » (quinze manques)
+
+- **Les quatre pages de registres jouées en service** : mesures internes, nœuds de pipeline, pistes de marques, outils de l'assistant, et le
+  schéma « Ce qui entre dans WAMA » — verts.
+- **La revue d'un compte supprimé est une page** (demande de Fabien) : une card par élément, à garder (en choisissant qui le verra) ou à
+  rejeter, un par un ou en masse, avec l'aperçu et le détail de la file. Rien ne bouge avant une décision ; un responsable de l'unité décide,
+  un administrateur a toujours la main et lui seul décide de ce qui est protégé ou encore partagé. Discussions et souvenirs non validés
+  compris. L'assistant a les deux mêmes gestes. Règles et limites : `WAMA_COLLABORATION §4.8`, « Le compte SUPPRIMÉ ».
+- **Un défaut plus ancien corrigé en route** : un lot partagé que tout le monde avait refusé de reprendre se défaisait la nuit suivante, et ses
+  cards étaient reproposées une à une aux mêmes personnes, quel que soit le choix de suppression.
+- **Trois décisions de Fabien consignées** : figer agencement et thème d'une app publiée pour ses utilisateurs (`WAMA_VOLETS`), le mode de
+  partage d'un pipeline dit ce qu'on peut en faire (`ROADMAP §29`, 14 et 15), la protection et le passage d'une session du Lab à son portage.
+- **Preuves** : 79 tests de suppression, environ 850 des domaines voisins, une trentaine de contre-épreuves rouges, le geste de la page joué
+  dans un navigateur sur un serveur jetable. Deux relectures à neuf ; les corrections de la seconde (`7bdf34fd0`) ne sont PAS relues à neuf.
+- **Reste à jouer après la relance** : `run_nightly_tests --id accounts.closure.ui`.
+- **Rouge d'une autre session** : `tests_sharing.BriqueDePartageTest.test_chaque_gabarit_de_card_porte_bien_ce_contrat`, antérieur à ce travail.
+- Contrôles : `check_docs` sans référence cassée ; 102 décisions en attente ; 90 manifestes périmés par des chantiers en cours d'autres
+  sessions (modèles et apps ; aucun ne vient d'ici), non régénérés.

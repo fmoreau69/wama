@@ -11735,10 +11735,10 @@ que par un administrateur ; un pipeline ou une fonction d'un compte ne devient j
 développeurs ; à une unité, on partage en lecture.
 
 **Ce qui attend Fabien** :
-- ✅ *`decision:verrou-themes-agencements` tranchée par Fabien le 2026-12-30* : non, pas en général. Seulement pour une app finalisée et
+- ✅ Décidé par Fabien le 2026-12-30 (ex-question « verrou-themes-agencements ») : non, pas en général. Seulement pour une app finalisée et
   publiée (sa page web dédiée), et pour ses UTILISATEURS : l'agencement y est figé, et le thème qui le suit avec lui ; un
   développeur déverrouille et modifie. Reste 15.
-- ✅ *`decision:partage-executions-studio` tranchée par Fabien le 2026-12-30* : le partage d'un pipeline suit les règles de partage, son mode
+- ✅ Décidé par Fabien le 2026-12-30 (ex-question « partage-executions-studio ») : le partage d'un pipeline suit les règles de partage, son mode
   dit ce que peut faire qui le reçoit. En lecture, on voit le RÉSULTAT ; en modification ou en collaboration, on peut aussi l'EXÉCUTER.
   Ce qui est commun, c'est l'entrée, le pipeline et la sortie ; le traitement, lui, se fait dans WAMA quel que soit le compte
   qui le lance. Reste 14.
