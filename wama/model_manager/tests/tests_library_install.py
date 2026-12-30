@@ -289,6 +289,29 @@ class LibraryOriginTest(TestCase):
                 if not probe_ok:
                     self.assertIn('numpy.dtype size changed', res['error'])
 
+    def test_an_extension_of_torch_is_probed_with_torch_loaded(self):
+        """nvdiffrast (2026-12-30), built and sound, was declared broken: its compiled module, imported alone, does not
+        find the libraries that torch brings. Any other missing library stays a failure."""
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from wama.model_manager.services.environment_builder import PROBE
+        for missing, broken in (('libc10.so', False), ('libother.so', True)):
+            with self.subTest(missing=missing):
+                loaded, out = [], io.StringIO()
+
+                def load(name):
+                    if name == '_fast' and (broken or 'torch' not in loaded):
+                        raise ImportError(f'{missing}: cannot open shared object file')
+                    loaded.append(name)
+                    return object()
+                with patch('django.setup'), patch('sys.argv', ['-c', '["_fast"]']), redirect_stdout(out), \
+                        patch('importlib.import_module', side_effect=load):  # last: `patch` itself imports by it
+                    exec(PROBE, {})  # the script of the route, played in place
+                self.assertEqual(broken, bool(json.loads(out.getvalue())['failed']))
+                self.assertEqual([] if broken else ['torch', '_fast'], loaded)
+
 
 class ContraintesPipTest(TestCase):
     """`constraints.pip` (2026-09-15) : ce que l'installation ne doit pas déplacer, passé par `-c`.

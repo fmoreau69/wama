@@ -529,9 +529,19 @@ code = json.loads(sys.argv[2]) if len(sys.argv) > 2 else []
 overlay = sys.argv[3] if len(sys.argv) > 3 else ''
 if overlay:
     inside = (inside, os.path.join(os.path.realpath(overlay), ''))
+def load(name):
+    try:
+        return importlib.import_module(name)
+    except ImportError as exc:
+        # Une extension de torch trouve ses bibliothèques une fois torch chargé : son paquet l'importe
+        # avant elle, son module compilé seul ne le fait pas (nvdiffrast, 2026-12-30).
+        if 'libc10.so' not in str(exc):
+            raise
+        importlib.import_module('torch')
+        return importlib.import_module(name)
 for name in libraries + code:
     try:
-        module = importlib.import_module(name)
+        module = load(name)
     except Exception as exc:
         failed[name] = (type(exc).__name__ + ': ' + str(exc))[:300]
         continue

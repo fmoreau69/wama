@@ -107,12 +107,14 @@ def _ignored(path: str, ignore) -> bool:
 
 
 def _patch_files(patch_path: Path) -> set:
-    """Chemins touchés par un correctif (lignes `diff --git a/X b/X`)."""
+    """Chemins touchés par un correctif (lignes `diff --git a/X b/X`), l'ancien nom d'un fichier renommé compris."""
     files = set()
     try:
         for line in patch_path.read_text(encoding='utf-8', errors='replace').splitlines():
             if line.startswith('diff --git a/'):
                 files.add(line.split(' b/', 1)[-1].strip())
+            elif line.startswith('rename from '):
+                files.add(line[len('rename from '):].strip())
     except OSError:
         pass
     return files
