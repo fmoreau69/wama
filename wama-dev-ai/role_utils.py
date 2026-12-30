@@ -296,6 +296,34 @@ ONNX_EXPORT_DIR = 'onnx/'
 ONNX_REFERENCE_VARIANT = 'onnx/model.onnx'
 
 
+def _engine_from_config(runtime, by_ext, repo_id, concerns, reader=None) -> bool:
+    """Un moteur que RIEN n'étaye cède à celui que le `config.json` prouve ; rend True s'il a cédé.
+
+    Vécu le 2026-12-30 (Parakeet Ultra : `config.json`, `model.safetensors`, `tokenizer.json`) : le rôle a
+    proposé `photon`, qu'aucun backend ne sert, puis `nemo`, qui lit un `.nemo` que le dépôt ne porte pas —
+    alors que `ParakeetForTDT` est dans le transformers d'un environnement d'exécution. Deux motifs, et eux
+    seuls : aucun backend ne sert ce moteur, ou le dépôt a des poids et aucun au format qui le prouve. Un
+    moteur servi dont WAMA ne sait pas nommer le format reste au jugement du rôle."""
+    from wama.common.backends.manager import known_engines
+    engine = runtime['engine']
+    reads = {ext for ext, proven in format_engines().items() if proven == engine}
+    if engine not in known_engines():
+        why = 'aucun backend ne le sert'
+    elif by_ext and reads and not reads & set(by_ext):
+        why = f"il lit {', '.join(sorted(reads))}, le dépôt porte {', '.join(sorted(by_ext))}"
+    else:
+        return False
+    names, _reason = (reader or transformers_architectures)(repo_id)
+    known = [name for name in ([names] if isinstance(names, str) else names or [])
+             if transformers_class_known(name)]
+    if not known:
+        return False
+    runtime['engine'] = 'transformers'
+    concerns.append(f"engine {engine!r} → 'transformers' (fait mécanique) : {why}, et config.json nomme "
+                    f"{known[0]}, que porte le transformers d'un environnement d'exécution")
+    return True
+
+
 def _engine_from_format(manifest, by_ext, concerns):
     """Pose le moteur que le FORMAT des poids prouve, s'il n'y en a aucun et qu'un backend le sert."""
     from wama.common.backends.manager import known_engines
@@ -317,7 +345,11 @@ def enforce_component_facts(manifest, repo_id, concerns, lister=repo_files):
     n'avait été pensée que pour les modèles COMPOSÉS. Le fait est mécanique : les poids du dépôt
     sont d'UN format → un composant `model` qui les désigne (le fichier, ou le motif des fichiers
     découpés `x-00001-of-0000N`). Plusieurs formats → celui du moteur prouvé par le format
-    (`format_engines`), sinon RIEN : choisir serait deviner, et c'est dit."""
+    (`format_engines`), sinon le SEUL qui reste une fois écartés ceux qui prouvent un AUTRE moteur et ceux
+    que le manifeste écarte avec leur raison (`composition.excluded`) — Nemotron 3.5 ASR, 2026-12-30 :
+    `.nemo` et `.gguf` écartés, `model.safetensors` restait, et rien n'était posé. Sinon RIEN : choisir
+    serait deviner, et c'est dit."""
+    import fnmatch
     from wama.model_manager.services.prospector import _WEIGHT_EXTS
     body = manifest.setdefault('body', {})
     composition = body.get('composition') or {}
@@ -347,6 +379,12 @@ def enforce_component_facts(manifest, repo_id, concerns, lister=repo_files):
         ext = next(iter(by_ext))
     elif proven:
         ext = proven[0]
+    elif len(left := [
+            ext for ext, names in by_ext.items()
+            if not (engine and format_engines().get(ext, engine) != engine)
+            and not all(any(fnmatch.fnmatch(name, e.get('pattern') or '')
+                            for e in composition.get('excluded') or []) for name in names)]) == 1:
+        ext = left[0]
     else:
         if by_ext:
             concerns.append(f"anatomie NON posée : poids en {len(by_ext)} formats "
@@ -542,7 +580,8 @@ def enforce_engine_facts(manifest, repo_id, concerns, reader=None, lister=repo_f
     Même défaut le même jour sur `transformers` (LinTO FastConformer, `ParakeetForRNNT` absente
     du transformers installé) : la preuve est désormais une TABLE par moteur (`ENGINE_PROOFS`).
     Un moteur qu'AUCUN backend ne sert (`known_engines`) n'est pas retiré — c'est peut-être le
-    backend à écrire — mais il est DIT : le modèle restera grisé jusque-là.
+    backend à écrire — mais il est DIT : le modèle restera grisé jusque-là. Sauf quand le `config.json`
+    en prouve un autre (`_engine_from_config`).
     Les faits mécaniques priment sur le jugement du LLM, comme la licence ou la taille.
     `reader` remplace le lecteur du fait (tests) ; `lister`, l'inventaire du dépôt.
     """
@@ -554,6 +593,8 @@ def enforce_engine_facts(manifest, repo_id, concerns, reader=None, lister=repo_f
         return manifest
     proof = ENGINE_PROOFS.get(engine)
     if proof is None:
+        if _engine_from_config(runtime, by_ext, repo_id, concerns, reader):
+            return manifest
         from wama.common.backends.manager import known_engines
         if engine not in known_engines():
             concerns.append(f"engine {engine!r} servi par AUCUN backend — le modèle restera "

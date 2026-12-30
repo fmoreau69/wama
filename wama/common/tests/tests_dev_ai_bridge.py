@@ -364,6 +364,29 @@ class DiffusersEngineMustBeProvenTest(SimpleTestCase):
         manifest, _ = self._enforce({'body': {}}, None, files=self.LINTO_FILES)
         self.assertEqual('nemo', manifest['body']['composition']['runtime']['engine'])
 
+    #: Real file list of `moondream/parakeet-ultra` (2026-12-30).
+    ULTRA_FILES = ('README.md', 'config.json', 'model.safetensors', 'tokenizer.json')
+
+    def test_an_unsupported_engine_gives_way_to_the_class_the_config_names(self):
+        """Real case (2026-12-30, Parakeet Ultra): `photon`, that nobody serves, then `nemo`, that reads
+        a `.nemo` the repository does not carry. A class every installed transformers has stands for
+        its own, which only the environment apart carries."""
+        known = ['WhisperForConditionalGeneration']
+        for engine in ('no-such-engine', 'nemo'):
+            with self.subTest(engine=engine):
+                manifest, concerns = self._enforce(self._manifest(engine), known, files=self.ULTRA_FILES)
+                self.assertEqual('transformers', manifest['body']['composition']['runtime']['engine'])
+                self.assertEqual(1, len(concerns), concerns)
+                self.assertIn(engine, concerns[0])
+        # Kept: a class nobody carries, a repository that has the format, one we could not read,
+        # and a served engine whose format WAMA cannot name.
+        for engine, names, files in (('nemo', [self.ABSENT_CLASS], self.ULTRA_FILES),
+                                     ('nemo', known, self.LINTO_FILES), ('nemo', known, ()),
+                                     ('musetalk', known, self.ULTRA_FILES)):
+            with self.subTest(kept=engine, names=names, files=files):
+                manifest, _ = self._enforce(self._manifest(engine), names, files=files)
+                self.assertEqual(engine, manifest['body']['composition']['runtime']['engine'])
+
     def test_a_format_that_proves_nothing_adds_nothing(self):
         manifest, concerns = self._enforce({'body': {}}, None,
                                            files=('config.json', 'model.safetensors'))
@@ -380,8 +403,10 @@ class SimpleModelAnatomyTest(SimpleTestCase):
         super().setUpClass()
         cls.role_utils = _charger('role_utils')
 
-    def _anatomy(self, files, engine=None, components=None):
+    def _anatomy(self, files, engine=None, components=None, excluded=()):
         composition = {'runtime': {'engine': engine}} if engine else {}
+        if excluded:
+            composition['excluded'] = [{'pattern': p, 'reason': 'another engine'} for p in excluded]
         if components:
             composition['components'] = components
         manifest, concerns = {'body': {'composition': composition}}, []
@@ -407,9 +432,25 @@ class SimpleModelAnatomyTest(SimpleTestCase):
         self.assertEqual('linto_stt_fr_fastconformer_pc.nemo', components[0]['pattern'])
 
     def test_several_formats_without_proof_choose_nothing_and_say_so(self):
-        components, concerns = self._anatomy(['model.safetensors', 'model.onnx'], engine='transformers')
-        self.assertIsNone(components)
-        self.assertIn('NON posée', concerns[0])
+        for files, engine in ((['model.safetensors', 'model.gguf'], 'transformers'),
+                              (['model.safetensors', 'model.onnx'], None)):
+            with self.subTest(files=files, engine=engine):
+                components, concerns = self._anatomy(files, engine=engine)
+                self.assertIsNone(components)
+                self.assertIn('NON posée', concerns[0])
+
+    def test_the_only_format_left_is_the_model(self):
+        """Real case (2026-12-30, Nemotron 3.5 ASR): the manifest set two of the three formats aside
+        with their reason, and the anatomy was still not posed — the `backend` role refused."""
+        files = ['config.json', 'model.safetensors', 'nemotron-3.5-asr-streaming-0.6b.nemo',
+                 'nemotron-3.5-asr-streaming-0.6b.q8_0.gguf']
+        for excluded in (files[2:], files[3:], ['*.gguf', '*.nemo']):    # `.nemo` proves another engine
+            with self.subTest(excluded=excluded):
+                components, _ = self._anatomy(files, engine='transformers', excluded=excluded)
+                self.assertEqual([{'role': 'model', 'pattern': 'model.safetensors', 'format': 'safetensors'}],
+                                 components)
+        self.assertIsNone(self._anatomy(files, engine='transformers')[0], '`.gguf` is not set aside')
+        self.assertIsNone(self._anatomy(files, engine='transformers', excluded=['*'])[0])
 
     def test_a_declared_anatomy_is_left_alone(self):
         declared = [{'role': 'acoustic_model', 'pattern': 'a.safetensors'}]
