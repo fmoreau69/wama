@@ -173,8 +173,8 @@ _BAND = "bande de la page (en-tête de volet, bouton plein de la barre) : sombre
 
 #: Même valeur que le sombre.
 LIGHT_FIXED = {
-    **dict.fromkeys(('--wama-shadow-rgb', '--wama-shadow', '--wama-shadow-strong', '--wama-ring-shadow',
-                     '--wama-ml-card-shadow'), _SHADOW),
+    **dict.fromkeys(('--wama-shadow-rgb', '--wama-shadow', '--wama-shadow-strong', '--wama-ring-shadow'),
+                    _SHADOW),
     **dict.fromkeys(('--wama-paper', '--wama-paper-text', '--wama-paper-band', '--wama-paper-rule',
                      '--wama-fade-end', '--wama-edit-paper-text', '--wama-edit-playing',
                      '--wama-video-bg', '--wama-map-control-text', '--wama-map-control-bg'), _OBJECT),
@@ -195,8 +195,7 @@ LIGHT_FIXED = {
                      '--wama-notif-ok-border', '--wama-notif-ok-bg', '--wama-notif-danger-bg',
                      '--wama-studio-work', '--wama-studio-work-rgb', '--wama-studio-prompt',
                      '--wama-studio-reference', '--wama-studio-stale', '--wama-studio-stale-rgb',
-                     '--wama-ml-active-tint', '--wama-ml-provider-tint', '--wama-mm-remote',
-                     '--wama-mm-selection-tint', '--wama-tone-green-rgb', '--wama-home-info-border'),
+                     '--wama-tone-green-rgb', '--wama-home-info-border'),
                     _VIVID_FILL),
 }
 _PRESENTATION = ("les scènes AUTONOMES de présentation, sombres par dessein (elles ne passent pas "
