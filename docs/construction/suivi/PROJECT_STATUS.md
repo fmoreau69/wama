@@ -640,4 +640,4 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
   - ⏳ rouges de tests : `tests_domain_page` (titre, instruments), `tests_process_eta` (describer, imager), `tests_surface_witness` (cinq),
     `tests_page_cost.GroupedAccessDecisionTest` (trois), `tests_touch`, `tests_manifest_losses` (converter), `tests_codegen_lot`,
     `tests_preview_navigation.TimeZoneScenarioTest` ;
-  - ⏳ `docs/dev/briques.md` et trois `decision:` citées sans être déclarées (`WAMA_COLLABORATION`, `ROADMAP`) : travail en cours d'autres sessions.
+  - ⏳ `docs/dev/briques.md` et cinq autres blocs générés sont périmés par le travail en cours d'autres sessions.
