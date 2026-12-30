@@ -1817,6 +1817,9 @@ découpé en trois hôtes (modèle / durée / sortie), chacun rendu d'un schéma
 aurait été inactive sans rien dire. Il est rendu en UN hôte, dans l'ordre du schéma ; et la brique
 le DIT désormais dans la console quand un réglage à `cap_from` est rendu sans son champ modèle
 (« borne inactive ») — une borne muette est le défaut qu'elle existe pour retirer.
+✅ **Un select de modèle tiré par TÂCHE n'a pas de source à nommer** (2026-12-30, vu à l'écran sur le Modeler, qui tire de deux
+sources) : la liaison exigeait un `help_source`, tous ses réglages restaient donc inactifs. Elle lit désormais les fiches là où
+le select lit ses options (`wama-params.js::_modelCaps`). ⏳ Le descriptif du modèle sous le select garde l'ancienne exigence.
 Au passage : le descriptif du moteur du volet était câblé DEUX fois (un `WamaModelHelp.init` à la
 main sur `#modelHelp`, plus celui que le renderer commun pose pour tout select à `help_source`) ;
 le câblage à la main est retiré (`REMOVAL_LEDGER` R93).

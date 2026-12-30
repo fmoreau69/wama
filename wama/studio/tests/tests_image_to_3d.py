@@ -55,6 +55,50 @@ class LeModeleEtSonMoteurTest(TestCase):
         self.assertEqual(m.capabilities['reconstruction'], 'plausible')
         self.assertEqual(m.platform_ref, 'huggingface:stabilityai/TripoSR')
 
+    def test_the_framing_has_one_value_said_by_the_engine_and_read_everywhere(self):
+        """2026-12-30 : 0.85 was written in four places. The engine says it, the catalogue shows it under the setting
+        left empty, the Studio starts from it — and what was not played is not said played."""
+        import os
+        import tempfile
+        import types
+
+        from PIL import Image
+
+        from wama.common.backends import image_to_3d_backend as engine
+        from wama.common.catalog import function_catalog
+        from wama.common.utils.param_schema import own_value, unread_settings
+        from wama.model_manager.services.model_registry import ModelRegistry
+        reg = ModelRegistry()
+        reg._models = {}
+        reg._discover_image_to_3d_models()
+        function_catalog.load_all()
+        caps = reg._models['huggingface:triposr'].capabilities
+        setting = {'name': 'foreground_ratio', 'type': 'model_range', 'cap_from': [
+            {'field': 'model', 'capability': 'params', 'mode': 'reads', 'param': 'foreground_ratio'},
+            {'field': 'model', 'capability': 'recommended_foreground_ratio', 'mode': 'recommended'}]}
+        self.assertEqual(engine.FOREGROUND_RATIO, own_value(setting, caps))
+        self.assertEqual(set(), unread_settings([setting], caps))
+        self.assertEqual(engine.FOREGROUND_RATIO, function_catalog.get('studio.image_to_3d').defaults()['foreground_ratio'])
+
+        framed = []
+        torch = types.SimpleNamespace(no_grad=mock.MagicMock())
+        utils = types.SimpleNamespace(resize_foreground=lambda image, ratio: framed.append(ratio) or image)
+        backend = engine.TripoSRBackend()
+        backend._model = mock.MagicMock()
+        backend._model.extract_mesh.return_value = [mock.MagicMock()]
+        real_import = __import__
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict('sys.modules', {'torch': torch}), \
+                mock.patch('builtins.__import__',
+                           side_effect=lambda name, *a, **k: utils if name == 'tsr.utils' else real_import(name, *a, **k)):
+            for mode, asked, played in (('RGBA', None, engine.FOREGROUND_RATIO), ('RGBA', 0.9, 0.9), ('RGB', 0.9, None)):
+                with self.subTest(mode=mode, asked=asked):
+                    framed.clear()
+                    photo = os.path.join(folder, f'{mode}.png')
+                    Image.new(mode, (8, 8)).save(photo)
+                    made = backend.reconstruct_object(photo, os.path.join(folder, 'x.glb'), foreground_ratio=asked)
+                    self.assertEqual(played, made['employed']['foreground_ratio'])
+                    self.assertEqual([played] if played else [], framed)
+
     def test_le_moteur_triposr_est_pilote_par_le_backend_sous_contrat(self):
         from wama.common.backends.base import BaseModelBackend
         from wama.common.backends.image_to_3d_backend import TripoSRBackend

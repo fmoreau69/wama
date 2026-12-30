@@ -2414,7 +2414,7 @@ class ModelRegistry:
         candidats ; en ajouter un = une ligne ModelInfo ici + un backend qui déclare son moteur.
         """
         try:
-            from wama.common.backends.image_to_3d_backend import MODEL_DIR, TRIPOSR_FILES
+            from wama.common.backends.image_to_3d_backend import FOREGROUND_RATIO, MODEL_DIR, TRIPOSR_FILES
             from wama.model_manager.services.model_installer import declared_files_present
             root = MODEL_DIR
             self._models['huggingface:triposr'] = ModelInfo(
@@ -2440,7 +2440,8 @@ class ModelRegistry:
                 capabilities={'task': 'image-to-3d', 'modalities': ['image'],
                               'inputs_required': ['work_image'],
                               # Les réglages qu'il LIT (`param_schema.cap_from`, mode `reads`).
-                              'params': ['resolution'],
+                              'params': ['resolution', 'foreground_ratio'],
+                              'recommended_foreground_ratio': FOREGROUND_RATIO,
                               # Déclaré en MÉTADONNÉE, pas en mémoire humaine (§17ter) :
                               'reconstruction': 'plausible'},
             )

@@ -552,7 +552,9 @@ window.console = console;
 var CSS = {escape: function (s) { return s; }};
 window.MutationObserver = null;
 document.createElement = function () { return fakeNote(); };
-function fetch() {
+var asked = [];
+function fetch(url) {
+  asked.push(String(url));
   var payload = {models: [{model_key: 'app:short', capabilities: {max_duration_s: 30}},
                           {model_key: 'app:long',  capabilities: {max_duration_s: 300}}]};
   return {then: function (f) { return Promise.resolve(f({json: function () { return payload; }})); }};
@@ -600,6 +602,19 @@ class CapFromBindingTest(SimpleTestCase):
             var both = fakeContainer({d: d, m: m});
             window.WamaParams.bindCapFrom(both, SCHEMA, 'panel');""")
         self.assertEqual(['30', '30', 0], list(self.v8.eval('[String(d.max), String(d.value), warned.length]')))
+
+    def test_a_select_fed_by_task_needs_no_source_of_its_own(self):
+        """2026-12-30, seen on the Modeler page: its model select is drawn by TASK over two sources, so it names none —
+        every setting bound to it was left inactive, with one console warning. Its own domain is where the cards are read."""
+        self.v8.eval("""var d = fakeField(600, '600'), m = fakeField('app:short', '');
+            var byTask = {name: 'model', type: 'select', options_source: 'catalog', options_query: {task: 'one,two'}, dom_id: {panel: 'm'}};
+            window.WamaParams.bindCapFrom(fakeContainer({d: d, m: m}), [byTask, SCHEMA[1]], 'panel');""")
+        self.assertEqual(['30', 0], list(self.v8.eval('[String(d.max), warned.length]')))
+        self.assertRegex(self.v8.eval('asked[0]'), r'\?task=one(,|%2C)two')
+        # Counter-test: a select that is neither fed by the catalogue nor names a source has no cards to read, and says so.
+        self.v8.eval("""var e = fakeField(600, '600');
+            window.WamaParams.bindCapFrom(fakeContainer({d: e, m: m}), [{name: 'model', type: 'select', dom_id: {panel: 'm'}}, SCHEMA[1]], 'panel');""")
+        self.assertEqual(['600', 1], list(self.v8.eval('[String(e.max), warned.length]')))
 
     def test_values_set_by_program_replay_the_bound(self):
         """A batch modal sets the model of its first daughter through `apply` — no `change`."""

@@ -40,13 +40,15 @@ class EveryDeclaredBindingCanBeBoundTest(SimpleTestCase):
 
     def test_each_binding_names_a_catalogue_model_field_of_its_own_schema(self):
         """`WamaParams._bindCapFrom` needs the model field in the SAME schema, with a catalogue
-        source — otherwise the bound is inactive (and now says so in the console)."""
+        source or, for a select fed by the catalogue, its own domain (2026-12-30) — otherwise the bound is
+        inactive (and says so in the console)."""
         for app, attr, schema, p in _declared_bindings():
             with self.subTest(app=app, schema=attr, param=p['name']):
                 cf = p['cap_from']
                 model = next((q for q in schema if q.get('name') == cf.get('field')), None)
                 self.assertIsNotNone(model, f"`{cf.get('field')}` is not a field of this schema")
-                self.assertTrue(cf.get('source') or model.get('help_source'),
+                self.assertTrue(cf.get('source') or model.get('help_source')
+                                or (model.get('options_source') == 'catalog' and model.get('options_query')),
                                 'no catalogue source to read the capabilities from')
                 shared = set(p.get('contexts') or ()) & set(model.get('contexts') or ())
                 self.assertTrue(shared or not (p.get('contexts') and model.get('contexts')),

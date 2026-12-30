@@ -122,7 +122,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:rendu-3d-vers-2d` — SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ? Le retour 3D→2D se décompose en DEUX étapes…
   - `decision:composer-3d` — une app pour composer une scène dans WAMA ? à rouvrir quand la marche ③ aura montré ce qu'on corrige à la main
   - `decision:virtualib-licences` — que permettent les contrats d'achat des objets, et qui peut les voir dans WAMA ? (Fabien les cherchera)
-  - `decision:triposr-cadrage` — passer le défaut de 0,85 à 0,70, l'exposer au Modeler, et la finesse à 512 ? (une seule photo mesurée : à confirmer sur deux ou trois…
+  - `decision:maillage-propre-quadriflow` — l'ajouter à « Mettre en état » (recommandé, indépendant des deux autres) ?
   - `decision:export-d-app` — Exporter une app hors de WAMA, à trancher : le périmètre du cœur (comptes, partage, assistant) ; le moment ; l'ordre des ajouts au…
   - `decision:librairies-pdf` — (a) la licence de pymupdf-layout 1.27 (garder, retirer, ou monter à PyMuPDF 2.x après lecture de sa licence) ; (b) monter PyMuPDF 1.27 →…
   - `decision:writer-moteur-de-diapositives` — D2 — Moteur de diapositives à vendoriser (reveal.js ou autre) — licence, hors-ligne
@@ -611,6 +611,15 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   page sans section), `tests_account_pages` (« Formats de données » absent du menu), `tests_doc_plans` (`docs/dev/registres.md` sans la
   page `/data/formats/`), `tests_tool_api_coverage` ×4.
 
+## §PALIER — 2026-12-30 (nuit), « LE CADRAGE AU MODELER » — ✅ écrit et vérifié — 🔚 après la relance : une vraie photo de plus par type d'objet
+
+- **Cadrage de TripoSR** : 0,70 au lieu de 0,85, mesuré sur cinq objets de forme connue sous deux angles, et réglable au Modeler (« Place de l'objet
+  dans le cadre », vide = valeur du modèle). Finesse 512 mesurée sans gain : 256 reste. Domicile : `ROADMAP §17ter.1`, avec les tableaux.
+- **Les réglages du Modeler suivent enfin le modèle choisi** : aucun ne le faisait, la liaison commune exigeait une source que le Modeler n'a pas
+  (`INPUT_MODEL_MATCHING §7`). Vu à l'écran sur un serveur à part, compte de test : 0,70 affiché, réglé, rendu au modèle, grisé sous MakeHuman.
+- **UniRig, AutoRemesher, MapAnything** : aucun ne se branche d'un clic ; ce qui manque à chacun, et l'ordre conseillé, au même endroit.
+  Une question y est posée à Fabien (refaire le maillage par le Blender en place).
+- La jumelle `modeler_01` a sa colonne facultative (migration `0004`, locale) ; TRELLIS.2, Pixal3D et Direct3D-V3 attendent l'accord de Meta sur DINOv3.
 ## §PALIER — 2026-12-30 (nuit), « CE QUI MANQUE VRAIMENT DANS CE QUI ENTRE DANS WAMA ; UNE PAGE PAR REGISTRE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web) — 🔚 session neuve : choisir dans la liste du `ROADMAP §29`, « Relevé du 2026-12-30 »
 
 - **Joués en service** le 30/12 à 00:03 : `common.scene.entries.ui` et `accounts.closure.ui`, verts.

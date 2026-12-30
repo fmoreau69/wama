@@ -3088,6 +3088,15 @@
     return (p && p.options_source === 'catalog') ? _optionQuery(p) : '';
   }
 
+  /** Les fiches où lire le modèle choisi : la source que la liaison nomme, sinon le DOMAINE du select de modèle, sinon son
+   *  `help_source`. Un select tiré du catalogue porte des clés entières : son domaine suffit, même sur deux sources. Exigée,
+   *  `help_source` laissait inactifs tous les réglages d'une app qui tire par TÂCHE (Modeler, 2026-12-30). Rien : null. */
+  function _modelCaps(modelP, source) {
+    var domain = source ? '' : _catalogDomain(modelP);
+    var from = source || (modelP && modelP.help_source) || '';
+    return (from || domain) ? _catalogCaps(from, domain) : null;
+  }
+
   // Un nombre lisible : `digits` décimales au plus (une par défaut), virgule décimale.
   function _fmtNum(v, digits) {
     var n = Number(v), k = Math.pow(10, digits == null ? 1 : digits);
@@ -3807,10 +3816,10 @@
       var target = el.getAttribute && el.getAttribute('data-cap-target');
       if (target) el = container.querySelector('#' + CSS.escape(target)) || el;
       var modelP = (schema || []).filter(function (q) { return q.name === cf.field; })[0];
-      var source = cf.source || (modelP && modelP.help_source);
+      var source = cf.source || (modelP && modelP.help_source) || '';
       var sel = modelP && container.querySelector(
         '#' + CSS.escape(perCtx(modelP.dom_id, ctx) || ('wp-' + ctx + '-' + modelP.name)));
-      if (!modelP || !source || !sel) {
+      if (!modelP || !sel || !(source || _catalogDomain(modelP))) {
         // La borne lie DEUX champs du même rendu. Le réglage est là, son champ modèle non
         // (volet découpé en plusieurs hôtes, schéma filtré) : la borne serait inactive EN
         // SILENCE — exactement le défaut qu'elle existe pour retirer. On le dit (2026-10-02).
@@ -3823,7 +3832,7 @@
       var note = document.createElement('div');
       note.className = 'wama-cap-note small mt-1';
       (row || el.parentNode).appendChild(note);
-      _catalogCaps(source, cf.source ? '' : _catalogDomain(modelP)).then(function (capsByKey) {
+      _modelCaps(modelP, cf.source).then(function (capsByKey) {
         function apply() {
           // La FICHE du modèle choisi, lisible par le champ (2026-10-21) : un champ composé (la
           // température) en tire ce qu'il dit sous lui, sans relire le catalogue.
@@ -4022,8 +4031,9 @@
       var modelP = (schema || []).filter(function (q) { return q.name === field; })[0];
       var sel = modelP && container.querySelector(
         '#' + CSS.escape(perCtx(modelP.dom_id, ctx) || ('wp-' + ctx + '-' + modelP.name)));
-      if (!modelP || !sel || !modelP.help_source) return;   // sans le choix du modèle : intacte
-      _catalogCaps(modelP.help_source, _catalogDomain(modelP)).then(function (capsByKey) {
+      var fiches = modelP && sel && _modelCaps(modelP);
+      if (!fiches) return;   // sans le choix du modèle : intacte
+      fiches.then(function (capsByKey) {
         function apply() {
           var caps = capsByKey[heldMeans(sel)];
           var read = function (name) { return caps[name]; };

@@ -49,8 +49,8 @@
       },
       {
         "choices": null,
-        "default": 0.85,
-        "description": "Part du cadre occupée par l'objet après recadrage (image RGBA).",
+        "default": 0.7,
+        "description": "Image détourée seulement. Plus bas : un objet profond vu de trois quarts garde sa longueur ; plus haut : un objet haut et fin garde ses pieds.",
         "key": "foreground_ratio",
         "label": "Place de l'objet dans le cadre",
         "max": 1.0,

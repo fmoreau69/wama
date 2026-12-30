@@ -18,7 +18,7 @@ en médiathèque avec ses attributs lus du fichier (la nature d'asset `object3d`
 média — la même chose nommée deux fois, une par monde. Retiré sur décision de Fabien : on ne crée
 pas un type de donnée pour faire entrer un fichier média dans un port (cf. `data_types.py`).
 """
-from wama.common.backends.image_to_3d_backend import TASK as IMAGE_TO_3D_TASK
+from wama.common.backends.image_to_3d_backend import FOREGROUND_RATIO, TASK as IMAGE_TO_3D_TASK
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   ParamSpec, PortSpec, register)
 #: Les nœuds INTÉGRÉS du Studio (texte, médiathèque, jeu de données, sortie) s'inscrivent au
@@ -63,9 +63,10 @@ register(FunctionSpec(
     params=[ParamSpec('resolution', 'int', 256, min=64, max=512, unit='voxels',
                       label='Résolution du maillage',
                       description='Résolution du marching cubes (plus fin = plus de faces, plus lent).'),
-            ParamSpec('foreground_ratio', 'float', 0.85, min=0.5, max=1.0,
+            ParamSpec('foreground_ratio', 'float', FOREGROUND_RATIO, min=0.5, max=1.0,
                       label="Place de l'objet dans le cadre",
-                      description="Part du cadre occupée par l'objet après recadrage (image RGBA)."),
+                      description="Image détourée seulement. Plus bas : un objet profond vu de trois quarts "
+                                  "garde sa longueur ; plus haut : un objet haut et fin garde ses pieds."),
             # Le modèle se tire par sa TÂCHE (2026-12-14, `ROUTE §10.6` 5.5) : un menu s'il y en a
             # plusieurs, son nom sinon — « auto » = le tirage commun parmi les installés.
             ParamSpec('model', 'str', 'auto', task=IMAGE_TO_3D_TASK, label='Modèle image → 3D',

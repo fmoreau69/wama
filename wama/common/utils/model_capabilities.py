@@ -234,6 +234,8 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     #: quand la distillation l'exige (FastWan DMD).
     "recommended_steps":    "int — nombre de pas recommandé par l'éditeur",
     "recommended_guidance": "float — guidage (CFG) recommandé ; 1.0 = sans guidage",
+    #: Photo → objet 3D (2026-12-30) : la place de l'objet dans l'image que CE modèle attend, mesurée ou publiée.
+    "recommended_foreground_ratio": "float — part du cadre à donner à l'objet (0,5 à 1) ; celle qui s'applique sans réglage",
     #: La TEMPÉRATURE d'échantillonnage (2026-10-21, Fabien : « une notion générale aux modèles
     #: IA quels que soient leur type ») — tout modèle qui TIRE sa sortie la lit : conversation,
     #: vision, voix, musique. Qu'il la lise se dit dans `params` (le nom `TEMPERATURE`) ; la valeur

@@ -106,7 +106,7 @@ def cut_out_task(self, image, user_id: int, subject: str = '', model: str = 'aut
 
 
 @shared_task(bind=True)
-def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foreground_ratio: float = 0.85,
+def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foreground_ratio: float | None = None,
                      model: str = 'auto', asset_name: str = ''):
     """Image (chemin RELATIF à MEDIA_ROOT, fourni par le port `image`) → GLB chez l'utilisateur.
 
@@ -125,7 +125,7 @@ def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foregroun
     try:
         be.load()
         run_contract(be, work_image=src, output_path=out, resolution=int(resolution),
-                     foreground_ratio=float(foreground_ratio))
+                     foreground_ratio=float(foreground_ratio) if foreground_ratio else None)
     finally:
         be.unload()
     logger.info('[studio] image_to_3d %s → %s', image, rel)

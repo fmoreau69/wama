@@ -572,6 +572,46 @@
               "panel"
             ],
             "default": null,
+            "help": "La part de l’image donnée à l’objet. Ne joue que sur une photo détourée (fond transparent). Plus bas : une voiture vue de trois quarts garde sa longueur. Plus haut : un objet haut et fin garde ses pieds.",
+            "icon": "fa-crop-simple",
+            "label": "Place de l’objet dans le cadre",
+            "name": "foreground_ratio",
+            "section": "settings",
+            "stales": [
+              "create"
+            ],
+            "type": "model_range",
+            "min": 0.5,
+            "max": 1.0,
+            "step": 0.05,
+            "group": "modele",
+            "cap_from": [
+              {
+                "field": "model",
+                "capability": "params",
+                "mode": "reads",
+                "param": "foreground_ratio",
+                "reason": "Ce modèle ne recadre pas la photo."
+              },
+              {
+                "field": "model",
+                "capability": "recommended_foreground_ratio",
+                "mode": "recommended",
+                "label": "Conseillé pour ce modèle :"
+              }
+            ],
+            "line_names": [
+              "cadrage"
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
             "help": "Ce qui n’est pas réglé en est tiré. Vide : un objet neuf à chaque lancement ; la même graine et les mêmes réglages refont le même.",
             "icon": "fa-dice",
             "label": "Graine",
@@ -707,6 +747,7 @@
             "model",
             "quality_intent",
             "resolution",
+            "foreground_ratio",
             "seed"
           ],
           "user_related_name": "modeler_objects",
@@ -761,6 +802,7 @@
           "outfit": "outfit",
           "model": "model",
           "resolution": "resolution",
+          "foreground_ratio": "foreground_ratio",
           "seed": "seed",
           "status": "status",
           "progress": "progress",

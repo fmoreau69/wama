@@ -7337,7 +7337,7 @@ chargeait `studio/gpu_tasks.py` (`celery.TASK_MODULES`, garde `tests_runtime_sid
 sans ses attributs mesurés (`builtin_nodes._shelve`). ✅ Rejouée ENTIÈREMENT en service le soir même (run #162) :
 5 min 14 s, objet rangé avec ses attributs. ⏳ Sur les 3 min 54 s du détourage, 2 min 20 s se passent à attendre Albert, injoignable, pour
 traduire « la voiture blanche » : le worker GPU est tenu pendant qu'un modèle distant ne répond pas. ⏳ Deux défauts mesurés, à traiter avant la marche ③ : elle est trop COURTE d'environ un tiers (à 4,20 m de
-long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — ses vraies dimensions sont à lui imposer —, et elle sort penchée de 7° et
+long, 2,74 × 1,90 m au lieu de 1,73 × 1,51) — 🔄 réduit, pas supprimé, par le cadrage à 0,70 (2026-12-30, plus bas) ; ses vraies dimensions restent à lui imposer —, et elle sort penchée de 7° et
 tournée comme sur la photo.
 
 **VICTOR, ce que les réglages de TripoSR changent** (mesuré le 2026-12-29, même photo détourée, quatorze objets ; vraie voiture : longueur/largeur 2,43) :
@@ -7347,13 +7347,31 @@ tournée comme sur la photo.
 | longueur/largeur | 1,30 | **1,51** | 1,80 | 1,89 | 1,91 | 1,99 | 2,00 | 1,69 |
 
 · **Le cadrage est LE réglage** : l'objet « trop court d'un tiers » venait pour près de la moitié de lui. À 0,70 la voiture s'allonge sans perdre de détail ;
-  au-dessous de 0,60 les jantes et les phares fondent, à 0,40 elle se casse. Le Studio l'expose (« Place de l'objet dans le cadre »), le Modeler NON.
+  au-dessous de 0,60 les jantes et les phares fondent, à 0,40 elle se casse. Le Studio l'exposait seul (« Place de l'objet dans le cadre ») ; le Modeler aussi depuis le 2026-12-30.
 · **Finesse 512 au lieu de 256** : les marches du toit disparaissent, 434 000 faces au lieu de 106 000, une demi-minute de plus. Aucun détail neuf.
 · **Seuil du volume et lissage** : rien de visible. Des miettes flottent autour de l'objet à certains cadrages : à retirer.
 · **Ce qu'aucun réglage ne donne** : vitres bosselées, phares et calandre fondus, face cachée inventée. La photo entre en 512 pixels, et le modèle n'a pas
   de matières. Vu par son propre rendu, l'objet est net : une partie se perd en le passant en maillage coloré par sommet. TripoSR sait cuire une image
   (`bake_texture.py`) ; il y faut `xatlas` et `moderngl`, non installés, et la forme n'y gagnerait rien.
-⏳ `decision:triposr-cadrage` passer le défaut de 0,85 à 0,70, l'exposer au Modeler, et la finesse à 512 ? (une seule photo mesurée : à confirmer sur deux ou trois autres objets)
+✅ Décidé par Fabien le 2026-12-30 (ex-question « triposr-cadrage » : *« Oui, vérifie le cadrage sur d'autres photos et ajoute-le au Modeler »*) : défaut 0,70, réglage exposé, finesse laissée à 256.
+
+**Le cadrage, vérifié sur cinq objets de forme CONNUE** (2026-12-30 ; modèles d'essai de Khronos, photographiés dans Blender sous 35° et 75°, soixante objets
+comparés à leur vraie surface ; écart moyen en % de la diagonale, moyenne des deux angles, plus petit = mieux) :
+
+| | 0,55 | 0,65 | **0,70** | 0,75 | 0,85 (ancien) | 1,00 |
+|---|---|---|---|---|---|---|
+| voiture | 1,19 | 1,11 | 1,15 | 1,32 | 1,59 | 1,81 |
+| camionnette | 1,45 | 1,31 | 1,23 | 1,49 | 2,03 | 2,66 |
+| chaise | 1,26 | 1,45 | 1,56 | 1,61 | 1,84 | 2,97 |
+| renard | 1,78 | 2,03 | 2,27 | 2,38 | 2,86 | 3,44 |
+| appareil photo sur trépied | 4,89 | 4,49 | 2,36 | 1,47 | 1,33 | 1,78 |
+| **moyenne** | 2,11 | 2,07 | **1,71** | **1,65** | 1,93 | 2,53 |
+
+· 0,70 et 0,75 se valent en moyenne ; 0,70 est retenu parce que les VÉHICULES, le cas de WAMA, y sont meilleurs. Aucune valeur ne va à tous : un objet haut et fin perd ses
+  pieds au-dessous de 0,75. D'où un réglage, avec ce conseil dans son aide, et une seule valeur par défaut, dite par le moteur (`FOREGROUND_RATIO`) et montrée par le catalogue.
+· Sur les trois photos d'exemple de TripoSR : la chaise et le cheval ne perdent rien à 0,70 ; la THÉIÈRE y gagne une tige parasite qui la traverse, absente à 0,85.
+· **Finesse 512** : même écart à la vraie surface qu'à 256 sur quatre objets (1,11 contre 1,09 ; 1,11 et 1,12 ; 1,07 et 1,09 ; 2,61 et 2,61), quatre fois plus de faces, 33 à 50 s d'extraction au lieu de 4 à 10. 256 reste.
+· Limite : des images de synthèse, sans flou ni reflet. Une vraie photo de plus par type d'objet reste à jouer.
 
 **Recherche du web, 2026-12-29** — confrontée au tableau ci-dessus ; licences et accès lus AUX FICHIERS des dépôts et des fiches, aucun moteur essayé :
 
@@ -7363,19 +7381,29 @@ tournée comme sur la photo.
 | **Pixal3D** (Tencent ARC, SIGGRAPH 2026) | même socle, chaque pixel de la photo reporté dans le volume : plus FIDÈLE à la photo ; plusieurs photos si leurs caméras sont connues | MIT, code et poids | **second, dans le même environnement** ; mode économe, `sdpa` au lieu de flash-attn |
 | **Asset Harvester** (NVIDIA) | une à quatre vues d'un véhicule prises en roulant → objet complet ; fait pour la simulation de conduite | Apache 2.0 ; poids NVIDIA Open Model | **marche ③, véhicules du cam_analyzer** — mais des GAUSSIENNES, pas un maillage. 16 Go selon le dépôt, 30 selon la fiche |
 | **MapAnything** | photos ou vidéo → lieu en 3D, à l'échelle métrique | Apache 2.0 pour les seuls poids `-apache` (les autres : non commercial) | marche ⑥ ; préféré à VGGT-Ω (recherche non commerciale) |
-| **UniRig** | squelette et poids de peau d'un maillage quelconque, animaux compris | MIT ; poids : non lue | Animator ; 8 Go |
+| **UniRig** | squelette et poids de peau d'un maillage quelconque, animaux compris | MIT, code et poids | remplacé par **SkinTokens**, son successeur (détail plus bas) |
 | **AniGen** | une photo → objet déjà muni de son squelette | MIT ; poids : non lue | Animator, à comparer à TRELLIS.2 + UniRig ; 18 Go |
 | **Infinigen** | plantes, animaux, objets fabriqués par RÈGLES dans Blender | BSD-3 | **générateurs paramétriques** : le seul trouvé qui couvre les animaux sans SMAL |
-| **AutoRemesher** | refait un maillage propre et léger, sans IA | MIT, actif | étape ③ ; Instant Meshes n'a plus bougé depuis 2022 |
+| **AutoRemesher** | refait un maillage propre et léger, sans IA | MIT, actif | inutile pour l'instant : le Blender en place sait le faire (détail plus bas) |
 | **Kinesia** | vidéo → mouvement de plusieurs personnes, report dans Blender | CC0 ; s'appuie sur SAM 3D Body (SAM License) | Animator : alternative à FlowHMR, sans SMPL |
 | **MCP d'Unreal** | piloter Unreal comme Blender | celui d'Epic (5.8, expérimental) ; `db-lyon/ue-mcp` MIT | par notre client MCP ; sources tierces, à lire chez Epic |
 | **OpenStreetMap → OpenDRIVE** | la vraie rue, avec ses voies, pour rejouer une situation | esmini MPL 2.0 ; `netconvert` (SUMO) et CARLA non lues | marche ③ : le décor routier sans le modeler |
 | **3DRealCar** | 2 500 voitures scannées, dimensions réelles | contradictoire : Apache 2.0 ou CC BY | un banc de DIMENSIONS, pas une banque d'objets |
 
+**Intégrables aujourd'hui ?** (question de Fabien, 2026-12-30 ; exigences lues aux fichiers, aucun installé ni essayé) — aucun des trois ne se branche d'un clic :
+· **Maillage plus propre** : le plus proche. QuadriFlow, déjà dans le Blender de WAMA, essayé sur VICTOR en 512 : 326 346 triangles → 11 249 faces à quatre côtés, 19 s, après avoir gardé
+  le plus gros morceau et retiré les arêtes nulles. Il reste à l'écrire dans `program_scripts/blender_prepare.py` (qui ne sait que réduire) et à reporter les couleurs, perdues dans l'essai.
+  AutoRemesher se publie en AppImage, que la route des programmes ne prend pas (`library.py`, `ARCHIVE_SUFFIXES`).
+· **MapAnything**, poids `facebook/map-anything-apache` : libres, 4,9 Go, Python ≥ 3.10, rien à compiler. Deux points à régler : `opencv` figé en 4.10 (4.13 chez nous), et le code de DINOv2 tiré par
+  `torch.hub` au chargement, à figer. Manquent chez WAMA la tâche « lieu en 3D », son contrat, et une app qui l'emploie (marche ⑥).
+· **UniRig** : Python 3.11, `numpy` 1.26, `transformers` 4.51, `bpy` 4.2, `spconv` sans paquet pour notre CUDA — un environnement de plus. **SkinTokens** (mêmes auteurs, MIT code et poids) accepte
+  nos versions ; 14 Go de mémoire vidéo ; il faut remplacer `flash-attn` par `sdpa` et confier la lecture et l'écriture à notre Blender. Manquent la tâche « squelette » et son contrat.
+⏳ `decision:maillage-propre-quadriflow` l'ajouter à « Mettre en état » (recommandé, indépendant des deux autres) ?
+
 **Écartés, avec leur raison** : **Hunyuan3D 2.1** — sa licence ne s'applique PAS dans l'Union européenne (écrit en tête), quoi qu'en disent plusieurs guides ;
 SAM 3D Objects — 32 Go au minimum, des gaussiennes par défaut ; Particulate (pièces articulées) — aucune licence ; PhysX-Anything — non commercial ;
 AnchorGen (véhicules vus du bord de route, notre cas) — ni code ni poids à ce jour, à SURVEILLER.
-**Ce que les pages d'accueil ne disent pas** : TRELLIS.2 et Pixal3D chargent **DINOv3** (formulaire Meta au nom d'une personne, accord donné à la main) et **RMBG-2.0**
+**Ce que les pages d'accueil ne disent pas** : TRELLIS.2 et Pixal3D chargent **DINOv3** (formulaire Meta au nom d'une personne, accord donné à la main ; ⏳ demandé par Fabien, en attente chez Meta au 2026-12-30) et **RMBG-2.0**
 (détourage, non commercial) ; le second se remplace par notre détourage. `nvdiffrast` est réservé à la recherche. Les poids d'**UniForge3D** ne sont pas MIT.
 **Direct3D-V3** : avec NOTRE maillage en entrée, il se passe de VecShape et de Qwen, donc de sa partie non commerciale.
 **Ordre d'essai proposé**, sur VICTOR et deux autres photos : TRELLIS.2, Pixal3D, puis Direct3D-V3 pour affiner le meilleur des deux. Le reste attend sa marche.

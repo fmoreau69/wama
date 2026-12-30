@@ -8,8 +8,10 @@
         "image"
       ],
       "params": [
-        "resolution"
+        "resolution",
+        "foreground_ratio"
       ],
+      "recommended_foreground_ratio": 0.7,
       "reconstruction": "plausible",
       "task": "image-to-3d"
     },

@@ -60,6 +60,11 @@ VENDOR_DIR = Path(getattr(settings, 'BACKEND_VENDOR_DIR', None)
 #: permutation circulaire, donc une rotation — les faces gardent leur sens.
 _UPRIGHT = [1, 2, 0]
 
+#: La part du cadre à donner à l'objet quand personne ne l'a réglée. 0,85 est celle de `run.py` en amont ; mesurée le
+#: 2026-12-30 contre la vraie surface de cinq objets sous deux angles : écart moyen 1,71 % à 0,70, 1,93 % à 0,85. Un objet
+#: PROFOND vu de trois quarts sort écrasé à 0,85 ; un objet haut et FIN (trépied) y perd ses pieds au-dessous (`ROADMAP §17ter.1`).
+FOREGROUND_RATIO = 0.70
+
 
 def _vendored_tsr():
     """Le paquet `tsr` vendorisé, importé depuis SON dossier — jamais installé dans le venv
@@ -128,11 +133,12 @@ class TripoSRBackend(ImageTo3DBackend):
 
     # ── Métier ─────────────────────────────────────────────────────────────────────────
     def reconstruct_object(self, work_image, output_path, other_views=None, resolution=256, seed=0,
-                           progress_callback=None, foreground_ratio: float = 0.85,
+                           progress_callback=None, foreground_ratio: Optional[float] = None,
                            remove_background: bool = False) -> dict:
         """Le contrat (`image_to_3d_base`) : UNE photo, et rien de tiré au hasard (`seed` sans effet).
 
-        `foreground_ratio` : la part du cadre que l'objet occupe après recadrage (image à fond transparent).
+        `foreground_ratio` : la part du cadre que l'objet occupe après recadrage ; vide, `FOREGROUND_RATIO`. Il ne se joue
+        que sur une image à fond transparent : sur une autre, rien ne dit où est l'objet, et `employed` le rend vide.
         `remove_background=True` exige `rembg` (optionnel, non installé par défaut) ; sans lui,
         l'image est prise telle quelle — une image DÉJÀ détourée (sortie du detector / SAM3,
         chaîne §17ter) est le cas nominal, et un fond uni fait l'affaire.
@@ -149,8 +155,9 @@ class TripoSRBackend(ImageTo3DBackend):
         image = Image.open(image_path)
         if remove_background:
             image = tsr_utils.remove_background(image)          # rembg, paresseux (patch vendor)
-        if image.mode == 'RGBA':
-            image = tsr_utils.resize_foreground(image, foreground_ratio)
+        framed = (foreground_ratio or FOREGROUND_RATIO) if image.mode == 'RGBA' else None
+        if framed:
+            image = tsr_utils.resize_foreground(image, framed)
             arr = np.array(image).astype(np.float32) / 255.0
             arr = arr[:, :, :3] * arr[:, :, 3:4] + (1 - arr[:, :, 3:4]) * 0.5   # fond gris, comme run.py
             image = Image.fromarray((arr * 255.0).astype(np.uint8))
@@ -166,4 +173,4 @@ class TripoSRBackend(ImageTo3DBackend):
         mesh.vertices = mesh.vertices[:, _UPRIGHT]
         mesh.export(output_path)                                  # trimesh → GLB par l'extension
         told(100)
-        return {'path': str(output_path), 'employed': {'resolution': int(resolution)}}
+        return {'path': str(output_path), 'employed': {'resolution': int(resolution), 'foreground_ratio': framed}}
