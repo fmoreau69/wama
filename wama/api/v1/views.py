@@ -300,7 +300,10 @@ def take_packet(request, take, rank):
 @authentication_classes(_SENDERS)
 def take_finish(request, take):
     from wama.common import take_views
-    return _from_a_computer(request, take_views.take_finish(request._request, take), over=True)
+    import json
+    answer = take_views.take_finish(request._request, take)
+    partial = answer.status_code == 200 and json.loads(request._request.body or '{}').get('partial') is True
+    return _from_a_computer(request, answer, over=not partial)
 
 
 @api_view(['POST'])

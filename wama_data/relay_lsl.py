@@ -314,6 +314,11 @@ class Listener:
         relays = [c.relay for c in self.computers.values() if c.relay]
         return bool(relays) and all(r.failed for r in relays)
 
+    def thrown(self):
+        """Ce qui manque à WAMA vient de prises que la personne a jetées sur la page : une fin voulue, pas un échec."""
+        missing = [r for r in [c.relay for c in self.computers.values() if c.relay] + self.ended if not r.complete]
+        return bool(missing) and all(r.take and getattr(r.failed, 'status', 0) == 404 for r in missing)
+
     def stop(self, wait=60):
         """La fin : ce que LSL tient encore, puis ce que WAMA n'a pas. Rend les journaux restés incomplets sur WAMA."""
         try:
@@ -385,9 +390,12 @@ def main():
     tell('sending', latest[0])
     left = listener.stop()
     print('WAMA a tout ce que ce poste a gardé.' if not left else "WAMA n'a pas tout. Entiers sur ce poste, à importer : " + ', '.join(map(str, left)))
-    if given.told and left:                        # personne ne lit cette fenêtre : la page dit où est la suite
+    if given.told and left and not failed and listener.thrown():
+        said('Prise jetée sur la page : écoute arrêtée.')
+        left = []
+    elif given.told and left:                      # personne ne lit cette fenêtre : la page dit où est la suite
         failed = failed or "WAMA n'a pas tout reçu. Entier sur son serveur, à importer par un administrateur : " + ', '.join(map(str, left))
-    elif given.told:
+    elif given.told and not failed:                # disque plein : fermer un journal échouerait encore, et tairait la raison
         listener.tidy()
     tell('failed' if failed or left else 'done', failed or latest[0], 'disk' if 'No space' in failed else '')
     return 1 if left else 0

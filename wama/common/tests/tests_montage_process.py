@@ -84,8 +84,8 @@ class MontageFileTest(SimpleTestCase):
                     '-pix_fmt', 'yuv420p', self.folder / name])
         return SimpleNamespace(name=name, path=str(self.folder / name))
 
-    def _apart(self, path):
-        """What separates each beep from its flash, in seconds."""
+    def _apart(self, path, filled=('-af', 'aresample=async=1:first_pts=0')):
+        """What separates each beep from its flash, in seconds. `filled=()` : read as the apps that COUNT samples do."""
         import subprocess
 
         import numpy as np
@@ -99,7 +99,7 @@ class MontageFileTest(SimpleTestCase):
             at = np.flatnonzero(on) * step
             return [round(float(t), 3) for i, t in enumerate(at) if not i or t - at[i - 1] > .2]
         light = np.frombuffer(read('-map', '0:v', '-vf', 'fps=100,scale=1:1,format=gray', '-f', 'rawvideo'), np.uint8)
-        sound = np.frombuffer(read('-map', '0:a', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '48000', '-f', 'f32le'), np.float32)
+        sound = np.frombuffer(read('-map', '0:a', *filled, '-ac', '1', '-ar', '48000', '-f', 'f32le'), np.float32)
         loud = np.abs(sound[:len(sound) // 48 * 48]).reshape(-1, 48).max(1)
         flashes, beeps = starts(light > 128, .01), starts(loud > .2, .001)
         self.assertEqual(len(flashes), len(beeps))
@@ -121,8 +121,24 @@ class MontageFileTest(SimpleTestCase):
         self.assertLess(max(self._apart(late.path)), .045, 'the file itself')
         for transition in ('', 'fade'):                # two sounds that melt are counted by what they hold : the silence must be there
             self.assertLess(max(self._apart(self._play(late, late, transition=transition, transition_seconds=.4))), .045, transition)
-        run_ffmpeg([*cut_graph(late.path, [[.5, 2.9]], video=True, audio=True), self.folder / 'cut.mp4'])
-        self.assertLess(max(self._apart(self.folder / 'cut.mp4')), .045)
+        run_ffmpeg([*cut_graph(late.path, [[.5, 2.9], [0, 2.9]], video=True, audio=True), self.folder / 'cut.mp4'])
+        for asked in ({}, {'filled': ()}):             # a hole between two instants is lost by who counts samples
+            self.assertLess(max(self._apart(self.folder / 'cut.mp4', **asked)), .045, asked)
+
+    def test_the_sound_does_not_hold_the_pictures_in_memory_and_a_big_frame_takes_fewer_shots(self):
+        """Review of 2026-12-31, six shots in 1920x1080 that melt : 2.4 GB with the sound read with the picture, 0.9 apart."""
+        shots = [{'path': 'a.mp4', 'still': False, 'seconds': 2, 'kept': [[0, 2]], 'sound': True}] * 2
+        asked = montage.montage_graph(shots, (64, 48))[0]
+        self.assertEqual((4, 2), (asked.count('a.mp4'), asked.count('-vn')))
+        graph = asked[asked.index('-filter_complex') + 1]
+        self.assertEqual([], [part for part in ('[0:v:0]', '[1:a:0]', '[2:v:0]', '[3:a:0]') if part not in graph], graph)
+        with self.assertRaisesRegex(ValueError, '3840×2160 en prend 37 au plus'):
+            self._play(self._video('a.mp4', '160x120', 1), cut={0: [[0, .1]] * 40}, frame='3840x2160')
+
+    def test_a_melt_at_a_rate_that_is_not_whole_keeps_every_picture_at_its_moment(self):
+        shot = self._flashing('a.mp4', 1.0, rate='24000/1001')
+        apart = self._apart(self._play(*[shot] * 20, transition='fade', transition_seconds=.2))
+        self.assertEqual((20, True), (len(apart), max(apart) < .045), apart)
 
     def test_what_is_masked_of_a_file_put_twice_is_masked_both_times(self):
         """The card shows one track per file : its first place holds the cut."""

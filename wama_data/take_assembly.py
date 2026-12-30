@@ -76,6 +76,12 @@ def _reference(logs):
     return rank, on_axis, log.error_against(on_axis)
 
 
+def _parted(log):
+    """De combien l'horloge d'un poste s'est écartée de l'axe, au-delà de l'erreur de ses mesures ; 0 sinon."""
+    drift = log.drift()
+    return max(log.apart(), abs(drift[0]) if drift and abs(drift[0]) > drift[1] else 0.0)
+
+
 def _log_part(source, log, on_axis, doubt, reference, alone):
     """`reference` : le nom du poste dont l'horloge fait l'axe ; None quand c'est celui-ci. `doubt` : l'erreur de `on_axis`, qui s'ajoute
     à celle de chaque mesure des AUTRES postes — sans elle, deux postes d'accord paraissaient s'écarter du bruit de la référence.
@@ -85,7 +91,10 @@ def _log_part(source, log, on_axis, doubt, reference, alone):
         raise log
     label, drifted = source['name'], log.drift()
     gaps = [here - there for there, here, _error in log.clock]
-    log.clock = [(there, on_axis(here), error + (0.0 if reference is None else doubt)) for there, here, error in log.clock]
+    log.clock = [(there, on_axis(here), error) for there, here, error in log.clock]
+    seen = _parted(log)
+    if reference is not None:
+        log.clock = [(there, here, error + doubt) for there, here, error in log.clock]
     start, known = starts_at(log), log.offset()
     if start is None:
         raise ValueError('aucune donnée reçue')
@@ -117,8 +126,11 @@ def _log_part(source, log, on_axis, doubt, reference, alone):
         if drifted:                                # l'écart avec l'heure de WAMA : un fait, gardé, qui ne change rien aux instants
             facts.update(drift_s=drifted[0], drift_error_s=drifted[1], over_s=drifted[2], reference=reference or label)
         if (drift := log.drift()) and reference is not None:
-            line, apart = log.line(), max(log.apart(), abs(drift[0]) if abs(drift[0]) > drift[1] else 0.0)
+            line, apart = log.line(), _parted(log)
             facts.update(apart_s=apart, corrected=bool(line), line=line)
+            if seen and not apart:
+                said.append(f"« {label} » : son horloge paraît s'être écartée de {1000 * seen:.0f} ms de celle de « {reference} », trop peu "
+                            f"pour le savoir : celle-ci n'est connue qu'à {1000 * doubt:.0f} ms près. Ses instants sont laissés tels quels")
             if apart and not line and not log.jump:
                 said.append(f"« {label} » : son horloge s'est écartée jusqu'à {1000 * apart:.0f} ms de celle de « {reference} », de façon "
                             f"irrégulière ou trop peu mesurée : ses instants sont laissés tels quels (« Horloge {label} » mesure l'écart ; "
@@ -162,7 +174,8 @@ def _going_forward(measures):
 def _clock_signal(label, measures, base, shift, gaps, line=None):
     """Les mesures d'horloge d'un poste, leurs DEUX temps sur l'axe : ce que `pulse_retime` compare aux flux relus.
     L'heure du poste y est relue comme eux (`line`) : recaler une seconde fois ne corrige pas deux fois, il ne reste
-    que le bruit de chaque mesure ; `offset` (`gaps`) reste l'écart mesuré avec l'heure de WAMA."""
+    que le bruit de chaque mesure ; `offset` (`gaps`) reste l'écart mesuré avec l'heure de WAMA, `error` ce que
+    la comparaison laisse ignorer (l'erreur de la mesure, plus celle du poste de référence)."""
     from wama.common.catalog.data_types import DataType
 
     from .core.temporal import Signal, SignalMeta

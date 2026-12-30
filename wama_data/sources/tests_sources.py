@@ -190,7 +190,7 @@ class XdfTest(unittest.TestCase):
         label = '<channel><label>{}</label><unit>uV</unit></channel>'
         _xdf(self.path, [('EEG', 'casque', [(1000.0, [1.0, 2.0]), (1000.01, [3.0, 4.0])], [(1000, 50.0), (1060, 50.0)], label.format('Fp1') + label.format('Fp1'), False),
                          ('bouton', 'console', [(200.5, ['début'])], [(200, 850.0), (260, 850.02)], '', True),
-                         ('bouton', 'console', [(201.0, ['fin'])], [], '', True)])
+                         ('Bouton', 'console', [(201.0, ['fin'])], [], '', True)])
 
     def _needs_the_library(self):
         try:
@@ -226,8 +226,8 @@ class XdfTest(unittest.TestCase):
         self.assertEqual(([{'value': 'début'}], None, 'events'), (button.rows(0, 9), button.meta.fs, button.meta.data_type))
         info = sources.probe(self.path)
         self.assertEqual([eeg.meta.name, button.meta.name, end.meta.name], info.streams)
-        self.assertEqual(['EEG', 'bouton', 'bouton 2'], info.streams)
-        self.assertEqual(['bouton 2'], [s.meta.name for s in sources.reader_for(self.path).read(self.path, streams=['bouton 2'])])
+        self.assertEqual(['EEG', 'bouton', 'Bouton 2'], info.streams)
+        self.assertEqual(['Bouton 2'], [s.meta.name for s in sources.reader_for(self.path).read(self.path, streams=['Bouton 2'])])
         with self.assertRaisesRegex(ValueError, 'aucun flux'):
             sources.load(self.path, streams=['autre'])
 

@@ -55,6 +55,8 @@ class SendingComputerTest(TestCase):
         asked = json.dumps({'sources': [{'kind': 'data', 'label': 'x', 'extension': '.wlive'}]})
         take = self._post('api_v1_takes', asked).json()['take']
         self.assertEqual(('Écoute', False), packet(0))
+        self._post('api_v1_take_finish', '{"partial": true}', [take])
+        self.assertFalse(self._seen()['over'], 'the rest is still to come')
         self._post('api_v1_take_finish', '{}', [take])
         self.assertTrue(self._seen()['over'])
         self._tell(phase='sending', streams=[{'name': 'EEG', 'count': 3}])

@@ -422,6 +422,8 @@ class RelayTest(Workspace, TestCase):
         with mock.patch.object(relay, 'ask_wama', side_effect=OSError('réseau')) as asked:
             said = [tell('listening'), tell('listening'), tell('sending')]
         self.assertEqual(([False] * 3, 2), (said, asked.call_count))
+        from wama.common.services.sending_computers import SILENT_S
+        self.assertLess(tell.WAIT_S + tell.AGAIN_S, SILENT_S, 'one step not heard must not make the computer look silent')
         self.assertLessEqual(asked.call_args.args[-1], 5)
         with mock.patch.object(relay, 'ask_wama', return_value=(200, {'stop': True}, None)):
             self.assertTrue(tell('done'))
@@ -744,6 +746,45 @@ class LslTest(Connection, SimpleTestCase):
         with mock.patch.object(self.relays[0], '_write', side_effect=OSError('No space left')):
             self.assertEqual([], listener.stop())
         self.assertTrue(any('No space left' in line for line in self.said), self.said)
+
+    def _listened_by_wama(self, gesture):
+        """`--told` from end to end, but for the network : what the page is told at the end, and the journal."""
+        eeg, told = LslOutlet('EEG', 'casque', lambda: self.now, uid='a'), []
+        self.network.outlets = [eeg]
+
+        def relay(_server, _token, folder, **kwargs):
+            self.relays.append(OfflineRelay(Path(folder) / 'log', name=kwargs['name'], software='LSL', clock=kwargs['clock'], on_state=print))
+            return self.relays[-1]
+
+        def tell(phase, text='', code='', heard=()):
+            told.append((phase, text, code))
+            if phase == 'listening':
+                self.assertLess(len(told), 20, 'the listening should have ended')
+                eeg.send([1.0])                    # the first reading opens the take
+                if self.relays:
+                    gesture(self.relays[-1])
+            return False
+        with mock.patch.dict('sys.modules', {'pylsl': self.network}), mock.patch.dict('os.environ', {'WAMA_TOKEN': 'x'}), \
+                mock.patch.object(self.module, 'Relay', relay), mock.patch.object(self.module, 'Progress', lambda *a: tell), \
+                mock.patch.object(self.module, 'TELL_S', 0), \
+                mock.patch('sys.argv', ['relay_lsl', 'http://wama', str(self.folder), '--told']):
+            self.module.main()
+        return told[-1], self.relays[-1].path
+
+    def test_a_disk_that_fills_while_wama_listens_is_told_with_its_reason(self):
+        """Review of 2026-12-31 : the journal, closed again at the end, failed again, and the page was left without a word."""
+        def full(relay):
+            relay._write = mock.Mock(side_effect=(no_room := OSError(28, 'No space left on device')))
+            relay._file.close()
+            relay._file, relay.stop = mock.Mock(**{'close.side_effect': no_room}), lambda wait=0: True
+        end, path = self._listened_by_wama(full)
+        self.assertEqual(('failed', 'disk', True), (end[0], end[2], path.exists()), end)
+
+    def test_a_take_thrown_away_on_the_page_is_an_end_not_a_failure(self):
+        def thrown(relay):
+            relay.take, relay.failed, relay.stop = 'T', mock.Mock(status=404), lambda wait=0: False
+        end, path = self._listened_by_wama(thrown)
+        self.assertEqual(('done', True, True), (end[0], 'jetée' in end[1], path.exists()), end)
 
     def test_a_computer_started_again_whose_stream_has_no_identity_opens_a_take(self):
         eeg = LslOutlet('EEG', 'casque', lambda: self.now, uid='a')
@@ -1182,7 +1223,7 @@ class ClockTest(Workspace, SimpleTestCase):
         said, target = [], self.folder / 'bruit.wdat'
         write_take([slow, sure], target, said.append)
         self.assertEqual([self.OWN + 1 + i for i in range(600)], list(load(target).get('speed (casque)')._times))
-        self.assertEqual(1, len(said), said)
+        self.assertEqual((2, True), (len(said), "n'est connue qu'à 20 ms près. Ses instants sont laissés" in said[0]), said)
 
     def test_a_computer_that_sent_nothing_is_never_the_reference(self):
         empty = {**self._video('vide', None), 'path': str(self._log('vide.wlive', SPEED, *(

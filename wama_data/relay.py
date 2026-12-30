@@ -98,7 +98,7 @@ class Progress:
 
     Elle se dit entre deux lectures des appareils : sans réponse, elle n'attend que `WAIT_S`, et la même étape ne se redit
     pas avant `AGAIN_S`."""
-    WAIT_S, AGAIN_S = 5, 20
+    WAIT_S, AGAIN_S = 5, 10          # à eux deux, sous les 20 s où la page dirait le poste muet
 
     def __init__(self, server, token, proxy=''):
         self._to = direct_opener(proxy), server.rstrip('/'), token

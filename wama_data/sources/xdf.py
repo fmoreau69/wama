@@ -89,8 +89,7 @@ class XdfReader(SourceReader):
     def probe(self, path: Path) -> SourceInfo:
         found = self._library().resolve_streams(str(path))
         infos = [{**one, 'desc': []} for one in found]
-        names = [_said(i, 'name') or 'flux' for i in infos]
-        names = _named(infos) if len(set(names)) < len(names) else names
+        names = _named(infos)
         return SourceInfo(format=self.format, path=str(path), streams=names,
                           data_types={n: _type(i) for n, i in zip(names, infos)},
                           notes=f"{len(names)} flux, sur {len({_said(i, 'hostname') for i in infos})} ordinateur(s)")

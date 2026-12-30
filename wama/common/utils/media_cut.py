@@ -39,6 +39,9 @@ PREROLL_S = 1.0
 #: retenu), 1,6 Go et 26 s (l'ancien flux unique : 4,9 Go et 9 s).
 _DECODER_THREADS = min(16, os.cpu_count() or 1)
 _MIN_THREADS = 2
+#: Un son qui commence après l'instant zéro de sa plage : le silence qui manque devant est écrit. Laissé en trou entre deux instants, il
+#: disparaît chez qui COMPTE les échantillons (un son décodé brut, le changement de vitesse, un fondu) et tout ce qui suit part en avance.
+SILENT_START = 'aresample=async=1:first_pts=0'
 
 
 def range_input(source: str, low: float, high: Optional[float] = None,
@@ -72,7 +75,7 @@ def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audi
     (`concat`) : l'image et le son d'une plage restent ensemble, quelle que soit la cadence. Gardés
     tous deux, ils reculent du MÊME temps, celui de la plage : ramené chacun à SON premier instant, un
     son qui commence après l'image dans le fichier (une prise assemblée, un export) partait en avance
-    d'autant (mesuré le 2026-12-30 : 0,96 s).
+    d'autant (mesuré le 2026-12-30 : 0,96 s) ; le silence qui le précède est écrit.
 
     Une entrée par plage, et non un flux taillé N fois (jusqu'au 2026-12-14) : ffmpeg gardait alors
     en mémoire vive les images décodées d'une plage tant que ce n'était pas son tour — toute la
@@ -102,7 +105,8 @@ def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audi
             chains.append(f'[{index}:v:0]trim={span},setpts=PTS-{begun}[v{index}]')
             joined += f'[v{index}]'
         if audio:
-            chains.append(f'[{index}:a:0]atrim={span},asetpts=PTS-{begun}[a{index}]')
+            filled = f',{SILENT_START}' if video else ''
+            chains.append(f'[{index}:a:0]atrim={span},asetpts=PTS-{begun}{filled}[a{index}]')
             joined += f'[a{index}]'
     joined_v = ('[cv]' if video_filters else '[v]') if video else ''
     joined_a = ('[ca]' if audio_filters else '[a]') if audio else ''

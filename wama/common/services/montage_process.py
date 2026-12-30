@@ -37,9 +37,8 @@ _SOUND_RATE = 48000
 #: Une transition plus courte ne se voit pas ; elle devient une coupe franche.
 _SHORTEST_S = 0.05
 _TIMEOUT_S = 4 * 3600
-#: Un son qui commence après l'image de son plan : le silence qui manque devant s'écrit, le fondu des sons ne compte que ce qu'il reçoit.
-_SILENT_START = 'aresample=async=1:first_pts=0'
-#: Chaque plan, chaque plage gardée ouvre son fichier, tous ensemble : la mémoire suit leur nombre.
+#: Chaque plan, chaque plage gardée ouvre son fichier, tous ensemble : la mémoire suit leur nombre, et la taille du
+#: cadre (mesuré en 1920x1080, avec un fondu : 60 Mo chacun). Le nombre permis en 1920x1080 ; quatre fois moins en 4K.
 MOST_PIECES = 150
 
 
@@ -76,7 +75,7 @@ def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _R
                   seconds: float = 0.0, sound: bool = True) -> tuple:
     """Les arguments ffmpeg du montage, entrées comprises, et sa durée — pure. `shots` : `[{path, still, seconds, kept, sound}]`,
     dans l'ordre ; `kept` = les plages d'une vidéo qu'on garde, dans l'ordre."""
-    from wama.common.utils.media_cut import range_input
+    from wama.common.utils.media_cut import SILENT_START, range_input
     width, height = frame
     if fit == 'cover':
         framed = f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}'
@@ -91,7 +90,7 @@ def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _R
         joined, count = '', 0
         for part, (low, high) in enumerate(pieces):
             if shot['still']:
-                inputs += ['-loop', '1', '-framerate', f'{rate:g}', '-t', f'{length:.3f}', '-i', shot['path']]
+                inputs += ['-threads', '1', '-loop', '1', '-framerate', f'{rate:g}', '-t', f'{length:.3f}', '-i', shot['path']]
                 opened = 0.0
             else:
                 opening, opened = range_input(shot['path'], low, high, 2)
@@ -103,7 +102,9 @@ def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _R
                           f'trim=end_frame={frames}[v{index}_{part}]')
             joined, count = joined + f'[v{index}_{part}]', count + frames
             if sound:
-                source = (f'[{rank}:a:0]atrim={span},asetpts=PTS-{begun},{_SILENT_START},{heard},apad' if shot['sound']
+                if shot['sound']:                  # lu à part : ensemble, les images attendent en mémoire le son du plan suivant
+                    inputs, rank = [*inputs, '-vn', *opening], rank + 1
+                source = (f'[{rank}:a:0]atrim={span},asetpts=PTS-{begun},{SILENT_START},{heard},apad' if shot['sound']
                           else f'anullsrc=r={_SOUND_RATE}:cl=stereo,{heard}')
                 chains.append(f'{source},atrim=duration={frames / rate:.6f}[a{index}_{part}]')
                 joined += f'[a{index}_{part}]'
@@ -117,7 +118,7 @@ def montage_graph(shots, frame: tuple, *, fit: str = 'contain', rate: float = _R
         if wait:
             # `xfade` veut deux plans à la même base de temps ; `concat` en rend une autre.
             chains.append(f'[{video}]settb=AVTB[{seen}a];[v{index}]settb=AVTB[{seen}b];'
-                          f'[{seen}a][{seen}b]xfade=transition={TRANSITIONS[transition]}:duration={wait:.6f}:offset={total - wait:.6f}[{seen}]')
+                          f'[{seen}a][{seen}b]xfade=transition={TRANSITIONS[transition]}:duration={wait:.6f}:offset={max(0.0, total - wait - .5 / rate):.6f}[{seen}]')
             if sound:
                 chains.append(f'[{audio}][a{index}]acrossfade=d={wait:.6f}[{listened}]')
         elif sound:
@@ -191,9 +192,6 @@ def _shots_of(item, ctx) -> list:
                       'kept': kept or [[0.0, length]]})
     if not shots:
         raise ValueError("Cette card n'a aucune image ni vidéo à monter.")
-    if (pieces := sum(len(shot['kept']) or 1 for shot in shots)) > MOST_PIECES:
-        raise ValueError(f'{pieces} plans et plages gardées : un montage en prend {MOST_PIECES} au plus. En faire plusieurs, puis '
-                         'les monter ensemble.')
     return shots
 
 
@@ -210,6 +208,10 @@ def montage_step(output: str = 'output_file'):
             first = shots[0]
             size = _upright(first['path']).size if first['still'] else _seen_size(first['path'], folder)
             frame = frame_of(told['frame'], size, first['still'] and len(shots) > 1)
+            most = int(MOST_PIECES * min(1.0, 1920 * 1080 / (frame[0] * frame[1])))
+            if (pieces := sum(len(shot['kept']) or 1 for shot in shots)) > most:
+                raise ValueError(f'{pieces} plans et plages gardées : un montage en {frame[0]}×{frame[1]} en prend {most} au plus. En faire '
+                                 'plusieurs, puis les monter ensemble.')
             if len(shots) == 1 and first['still']:
                 rel, path = ctx.output_place('png', source_name=f'{name}.png')
                 exact = 'x' in str(told['frame'] or '')

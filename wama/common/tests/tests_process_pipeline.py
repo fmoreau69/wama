@@ -3704,7 +3704,8 @@ class EveryAppPipelineTest(SimpleTestCase):
             ports.setdefault(label.split('.')[0], set()).update(stated)
         measured = 0
         for app, pipeline in sorted(self.pipelines.items()):
-            stated = sorted({port for spec in pipeline.specs for port in spec.cut_inputs})
+            # A common process reads by a variable, in its own module : the test just above holds its manifests.
+            stated = sorted({port for spec in pipeline.specs if spec.key not in self._common_readers() for port in spec.cut_inputs})
             if not stated or app in twins:
                 continue
             for spec in pipeline.specs:
@@ -3718,8 +3719,7 @@ class EveryAppPipelineTest(SimpleTestCase):
                 node.args[0].value for node in ast.walk(ast.parse(source))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == 'kept_ranges' and node.args
-                and isinstance(node.args[0], ast.Constant)}
-                | {port for spec in pipeline.specs if spec.key in self._common_readers() for port in spec.cut_inputs})
+                and isinstance(node.args[0], ast.Constant)})
             measured += 1
             self.assertEqual(stated, read, f'{app} : stated in `cut_inputs` vs read by its glue')
         self.assertTrue(measured, 'no pipeline receives a cut input: nothing measured')

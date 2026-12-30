@@ -724,11 +724,11 @@ class MediaCutTest(SimpleTestCase):
                           '-threads', threads, '-ss', '1.500000', '-t', '2.500000', '-i', 'src.mp4'],
                          both[:at])
         self.assertEqual(['-map', '[v]', '-map', '[a]'], both[at + 2:])
-        # Both go back by the SAME time, that of the range (2026-12-30).
+        # Both go back by the SAME time, that of the range, and what silence the sound begins with is written (2026-12-30).
         self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-0.000000/TB[v0]',
-                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-0.000000/TB[a0]',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-0.000000/TB,aresample=async=1:first_pts=0[a0]',
                           '[1:v:0]trim=start=1.000000:end=2.500000,setpts=PTS-1.000000/TB[v1]',
-                          '[1:a:0]atrim=start=1.000000:end=2.500000,asetpts=PTS-1.000000/TB[a1]',
+                          '[1:a:0]atrim=start=1.000000:end=2.500000,asetpts=PTS-1.000000/TB,aresample=async=1:first_pts=0[a1]',
                           '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]'], both[at + 1].split(';'))
         sound = media_cut.cut_graph('s.wav', [[0, 1]], video=False, audio=True)
         self.assertEqual(['-threads', str(max(2, media_cut._DECODER_THREADS)), '-t', '1.000000', '-i',
@@ -762,7 +762,7 @@ class MediaCutTest(SimpleTestCase):
                                    audio_filters=['loudnorm'])
         at = both.index('-filter_complex')
         self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-0.000000/TB[v0]',
-                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-0.000000/TB[a0]',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-0.000000/TB,aresample=async=1:first_pts=0[a0]',
                           '[v0][a0]concat=n=1:v=1:a=1[cv][ca]',
                           '[cv]scale=64:-2,hflip[v]', '[ca]loudnorm[a]'], both[at + 1].split(';'))
         self.assertEqual(['-map', '[v]', '-map', '[a]'], both[at + 2:])
