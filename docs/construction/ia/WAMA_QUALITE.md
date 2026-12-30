@@ -1974,6 +1974,12 @@ moyen `text_v2` :
 | Qwen3-ASR 1.7B | **0,427** | — | — | 0,438 | 0,431 | 30 s, inchangé |
 | Canary 1B v2 | **0,453** | 0,463 | — | 0,467 | 0,477 | 30 s, inchangé |
 
+- 🔴 **Les valeurs ABSOLUES de ce tableau sont FAUSSES, trop hautes** (relevé par Fabien le 2026-12-30 : « il y a un gros
+  souci »). Le script d'essai laissait dans la référence les étiquettes « [Locuteur 024] » de chaque réplique, comptées en
+  mots oubliés ; l'évaluation de WAMA, elle, les retire (`transcript_documents.parse_cues`). La faute est la même dans
+  chaque colonne : seuls les écarts se lisent. Remesuré par le lecteur de WAMA, enregistrements ENTIERS, réglages déclarés :
+  Parakeet 36,1 % sur les 3 réunions (86,1 % avant, cards 941, 751, 755) et 31,0 % sur les 3 entretiens ; LinTO 42,1 % (43,6 %
+  avant : gain faible) et 37,5 %.
 - **L'appel au modèle n'est pas en cause** : NeMo lancé seul, hors de tout code WAMA, rend sur les mêmes passages de
   30 s la même erreur que le backend, au dixième (88,5 et 73,6 %). L'horodatage, le niveau sonore remonté,
   l'attention locale ne changent rien (P2 à P4 ci-dessous sont donc closes). C'est la LONGUEUR du passage.
@@ -1984,6 +1990,33 @@ moyen `text_v2` :
   valeur recopiée d'un modèle voisin a trompé deux fois (LinTO le 01/10, Parakeet ici).
 - ⏳ Les notes de Parakeet et de LinTO d'avant ce jour (82,6 et 42,8 % sur les réunions) sont prises à l'ancienne
   longueur : à rejouer avant de les lire, et le tirage « auto » les lit encore.
+
+**2026-12-30 — Pourquoi 28 % d'erreur sur un texte qui se lit bien** (question de Fabien : « je vois un texte quasiment
+parfaitement retranscrit et tu me présentes des taux autour de 30 % »). Chaque erreur comptée, rangée par cause ; points de
+WER `text_v2`, 3 réunions SUMM-RE (13 584 mots) et 3 entretiens CFPP (34 034 mots), enregistrements entiers :
+
+| cause | Cohere 2.0, réunions | Whisper, réunions | Whisper, entretiens | Parakeet v3, réunions |
+|---|---|---|---|---|
+| « euh », « mh », mots répétés | 4,8 | 5,8 | 5,4 | 5,6 |
+| « oui », « ouais », « ok », « bon » | 3,9 | 3,9 | 3,5 | 4,3 |
+| même phrase, écrite un peu plus loin (comptée deux fois) | 1,3 | 1,2 | 1,5 | 0,7 |
+| même mot, autre graphie (« 3ème » / « 3e », accords) | 1,0 | 0,9 | 1,3 | 1,1 |
+| deux personnes parlent en même temps | 9,0 | 9,4 | 4,4 | 13,8 |
+| **mot oublié, remplacé ou ajouté, une seule personne parle** | **5,3** | **7,1** | **12,8** | **10,7** |
+| WER affiché | 25,3 | 28,4 | 29,0 | 36,1 |
+| **parole claire** : la ligne en gras, rapportée aux seuls mots de cette parole | **8,6 %** | **11,7 %** | **16,3 %** | **17,4 %** |
+
+- Le calcul est juste, c'est ce qu'il COMPTE qui trompe : le verbatim compte un « mh » comme un nom propre, et un tiers des
+  mots de ces réunions (33 %) sont dits pendant qu'un autre parle. Le taux « cohérence » n'en retire qu'une petite part (24,1 %).
+- **Témoin** : 149 phrases françaises lues (cues françaises des 15 audios FLEURS-CS, chacune seule, 3 969 mots) : Fluid 4,4 %,
+  Canary 4,6 %, Parakeet 6,2 %, LinTO 7,8 %. L'éditeur de Parakeet Ultra annonce 4,81 % pour Parakeet v3 sur FLEURS français : la
+  chaîne ne dégrade pas la parole propre, sauf un reste à voir pour Parakeet, coupé à 10 s même quand la phrase est plus longue.
+- **Repère extérieur** : Linagora publie sur SUMM-RE 19,0 % (Whisper turbo), 19,8 % (LinTO) et jusqu'à 31,2 %, en ne gardant que
+  les segments de plus de 4 s (fiche de `linto_stt_fr_fastconformer_pc`). Ce corpus est difficile pour tous.
+- Les entretiens CFPP portent de VRAIES erreurs (1147 : noms propres, passages inventés) : 16,3 % en parole claire.
+- ⏳ `decision:taux-parole-claire` : afficher en premier le taux « parole claire », les autres au détail ; il exige une référence
+  qui porte temps et locuteurs (SRT, VTT), sinon le taux « cohérence » reste. ⏳ Les deux défauts de compte (phrase déplacée,
+  graphies) sont à corriger au commun (`text_metrics`, `error_nature`) : nouveau protocole, donc toutes les notes à recalculer.
 
 **Pistes d'intégration** (relecteur neuf du 2026-12-16) — Parakeet ✅ closes le 2026-12-30, Kyutai ⏳ ouvertes :
 - Parakeet ✅ — (P2) l'usage publié pour l'audio long (attention locale `rel_pos_local_attn`, découpage de

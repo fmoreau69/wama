@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**105** décision(s) en attente.
+**106** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -55,6 +55,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-vote-humain` — M8 (vote A/B humain) : geste ajouté, contraire au principe de §16.7 — l'admettre pour les tâches subjectives seulement ?
   - `decision:qualite-auto-amelioration` — gouvernance de l'auto-amélioration : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ?
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
+  - `decision:taux-parole-claire` — afficher en premier le taux « parole claire », les autres au détail ; il exige une référence qui porte temps et locuteurs (SRT, VTT), sinon…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
   - `decision:mesures-taches-sans-ensemble` — 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7), text-to-speech (7), classify, obb, pose et…
   - `decision:cohere-borne-de-duree` — relancer le rôle backend de Cohere, à revalider, pour des blocs de 5 min au lieu de 30 ? La garde de la carte lui réserve 4 Go (mesurés au…
@@ -544,8 +545,8 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
 
 - **Page de correction** : une seconde liste de segments, sur la source au choix, à côté de la première ; « Tout
   accepter » laisse de côté les mots des autres versions et se choisit par type (`TRANSCRIBER_CORRECTION §9.2`).
-- **Longueur des passages** : Parakeet passe de 30 à 10 s avec 0,25 s de silence autour (erreur moyenne 71,7 → 43,8 %),
-  LinTO de 30 à 10 s (53,3 → 49,2 %) ; Canary, Qwen et Fluid Speech gardent la leur (`WAMA_QUALITE §9bis`).
+- **Longueur des passages** : Parakeet passe de 30 à 10 s avec 0,25 s de silence autour (réunions : 86,1 → 36,1 %),
+  LinTO de 30 à 10 s (43,6 → 42,1 %) — chiffres corrigés le 30/12, les premiers étaient faux ; Canary, Qwen et Fluid Speech gardent la leur (`WAMA_QUALITE §9bis`).
   ⏳ Leurs notes d'avant sont à rejouer : le tirage « auto » les lit encore.
 - **TranslateGemma** retiré des manifestes du Transcriber, du Reader et du Composer (accord de Fabien).
 - **Route des modèles** : un Hub muet en fin d'installation ne laisse plus un modèle sans tâche (`PROSPECTION_PIPELINE`).

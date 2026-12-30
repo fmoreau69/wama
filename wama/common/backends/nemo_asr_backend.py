@@ -47,8 +47,8 @@ class NemoASRBackend(SpeechToTextBackend):
     #: `settings_key` = dossier de famille dans `MODEL_PATHS['speech']` ; `multitask` = exige sa
     #: langue (Canary) ; `max_audio_seconds` = une passe sûre (Canary est entraîné sur des
     #: segments ≤ 40 s) ; `passage_silence_seconds` = le silence posé autour de chaque passage. Parakeet :
-    #: 10 s et 0,25 s de silence, MESURÉS le 2026-12-30 (6 enregistrements français, 4 min chacun, WER
-    #: moyen) : 0,717 en passages de 30 s, 0,492 à 10 s, 0,438 à 10 s avec silence ; 600 s le rendaient
+    #: 10 s et 0,25 s de silence, MESURÉS le 2026-12-30 (3 réunions françaises entières) : WER 86,1 % en
+    #: passages de 30 s, 36,1 % ainsi (`WAMA_QUALITE`, « Longueur des passages ») ; 600 s le rendaient
     #: presque muet (0,982, 2026-12-16). L'intégration n'y est pour rien — NeMo appelé seul rend la même
     #: erreur, au dixième, sur les mêmes passages : c'était la LONGUEUR que WAMA lui donnait.
     SUPPORTED_MODELS = {
@@ -65,8 +65,8 @@ class NemoASRBackend(SpeechToTextBackend):
         # de `backend_for_model`. Français seul. Passe de 30 s (MESURÉ le 2026-10-02, 300 s de
         # SUMM-RE) : entraîné sur des énoncés de 30 s au plus (ses manifestes `…_max30`), il rend la
         # MOITIÉ des mots en une passe de 300 s (712 sur 1 335, WER 54 %) ; en fenêtres de 30 s
-        # coupées dans une pause, 948 mots, WER 39 %. Passe de 10 s depuis le 2026-12-30 : WER moyen
-        # 0,533 → 0,492 sur 6 enregistrements ; le silence, lui, le dessert (0,514).
+        # coupées dans une pause, 948 mots, WER 39 %. Passe de 10 s depuis le 2026-12-30 : gain
+        # faible (3 réunions entières, 43,6 → 42,1 %) ; le silence, lui, le dessert.
         'linagora/linto_stt_fr_fastconformer_pc': {
             'platform_ref': 'huggingface:linagora/linto_stt_fr_fastconformer_pc',
             'model_key': 'huggingface:linagora/linto_stt_fr_fastconformer_pc',
