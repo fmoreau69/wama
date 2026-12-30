@@ -53,7 +53,7 @@ def _files_source(label):
     def run(user, params):
         from .entries import entry_of, file_value, nature_of
         ref = file_value(user, entry_of(params), params, label)
-        return nature_of(ref) or 'file', ref
+        return nature_of(ref[0] if isinstance(ref, list) else ref) or 'file', ref
     return run
 
 
@@ -310,7 +310,7 @@ register_builtin_node(BuiltinNode(
     color='#6ee7a8', world='media',
     description="Source : le ou les fichiers que l'app TRAITE — depuis le poste, la médiathèque "
                 "ou une URL. Plusieurs fichiers forment un lot : le pipeline tourne une fois par "
-                "fichier.",
+                "fichier — sauf vers une fonction qui les prend ensemble (les photos d'un lieu).",
     run=_files_source('Fichier(s) de travail'), port_label='Fichier(s)',
     port_types=_media_categories, emits=_emits_files,
     # `asset_path` garde son sélecteur : vers une FONCTION ou la Sortie, il n'y a pas de card d'app

@@ -369,7 +369,8 @@ def _note_drawn_file(path, inputs, key, user) -> None:
     """Le fichier qu'une fonction a tiré de ceux qu'elle a reçus : la filiation le dit, et une protection les suit."""
     from wama.common.models import LineageLink
     from wama.common.services import lineage
-    for source in {str(value) for value in (inputs or {}).values() if value and isinstance(value, str)}:
+    received = [value for given in (inputs or {}).values() for value in (given if isinstance(given, list) else [given])]
+    for source in {value for value in received if value and isinstance(value, str)}:
         lineage.record(None, relation=LineageLink.RELATION_OUTPUT, path=source, derived_path=path,
                        gesture=f'studio.{key}', user=user)
 
@@ -560,6 +561,7 @@ def _execute_run(run, task_id, notify=True):
                     # reçoit ; les passes du cam_analyzer, à params seuls, les ignorent).
                     fichiers = {}
                     ports_connus = [p.key for p in spec.inputs]
+                    several = {p.key for p in spec.inputs if p.cardinality == 'many'}
                     for l in links:
                         if l['to'] != nid or l['from'] not in outputs:
                             continue
@@ -570,7 +572,10 @@ def _execute_run(run, task_id, notify=True):
                         port = l.get('to_port')
                         if port not in ports_connus:
                             port = ports_connus[0] if ports_connus else None
-                        if port:
+                        if port in several:                 # dans l'ordre des liens (2026-12-30)
+                            given = received_value(user, up)
+                            fichiers.setdefault(port, []).extend(given if isinstance(given, list) else [given])
+                        elif port:
                             fichiers[port] = received_value(user, up)
                     # Une ÉTAPE de card (process d'un pipeline d'app) se lance comme le ▶ de
                     # l'étape sur la card, réglages de sa ⚙ écrits d'abord (D2, 2026-10-18).

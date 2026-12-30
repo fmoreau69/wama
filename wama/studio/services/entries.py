@@ -117,6 +117,8 @@ def received_value(user, upstream, mode='media'):
     qui commence par une adresse. LA règle, lue par le nœud d'app, la fonction et la sortie."""
     from wama.common.utils.source_ingest import download_to_user, is_remote
     value = upstream.get('value')
+    if isinstance(value, list) and value and all(isinstance(one, str) for one in value):
+        return [received_value(user, {**upstream, 'value': one}, mode) for one in value]
     if (is_text_value(upstream) or upstream.get('is_frame') or upstream.get('is_lots')
             or not isinstance(value, str) or not is_remote(value)):
         return value
@@ -148,15 +150,15 @@ def card_value(user, entry, label) -> dict:
     return value
 
 
-def file_value(user, entry, params, label) -> str:
-    """La valeur d'une card simplifiée d'un port pour un élément : UNE référence. L'ancien
-    réglage `asset_path` (« Médias importés », avant le 2026-10-20) en est une."""
+def file_value(user, entry, params, label):
+    """La valeur d'une card simplifiée d'un port pour un élément : UNE référence, ou leur liste quand
+    ses fichiers vont ENSEMBLE à un port qui en prend plusieurs (`taken_together`). L'ancien réglage
+    `asset_path` (« Médias importés », avant le 2026-10-20) en est une."""
     refs = _refs(entry.get('files')) or _refs((params or {}).get('asset_path'))
     if not refs:
         raise ValueError(f"Nœud « {label} » : choisissez un fichier (composez l'entrée).")
-    if len(refs) > 1:
-        raise ValueError(f"Nœud « {label} » : plusieurs fichiers — un lot se déplie au lancement.")
-    return checked_ref(user, refs[0], label)
+    checked = [checked_ref(user, ref, label) for ref in refs]
+    return checked if len(checked) > 1 else checked[0]
 
 
 # ── Le LOT : un graphe par élément ──────────────────────────────────────────────────────────
@@ -275,10 +277,29 @@ def card_lot(user, graph, node) -> list:
               'prompt': prompt}, {}) for ref in many]
 
 
+def taken_together(graph, node_id) -> bool:
+    """La card `node_id` n'alimente que des ports de fonction qui prennent PLUSIEURS fichiers (`cardinality='many'`,
+    2026-12-30 : les photos d'un lieu) : ses fichiers sont alors UNE entrée, pas un lot d'éléments."""
+    from wama.common.catalog import function_catalog as fc
+    from wama.common.manifests.builtin.pipeline import function_key, node_kind
+    nodes = {n['id']: n for n in graph.get('nodes', [])}
+    reached = [(nodes.get(link.get('to')), link.get('to_port')) for link in graph.get('links', [])
+               if link.get('from') == node_id]
+    if not reached or any(target is None or node_kind(target) != 'function' for target, _port in reached):
+        return False
+    fc.load_all()
+    specs = [(fc.get(function_key(target)), port) for target, port in reached]
+    return all(spec is not None and port in {p.key for p in spec.inputs if p.cardinality == 'many'}
+               for spec, port in specs)
+
+
 def files_lot(user, graph, node) -> list:
-    """Les éléments d'une card simplifiée d'un port : un par fichier (plusieurs = un lot)."""
+    """Les éléments d'une card simplifiée d'un port : un par fichier (plusieurs = un lot), un seul si ses
+    fichiers vont ensemble au même port."""
     entry = entry_of(node.get('params'))
     refs = _refs(entry.get('files')) or _refs((node.get('params') or {}).get('asset_path'))
+    if len(refs) > 1 and taken_together(graph, node['id']):
+        return [({'files': refs}, {})]
     return [({'files': [ref]}, {}) for ref in refs] or [({'files': []}, {})]
 
 

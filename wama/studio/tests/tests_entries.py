@@ -471,6 +471,39 @@ class EngineLotTest(_MediaCase):
         self.assertEqual('SUCCESS', run.status, run.error_message)
         self.assertEqual(['smart'], fetched)
 
+    def test_several_files_reach_a_port_that_takes_them_together_and_an_app_one_by_one(self):
+        """2026-12-30: the photos of a place are ONE input. Two cards may feed the port, in the order of their links."""
+        from wama.common.catalog.function_catalog import FUNCTION_CATALOG, Binding, FunctionSpec, PortSpec
+        from wama.common.models import LineageLink
+        files = [self.own(name) for name in ('a.png', 'b.png', 'c.png')]
+        out = self.own('place.glb')
+        taken = []
+        spec = FunctionSpec(key='t.together', name='t', description='', category='transform', binding=Binding.APP, app='studio',
+                            impl='studio.tests.tests_image_to_3d:fake_impl', inputs=[PortSpec('photos', 'image', cardinality='many')],
+                            outputs=[PortSpec('place', '3d')])
+        graph = _graph({'id': 's', 'app': 'media_import', 'params': {'entry': {'files': files[:2]}}},
+                       target='function:t.together', port='photos')
+        graph['nodes'].append({'id': 'r', 'app': 'reference_input', 'params': {'entry': {'files': files[2:]}}})
+        graph['links'].append({'from': 'r', 'to': 't', 'to_port': 'photos'})
+
+        def run_function(spec, params, save, timeout, inputs=None, console=None):
+            taken.append(inputs)
+            return out
+        with mock.patch.dict(FUNCTION_CATALOG, {'t.together': spec}), \
+                mock.patch('wama.studio.tasks._run_app_function', run_function):
+            run, _fake, _gather = self._play(graph, 'describer')
+        self.assertEqual('SUCCESS', run.status, run.error_message)
+        self.assertEqual([{'photos': files}], taken, 'one run, every photo')
+        self.assertEqual(set(files), set(LineageLink.objects.filter(derived_path=out).values_list('source_path', flat=True)),
+                         'the place comes from EACH photo')
+        graph = _graph({'id': 's', 'app': 'media_import', 'params': {'entry': {'files': files[:2]}}}, target='function:t.together',
+                       port='photos')
+        graph['links'].append({'from': 's', 'to': 'd', 'to_port': 'work_file'})
+        graph['nodes'].append({'id': 'd', 'app': 'describer', 'params': {}})
+        from wama.studio.services.entries import lot_graphs
+        with mock.patch.dict(FUNCTION_CATALOG, {'t.together': spec}):
+            self.assertEqual(2, len(lot_graphs(self.user, graph)), 'an app also reads them: a lot, as before')
+
     def test_a_failed_element_does_not_stop_the_others(self):
         from wama.studio.services.launch import launch_graph
         from wama.studio.tasks import run_pipeline_task
