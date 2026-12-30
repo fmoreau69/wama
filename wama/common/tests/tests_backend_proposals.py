@@ -264,9 +264,11 @@ class SpeechSmokeContractTest(SimpleTestCase):
                 mock.patch.object(bp, 'smoke_speech_clip', return_value=(clip, 'ref.srt')), \
                 mock.patch.object(bp, '_reference_window', return_value=(60.0, 62.0, 'bonjour à tous')), \
                 mock.patch('wama.common.utils.audio_decode.decode_window',
-                           return_value=(np.zeros(32000, dtype='float32'), 16000)):
-            return bp.smoke(code, module='asr_smoke', model_key='huggingface:Org/Asr',
-                            contract=SPEECH, out_dir=Path(out))
+                           return_value=(np.zeros(32000, dtype='float32'), 16000)) as decoded:
+            result = bp.smoke(code, module='asr_smoke', model_key='huggingface:Org/Asr',
+                              contract=SPEECH, out_dir=Path(out))
+            self.asked_rate = decoded.call_args_list[0].args[1]
+            return result
 
     def test_a_faithful_transcription_passes_and_reports_its_error_rate(self):
         res = self._smoke('Bonjour à tous.', [(0.0, 1.5, 'Bonjour à tous.')])
@@ -297,6 +299,37 @@ class SpeechSmokeContractTest(SimpleTestCase):
         self.assertEqual('', told('mot', 1.0, cap=30))
         with mock.patch.object(bp, 'transcribed_long', return_value='la suite est perdue'):
             self.assertEqual('la suite est perdue', self._smoke('Bonjour à tous.', [(0.0, 1.5, 'x')]).get('error'))
+
+    def test_the_trial_hears_what_the_card_will_hear(self):
+        """2026-12-30 (Parakeet Ultra): tried on the processor at 16 kHz and full precision, green; on the card,
+        its weights in half precision met full precision inputs, and any file at 44.1 kHz was turned away.
+        Counter-checks: inputs brought to the weights pass; an engine that never loads in half is left alone."""
+        import numpy as np
+        import soundfile as sf
+        import torch
+
+        def told(cast, code='torch.float16'):
+            engine = mock.Mock(_model=torch.nn.Linear(4, 1), _dtype=torch.float32)
+
+            def transcribe(audio_path, language=None):
+                try:
+                    heard = torch.zeros(1, 4)
+                    engine._model(heard.to(engine._model.weight.dtype if cast == 'model' else
+                                           engine._dtype if cast == 'kept' else heard.dtype))
+                except RuntimeError as e:
+                    return mock.Mock(success=False, error=str(e))
+                return mock.Mock(success=True, error=None)
+            engine.transcribe = transcribe
+            with tempfile.TemporaryDirectory() as folder:
+                sf.write(f'{folder}/a.wav', np.zeros(bp.SMOKE_SPEECH_RATE * 3, dtype='float32'), bp.SMOKE_SPEECH_RATE)
+                return bp.half_precision_refusal(engine, code, Path(folder) / 'a.wav', 'fr')
+        self.assertIn('dtype=self._model.dtype', told(''))
+        self.assertEqual(['', '', ''], [told('model'), told('kept'), told('', code='torch.float32')])
+        with mock.patch.object(bp, 'half_precision_refusal', return_value='poids en demi-précision'):
+            self.assertEqual('poids en demi-précision', self._smoke('Bonjour à tous.', [(0.0, 1.5, 'x')]).get('error'))
+        with mock.patch.object(bp, 'half_precision_refusal', return_value=''):
+            self._smoke('Bonjour à tous.', [(0.0, 1.5, 'Bonjour à tous.')])
+            self.assertNotEqual(16000, self.asked_rate)
 
     def test_the_segments_say_the_text_that_was_heard(self):
         """2026-12-30 (Nemotron 3.5 ASR) : times given per PIECE of word, taken for words — the correction page
@@ -366,7 +399,7 @@ class SpeechSmokeContractTest(SimpleTestCase):
     def test_a_capability_offered_reads_the_setting_that_carries_it(self):
         """2026-12-29 (Cohere): `supports_clean_mode` declared, `transcript_mode` read — the name of its
         library —, `clean_mode` ignored, and the trial green. Declared by the class or for one model;
-        read as an argument or in `kwargs`. Counter-check: nothing declared, nothing owed."""
+        read as an argument or in `kwargs`, and USED. Counter-check: nothing declared, nothing owed."""
         def errors(declared, read='', entry='{}'):
             code = (TRANSCRIBING.replace('    REQUIRED_PACKAGES', f'    {declared}\n    REQUIRED_PACKAGES', 1)
                     .replace('{"Org/Asr": {}}', '{"Org/Asr": %s}' % entry)
@@ -375,11 +408,16 @@ class SpeechSmokeContractTest(SimpleTestCase):
                                                contract=SPEECH)['errors'] if 'sans jamais lire' in e]
         on = 'supports_clean_mode = True'
         self.assertIn('`clean_mode`', ' '.join(errors(on, 'mode = kwargs.get("transcript_mode")')))
-        self.assertEqual([], errors(on, 'mode = "clean" if kwargs.get("clean_mode") else "verbatim"'))
+        self.assertEqual([], errors(on, 'audio_path = (audio_path, "clean" if kwargs.get("clean_mode") else "verbatim")'))
         self.assertEqual([], errors('supports_clean_mode = False'))
         self.assertEqual(1, len(errors('pass', entry='{"capabilities": {"supports_clean_mode": True}}')))
-        self.assertEqual([], errors('supports_hotwords = True', 'words = hotwords'))
+        self.assertEqual([], errors('supports_hotwords = True', 'audio_path = (audio_path, hotwords)'))
         self.assertEqual(1, len(errors('supports_hotwords = True')))
+        # Read to be logged only (Parakeet Ultra, 2026-12-30): the setting is offered and changes nothing.
+        voice, asked = 'supports_vad_filter = True', 'voice = kwargs.get("vad_filter")\n        '
+        self.assertEqual(1, len(errors(voice, asked + 'if voice:\n            logger.info("on")')))
+        self.assertEqual(1, len(errors(voice, asked + 'logger.info("%s", voice)')))
+        self.assertEqual([], errors(voice, asked + 'if voice:\n            logger.info("on")\n            audio_path = cut(audio_path)'))
 
     def test_a_transcription_without_a_length_bound_is_said_before_validating(self):
         """2026-12-29 (Cohere): « the library cuts by itself », every piece in ONE batch: 5.2 GB for 5 min,

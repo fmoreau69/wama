@@ -8563,6 +8563,12 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   et son dépôt ne publie ni processeur ni réglages de génération (`unpublished_material`). Ils se lisent chez un modèle installé
   dont le `config.json` est identique à l'octet, ici Parakeet v3 (`same_model_settings`). Construit ainsi, sur le processeur :
   26 s de réunion transcrites en 7 s, l'instant de chaque morceau de mot rendu.
+- ✅ **Neuvième trou (2026-12-31, même modèle)** : la proposition de 23 h 54 passait l'essai et n'aurait transcrit AUCUNE card.
+  Jouée à part sur la carte : poids en demi-précision, entrées en pleine précision ; et tout fichier hors de 16 kHz refusé, alors
+  que le worker découpe un fichier à SA fréquence. L'essai, sur le processeur et à 16 kHz, ne voyait ni l'un ni l'autre : il joue
+  un extrait à 44,1 kHz, puis deux secondes en demi-précision (`backend_proposals.half_precision_refusal`). Un réglage déclaré
+  mais seulement journalisé (`supports_vad_filter`) est refusé aussi (`_working_statements`). Nemotron, validé la veille, a été
+  joué sur la carte aux deux fréquences : juste.
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.

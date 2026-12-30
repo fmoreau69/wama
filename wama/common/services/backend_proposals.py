@@ -100,6 +100,35 @@ def contract_must_read(contract: tuple, declaration: str = 'MUST_READ') -> dict:
     return {}
 
 
+def _working_statements(body: list) -> list:
+    """`body` sans ce qui n'agit pas : une ligne de journal, une condition qui ne fait que journaliser, une
+    variable que plus rien ne lit ensuite. Un réglage seulement journalisé n'est pas honoré (Parakeet Ultra,
+    2026-12-30 : `if vad_filter: logger.info(…)`, et le Transcriber offrait un filtre de voix sans effet)."""
+    def idle(node):
+        if isinstance(node, ast.Pass):
+            return True
+        if isinstance(node, ast.If):
+            return all(map(idle, node.body + node.orelse))
+        call = node.value if isinstance(node, ast.Expr) else None
+        return (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and getattr(call.func.value, 'id', '') in ('logger', 'logging'))
+
+    class Trim(ast.NodeTransformer):
+        def visit(self, node):
+            return None if idle(node) else super().generic_visit(node)
+
+    import copy
+    tree = Trim().visit(ast.Module(body=copy.deepcopy(body), type_ignores=[]))
+    loaded = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
+
+    class Forget(ast.NodeTransformer):
+        def visit_Assign(self, node):
+            names = [getattr(target, 'id', None) for target in node.targets]
+            return node if None in names or loaded.intersection(names) else None
+
+    return Forget().visit(tree).body
+
+
 def declared_unread(cls, attrs: dict, supported, contract: tuple) -> dict:
     """`{capacité: paramètre}` que la classe DÉCLARE (attribut, ou `capabilities` d'un modèle servi) sans
     jamais lire le réglage qui la porte (`READ_WHEN_DECLARED` du contrat), par son nom ou dans `kwargs`."""
@@ -110,7 +139,8 @@ def declared_unread(cls, attrs: dict, supported, contract: tuple) -> dict:
     for method, settings_of in contract_must_read(contract, 'READ_WHEN_DECLARED').items():
         node = next((s for s in cls.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))
                      and s.name == method), None)
-        read = {getattr(n, 'id', getattr(n, 'value', None)) for statement in (node.body if node else [])
+        read = {getattr(n, 'id', getattr(n, 'value', None))
+                for statement in _working_statements(node.body if node else [])
                 for n in ast.walk(statement)
                 if isinstance(n, ast.Name) or (isinstance(n, ast.Constant) and isinstance(n.value, str))}
         unread.update({flag: name for flag, name in settings_of.items()
@@ -997,7 +1027,9 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
     language = (clip.attributes or {}).get('language')
     language = language if isinstance(language, str) else None
     with tempfile.TemporaryDirectory() as tmp:
-        audio, rate = decode_window(clip.file.path, 16000, begin, end - begin)
+        # À une fréquence qu'aucun moteur de parole n'attend : le worker découpe un fichier à SA fréquence, c'est
+        # au moteur de le ramener à la sienne (Parakeet Ultra, 2026-12-30 : refusé à 44,1 kHz, l'essai était à 16).
+        audio, rate = decode_window(clip.file.path, SMOKE_SPEECH_RATE, begin, end - begin)
         extract = Path(tmp) / 'smoke_speech.wav'
         sf.write(str(extract), audio, rate)
         duration = len(audio) / float(rate)
@@ -1013,6 +1045,8 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
                     result = backend.transcribe(audio_path=str(extract), language=language)
                 cut_short = (transcribed_long(backend, clip.file.path, reference, language, Path(tmp))
                              if getattr(result, 'success', False) else '')
+                if getattr(result, 'success', False) and not cut_short:
+                    cut_short = half_precision_refusal(backend, code, extract, language)
             backend.unload()
             backend.unload()     # plus rien de chargé : le gestionnaire décharge aussi après un chargement manqué
         except Exception as e:
@@ -1046,6 +1080,39 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
     if out['ok'] and (garbled := garbled_segments(text, segments, language)):
         out.update(ok=False, error=garbled)
     return out
+
+
+#: La fréquence de l'extrait de parole : celle d'un enregistrement courant, pas celle d'un modèle.
+SMOKE_SPEECH_RATE = 44100
+#: Ce que torch dit d'une entrée et de poids qui n'ont pas la même précision.
+PRECISION_MISMATCH = re.compile(r'should be the same|same dtype|expected (?:m1 and m2|scalar type)|dtype mismatch', re.I)
+
+
+def half_precision_refusal(backend, code: str, extract: Path, language) -> str:
+    """Ce que l'essai reproche à un moteur qui charge ses poids en DEMI-précision sur la carte sans y ramener ses
+    entrées, ou '' : l'essai tourne sur le processeur, en pleine précision, et passait (Parakeet Ultra, 2026-12-30 :
+    « Input type (float) and bias type (c10::Half) should be the same » au premier audio joué sur la carte). Les
+    poids chargés passent en demi-précision, et deux secondes sont rejouées ; seul ce désaccord-là est reproché."""
+    if not re.search(r'float16|\.half\(', code):
+        return ''
+    import soundfile as sf
+    import torch
+    for name, value in list(vars(backend).items()):
+        if isinstance(value, torch.nn.Module):
+            value.to(torch.bfloat16)
+        elif value is torch.float32:
+            setattr(backend, name, torch.bfloat16)
+    audio, rate = sf.read(str(extract), stop=2 * SMOKE_SPEECH_RATE, dtype='float32')
+    short = extract.with_name('smoke_speech_half.wav')
+    sf.write(str(short), audio, rate)
+    try:
+        said = str(getattr(backend.transcribe(audio_path=str(short), language=language), 'error', None) or '')
+    except Exception as e:  # noqa: BLE001 -- une autre erreur tient au processeur, pas au moteur
+        said = str(e)
+    if not PRECISION_MISMATCH.search(said):
+        return ''
+    return (f'poids en demi-précision sur la carte, entrées restées en pleine précision (« {said[:120]} ») : les '
+            'ramener à celle du modèle, `inputs.to(self._model.device, dtype=self._model.dtype)`')
 
 
 #: Écart admis (WER) entre le texte rendu et celui de ses segments : les mêmes mots, à la découpe près.

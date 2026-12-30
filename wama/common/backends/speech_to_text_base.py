@@ -246,7 +246,8 @@ class SpeechToTextBackend(BaseModelBackend):
         Transcribe an audio file.
 
         Args:
-            audio_path: Path to the audio file.
+            audio_path: Path to the audio file, at ITS OWN rate (44.1, 48 kHz…) : the engine brings it to
+                the rate of its model (`load_audio(path, sampling_rate=…)` of the library, or librosa).
             language: Optional language code (e.g., 'en', 'fr'). Auto-detect if None.
             hotwords: Optional comma-separated list of domain-specific terms.
             **kwargs: What the transcriber passes by name. The settings of a DECLARED capability
