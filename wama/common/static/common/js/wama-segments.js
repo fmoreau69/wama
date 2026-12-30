@@ -52,6 +52,17 @@
         return -1;
     }
 
+    /** Le segment qui partage le PLUS de temps avec [start, end] — -1 si aucun : le passage d'une
+     *  version, en face de celui qu'on regarde dans une autre, découpée autrement (2026-12-29). */
+    function facing(segs, start, end) {
+        var best = -1, most = 0;
+        (segs || []).forEach(function (s, i) {
+            var shared = Math.min(end, s.end_time || 0) - Math.max(start, s.start_time || 0);
+            if (shared > most) { most = shared; best = i; }
+        });
+        return best;
+    }
+
     /** [début, fin] de l'audio qu'aucun segment ne couvre, jusqu'à la durée `D`. */
     function gaps(segs, D) {
         var out = [], covered = 0;
@@ -355,7 +366,7 @@
     global.WamaSegments = {
         MIN_SECTION: MIN_SECTION, SEV_COLOR: SEV_COLOR,
         canonSpeaker: canonSpeaker, speakerName: speakerName, speakers: speakers,
-        indexAt: indexAt, gaps: gaps, severity: severity, severityColor: severityColor,
+        indexAt: indexAt, facing: facing, gaps: gaps, severity: severity, severityColor: severityColor,
         tooltip: tooltip, wordsSayText: wordsSayText, concatWords: concatWords,
         splitWordsAt: splitWordsAt, splitAt: splitAt, mergeAt: mergeAt, mergeRange: mergeRange,
         compact: compact, restoreCut: restoreCut, createInGap: createInGap, retime: retime, applyRetime: applyRetime,

@@ -436,11 +436,12 @@ def card_steps(pipeline, card, facts: dict, *, app_id: str = '', card_model=None
     return left
 
 
-def lot_cards(item) -> list:
-    """Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches."""
+def lot_cards(item, *, light: bool = False) -> list:
+    """Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches —
+    `light` : sans leurs champs lourds (`batch_elements`)."""
     from wama.common.utils.batch_common import batch_elements, batch_of
     lot = batch_of(item)
-    return list(batch_elements(lot, type(item))) if lot is not None else [item]
+    return list(batch_elements(lot, type(item), light=light)) if lot is not None else [item]
 
 
 def lot_state(item, app_id: str, card_model=None, *, draw: bool = True) -> tuple:

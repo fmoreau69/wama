@@ -446,7 +446,7 @@ body.wama-panel-arranged > .container {
 /* Propositions sur le texte édité (2026-12-04, brique `text_proposals`) */
 .wama-brick-proposals { display: flex; flex-direction: column; overflow: hidden; }
 .wama-proposals-tools { display: inline-flex; align-items: center; gap: .35rem; cursor: default; }
-.wama-proposals-tools .btn { font-size: .72rem; }
+.wama-proposals-tools .btn, .wama-proposals-tools .dropdown-item { font-size: .72rem; }
 .wama-proposals-tools .wama-proposals-filter { width: auto; font-size: .72rem; padding: .1rem 1.6rem .1rem .4rem; }
 .wama-proposal-list { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .wama-proposal { display: flex; align-items: flex-start; gap: .5rem; padding: .4rem .55rem; cursor: pointer;
@@ -538,6 +538,12 @@ body.wama-panel-arranged > .container {
 /* Sélection en Navigation (barre ambre à gauche) ; segment en cours d'édition, distinct des deux */
 .wama-segments .seg-row.seg-selected { box-shadow: inset 3px 0 0 var(--bs-warning); background: rgba(var(--bs-warning-rgb), 0.07); }
 .wama-segments .seg-row:has(.seg-text:focus) { border-color: var(--wama-link); background: rgba(var(--wama-link-rgb), 0.10); }
+/* Deux listes côte à côte (2026-12-29) : le passage qui fait face à celui qu'on a choisi dans l'autre, et
+   une version qu'on lit sans l'éditer. */
+.wama-segments .seg-row.seg-facing { box-shadow: inset 3px 0 0 var(--wama-link); background: rgba(var(--wama-link-rgb), 0.10); }
+.wama-segments.is-other .seg-row { cursor: pointer; }
+.wama-segments-empty { padding: .6rem; font-size: .82rem; color: var(--wama-text-muted); }
+.wama-segments-source { width: auto; max-width: 15rem; font-size: .72rem; padding-top: .1rem; padding-bottom: .1rem; }
 .wama-segments .seg-drag { flex: 0 0 auto; cursor: grab; color: var(--wama-tx-handle); padding: .25rem .15rem 0;
   font-size: .8rem; user-select: none; }
 .wama-segments .seg-drag:hover { color: var(--wama-text-muted); }

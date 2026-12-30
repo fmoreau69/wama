@@ -21,6 +21,11 @@
  *     du moment (`agreement_url`), sans toucher au texte édité (surlignages du navigateur). Une card
  *     sans versions comparées prend la cohérence ou la confiance, et le dit. « Passage suivant à
  *     revoir » (N, Maj+N ; Alt+N en édition) suit le cran du filtre des propositions.
+ *   • DEUX LISTES CÔTE À CÔTE (2026-12-29, Fabien : « la brique existante où l'on choisit sa source ») :
+ *     quand la card a d'autres versions ou une référence (`ctx.config.compared`), chaque liste choisit ce
+ *     qu'elle montre. Seul le texte à corriger s'édite, et dans la première liste seulement ; la seconde
+ *     (`options.compares`) n'a ni outils ni clavier. Le passage choisi dans l'une se montre dans l'autre
+ *     (bus `passage`), et chacune porte les couleurs de l'accord sur SON découpage.
  * Chaque geste passe par `ctx.edit` : l'annuler/rétablir est celui de WAMA. Une frappe modifie la
  * valeur EN PLACE et ne fait qu'un cran par rafale ; « revu » ne fait pas de cran (la règle de la
  * page d'origine).
@@ -45,6 +50,23 @@
         'Alt+KeyN': 'review_next', 'Alt+Shift+KeyN': 'review_previous',
     };
 
+    /** Les mots soulignés de CHAQUE liste de la page : un surlignage du navigateur porte un nom unique, la
+     *  seconde liste effaçait sinon ceux de la première. */
+    var UNDERLINES = { attention: 'wama-agreement-attention', divergence: 'wama-agreement-divergence',
+                       minor: 'wama-agreement-minor' };
+    var underlined = [];
+    function underline(body, ranges) {
+        // Sans surlignage du navigateur, le liseré suffit.
+        if (!(global.CSS && CSS.highlights && global.Highlight)) return;
+        underlined = underlined.filter(function (u) { return u.body !== body && document.contains(u.body); });
+        underlined.push({ body: body, ranges: ranges });
+        Object.keys(UNDERLINES).forEach(function (kind) {
+            var marks = new Highlight();
+            underlined.forEach(function (u) { u.ranges[kind].forEach(function (range) { marks.add(range); }); });
+            CSS.highlights.set(UNDERLINES[kind], marks);
+        });
+    }
+
     function esc(t) {
         var d = document.createElement('div'); d.textContent = t == null ? '' : t;
         return d.innerHTML;
@@ -56,7 +78,14 @@
         var axis = ctx.axis();
         var routes = ctx.config.routes || {};
         body.classList.add('wama-brick-segments');
-        var segsOf = function () { var v = ctx.value(); return Array.isArray(v) ? v : []; };
+        // Ce que cette liste MONTRE : '' = le texte à corriger, sinon une autre version, lue une fois.
+        var compares = !!options.compares, compared = ctx.config.compared || {};
+        var sources = compared.sources || [], loaded = {};
+        var source = compares && sources.length ? sources[0].key : '';
+        var edited = function () { var v = ctx.value(); return Array.isArray(v) ? v : []; };
+        var segsOf = function () { return source ? loaded[source] || [] : edited(); };
+        var other = function () { return compares || !!source; };        // pas la liste où l'on corrige
+        var editable = function () { return !!ctx.canEdit && !other(); };
 
         var banner = document.createElement('div');
         banner.className = 'alert alert-warning py-2 mb-2 small d-none';
@@ -94,9 +123,27 @@
         reviewBtn.dataset.segments = 'review-next';
         tools.insertBefore(reviewBtn, tools.querySelector('[data-segments="compact"]'));
 
+        // Le choix de la SOURCE, dès qu'il y a quelque chose à comparer. La seconde liste n'a que lui.
+        var pick = document.createElement('select');
+        pick.className = 'form-select form-select-sm wama-segments-source';
+        pick.dataset.segments = 'source';
+        pick.title = 'Ce que montre cette liste';
+        pick.setAttribute('aria-label', pick.title);
+        [{ key: '', label: 'Texte à corriger' }].concat(sources).forEach(function (s) {
+            pick.appendChild(new Option(s.label, s.key));
+        });
+        var head = tools;
+        if (compares) {
+            head = document.createElement('span');
+            head.className = 'wama-segments-tools';
+        }
+        if (sources.length) head.insertBefore(pick, head.firstChild);
+
         var activeIndex = -1, selIndex = -1, quiet = false, renderedSig = null;
 
         function names() {
+            // Les locuteurs d'une autre version ont LEURS étiquettes : ces noms ne les désignent pas.
+            if (source && source !== 'output') return {};
             return ((ctx.settings() || {}).values || {})[options.names] || {};
         }
         function signature() {
@@ -113,22 +160,29 @@
                 return (
                     '<div class="seg-row' + (s.reviewed ? ' seg-reviewed' : '') + '" data-i="' + i +
                         '" data-start="' + (s.start_time || 0) + '" data-end="' + (s.end_time || 0) + '">' +
-                    '<span class="seg-drag" draggable="true" data-i="' + i +
-                        '" title="Glisser sur un autre segment pour fusionner"><i class="fas fa-grip-vertical"></i></span>' +
-                    '<span class="seg-time">' + Axis.formatTime(s.start_time) + '</span>' +
+                    (other() ? '' : '<span class="seg-drag" draggable="true" data-i="' + i +
+                        '" title="Glisser sur un autre segment pour fusionner"><i class="fas fa-grip-vertical"></i></span>') +
+                    // Une référence peut n'avoir aucun temps : rien à écouter, rien à placer.
+                    '<span class="seg-time">' + (s.start_time == null ? '—' : Axis.formatTime(s.start_time)) + '</span>' +
                     '<div class="seg-speaker"><input type="text" value="' + esc(s.speaker_id || '') +
-                        '" placeholder="Loc." data-i="' + i + '"' + (ctx.canEdit ? '' : ' readonly') + '>' +
+                        '" placeholder="Loc." data-i="' + i + '"' + (editable() ? '' : ' readonly') + '>' +
                         ((nm && nm !== (s.speaker_id || '')) ?
                             '<span class="seg-spk-name" title="' + esc(nm) + '">' + esc(nm) + '</span>' : '') +
                     '</div>' +
-                    '<button class="seg-play btn btn-sm btn-outline-info py-0 px-2" data-i="' + i +
-                        '" title="Écouter ce segment"><i class="fas fa-play fa-xs"></i></button>' +
-                    '<div class="seg-text-wrap"><div class="seg-text" contenteditable="' + (ctx.canEdit ? 'true' : 'false') +
-                        '" data-i="' + i + '" spellcheck="true">' + esc(s.text || '') + '</div></div>' +
-                    '<button class="seg-review btn btn-sm py-0 px-1" data-i="' + i +
-                        '" title="Marquer revu / non revu"><i class="fas fa-check"></i></button>' +
+                    (s.start_time == null ? '' : '<button class="seg-play btn btn-sm btn-outline-info py-0 px-2" data-i="' + i +
+                        '" title="Écouter ce segment"><i class="fas fa-play fa-xs"></i></button>') +
+                    '<div class="seg-text-wrap"><div class="seg-text" contenteditable="' + (editable() ? 'true' : 'false') +
+                        '" data-i="' + i + '" spellcheck="' + !other() + '">' + esc(s.text || '') + '</div></div>' +
+                    (other() ? '' : '<button class="seg-review btn btn-sm py-0 px-1" data-i="' + i +
+                        '" title="Marquer revu / non revu"><i class="fas fa-check"></i></button>') +
                     '</div>');
-            }).join('');
+            }).join('') || (source ? '<div class="wama-segments-empty">Aucun segment dans cette version.</div>' : '');
+            list.classList.toggle('is-other', other());
+            // Ce qui ne vaut que pour le texte à corriger s'efface devant une autre version.
+            ['.wama-segments-review', '[data-segments="compact"]', '[data-segments="restore-cut"]'].forEach(function (sel) {
+                var tool = tools.querySelector(sel);
+                if (tool) tool.classList.toggle('d-none', other());
+            });
             renderedSig = signature();
             var a = activeIndex; activeIndex = -1; highlight(a, true);
             if (selIndex >= 0 && !editing()) markSelected(selIndex);
@@ -141,8 +195,6 @@
         // couleur pendant que la suivante se lit.
         var agreementUrl = ctx.config.agreement_url || '';
         var known = {}, asked = null, asking = null, round = 0, chosenFilter = null;
-        var UNDERLINES = { attention: 'wama-agreement-attention', divergence: 'wama-agreement-divergence',
-                           minor: 'wama-agreement-minor' };
         var SEVERITY_RANK = { ok: 0, warn: 1, error: 2 };
 
         function identity(s) { return [s.start_time, s.end_time, s.text || ''].join('|'); }
@@ -179,14 +231,7 @@
                     ranges[kind].push(range);
                 });
             });
-            // Un surlignage du navigateur ne change rien au texte édité ; sans lui, le liseré suffit.
-            if (global.CSS && CSS.highlights && global.Highlight) {
-                Object.keys(UNDERLINES).forEach(function (kind) {
-                    var marks = new Highlight();
-                    ranges[kind].forEach(function (range) { marks.add(range); });
-                    CSS.highlights.set(UNDERLINES[kind], marks);
-                });
-            }
+            underline(body, ranges);             // ne change rien au texte édité
             showLeft();
         }
 
@@ -222,7 +267,7 @@
             if (!agreementUrl) return;
             var shown = segsOf().map(function (s) {
                 return { start_time: s.start_time, end_time: s.end_time, text: s.text || '' };
-            }), body = JSON.stringify({ segments: shown });
+            }), body = JSON.stringify({ segments: shown, version: !!source });
             clearTimeout(asking);               // une frappe annulée annule aussi la lecture qui l'attendait
             if (body === asked) return;
             asking = setTimeout(function () {
@@ -240,6 +285,7 @@
         }
 
         function refresh() {
+            if (source) return;                  // une autre version ne suit pas ce qu'on tape
             askAgreement(quiet ? 700 : 150);
             if (quiet) { renderedSig = signature(); return; }
             if (signature() !== renderedSig) render();
@@ -268,7 +314,8 @@
             var row = rowAt(idx);
             if (!row) return;
             row.classList.add('seg-active');
-            if (!force && (follow.locked() || !editing())) scrollIntoBody(row);
+            // La seconde liste n'a pas de champ : elle suit même pendant qu'on tape dans la première.
+            if (!force && (compares || follow.locked() || !editing())) scrollIntoBody(row);
         }
 
         function updateReviewProgress() {
@@ -327,6 +374,14 @@
                 if (isNaN(k)) return;
                 axis.playFrom(segsOf()[k].start_time || 0);       // le shuttle se rend d'abord
                 highlight(k);
+                return;
+            }
+            // Un clic dans une autre version y choisit le passage : la liste d'en face le montre.
+            var hit = other() && e.target.closest('.seg-row');
+            if (hit) {
+                var at = parseInt(hit.dataset.i, 10), chosen = segsOf()[at];
+                selectSeg(at);
+                if (chosen && chosen.start_time != null) axis.seek(chosen.start_time);
             }
         });
 
@@ -374,6 +429,18 @@
             var row = rowAt(i);
             if (row) { row.classList.add('seg-selected'); scrollIntoBody(row); }
         }
+        /** Dire à l'autre liste le passage choisi ici ; et montrer ici celui qu'elle a choisi. */
+        function tellPassage(seg) {
+            if (sources.length && seg && seg.end_time != null) {
+                ctx.emit('passage', { from: body, start: seg.start_time || 0, end: seg.end_time });
+            }
+        }
+        function face(start, end) {
+            list.querySelectorAll('.seg-row.seg-facing').forEach(function (r) { r.classList.remove('seg-facing'); });
+            var row = rowAt(Seg.facing(segsOf(), start, end));
+            if (row) { row.classList.add('seg-facing'); scrollIntoBody(row); }
+        }
+        ctx.on('passage', function (p) { if (p.from !== body) face(p.start, p.end); });
         function selectSeg(idx) {
             var segs = segsOf(), n = segs.length; if (!n) return;
             selIndex = Math.max(0, Math.min(n - 1, idx));
@@ -381,7 +448,10 @@
             // Le segment choisi est la SÉLECTION de l'axe (2026-11-26) : la lecture en boucle du
             // transport le parcourt. L'axe n'en connaît que le temps.
             var seg = segs[selIndex];
-            if (axis && axis.setSelection && seg) axis.setSelection([[seg.start, seg.end]]);
+            // (Elle lisait `seg.start` / `seg.end`, que ces segments n'ont pas : la boucle ne prenait
+            // jamais le segment choisi — vu le 2026-12-29.)
+            if (axis && axis.setSelection && seg) axis.setSelection([[seg.start_time, seg.end_time]]);
+            tellPassage(seg);
         }
         function caretAt(el, offset) {
             try {
@@ -428,7 +498,7 @@
         list.addEventListener('focusin', function (e) {
             if (e.target.classList && e.target.classList.contains('seg-text')) {
                 var i = texts().indexOf(e.target);
-                if (i >= 0) selIndex = i;
+                if (i >= 0) { selIndex = i; tellPassage(segsOf()[i]); }
                 list.querySelectorAll('.seg-row.seg-selected').forEach(function (r) { r.classList.remove('seg-selected'); });
             }
         });
@@ -459,7 +529,7 @@
             if (!res.split) { say('La découpe est déjà celle de la transcription.', 'info'); return; }
             ctx.edit(function () { return res.segments; });        // un geste : Ctrl+Z le défait
             say(res.split + ' coupe' + (res.split > 1 ? 's' : '') + ' retrouvée' + (res.split > 1 ? 's' : '') +
-                ' — vos corrections sont gardées (Ctrl+Z pour revenir).', 'success');
+                ' — vos corrections sont gardées, et ce geste s\'annule.', 'success');
         });
 
         // ── Verrou « suivre la lecture » (Alt+L) : mis, il ramène aussitôt le segment joué ────
@@ -475,7 +545,7 @@
         }
         var bannerClosed = false;
         function showBanner() {
-            var shown = ctx.canEdit && !bannerClosed && options.latest && (ctx.context() || {}).corrected && latest().length;
+            var shown = editable() && !bannerClosed && options.latest && (ctx.context() || {}).corrected && latest().length;
             banner.classList.toggle('d-none', !shown);
         }
         banner.innerHTML = 'Vous éditez <strong>votre correction</strong>. Si vous avez relancé la transcription, ' +
@@ -497,7 +567,8 @@
         // saisie (`typing`), la règle d'avant : dans un texte de segment toute touche lui arrive
         // (Tab, fusion, coupe…), dans un champ seulement Ctrl / Alt / Échap. Un contrôle atteint
         // au clavier garde Entrée et Espace, une liste ses flèches (règle du module). ───────────
-        global.WamaKeys.register({ owner: 'segment_list', scope: 'page',
+        // Une seule des deux listes écoute : celle où l'on corrige.
+        if (!compares) global.WamaKeys.register({ owner: 'segment_list', scope: 'page',
                                    typing: function (e) {
                                        return !!(e.target && e.target.isContentEditable) || e.key === 'Escape'
                                            || e.ctrlKey || e.metaKey || e.altKey;
@@ -546,6 +617,7 @@
             if (inField) return false;                             // en Édition, le reste sert à taper
             if (act === 'select_previous') { selectSeg(selIndex < 0 ? 0 : selIndex - 1); return true; }
             if (act === 'select_next') { selectSeg(selIndex < 0 ? 0 : selIndex + 1); return true; }
+            if ((act === 'cut' || act === 'edit') && !editable()) return false;
             if (act === 'cut') {
                 // Couper à la TÊTE DE LECTURE — les ciseaux de l'outil Bornes (`WamaSegments.cutAt`).
                 Seg.cutAt({ url: routes.retime, segments: segsOf(), t: axis.time(), duration: axis.duration(),
@@ -561,6 +633,11 @@
         // l'éditer s'il vient d'être créé (`focus`).
         ctx.on('select', function (p) {
             if (p.id == null || p.id < 0) return;
+            if (other()) {                       // le rang est celui du texte à corriger, pas d'ici
+                var said = edited()[p.id];
+                if (said) face(said.start_time || 0, said.end_time || 0);
+                return;
+            }
             if (p.focus) enterEdit(p.id); else selectSeg(p.id);
         });
         ctx.on('settings', function () { if (signature() !== renderedSig) render(); else paint(); });
@@ -569,17 +646,47 @@
             var i = Seg.indexAt(segsOf(), st.time);
             highlight(i);
             // « Aller à » un temps nommé (`goto`, dit par l'axe) : le segment qui s'y trouve est choisi.
-            if (st.reason === 'goto' && i >= 0) ctx.select(i);
+            if (st.reason === 'goto' && !compares) {
+                var there = source ? Seg.indexAt(edited(), st.time) : i;
+                if (there >= 0) ctx.select(there);
+            }
         });
 
-        render();
-        askAgreement();
-        showBanner();
+        // ── Montrer une source ────────────────────────────────────────────────────────────────
+        function redraw() {
+            render();
+            askAgreement();
+            showBanner();
+            highlight(Seg.indexAt(segsOf(), axis.time()));
+        }
+        function show(key) {
+            source = key;
+            pick.value = key;
+            selIndex = -1;
+            activeIndex = -1;
+            if (!key || loaded[key]) { redraw(); return; }
+            var note = document.createElement('div');
+            note.className = 'wama-segments-empty';
+            note.textContent = 'Lecture de cette version…';
+            list.innerHTML = '';
+            list.appendChild(note);
+            fetch(compared.url + '?source=' + encodeURIComponent(key), { credentials: 'same-origin' })
+                .then(WamaApp.jsonOrExplain).then(function (res) {
+                    loaded[key] = res.segments || [];
+                    if (source === key) redraw();
+                }).catch(function (e) {
+                    if (source === key) note.textContent = (e && e.message) || 'Version illisible.';
+                });
+        }
+        pick.addEventListener('change', function () { show(pick.value); });
+
+        show(source);
         return {
-            tools: tools,
+            tools: head,
             refresh: refresh,
             help: 'Segments : ⋮⋮ glissé = fusionner une plage · ✓ = revu · N = passage suivant à revoir (liseré et mots '
                 + 'soulignés : là où les versions diffèrent) · « Compacter » = un segment par tour de parole'
+                + (sources.length ? ' · la liste de droite montre une autre version, choisie en haut (un clic : le même passage à gauche)' : '')
                 + (options.latest ? ' · « Découpe d\'origine » = revenir à la découpe de la transcription, corrections gardées' : ''),
         };
     }

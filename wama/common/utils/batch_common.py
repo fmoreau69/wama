@@ -927,7 +927,7 @@ def set_batch_order(lot, element_model, ordered_ids) -> int:
     return done
 
 
-def batch_elements(lot, element_model):
+def batch_elements(lot, element_model, *, light=False):
     """Les ÉLÉMENTS d'un lot, DANS L'ORDRE DES LIGNES — le pendant DESCENDANT de `batch_of`.
 
     `lot.items` est uniforme sur les deux formes du dépôt (mesuré : le converter, seule app à FK
@@ -954,6 +954,9 @@ def batch_elements(lot, element_model):
     partagé dont les éléments restent privés se montre au destinataire… VIDE. C'est le miroir
     exact du défaut que `batch_of` évite dans l'autre sens.
     (Nommée `elements_du_lot` jusqu'au 2026-09-22 — un identifiant de code se nomme en anglais.)
+
+    `light` : sans les champs lourds du modèle (`without_heavy_fields`), pour qui NOMME les cards d'un lot
+    sans lire leur résultat.
     """
     if lot is None or element_model is None:
         return []
@@ -975,6 +978,9 @@ def batch_elements(lot, element_model):
             else list(prefetched)
     else:
         qs = manager.all() if direct else manager.select_related(element_field)
+        if light:
+            heavy = getattr(element_model, 'QUEUE_DEFERRED_FIELDS', ()) or ()
+            qs = qs.defer(*(name if direct else f'{element_field}__{name}' for name in heavy))
         members = list(qs.order_by(row_field) if row_field else qs)
     # Chaque élément rendu porte `batch_link` : la LIGNE du lot qui le porte — la ligne de
     # liaison (qui a ses propres champs : `output_filename` du synthesizer et du composer,

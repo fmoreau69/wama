@@ -135,10 +135,11 @@ def fusion_analysis(item) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def agreement_passages(item, segments=None) -> list:
+def agreement_passages(item, segments=None, *, version: bool = False) -> list:
     """L'accord des versions, chacun de ses passages avec ses mots — la source de la piste « Accord des
     versions ». Relu sur le découpage que la personne voit et corrige (2026-12-28, `versions.projected`) :
-    `segments`, ou à défaut la piste PRINCIPALE que l'app déclare ; sans texte à montrer, les passages du vote."""
+    `segments`, ou à défaut la piste PRINCIPALE que l'app déclare ; sans texte à montrer, les passages du vote.
+    `version` : `segments` est une autre version, mise en face du texte qu'on corrige (`versions.projected`)."""
     passages = [p for p in fusion_analysis(item).get('passages') or () if isinstance(p, dict)]
     if not passages:
         return []
@@ -146,7 +147,7 @@ def agreement_passages(item, segments=None) -> list:
     if not any(segment.get('text') for segment in segments):
         return passages
     from wama_data.functions.fusion.versions import projected
-    return projected(passages, segments, getattr(item, 'language', '') or None)
+    return projected(passages, segments, getattr(item, 'language', '') or None, version=version)
 
 
 def _shown_segments(item) -> list:

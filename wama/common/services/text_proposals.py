@@ -46,6 +46,11 @@ SOURCES = {'coherence': 'Contrôle de cohérence', 'second_reading': 'Seconde le
 #: Les producteurs dont une proposition est un simple DÉSACCORD entre deux sorties — pas une correction
 #: raisonnée : eux seuls se trient par la nature de la différence (`minor`, 2026-12-28).
 DISAGREEMENTS = ('second_reading', 'variation')
+#: Les producteurs dont les propositions vont CONTRE un vote déjà tranché : « Tout accepter » les laisse, on
+#: les prend une à une ou par leur type (Fabien, 2026-12-29). Mesuré sur 18 audios à trois moteurs : tout
+#: accepter fait passer le WER de 0,322 à 0,390. La seconde lecture n'en est pas : relue par un juge, tout
+#: en accepter améliore le texte (`WAMA_QUALITE`, 0,474 → 0,494).
+ONE_BY_ONE = ('variation',)
 SEVERITIES = ('warn', 'error')
 #: Une proposition plus longue que ceci n'est plus une correction : le producteur a dérivé.
 MAX_PASSAGE = 8000
@@ -455,7 +460,8 @@ def rows(item) -> list:
     return [{'id': line.pk, 'source': line.source, 'source_label': SOURCES.get(line.source, line.source),
              'at': line.at, 'passage': line.passage, 'replacement': line.replacement,
              'reason': line.reason, 'severity': line.severity, 'state': line.state,
-             'minor': minor(line.source, line.passage, line.replacement, language)}
+             'minor': minor(line.source, line.passage, line.replacement, language),
+             'one_by_one': line.source in ONE_BY_ONE}
             for line in _lines(item).exclude(state=TextProposal.REJECTED).order_by('at', 'pk')]
 
 

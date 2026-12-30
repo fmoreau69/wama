@@ -750,21 +750,22 @@ meilleure version de trois moteurs ; script en lecture seule, mots faux ou en tr
 | propositions par minute | 16 | 26 |
 | WER si le relecteur prend toujours la meilleure alternative | 0,280 | 0,279 |
 
-- ⚠ ⏳ `decision:tout-accepter-les-variantes` — **« Tout accepter » abîme le texte voté** : le bouton
-  (`brick-text-proposals.js`, `all`) applique aussi les mots des autres versions, contre la majorité.
-  Rejoué sur les 18 audios : à trois moteurs, 0,322 → **0,390** (pire que Whisper seul), les rouges
-  seules 0,344 ; à deux, 0,345 → 0,345 (on échange un texte pour l'autre). À trancher par Fabien :
-  l'exclure de la source `variation`, dont chaque proposition se décide une à une (recommandé).
-- ⏳ `decision:transcriber-vue-comparee` — **deux listes de segments côte à côte, chacune choisit sa source**
-  (idée de Fabien, 2026-12-29 : la brique EXISTANTE de la page d'édition, posée deux fois, « on peut voir
-  directement le code couleur associé et observer l'erreur relevée qui porte un passage orange, rouge »).
-  Même motif que les deux vues « Partition » du Composer (`composer/surfaces.py`, `SCORE_VERSIONS` : une
-  liste de sources, chaque vue en choisit une). Sources : la correction (seule éditable), la transcription
-  d'origine, chaque version du lot, le verbatim de référence. Acquis : l'adresse `agreement` rend l'accord
-  de TOUTE liste de segments qu'on lui envoie, et les deux listes suivent déjà le même axe de lecture. À
-  écrire dans `brick-segment-list.js` : lire une source choisie au lieu de `ctx.value()` ; lecture seule hors
-  correction ; un surlignage par liste (`CSS.highlights` porte un nom commun à la page, la seconde effacerait
-  la première) ; un seul des deux écoute le clavier. Pas une autre page : on y perdrait l'audio.
+- ✅ **« Tout accepter » laisse de côté les mots des autres versions, et s'ouvre par type** (décidé par Fabien le
+  2026-12-29 : *« d'accord […] avec un petit menu déroulant proposant par types identifiés »*). Appliqués tous ensemble,
+  ces mots allaient contre la majorité : rejoué sur les 18 audios, à trois moteurs, 0,322 → **0,390** (pire que Whisper
+  seul), les rouges seules 0,344 ; à deux, 0,345 → 0,345. La règle est déclarée une fois (`text_proposals.ONE_BY_ONE`,
+  lue par la page et par l'assistant, `one_by_one`) ; le menu ne montre que les types présents, avec leur nombre, et
+  accepter toutes les autres versions reste possible, par un geste qui les nomme. La « seconde écoute » n'est PAS mise à
+  part : mesurée, la prendre en entier améliore le texte.
+- ✅ **Deux listes de segments côte à côte, la seconde choisit sa source** (idée de Fabien, 2026-12-29 : la brique
+  EXISTANTE de la page d'édition, posée deux fois, « on peut voir directement le code couleur associé et observer
+  l'erreur relevée »). À gauche la correction, seule éditable ; à droite, en lecture seule, une autre version de la même
+  entrée, le verbatim de référence, ou la transcription d'avant correction (`result_evaluation.compared_sources`,
+  adresse `surface_compared`). Cliquer un passage d'un côté montre celui qui lui répond de l'autre ; la version comparée
+  souligne aussi les mots qu'elle est seule à dire (`versions.projected(version=True)`). La seconde liste n'apparaît que
+  s'il y a quelque chose à comparer (`Surface.for_comparison`), et une disposition déjà gardée partage la largeur de la
+  première, puis la rend (`layout_for_comparison`). Le mécanisme est commun : toute surface à liste de segments le
+  déclare par l'option `compares`. Geste : `transcriber.editor_parity`, « Deux versions côte à côte ».
 - ⚠ Une proposition d'un mot répété dans un long passage peut viser la mauvaise occurrence : 9 sur 2 868
   (`widened` n'élargit que de quelques mots) ; relevé, non corrigé.
 - La confiance et le désaccord ne sont pas encore croisés ; la cohérence LLM n'est pas mesurée ici.
@@ -864,12 +865,18 @@ Le réglage **Fidélité** du panneau Document dit ce qui compte : **Verbatim** 
 **Cohérence** (le sens : les petits écarts ne sont plus à revoir). **Selon l'usage** choisit pour vous : verbatim pour
 un entretien, cohérence pour tout le reste. Le changer ne relance pas la transcription.
 
+Quand le même audio a **plusieurs versions** (plusieurs modèles, une référence), une seconde liste s'affiche à droite de la
+vôtre : **Version comparée**. Son menu choisit ce qu'elle montre : une autre version, la référence, ou le texte d'avant vos
+corrections. Elle se lit, elle ne se modifie pas. Les couleurs et les mots soulignés sont les mêmes des deux côtés, et un
+clic sur un passage montre celui qui lui répond en face.
+
 ### 9.2bis Les propositions
 
 Si la vérification de cohérence a été demandée, le panneau **Propositions** liste les passages
 relevés, avec la raison de chacun. Un clic place la lecture sur le passage. ✓ applique le
 remplacement proposé — Ctrl+Z l'annule, comme une frappe —, ✗ écarte la proposition, **Tout
-accepter** applique celles qui ont un remplacement. Une proposition sans remplacement signale un
+accepter** applique celles qui ont un remplacement, sauf les mots des **autres versions**, qui se décident un par un : la
+majorité des modèles les a écartés. La flèche à côté du bouton accepte un seul type à la fois. Une proposition sans remplacement signale un
 passage à réécouter : à vous de le corriger. Le filtre en tête du panneau montre **les rouges**, **rouges et
 orange** ou **tout** ; ce qu'il masque n'est ni effacé ni appliqué par **Tout accepter**. Par défaut l'IA ne fait que signaler ; pour qu'elle
 propose aussi des reformulations (une réunion, un compte rendu), activez **Proposer des

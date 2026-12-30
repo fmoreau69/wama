@@ -1835,7 +1835,9 @@ MECHANISMS = (
               "demande (`dataset.fidelity_of`) : un verbatim montre tout, un texte à lire laisse les petits "
               "écarts. Lue par la liste des segments (liseré, mots soulignés, touche N) et par les "
               "propositions d'une page d'édition ; l'accord des segments du moment vient de "
-              "`common:surface_agreement`",
+              "`common:surface_agreement`. Deux listes côte à côte (2026-12-29) : chacune choisit sa source "
+              "parmi les autres versions de la même entrée et la référence "
+              "(`result_evaluation.compared_sources`, `common:surface_compared`), colorée de même",
               'wama/common/static/common/js/wama-agreement.js',
               'wama/transcriber/TRANSCRIBER_CORRECTION.md §8.5',
               annexes=('wama/common/static/common/js/surfaces/brick-segment-list.js',),

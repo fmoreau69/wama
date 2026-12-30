@@ -1168,6 +1168,55 @@ class TheBestVersionFusesTheVariationsTest(_Pipeline):
         self.assertNotIn('best_version', [s.key for s in PIPELINE.applicable(cards[0])])
         self.assertNotIn('summarize', [s.key for s in PIPELINE.applicable(cards[0])])
 
+    def test_the_other_versions_of_an_entry_are_read_beside_the_corrected_text(self):
+        """2026-12-29 (Fabien: « la brique existante de la page d'édition où l'on choisit sa source, on en
+        pose 2 l'une à côté de l'autre »): the page offers the other versions of the same entry and the
+        reference, each read on demand; a card alone has nothing to compare and keeps its page."""
+        from wama.accounts.permissions import GROUP_PREFIX
+        from wama.common.services.result_evaluation import compared_sources
+        cards = self._variations()
+        Transcript.objects.filter(pk=self.item.pk).update(status='SUCCESS', segments_json=[
+            {'start_time': 0.0, 'end_time': 1.0, 'text': 'bonjour à tous', 'speaker_id': 'SPEAKER_00'}])
+        lone = Transcript(user=self.user, status='SUCCESS', segments_json=[
+            {'start_time': 0.0, 'end_time': 1.0, 'text': 'une autre entrée'}])
+        lone.audio.name = 'users/0/transcriber/input/another.wav'
+        lone.save()
+        running = Transcript(user=self.user, status='RUNNING', derived_from=self.item,
+                             derived_role=cards[0].derived_role)
+        running.audio.name = self.item.audio.name
+        running.save()
+        item = Transcript.objects.get(pk=self.item.pk)
+        offered = compared_sources(item, self.user)
+        self.assertEqual([f'card:{c.pk}' for c in cards] + ['output'], [s['key'] for s in offered])
+        self.assertEqual(4, len({s['label'] for s in offered}), offered)
+        # From a variation too: its source and its siblings are the versions of the same entry.
+        self.assertIn(f'card:{item.pk}', [s['key'] for s in compared_sources(cards[0], self.user)])
+        self.assertEqual([], compared_sources(lone, self.user), 'a card alone has nothing to compare')
+
+        self.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}recherche')[0])
+        self.client.force_login(self.user)
+        base = '/common/surface/transcriber/correct/%s/'
+        page, alone = (self.client.get(base % pk).content.decode() for pk in (item.pk, lone.pk))
+        self.assertIn(f'card:{cards[2].pk}', page)
+        self.assertEqual((True, False), ('"compares": true' in page, '"compares": true' in alone))
+
+        def read(source, pk=item.pk):
+            return self.client.get(base % pk + 'compared/', {'source': source})
+        rows = read(f'card:{cards[2].pk}').json()['segments']
+        self.assertEqual(['bonjour à tous', 'il est parti'], [s['text'] for s in rows])
+        self.assertNotIn('words', rows[0], 'the list reads no timed word')
+        self.assertEqual(['bonjour à tous'], [s['text'] for s in read('output').json()['segments']])
+        for refused in (f'card:{lone.pk}', f'card:{running.pk}', 'reference', '', 'anything'):
+            self.assertEqual(404, read(refused).status_code, refused)
+
+        # The reference of the card, once it carries one: a plain text has no time, it is still read.
+        item.reference_result.save('compared_reference.txt', ContentFile('bonjour à tous'.encode()))
+        self.addCleanup(lambda: item.reference_result.delete(save=False))
+        self.assertIn('reference', [s['key'] for s in compared_sources(item, self.user)])
+        self.assertEqual(['bonjour à tous'], [s['text'] for s in read('reference').json()['segments']])
+        self.assertEqual(200, self.client.post(base % item.pk + 'agreement/', {'segments': [
+            {'start_time': None, 'end_time': None, 'text': 'bonjour'}]}, content_type='application/json').status_code)
+
     def test_a_turned_off_variation_is_no_member_and_makes_the_fusion_stale(self):
         from wama.common.services.batch_plan import variations_of
         cards = self._variations()

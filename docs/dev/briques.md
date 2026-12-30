@@ -1273,8 +1273,9 @@ Identité chez l'éditeur (licence, auteur, plateforme, publications arXiv de la
 
 - **Domicile** : `wama/model_manager/services/provenance.py`
 - **Module** : Identité d'un modèle chez son éditeur — et pose de cette identité PAR LE MANIFESTE.
-- **API publique** (11) :
+- **API publique** (12) :
   - `huggingface_identity(repo_id: str) -> Optional[dict]` — `{license, author, platform_ref, gated}` lu sur la carte du dépôt, ou None si injoignable.
+  - `installed_card_identity(repo_id: str) -> dict` — La même identité, lue sur la carte DÉJÀ TÉLÉCHARGÉE avec les poids (le `README.md` du snapshot) :
   - `card_languages(repo_id: str) -> list` — Les langues que la carte du dépôt `repo_id` DÉCLARE (`declared_languages`), `[]` quand elle
   - `identity_languages(ident: dict, _seen: tuple=()) -> list` — Les langues d'une identité lue sur le Hub (`huggingface_identity`) : celles que sa carte
   - `published_languages(model_key: str, platform_ref: str='') -> list` — Les langues que l'éditeur de la famille du modèle PUBLIE (`PUBLISHED_LANGUAGES`), `[]` hors de
@@ -1606,7 +1607,7 @@ Déclare les docs de référence (famille, AUDIENCE, journal) et les rend lisibl
 
 ### Ce qu'il reste à revoir (accord des versions)
 
-Le pur d'une revue guidée : une marque `{level, exact}` par morceau (une phrase, une proposition, demain une détection), trois crans de filtre (les rouges, rouges et orange, tout), le prochain morceau à revoir, combien il en reste, sa couleur (celle de l'échelle de sévérité, deux verts) et ce qu'elle dit. Le cran de départ suit la FIDÉLITÉ que la card demande (`dataset.fidelity_of`) : un verbatim montre tout, un texte à lire laisse les petits écarts. Lue par la liste des segments (liseré, mots soulignés, touche N) et par les propositions d'une page d'édition ; l'accord des segments du moment vient de `common:surface_agreement`
+Le pur d'une revue guidée : une marque `{level, exact}` par morceau (une phrase, une proposition, demain une détection), trois crans de filtre (les rouges, rouges et orange, tout), le prochain morceau à revoir, combien il en reste, sa couleur (celle de l'échelle de sévérité, deux verts) et ce qu'elle dit. Le cran de départ suit la FIDÉLITÉ que la card demande (`dataset.fidelity_of`) : un verbatim montre tout, un texte à lire laisse les petits écarts. Lue par la liste des segments (liseré, mots soulignés, touche N) et par les propositions d'une page d'édition ; l'accord des segments du moment vient de `common:surface_agreement`. Deux listes côte à côte (2026-12-29) : chacune choisit sa source parmi les autres versions de la même entrée et la référence (`result_evaluation.compared_sources`, `common:surface_compared`), colorée de même
 
 - **Domicile** : `wama/common/static/common/js/wama-agreement.js` · **doc** : [wama/transcriber/TRANSCRIBER_CORRECTION.md §8.5](../../wama/transcriber/TRANSCRIBER_CORRECTION.md)
 
@@ -2572,7 +2573,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (29) :
+- **API publique** (31) :
   - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
@@ -2595,9 +2596,11 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `item_checks(item) -> list` — Les mesures sans référence gardées sur les lignes de l'élément, dans l'ordre du pipeline,
   - `batch_evaluation(surface: str, items: Iterable) -> Optional[dict]` — Comparaison des modèles d'un lot — le résumé de la ligne de la card mère.
   - `batch_agreement(surface: str, items: Iterable) -> Optional[dict]` — Le désaccord entre les moteurs d'un lot, SANS référence (`WAMA_QUALITE` M1, M6).
+  - `compared_sources(item, viewer) -> List[dict]` — Ce qui se compare au texte de `item`, dans l'ordre où la page l'offre : `[{key, label}, …]` — chaque
+  - `compared_segments(item, key: str, viewer) -> List[dict]` — Les segments de la source `key` (`compared_sources`), en lecture. Lève `LookupError` pour ce que cette
   - `class ReferenceRefused(ValueError)` — La référence ne peut pas être posée — le motif est DIT à l'utilisateur.
   - `with_family_source(items) -> list` — Les éléments d'un lot, plus leur SOURCE quand ce lot est celui des VARIATIONS d'une card (`WAMA_QUALITE
-  - `reference_family(targets) -> list` — `targets` et, pour toute card d'un PLAN D'ESSAIS, sa famille entière : sa source et toutes ses
+  - `reference_family(targets, *, light: bool=False) -> list` — `targets` et, pour toute card d'un PLAN D'ESSAIS, sa famille entière : sa source et toutes ses
   - `attach_reference(surface: str, targets: List, uploaded) -> dict` — Pose UNE référence sur un ou plusieurs éléments (une card, ou toutes celles d'un lot) — et sur
   - `attach_result(surface: str, item, uploaded) -> dict` — Pose un RÉSULTAT EXISTANT sur un élément (port `work_result`) : il tient lieu de traitement.
   - `detach_result(surface: str, item) -> int` — Retire le fichier du résultat existant. Le RÉSULTAT de l'élément reste tel quel jusqu'à
@@ -3749,7 +3752,7 @@ L'étape COMMUNE de fusion des VARIATIONS d'une card (2026-12-21, marche 7 palie
   - `fusion_methods(kind: str) -> dict` — `{méthode: fonction}` inscrites pour `kind`, dans l'ordre d'inscription.
   - `fusion_method(kind: str, method: str='')` — La sous-fonction de `kind` : `method` si elle est nommée, sinon la première inscrite. Lève, en le
   - `fusion_analysis(item) -> dict` — L'ANALYSE de la dernière fusion réussie de la card — le fichier JSON de la ligne de son process
-  - `agreement_passages(item, segments=None) -> list` — L'accord des versions, chacun de ses passages avec ses mots — la source de la piste « Accord des
+  - `agreement_passages(item, segments=None, *, version: bool=False) -> list` — L'accord des versions, chacun de ses passages avec ses mots — la source de la piste « Accord des
   - `agreement_tracks(key: str='agreement') -> tuple` — Les deux PISTES « Accord des versions » d'une card qui fusionne ses variations (décision de
   - `proposals_of(passages: list, names: dict) -> list` — Les ALTERNATIVES d'une analyse de texte devenues propositions : là où la meilleure version
   - `fused_label(fused: dict, members: int, set_aside: int) -> str` — Le libellé de la ligne : les versions fusionnées et, pour un texte, ses passages par niveau
@@ -4302,7 +4305,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `launch_facts(app_id: str, card) -> dict` — La mémoire du lancement EN COURS d'une card : ses faits quand elle appartient à la tâche
   - `step_model(pipeline, spec, card, facts: dict, *, app_id: str='', card_model=None)` — La clé de catalogue du modèle que l'étape `spec` charge pour `card`, CONNUE avant qu'elle
   - `card_steps(pipeline, card, facts: dict, *, app_id: str='', card_model=None) -> list` — Les étapes que `card` doit encore jouer dans son lancement en cours, dans l'ordre — celles
-  - `lot_cards(item) -> list` — Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches.
+  - `lot_cards(item, *, light: bool=False) -> list` — Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches —
   - `lot_state(item, app_id: str, card_model=None, *, draw: bool=True) -> tuple` — `(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
   - `waiting_message(rounds, position: int) -> str` — Ce que dit une card qui attend son cycle de lot : « En attente dans le lot : cycle de lot 2
   - `must_yield(item, app_id: str, next_step: str, card_model=None) -> str` — La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de

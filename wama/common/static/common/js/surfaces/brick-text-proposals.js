@@ -16,6 +16,9 @@
  *     Sans choix de la personne, la fidélité de la card décide : tout pour un verbatim, sans les petits
  *     écarts pour un texte à lire. L'ordre reste celui du temps. Ce qui est masqué n'est ni effacé ni
  *     emporté par « Tout accepter ».
+ *   • « Tout accepter » laisse les mots d'une autre version que le vote a écartés (`one_by_one`) ; le menu à
+ *     côté accepte UN type à la fois — petits écarts, contrôle de cohérence, autre version… (2026-12-30,
+ *     Fabien : « un petit menu déroulant proposant par types identifiés »).
  *   • « Demander » : une consigne sur tout le texte, la section ou le segment choisi. La page
  *     s'enregistre d'abord — le serveur travaille sur le texte qu'on lit.
  */
@@ -54,7 +57,17 @@
         var count = el('span', 'badge text-bg-secondary');
         var all = el('button', 'btn btn-xs btn-outline-success', 'Tout accepter');
         all.type = 'button';
-        all.title = 'Appliquer toutes les propositions qui remplacent — un seul cran, Ctrl+Z annule tout';
+        // Le menu des types, ouvert par Bootstrap (`data-bs-toggle`), comme celui de la vitesse du transport.
+        var accepts = el('span', 'btn-group wama-proposals-accept');
+        var byKind = el('button', 'btn btn-xs btn-outline-success dropdown-toggle');
+        byKind.type = 'button';
+        byKind.title = 'Accepter un type de propositions à la fois';
+        byKind.setAttribute('aria-label', byKind.title);
+        byKind.setAttribute('aria-expanded', 'false');
+        byKind.setAttribute('data-bs-toggle', 'dropdown');
+        byKind.setAttribute('data-bs-popper-config', '{"strategy":"fixed"}');
+        var kindMenu = el('span', 'dropdown-menu dropdown-menu-end');
+        [all, byKind, kindMenu].forEach(function (node) { accepts.appendChild(node); });
         var Agreement = global.WamaAgreement;
         // `null` : la personne n'a pas choisi sur cette page, la card décide.
         var chosen = null;
@@ -65,7 +78,7 @@
             'Masquer n’efface rien.';
         tools.appendChild(count);
         tools.appendChild(filter);
-        tools.appendChild(all);
+        tools.appendChild(accepts);
 
         var list = el('div', 'wama-proposal-list');
         body.appendChild(list);
@@ -178,6 +191,26 @@
             filter.value = wanted();
         }
 
+        /** « Tout accepter » et ses types, sur ce qui est montré et reste à décider (`open`). */
+        function showAccepts(open) {
+            var whole = Rules.whole(open), kinds = Rules.kinds(open);
+            var apart = open.filter(function (p) { return p.replacement && p.one_by_one; }).length;
+            accepts.classList.toggle('d-none', !ctx.canEdit || !kinds.length);
+            all.classList.toggle('d-none', !whole.length);
+            // Un seul type, que « Tout accepter » prend en entier : le menu ne dirait rien de plus.
+            byKind.classList.toggle('d-none', kinds.length < 2 && !apart);
+            byKind.textContent = whole.length ? '' : 'Accepter par type';
+            all.title = 'Appliquer ' + whole.length + ' proposition(s) — un seul cran, Ctrl+Z annule tout.' +
+                (apart ? ' Les ' + apart + ' mots d’une autre version, que le vote a écartés, se décident un à un ou par leur type.' : '');
+            kindMenu.innerHTML = '';
+            kinds.forEach(function (kind) {
+                var item = el('button', 'dropdown-item', kind.label + ' (' + kind.list.length + ')');
+                item.type = 'button';
+                item.dataset.kind = kind.key;
+                kindMenu.appendChild(item);
+            });
+        }
+
         function render() {
             var value = ctx.value(), shown = [], there = [];
             items.forEach(function (p) {
@@ -190,7 +223,7 @@
             var open = shown.filter(function (s) { return !refused[s[0].id]; });
             count.textContent = String(open.length);
             count.title = open.length + ' passage(s) à décider';
-            all.classList.toggle('d-none', !ctx.canEdit || !open.some(function (s) { return s[0].replacement; }));
+            showAccepts(open.map(function (s) { return s[0]; }));
             var kept = list.scrollTop;
             list.innerHTML = '';
             shown.forEach(function (s) { list.appendChild(row(s[0], s[1])); });
@@ -203,6 +236,7 @@
             list.scrollTop = kept;
         }
 
+        function undecided() { return items.filter(function (p) { return !refused[p.id] && !masked(p); }); }
         function byId(id) { return items.filter(function (p) { return String(p.id) === String(id); })[0]; }
 
         function accept(some) {
@@ -240,7 +274,11 @@
             else show(p);
         });
         all.addEventListener('click', function () {
-            accept(items.filter(function (p) { return !refused[p.id] && !masked(p); }));
+            accept(Rules.whole(undecided()));
+        });
+        kindMenu.addEventListener('click', function (ev) {
+            var item = ev.target.closest('[data-kind]');
+            if (item) accept(undecided().filter(function (p) { return (p.minor ? 'minor' : p.source) === item.dataset.kind; }));
         });
         filter.addEventListener('change', function () {
             chosen = filter.value;

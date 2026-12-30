@@ -6733,9 +6733,11 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
         pk:  item id.
 
     Returns:
-        {"proposals": [{"id", "passage", "replacement", "reason", "source_label", "minor"}], "total",
-         "request", "page": url of the edit page, "to_review"} or {"error"} — `minor`: only hesitations,
-        repetitions or punctuation differ (it matters for a verbatim, not for the meaning).
+        {"proposals": [{"id", "passage", "replacement", "reason", "source_label", "minor", "one_by_one"}],
+         "total", "request", "page": url of the edit page, "to_review"} or {"error"} — `minor`: only
+        hesitations, repetitions or punctuation differ (it matters for a verbatim, not for the meaning).
+        `one_by_one`: words of another version that the vote set aside — « accept everything » leaves
+        them out, accepting them all makes the text worse; accept one only when the user names it.
         `to_review` (an item whose text was fused from several versions): {"left", "passages":
         [{"start_time", "text", "level"}]}, what the user has not reviewed yet where the versions
         differ, the worst first — `divergence`, `attention`, then `accord` : small gaps only
@@ -6753,7 +6755,8 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
     from wama.common.surfaces import surfaces_of
     key = next(s.key for s in surfaces_of(app) if s.proposes)
     left = [p for p in payload['proposals'] if pending(page['value'], p)]
-    return {'proposals': [{k: p[k] for k in ('id', 'passage', 'replacement', 'reason', 'source_label', 'minor')}
+    return {'proposals': [{k: p[k] for k in ('id', 'passage', 'replacement', 'reason', 'source_label', 'minor',
+                                       'one_by_one')}
                           for p in left[:40]],
             'total': len(left), 'request': payload.get('request') or {},
             'page': f'/common/surface/{app}/{key}/{pk}/', **_left_to_review(user, app, pk, page['value'])}

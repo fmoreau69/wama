@@ -1007,6 +1007,81 @@ def batch_agreement(surface: str, items: Iterable) -> Optional[dict]:
     return result
 
 
+# ── COMPARER des résultats passage par passage (2026-12-29, Fabien : « la brique existante de la page
+# d'édition où l'on choisit sa source […] on en pose 2 l'une à côté de l'autre ») ──────────────
+
+#: Ce qu'une liste de segments montre à côté du texte qu'on corrige : le résultat de la card avant toute
+#: correction, la référence posée sur elle, ou une autre card de la MÊME ENTRÉE (`card:<clé>`).
+OUTPUT_SOURCE, REFERENCE_SOURCE, CARD_SOURCE = 'output', 'reference', 'card:'
+
+#: Ce qu'un segment comparé garde : sa place, son texte, qui parle, et ce qui colore une version seule
+#: (`WamaSegments.severity`). Ses mots horodatés restent sur sa card : la liste ne les lit pas.
+_COMPARED_KEYS = ('start_time', 'end_time', 'text', 'speaker_id', 'confidence', 'coh_severity')
+
+
+def _same_entry(spec: EvaluationSpec, item) -> list:
+    """Les AUTRES cards abouties de la même entrée : la famille d'un plan d'essais, actives ou non, et les
+    cards du lot faites du même fichier (`EvaluationSpec.input_identity`). Sans leurs champs lourds."""
+    from wama.common.services.batch_plan import lot_cards
+    entry = spec.input_identity(item) if spec.input_identity else None
+    found = {card.pk: card for card in reference_family([item], light=True)}
+    for card in lot_cards(item, light=True) if entry else ():
+        if spec.input_identity(card) == entry:
+            found.setdefault(card.pk, card)
+    return [card for pk, card in sorted(found.items()) if pk != item.pk and card.status == 'SUCCESS']
+
+
+def _compared_cards(item, viewer) -> tuple:
+    """`(déclaration, cards de la même entrée que `viewer` peut voir)` ; `(None, [])` pour une card dont le
+    résultat n'est pas une suite de segments."""
+    from wama.common.utils.scoping import can_view
+    spec = evaluation_spec(evaluable_surface_of(type(item)) or '')
+    if spec is None or spec.result_segments is None:
+        return None, []
+    return spec, [card for card in _same_entry(spec, item) if can_view(card, viewer)]
+
+
+def compared_sources(item, viewer) -> List[dict]:
+    """Ce qui se compare au texte de `item`, dans l'ordre où la page l'offre : `[{key, label}, …]` — chaque
+    autre version de la même entrée, nommée par ce qui la distingue (`_configurations`), la référence, puis le
+    résultat de la card avant correction. [] quand il n'y a ni autre version ni référence : une card seule n'a
+    rien à comparer. Les noms seuls : le contenu se lit à la demande (`compared_segments`)."""
+    from wama.common.services.fusion_process import fusion_analysis
+    spec, cards = _compared_cards(item, viewer)
+    if spec is None:
+        return []
+    labels = {pk: label for pk, (_key, label) in _configurations(spec, [item, *cards]).items()}
+    aside = fusion_analysis(item).get('set_aside') or {}
+    shown = [labels[card.pk] for card in cards]
+    out = [{'key': f'{CARD_SOURCE}{card.pk}',
+            'label': labels[card.pk] + (f' (#{card.pk})' if shown.count(labels[card.pk]) > 1 else '')
+            + (' — écartée de la fusion' if str(card.pk) in aside else '')} for card in cards]
+    if spec.read_reference_segments is not None and has_reference(spec.surface, item):
+        out.append({'key': REFERENCE_SOURCE, 'label': 'Référence'})
+    if out:
+        out.append({'key': OUTPUT_SOURCE, 'label': f'Avant correction · {labels[item.pk]}'})
+    return out
+
+
+def compared_segments(item, key: str, viewer) -> List[dict]:
+    """Les segments de la source `key` (`compared_sources`), en lecture. Lève `LookupError` pour ce que cette
+    card n'offre pas à ce compte : la clé vient de la page, elle ne désigne jamais une card d'ailleurs."""
+    spec, cards = _compared_cards(item, viewer)
+    if spec is not None and key == OUTPUT_SOURCE:
+        rows = spec.result_segments(item)
+    elif (spec is not None and key == REFERENCE_SOURCE and spec.read_reference_segments is not None
+            and has_reference(spec.surface, item)):
+        from wama.common.services.light_inputs import read_path
+        rows = spec.read_reference_segments(read_path(getattr(item, spec.reference_field).name))
+    else:
+        card = next((card for card in cards if key == f'{CARD_SOURCE}{card.pk}'), None)
+        if card is None:
+            raise LookupError("cette version n'est pas de cette card")
+        rows = spec.result_segments(card)
+    return [{name: row[name] for name in _COMPARED_KEYS if row.get(name) is not None}
+            for row in rows or () if isinstance(row, dict)]
+
+
 # ── Attacher / retirer une référence ────────────────────────────────────────────────────────
 
 class ReferenceRefused(ValueError):
@@ -1030,14 +1105,16 @@ def with_family_source(items) -> list:
     return items + [source] if source is not None else items
 
 
-def reference_family(targets) -> list:
+def reference_family(targets, *, light: bool = False) -> list:
     """`targets` et, pour toute card d'un PLAN D'ESSAIS, sa famille entière : sa source et toutes ses
     variations, actives ou non (`derived_cards.role_kind`). Une même entrée a une même vérité : une
     référence posée ou retirée sur l'une l'est sur toutes, quel que soit l'endroit du geste — la card
     source, une variation, le lot de la famille. Les variations sont au compte de leur source ; rien
-    d'un autre compte n'est jamais touché. Dans l'ordre : `targets`, puis ce que la famille ajoute."""
+    d'un autre compte n'est jamais touché. Dans l'ordre : `targets`, puis ce que la famille ajoute.
+    `light` : sans les champs lourds du modèle (`batch_common.without_heavy_fields`)."""
     from django.db.models import Q
 
+    from wama.common.utils.batch_common import without_heavy_fields
     from wama.common.utils.derived_cards import VARIATION, role_kind
     out = {}
     for target in targets or ():
@@ -1052,7 +1129,7 @@ def reference_family(targets) -> list:
         found = model._default_manager.filter(Q(pk__in=roots) | Q(derived_from__in=roots))
         if hasattr(model, 'user'):
             found = found.filter(user_id__in={getattr(target, 'user_id', None) for target in mine})
-        for card in found.order_by('pk'):
+        for card in (without_heavy_fields(found) if light else found).order_by('pk'):
             if card.pk in roots or role_kind(card.derived_role) == VARIATION:
                 out.setdefault((model, card.pk), card)
     return list(out.values())

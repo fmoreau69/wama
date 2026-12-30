@@ -107,6 +107,27 @@
                  added: b.slice(head, b.length - tail).join(''), after: a.slice(a.length - tail).join('') };
     }
 
+    /** Ce que « Tout accepter » prend dans `list` : ce qui remplace, sauf ce qui se décide une à une
+     *  (`one_by_one`, dit par le serveur : les mots d'une version que le vote a écartés). */
+    function whole(list) {
+        return list.filter(function (p) { return p.replacement && !p.one_by_one; });
+    }
+
+    /** Les TYPES reconnus parmi celles qui remplacent, `[{key, label, list}]` : les petits écarts d'abord,
+     *  puis un type par producteur (`source`, `source_label`), dans l'ordre du texte. */
+    function kinds(list) {
+        var found = {}, order = [];
+        list.filter(function (p) { return p.replacement; }).forEach(function (p) {
+            var key = p.minor ? 'minor' : p.source;
+            if (!found[key]) {
+                found[key] = { key: key, label: p.minor ? 'Petits écarts' : p.source_label, list: [] };
+                order[p.minor ? 'unshift' : 'push'](found[key]);
+            }
+            found[key].list.push(p);
+        });
+        return order;
+    }
+
     global.WamaTextProposals = { find: find, locate: locate, pending: pending, apply: apply,
-                                 difference: difference };
+                                 difference: difference, whole: whole, kinds: kinds };
 })(window);

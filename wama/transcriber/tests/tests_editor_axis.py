@@ -70,6 +70,48 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         self.assertEqual(found.settings + ('listened_sources',), found.page_settings())
         self.assertEqual({'retime', 'write_cursor', 'write_results', 'suggest_speakers'}, set(found.routes))
 
+    def test_a_second_list_faces_the_first_only_when_there_is_something_to_compare(self):
+        """2026-12-29: the same brick twice, side by side. Without another version the second is not
+        mounted, and the first takes back its width — whatever the page (`Surface.for_comparison`)."""
+        from dataclasses import replace
+        from wama.common.surfaces import COMPARES_OPTION, BrickSlot, surface
+        page = surface('transcriber', 'correct')
+        first, second = [s for s in page.slots if s.brick == 'segment_list']
+        self.assertEqual((False, True), tuple(bool(s.options.get(COMPARES_OPTION)) for s in (first, second)))
+        self.assertEqual((first.y, first.h, first.x + first.w), (second.y, second.h, second.x), 'side by side')
+        self.assertEqual(page, page.for_comparison(True))
+        alone = page.for_comparison(False)
+        self.assertEqual([s.id for s in page.slots if s is not second], [s.id for s in alone.slots])
+        self.assertEqual(first.w + second.w, alone.slots[0].w)
+        self.assertEqual([s for s in page.slots if s not in (first, second)], list(alone.slots[1:]),
+                         'nothing else moves')
+        below = replace(page, slots=page.slots + (BrickSlot('under', 'media_timeline', 0, 90, 10, 4),))
+        self.assertEqual(10, below.for_comparison(False).slots[-1].w, 'a brick of another row keeps its width')
+
+    def test_a_layout_kept_before_shares_the_width_and_gives_it_back(self):
+        """2026-12-30, seen in the browser: the layout validated for everyone, and the one Fabien keeps, give
+        the whole width to the first list — the second landed underneath."""
+        from wama.common.surfaces import surface
+        page = surface('transcriber', 'correct')
+        kept = {'slots': {'segments': {'x': 0, 'y': 0, 'w': 48, 'h': 52, 'zone': 'grid'},
+                          'timeline': {'x': 0, 'y': 52, 'w': 40, 'h': 20, 'zone': 'grid'}}, 'frozen': True}
+        shared = page.layout_for_comparison(kept, True)
+        self.assertEqual([(0, 24, 52), (24, 24, 52)],
+                         [(p['x'], p['w'], p['h']) for p in (shared['slots'][k] for k in ('segments', 'compared'))])
+        self.assertEqual(kept['slots']['timeline'], shared['slots']['timeline'])
+        self.assertEqual(kept, page.layout_for_comparison(kept, False), 'nothing to give back')
+        # Kept WITH both lists, opened on a card alone, kept there again, then back.
+        alone = page.layout_for_comparison(shared, False)
+        self.assertEqual(48, alone['slots']['segments']['w'])
+        self.assertEqual(shared['slots'], page.layout_for_comparison(alone, True)['slots'])
+        # What the account did with the second list is its choice ; a list put under the first stays there.
+        for own in ({'removed': ['compared']}, {'tabs': {'segments': ['segments', 'compared']}}):
+            self.assertEqual({**kept, **own}, page.layout_for_comparison({**kept, **own}, True))
+        under = {'slots': {**kept['slots'], 'compared': {'x': 0, 'y': 80, 'w': 48, 'h': 20, 'zone': 'grid'}}}
+        for on in (True, False):
+            self.assertEqual(under, page.layout_for_comparison(under, on))
+        self.assertEqual({'slots': None}, page.layout_for_comparison({'slots': None}, True), 'the declared one')
+
     def test_one_transport_drives_the_common_axis_and_player(self):
         js = _read(TRANSPORT)
         # The shuttle of an axis (`WamaShuttle.forAxis`, 2026-11-05 : the viewer's too).
@@ -129,7 +171,9 @@ class CorrectionIsADeclaredSurfaceTest(SimpleTestCase):
         # 2026-11-26 (Fabien : la lecture en boucle « ça servira partout ») : la LISTE dit à l'axe
         # le temps du segment choisi ; le transport, qui ne connaît aucun segment, en fait sa boucle.
         segment_list = _read(COMMON_JS / 'surfaces' / 'brick-segment-list.js')
-        self.assertIn('axis.setSelection([[seg.start, seg.end]])', segment_list)
+        # … by the names the segments carry : it read `seg.start`, which they do not have, and the
+        # selection stayed empty (2026-12-29).
+        self.assertIn('axis.setSelection([[seg.start_time, seg.end_time]])', segment_list)
         transport = _read(TRANSPORT)
         self.assertIn('axis.toggleLoop()', transport)
         self.assertNotIn('setSelection', transport, 'the transport does not choose : a view does')

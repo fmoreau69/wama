@@ -92,12 +92,18 @@ Le réglage **Fidélité** du panneau Document dit ce qui compte : **Verbatim** 
 **Cohérence** (le sens : les petits écarts ne sont plus à revoir). **Selon l'usage** choisit pour vous : verbatim pour
 un entretien, cohérence pour tout le reste. Le changer ne relance pas la transcription.
 
+Quand le même audio a **plusieurs versions** (plusieurs modèles, une référence), une seconde liste s'affiche à droite de la
+vôtre : **Version comparée**. Son menu choisit ce qu'elle montre : une autre version, la référence, ou le texte d'avant vos
+corrections. Elle se lit, elle ne se modifie pas. Les couleurs et les mots soulignés sont les mêmes des deux côtés, et un
+clic sur un passage montre celui qui lui répond en face.
+
 ### Les propositions
 
 Si la vérification de cohérence a été demandée, le panneau **Propositions** liste les passages
 relevés, avec la raison de chacun. Un clic place la lecture sur le passage. ✓ applique le
 remplacement proposé — Ctrl+Z l'annule, comme une frappe —, ✗ écarte la proposition, **Tout
-accepter** applique celles qui ont un remplacement. Une proposition sans remplacement signale un
+accepter** applique celles qui ont un remplacement, sauf les mots des **autres versions**, qui se décident un par un : la
+majorité des modèles les a écartés. La flèche à côté du bouton accepte un seul type à la fois. Une proposition sans remplacement signale un
 passage à réécouter : à vous de le corriger. Le filtre en tête du panneau montre **les rouges**, **rouges et
 orange** ou **tout** ; ce qu'il masque n'est ni effacé ni appliqué par **Tout accepter**. Par défaut l'IA ne fait que signaler ; pour qu'elle
 propose aussi des reformulations (une réunion, un compte rendu), activez **Proposer des

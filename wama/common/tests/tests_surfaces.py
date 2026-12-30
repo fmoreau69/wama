@@ -7726,6 +7726,13 @@ class SegmentRulesTest(SimpleTestCase):
                           'bonjour à tous oui', None], out,
                          'a segment without timed words takes them all away (none or all)')
 
+    def test_the_passage_facing_a_segment_is_the_one_it_shares_most_time_with(self):
+        """2026-12-29, two versions side by side: each has its own cutting, so its own ranks."""
+        out = self._eval("var S = window.WamaSegments; "
+                         "return [S.facing(SEGS, 1.5, 3.5), S.facing(SEGS, 0, 1), S.facing(SEGS, 3.9, 5), "
+                         "S.facing(SEGS, 8, 9), S.facing([], 0, 1), S.facing([{text: 'x'}], 0, 1)];")
+        self.assertEqual([1, 0, 2, -1, -1, -1], out)
+
     def test_the_original_cut_comes_back_and_keeps_what_was_corrected(self):
         """« Découpe d'origine » (Fabien, 2026-12-10, lot #358) : compacter puis corriger, et la
         découpe du moteur revient — le mot corrigé, le locuteur renommé, « revu » et une coupe faite

@@ -77,8 +77,13 @@ register_surface(Surface(
     model='transcriber.Transcript',
     # Au centre, le texte et le temps ; au VOLET (sa colonne, 2026-10-21), les actions, le
     # document et les intervenants — là où l'éditeur d'origine les avait.
-    slots=(BrickSlot('segments', 'segment_list', 0, 0, 48, 40,
+    slots=(BrickSlot('segments', 'segment_list', 0, 0, 24, 40,
                      {'latest': 'latest', 'names': 'speaker_map'}),
+           # La MÊME brique, une seconde fois (2026-12-29, Fabien) : une autre version ou la référence en
+           # face du texte qu'on corrige. Sans rien à comparer, elle ne se monte pas et la première
+           # reprend toute la largeur (`Surface.for_comparison`).
+           BrickSlot('compared', 'segment_list', 24, 0, 24, 40,
+                     {'title': 'Version comparée', 'names': 'speaker_map', 'compares': True}),
            BrickSlot('timeline', 'media_timeline', 0, 40, 48, 16,
                      {'role': 'audio', 'segments': True, 'quality': True, 'minimap': True,
                       'zoom': True, 'boundaries': 'retime'}),

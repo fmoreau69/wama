@@ -638,6 +638,9 @@ def _agreement(ed, checks):
     seen = page.evaluate(JS_AGREEMENT)
     checks.append(([r[1:3] for r in seen['rows']] == [['accord', 'true'], ['accord', 'false'], ['divergence', 'false']],
                    f"identique, petit écart, divergence ({seen['rows']})"))
+    checks.append((page.evaluate("() => [document.querySelectorAll('.wama-segments').length, "
+                                 "document.querySelectorAll('[data-segments=\"source\"]').length]") == [1, 0],
+                   "sans autre version, une seule liste et aucun choix de source"))
     checks.append((len({r[3] for r in seen['rows']}) == 3 and 'rgba(0, 0, 0, 0)' not in [r[3] for r in seen['rows']],
                    "trois couleurs de liseré, dont deux verts"))
     checks.append((seen['marked'] == [['trois'], [], []], f"mots soulignés ({seen['marked']})"))
@@ -665,6 +668,95 @@ def _agreement(ed, checks):
     checks.append(('(1)' in after['left'], f"corrigé vaut revu ({after['left'].strip()})"))
     ed.key('Escape')
     ed.release_focus()
+
+
+#: Les deux listes côte à côte, chacune telle qu'on la voit.
+JS_TWO_LISTS = """() => {
+    const marked = [].concat(...['divergence', 'attention', 'minor'].map(k =>
+        [...(CSS.highlights.get('wama-agreement-' + k) || [])]));
+    const lists = [...document.querySelectorAll('.wama-segments')]
+        .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    return lists.map((l, i) => {
+        l.dataset.list = i;
+        const brick = l.closest('.wama-brick-section, .grid-stack-item-content') || l;
+        const pick = brick.querySelector('[data-segments="source"]');
+        if (pick) pick.dataset.list = i;
+        const box = l.getBoundingClientRect();
+        const rank = c => { const r = l.querySelector('.seg-row.' + c); return r ? Number(r.dataset.i) : -1; };
+        const seen = s => [...brick.querySelectorAll(s)].filter(e => e.offsetParent !== null).length;
+        return {left: Math.round(box.left), right: Math.round(box.right),
+                texts: [...l.querySelectorAll('.seg-text')].map(e => e.textContent),
+                edits: l.querySelectorAll('.seg-text[contenteditable="true"]').length,
+                levels: [...l.querySelectorAll('.seg-row')].map(r => r.dataset.level || ''),
+                offered: pick ? [...pick.options].map(o => o.value) : [], source: pick ? pick.value : null,
+                facing: rank('seg-facing'), selected: rank('seg-selected'), active: rank('seg-active'),
+                tools: seen('[data-segments="compact"]') + seen('[data-segments="review-next"]'),
+                marked: marked.filter(r => l.contains(r.startContainer)).map(r => r.toString())}; }); }"""
+
+
+def _side_by_side(ed, checks, version):
+    """Deux listes de segments côte à côte (2026-12-29, Fabien) : la correction à gauche, une autre version à
+    droite ; chacune ses couleurs, la droite en lecture ; le passage choisi d'un côté se montre de l'autre ;
+    la source se choisit, et ce qu'on a tapé reste quand on y revient. `version` : la clé de l'autre version."""
+    page = ed.page
+
+    def lists(wait=SETTLE_MS):
+        page.wait_for_timeout(wait)
+        return page.evaluate(JS_TWO_LISTS)
+    seen = lists(1500)
+    checks.append((len(seen) == 2 and seen[0]['right'] <= seen[1]['left'],
+                   f"deux listes côte à côte ({[(s['left'], s['right']) for s in seen]})"))
+    if len(seen) != 2:
+        return
+    left, right = seen
+    checks.append((left['source'] == '' and right['source'] == version and
+                   left['offered'] == right['offered'] == ['', version, 'output'],
+                   f"chacune choisit sa source ({left['source']!r}, {right['source']!r}, {left['offered']})"))
+    checks.append((left['texts'] == ['un.', 'deux', 'trois'] and right['texts'] == ['un', 'deux euh', 'treize'],
+                   f"ce que chacune montre ({left['texts']} / {right['texts']})"))
+    checks.append(((left['edits'], right['edits'], right['tools']) == (3, 0, 0) and left['tools'] == 2,
+                   f"la gauche s'édite, la droite se lit, sans outils ({left['edits']}, {right['edits']}, {right['tools']})"))
+    checks.append((left['marked'] == ['trois'] and right['marked'] == ['treize', 'euh']
+                   and left['levels'] == right['levels'] == ['accord', 'accord', 'divergence'],
+                   f"le mot en désaccord souligné des deux côtés ({left['marked']} / {right['marked']})"))
+    page.click('.wama-segments[data-list="1"] .seg-row[data-i="2"] .seg-text')
+    left, right = lists()
+    checks.append(((left['facing'], right['selected']) == (2, 2) and _near(ed.state()['t'], 40, 0.6),
+                   f"un passage choisi à droite se montre à gauche ({left['facing']}), la lecture y va"))
+    page.click('.wama-segments[data-list="0"] .seg-row[data-i="1"] .seg-text')
+    page.keyboard.press('End')
+    page.keyboard.type(' chats')
+    left, right = lists(1500)
+    checks.append((right['facing'] == 1 and left['texts'][1] == 'deux chats' and right['texts'][1] == 'deux euh',
+                   f"un passage édité à gauche se montre à droite ({right['facing']}), qui ne change pas"))
+    ed.key('Escape')
+    ed.release_focus()
+    before = lists()[0]['selected']
+    after = ed.key('ArrowDown')
+    checks.append((lists()[0]['selected'] == before + 1 and after['paused'],
+                   f"une seule liste écoute le clavier ({before} → {lists()[0]['selected']})"))
+    source = '[data-segments="source"][data-list="%d"]'
+    page.select_option(source % 1, 'output')
+    checks.append((lists(1200)[1]['texts'] == ['un', 'deux', 'trois'], "la droite montre l'original"))
+    page.select_option(source % 0, version)
+    left = lists(1200)[0]
+    checks.append((left['texts'] == ['un', 'deux euh', 'treize'] and left['edits'] == 0 and left['tools'] == 1,
+                   f"une autre version à gauche ne s'édite pas ({left['texts']}, {left['edits']}, {left['tools']})"))
+    page.select_option(source % 0, '')
+    left = lists(1200)[0]
+    checks.append((left['texts'] == ['un.', 'deux chats', 'trois'] and left['edits'] == 3,
+                   f"de retour, la correction en cours est intacte ({left['texts']})"))
+
+
+def _with_another_version(source, other):
+    """`other` devient une variation de `source` : la même entrée, transcrite par un autre modèle."""
+    from wama.common.utils.derived_cards import variation_role
+    value = [dict(s, text={'deux': 'deux euh', 'trois': 'treize'}.get(s['text'], s['text']))
+             for s in source.segments_json]
+    type(other).objects.filter(pk=other.pk).update(
+        derived_from=source, derived_role=variation_role('transcriber:temoin', []), segments_json=value,
+        corrected_segments_json=None)
+    type(source).objects.filter(pk=source.pk).update(language='fr', fidelity='verbatim')
 
 
 #: Une page ÉTROITE : ce qui dépasse des outils des segments, et si « À revoir » se clique là où il est.
@@ -743,25 +835,27 @@ JS_PROPOSALS = """() => {
     return {rows: [...document.querySelectorAll('.wama-proposal')].map(r => {
                 const n = r.querySelector('.wama-proposal-text ins'); return n ? n.textContent.trim() : ''; }),
             offered: f && !f.classList.contains('d-none') ? [...f.options].map(o => o.textContent) : [],
-            filter: f ? f.value : null}; }"""
+            filter: f ? f.value : null,
+            kinds: [...document.querySelectorAll('.wama-proposals-accept [data-kind]')].map(k => k.textContent)}; }"""
 
 
 def _proposals(ed, checks):
     """Le FILTRE des propositions et la FIDÉLITÉ de la card (2026-12-28) : un verbatim montre tout ; un cran
     plus haut laisse les petits écarts, « les rouges » n'en garde aucune ici ; « Cohérence », choisie dans
-    « Document », masque les petits écarts SANS recharger et s'enregistre ; « Tout accepter » n'applique
-    que ce qui se voit. Joué en dernier : la page se recharge."""
+    « Document », masque les petits écarts SANS recharger et s'enregistre ; « Tout accepter » n'applique que
+    ce qui se voit et laisse les mots d'une autre version, que le menu accepte par type (2026-12-30). Joué
+    en dernier : la page se recharge."""
     page, box = ed.page, '.wama-proposals-filter'
 
     def read():
         page.wait_for_timeout(SETTLE_MS)
         return page.evaluate(JS_PROPOSALS)
     seen = read()
-    checks.append((len(seen['rows']) == 2 and seen['filter'] == 'all' and [t[-3:] for t in seen['offered']]
-                   == ['(0)', '(1)', '(2)'], f"verbatim : tout est montré ({seen})"))
+    checks.append((len(seen['rows']) == 3 and seen['filter'] == 'all' and [t[-3:] for t in seen['offered']]
+                   == ['(0)', '(2)', '(3)'], f"verbatim : tout est montré ({seen})"))
     page.select_option(box, 'doubts')
     hidden = read()
-    checks.append((len(hidden['rows']) == 1 and hidden['filter'] == 'doubts', f"petit écart masqué ({hidden})"))
+    checks.append((len(hidden['rows']) == 2 and hidden['filter'] == 'doubts', f"petit écart masqué ({hidden})"))
     page.select_option(box, 'errors')
     checks.append((not read()['rows'], "« les rouges » : rien ici"))
     page.select_option(box, 'all')
@@ -772,16 +866,24 @@ def _proposals(ed, checks):
     page.select_option('[data-settings] [name="fidelity"]', 'coherence')
     saved = ed.wait_posted(n, '"fidelity":"coherence"')
     opened = read()
-    checks.append((len(opened['rows']) == 1 and opened['filter'] == 'doubts',
+    checks.append((len(opened['rows']) == 2 and opened['filter'] == 'doubts',
                    f"« Cohérence » choisie sur la page : masqué sans recharger ({opened})"))
     checks.append((saved is not None, f"le choix part à l'enregistrement ({(saved or {}).get('url')})"))
-    page.click('.wama-proposals-tools .btn-outline-success')
+    page.click('.wama-proposals-accept .btn:not(.dropdown-toggle)')
     page.wait_for_timeout(SETTLE_MS)
     texts = ' '.join(ed.state()['texts'])
-    checks.append(('euh' not in texts and 'treize' in texts, f"« Tout accepter » laisse le masqué ({texts})"))
+    checks.append(('euh' not in texts and 'treize' not in texts and 'premier' in texts,
+                   f"« Tout accepter » laisse le masqué et l'autre version ({texts})"))
     page.select_option(box, 'all')
     page.wait_for_timeout(SETTLE_MS)
-    page.click('.wama-proposals-tools .btn-outline-success')
+    offered = read()['kinds']
+    for kind in ('minor', 'variation'):
+        page.click('.wama-proposals-accept .dropdown-toggle')
+        page.click(f'.wama-proposals-accept [data-kind="{kind}"]')
+        page.wait_for_timeout(SETTLE_MS)
+    texts = ' '.join(ed.state()['texts'])
+    checks.append((len(offered) == 2 and 'euh' in texts and 'treize' in texts,
+                   f"le menu accepte un type à la fois ({offered} ; {texts})"))
     try:                                  # la liste suit l'édition à distance : attendre l'état, pas une durée
         page.wait_for_function("() => !document.querySelector('.wama-proposal')", timeout=8000)
     except Exception:
@@ -792,7 +894,8 @@ def _proposals(ed, checks):
 
 
 def _with_proposals(transcript):
-    """Deux désaccords entre versions sur le témoin : une hésitation, et un mot qui change le sens."""
+    """Deux désaccords entre versions sur le témoin — une hésitation, et un mot qui change le sens — et une
+    correction du contrôle de cohérence."""
     from wama.common.services import text_proposals
     type(transcript).objects.filter(pk=transcript.pk).update(language='fr', fidelity='verbatim')
     transcript.refresh_from_db()
@@ -800,6 +903,7 @@ def _with_proposals(transcript):
     text_proposals.replace(transcript, 'variation', [
         text_proposals.proposal(s['start_time'], word, other) for s in value
         for word, other in (('deux', 'euh deux'), ('trois', 'treize')) if word in s['text']])
+    text_proposals.replace(transcript, 'coherence', [text_proposals.proposal(value[0]['start_time'], 'un', 'premier')])
 
 
 def _with_a_fusion(transcript):
@@ -860,13 +964,18 @@ def check_editor_parity(form=None):
         raise SkipScenario("aucun compte de test disponible (wama_nightly_test / wama_ui_smoke_v3)")
     faults, steps = [], [f"forme « {form} »"]
     with _garde_de_montage('transcriber', 'editor_parity') as cleaned:
-        made = _mount_transcripts(uid, count=1, gap=True, corrected=True)
+        # Le premier témoin est seul de son entrée ; le troisième est une autre version du deuxième.
+        made = _mount_transcripts(uid, count=3, gap=True, corrected=True)
         pk = made[0].pk
         leveled = _with_a_leveled_version(made[0])
         _with_proposals(made[0])
         fused = _with_a_fusion(made[0])
+        _with_another_version(made[1], made[2])
+        compared = _with_a_fusion(made[1])
         name, extra = selectors.pop('url')
         url = BASE_URL.rstrip('/') + reverse(name, args=[*extra, pk])
+        facing_url = BASE_URL.rstrip('/') + reverse(name, args=[*extra, made[1].pk])
+        facing = dict(selectors, player=selectors['player'].format(pk=made[1].pk))
         selectors['player'] = selectors['player'].format(pk=pk)
         results_key = write_channel(pk).key('results')
 
@@ -906,6 +1015,19 @@ def check_editor_parity(form=None):
                                 faults.append(f"éditeur : erreurs JS {errors}")
                     finally:
                         ctx.close()
+                    ctx, page, resp, errors = _desktop_page(browser, token, facing_url)
+                    checks = []
+                    try:
+                        page.wait_for_selector('.seg-row[data-i="2"]', timeout=30000)
+                        _wait_player(page)
+                        _side_by_side(_Editor(page, facing), checks, f'card:{made[2].pk}')
+                    except Exception as exc:
+                        checks.append((False, f"geste interrompu : {str(exc)[:160]}"))
+                    finally:
+                        ctx.close()
+                    _collect("éditeur · Deux versions côte à côte", checks, [], faults, steps)
+                    if errors:
+                        faults.append(f"deux versions : erreurs JS {errors}")
                 finally:
                     browser.close()
         except SkipScenario:
@@ -922,7 +1044,7 @@ def check_editor_parity(form=None):
                     t.audio.delete(save=False)
                 except Exception:
                     pass
-            for own in (leveled, fused):
+            for own in (leveled, fused, compared):
                 if os.path.exists(own):
                     os.remove(own)
     if cleaned:
@@ -944,7 +1066,7 @@ def register_editor_scenarios():
                      "modes d'écriture et propositions, titre, intervenants, dernière transcription, "
                      "onde, minimap, carte de chaleur, ▶ de segment, surlignage, accord des versions "
                      "dans le texte et passage suivant à revoir, petits écarts "
-                     "entre versions masqués ou montrés — sondé par l'audio, "
+                     "entre versions masqués ou montrés, deux versions côte à côte — sondé par l'audio, "
                      "le DOM et le corps des écritures refusées"),
         run=lambda ctx: check_editor_parity(),
         timeout_s=480, vram_gb=0.0,

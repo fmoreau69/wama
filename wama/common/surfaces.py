@@ -910,6 +910,9 @@ PROPOSALS_BRICK = 'text_proposals'
 #: La brique qui liste des segments à corriger : sa présence ouvre la lecture de l'accord des versions sur
 #: ces segments-là (`Surface.lists_segments`, 2026-12-28).
 SEGMENTS_BRICK = 'segment_list'
+#: L'option d'un emplacement qui COMPARE (2026-12-29) : la brique de la page posée une seconde fois, en
+#: lecture, sur une autre version du même texte (`Surface.for_comparison`).
+COMPARES_OPTION = 'compares'
 
 
 @dataclass(frozen=True)
@@ -1353,6 +1356,53 @@ class Surface:
     def lists_segments(self) -> bool:
         """La page liste-t-elle des segments à corriger (`segment_list`) ?"""
         return any(slot.brick == SEGMENTS_BRICK for slot in self.slots)
+
+    @property
+    def compares(self) -> bool:
+        """La page porte-t-elle une seconde liste, en lecture, à côté de celle qu'on corrige
+        (`COMPARES_OPTION`) ?"""
+        return any((slot.options or {}).get(COMPARES_OPTION) for slot in self.slots)
+
+    def for_comparison(self, on: bool) -> 'Surface':
+        """La page pour une card qui a, ou non, de quoi comparer (`result_evaluation.compared_sources`,
+        2026-12-29) : sans autre version ni référence, la seconde liste ne se monte pas, et la brique posée à
+        sa gauche sur le même rang reprend sa largeur."""
+        if on or not self.compares:
+            return self
+        first, second = self._facing()
+        return replace(self, slots=tuple(replace(s, w=s.w + second.w) if s is first else s
+                                         for s in self.slots if s is not second))
+
+    def _facing(self) -> tuple:
+        """`(la liste qu'on corrige, celle qui la compare)` : la seconde et la brique à sa gauche, même rang."""
+        second = next(s for s in self.slots if (s.options or {}).get(COMPARES_OPTION))
+        first = next((s for s in self.slots if s.brick == second.brick and s is not second
+                      and (s.zone, s.y, s.h) == (second.zone, second.y, second.h)), None)
+        return first, second
+
+    def layout_for_comparison(self, layout: dict, on: bool) -> dict:
+        """Une disposition GARDÉE, pour une card qui a ou non de quoi comparer. Elle a pu l'être sur l'autre
+        sorte de card, ou avant que la seconde liste existe (la validée pour tous donne toute la largeur à la
+        première) : les deux listes se partagent alors la largeur de la première, et la lui rendent. Une seconde
+        liste retirée, empilée ou mise à un bord reste où le compte l'a mise."""
+        import json
+        first, second = self._facing() if self.compares else (None, None)
+        places = layout.get('slots') or {}
+        elsewhere = json.dumps([layout.get(k) for k in ('removed', 'nests', 'tabs', 'docked')])
+        if first is None or first.id not in places or f'"{second.id}"' in elsewhere:
+            return layout
+        left, right = dict(places[first.id]), places.get(second.id)
+        end, moved = left['x'] + left['w'], {}
+        same_row = right is not None and (right.get('zone'), right['y']) == (left.get('zone'), left['y'])
+        if on and right is None:
+            half = left['w'] // 2
+            moved[second.id] = {**left, 'x': left['x'] + half, 'w': left['w'] - half}
+            left['w'] = half
+        elif on and same_row and left['x'] < right['x'] < end:
+            left['w'] = right['x'] - left['x']
+        elif not on and same_row and right['x'] == end:
+            left['w'] += right['w']
+        return {**layout, 'slots': {**places, first.id: left, **moved}}
 
     # ── La PALETTE des briques (2026-12-05, `WAMA_VOLETS §3-ter`, marche ③) ──────────────────
     def media_roles(self) -> dict:
@@ -2634,7 +2684,10 @@ register_brick(UIBrick(
                 "Tab = segment suivant, Entrée, Ctrl+Entrée = couper à la tête de lecture) et "
                 "Édition (frappe, scinder au curseur, fusionner) ; ▶ par segment, fusion d'une "
                 "plage au glisser, compactage par locuteur, relecture (✓ et progression), verrou "
-                "« suivre la lecture », noms des intervenants, reprise d'une version lue.",
+                "« suivre la lecture », noms des intervenants, reprise d'une version lue. Posée "
+                "deux fois, elle COMPARE : chaque liste choisit sa source (le texte à corriger, une "
+                "autre version, la référence), seul le texte à corriger s'édite, et le passage "
+                "choisi dans l'une se montre dans l'autre.",
     script='common/js/surfaces/brick-segment-list.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-follow.js',
               'common/js/wama-timeline.js', 'common/js/wama-agreement.js'),

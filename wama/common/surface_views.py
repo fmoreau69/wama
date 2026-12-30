@@ -213,7 +213,10 @@ def surface_page(request, app: str, key: str, pk: int):
     # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
     layout = _layout_of(found, request.user)
     from wama.common.services.revisions import versions_on
-    composed = found.with_added(layout.get('added')).for_versions(versions_on(app, item))
+    # Une seconde liste se monte quand il y a une autre version, ou une référence, à montrer.
+    compared = _compared_sources(item, request.user) if found.compares and ok else []
+    composed = (found.with_added(layout.get('added')).for_versions(versions_on(app, item))
+                .for_comparison(bool(compared)))
     return render(request, 'common/surface.html', {
         'surface': found,
         'item': item,
@@ -248,6 +251,8 @@ def surface_page(request, app: str, key: str, pk: int):
             'proposals_url': base + 'proposals/' if found.proposes else '',
             # L'accord des versions sur les segments de la page — une card qui en a fusionné seulement.
             'agreement_url': base + 'agreement/' if found.lists_segments and _has_agreement(item) else '',
+            # Les autres versions du texte, que chaque liste de la page peut montrer (`surface_compared`).
+            'compared': {'url': base + 'compared/', 'sources': compared},
             # La page de l'app telle que son IDENTITÉ la déclare (2026-10-29) : `<app>:index` ne
             # se résout pas pour une app du Lab, montée sous `wama_lab:`.
             'back_url': _url(_home_of(app)),
@@ -255,7 +260,8 @@ def surface_page(request, app: str, key: str, pk: int):
             # plus qu'à reprendre une disposition gardée avant le 2026-10-21, et en secours.
             'layout_key': f'wama.surface.{found.id}',
             # … avec ce que la page laisse faire de ses briques (`surfaces.arranging`, 2026-12-24).
-            'layout': served_layout(found, layout),
+            # L'empreinte est celle de la disposition GARDÉE ; les places, celles de cette card.
+            'layout': found.layout_for_comparison(served_layout(found, layout), bool(compared)),
             # Le volet gauche, que toute page porte : ses briques, à côté de celles que la surface déclare
             # (`surfaces.page_slots`, 2026-12-24).
             'left_slots': [s.to_dict() for s in left_slots()],
@@ -625,13 +631,36 @@ def _has_agreement(item) -> bool:
     return bool(fusion_analysis(item).get('passages'))
 
 
+def _compared_sources(item, viewer) -> list:
+    from wama.common.services.result_evaluation import compared_sources
+    return compared_sources(item, viewer)
+
+
+@login_required
+@require_GET
+def surface_compared(request, app: str, key: str, pk: int):
+    """Les segments d'une AUTRE VERSION du texte de la page (`source`, une clé de `compared.sources`) —
+    `result_evaluation.compared_segments`. Une lecture : la page n'édite que son propre texte."""
+    from wama.common.services.result_evaluation import compared_segments
+    found = _surface_or_404(app, key)
+    if not found.compares:
+        raise Http404("cette page ne compare pas de versions")
+    item = _readable_or_404(found, request.user, pk)
+    try:
+        return JsonResponse({'segments': compared_segments(item, request.GET.get('source') or '', request.user)})
+    except LookupError as error:
+        raise Http404(str(error))
+    except (OSError, ValueError) as error:
+        return JsonResponse({'error': f"Version illisible : {error}"}, status=409)
+
+
 @login_required
 @require_POST
 def surface_agreement(request, app: str, key: str, pk: int):
     """L'ACCORD DES VERSIONS sur les segments que la page montre EN CE MOMENT (`segments` : `{start_time,
     end_time, text}`, corrections non enregistrées comprises) : pour chacun, dans son ordre, `{level, exact,
-    places}` (`fusion_process.agreement_passages`), et la `fidelity` que la card demande. Une lecture : rien
-    n'est écrit."""
+    places}` (`fusion_process.agreement_passages`), et la `fidelity` que la card demande. `version` : ces
+    segments sont ceux d'une autre version (`surface_compared`). Une lecture : rien n'est écrit."""
     from wama.common.manifests.builtin.dataset import fidelity_of
     from wama.common.services.fusion_process import agreement_passages
     found = _surface_or_404(app, key)
@@ -639,14 +668,15 @@ def surface_agreement(request, app: str, key: str, pk: int):
         raise Http404("cette page ne liste pas de segments")
     item = _readable_or_404(found, request.user, pk)
     try:
+        sent = json.loads(request.body or b'{}')
         shown = [{'start_time': float(s.get('start_time') or 0), 'end_time': float(s.get('end_time') or 0),
-                  'text': str(s.get('text') or '')} for s in json.loads(request.body or b'{}').get('segments') or []]
+                  'text': str(s.get('text') or '')} for s in sent.get('segments') or []]
         if not found.read_only:
             found.clean(shown)                   # le plafond de la page, celui de l'enregistrement
     except (ValueError, TypeError, AttributeError) as error:
         return JsonResponse({'error': str(error)}, status=400)
     out = [None] * len(shown)
-    for entry in agreement_passages(item, shown) if shown else ():
+    for entry in agreement_passages(item, shown, version=bool(sent.get('version'))) if shown else ():
         if entry.get('segment') is not None:
             out[entry['segment']] = {key: entry[key] for key in ('level', 'exact', 'places')}
     return JsonResponse({'segments': out, 'fidelity': fidelity_of(item)})

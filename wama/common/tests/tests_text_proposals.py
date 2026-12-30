@@ -231,7 +231,21 @@ class MinorDifferencesTest(SimpleTestCase):
         self.assertEqual([True] * 5 + [False] * 6, said)
 
     def test_every_disagreement_source_is_a_known_producer(self):
-        self.assertLessEqual(set(tp.DISAGREEMENTS), set(tp.SOURCES))
+        self.assertLessEqual(set(tp.DISAGREEMENTS) | set(tp.ONE_BY_ONE), set(tp.SOURCES))
+
+    def test_accepting_all_leaves_what_the_vote_set_aside_and_each_type_is_offered(self):
+        rows = [{'id': n, 'source': source, 'source_label': tp.SOURCES[source], 'replacement': new, 'minor': small,
+                 'one_by_one': source in tp.ONE_BY_ONE}
+                for n, (source, new, small) in enumerate((('coherence', 'a', False), ('variation', 'b', False),
+                                                          ('variation', 'c', True), ('coherence', '', False),
+                                                          ('second_reading', 'd', False)))]
+        said = json.loads(_v8().eval('(function (r) { var W = window.WamaTextProposals; return JSON.stringify({'
+                                     'whole: W.whole(r).map(function (p) { return p.id; }), kinds: W.kinds(r).map('
+                                     'function (k) { return [k.key, k.label, k.list.length]; })}); })(' + json.dumps(rows) + ')'))
+        self.assertEqual([0, 4], said['whole'], 'a proposal that only flags has nothing to apply')
+        self.assertEqual([['minor', 'Petits écarts', 1], ['coherence', tp.SOURCES['coherence'], 1],
+                          ['variation', tp.SOURCES['variation'], 1], ['second_reading', tp.SOURCES['second_reading'], 1]],
+                         said['kinds'])
 
 
 class StoredProposalsTest(TestCase):

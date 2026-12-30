@@ -452,7 +452,7 @@ def _cuts(own: list, other: list) -> list:
     return cuts
 
 
-def projected(passages: list, segments: list, language=None) -> list:
+def projected(passages: list, segments: list, language=None, *, version: bool = False) -> list:
     """L'accord des versions relu sur `segments` (`[{start_time, end_time, text}]`, ce que la personne voit
     et corrige) au lieu des passages du vote (en-tête, point 4). `passages` : ceux de l'analyse rangée.
 
@@ -461,6 +461,10 @@ def projected(passages: list, segments: list, language=None) -> list:
     est alors celui de tout passage (`agreement`), sur ces textes. Un mot que la personne a écrit n'a pas de
     niveau : aucune version ne l'a dit. Un segment garde le sien pendant qu'on le corrige (il se lit sur ce
     que les versions ont dit, pas sur la correction).
+
+    `version` (2026-12-30) : `segments` est une AUTRE version (ou la référence), mise en face du texte retenu —
+    ses mots à elle sont ce qu'on y cherche. Un mot à la place d'un mot retenu en porte le niveau ; un mot
+    que le texte retenu n'a pas est à vérifier, ou un petit écart (`minor_words`).
 
     Rend, dans l'ordre du temps, une entrée par segment — `{start_time, end_time, text, status, composed,
     level, exact, divergence, words, segment, places}`, `segment` son rang et `places` ses mots alignés,
@@ -471,7 +475,7 @@ def projected(passages: list, segments: list, language=None) -> list:
     fused = [(rank, at) for rank, run in enumerate(runs) for at in range(len(run))]
     written = [(rank, match) for rank, segment in enumerate(segments)
                for match in _WORD.finditer(segment.get('text') or '')]
-    holder, twins = [None] * len(fused), {}
+    holder, twins, stands = [None] * len(fused), {}, {}
     for op in Levenshtein.opcodes([runs[rank][at].word for rank, at in fused],
                                   [match.group().lower() for _rank, match in written]):
         if op.tag == 'insert':
@@ -479,6 +483,7 @@ def projected(passages: list, segments: list, language=None) -> list:
         for shift in range(op.src_end - op.src_start):
             if op.tag != 'delete':
                 holder[op.src_start + shift] = written[op.dest_start + shift][0]
+                stands[op.dest_start + shift] = op.src_start + shift
             if op.tag == 'equal':
                 twins[op.dest_start + shift] = op.src_start + shift
     # Un mot retiré par la personne reste avec ce qui le précède (au début : avec ce qui le suit).
@@ -538,12 +543,18 @@ def projected(passages: list, segments: list, language=None) -> list:
             'words': _word_marks(tokens, agreed, timed if len(tokens) == len(share) else None),
             'segment': rank, 'places': []})
         marks[rank] = (share[0] if share else 0, agreed if len(agreed) == len(share) else [])
+    said = {}
     for place, (rank, match) in enumerate(written):
         first, agreed = marks[rank]
-        at = twins.get(place, -1) - first
+        at = (stands if version else twins).get(place, -1) - first
         if 0 <= at < len(agreed):
             _support, level, same = agreed[at]
-            out[rank]['places'].append([match.start(), match.end(), level, same])
+            out[rank]['places'].append([match.start(), match.end(), level, same and place in twins])
+        elif version and place not in stands:
+            own = said.setdefault(rank, [p for p, (r, _match) in enumerate(written) if r == rank])
+            small = minor_words([written[p][1].group().lower() for p in own], language) if language else ()
+            out[rank]['places'].append([match.start(), match.end(),
+                                        AGREEMENT if own.index(place) in small else ATTENTION, False])
     for passage, run in zip(passages, runs):
         start, end = _span(passage)
         if not run and not any(a < end and b > start for a, b in silent):

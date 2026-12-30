@@ -265,6 +265,20 @@ class ProjectedAgreementTest(SimpleTestCase):
         text = 'Il est vraiment rentré hier.'
         self.assertEqual(['Il', 'est', 'hier'], [text[a:b] for a, b, _level, _same in after[1]['places']])
 
+    def test_another_version_shows_the_words_it_is_alone_to_say(self):
+        """2026-12-30: two versions side by side — in the one that lost the vote, what differs is exactly
+        what one looks for ; a word written by hand in the corrected text still has no level."""
+        texts = ('Bonjour euh à tous.', 'Il est vraiment parti hier.', 'Merci beaucoup.')
+        rows = [{'start_time': i, 'end_time': i + 1, 'text': text} for i, text in enumerate(texts)]
+        shown = self.projected(self.passages, rows, 'fr', version=True)
+        marks = [{text[a:b]: (level, same) for a, b, level, same in p['places']} for text, p in zip(texts, shown)]
+        kept = self._shown(*texts, language='fr')[1]['places']
+        self.assertEqual((AGREEMENT, False), marks[0]['euh'], 'a hesitation is a small gap')
+        self.assertEqual((ATTENTION, False), marks[1]['vraiment'], 'a word the kept text does not have')
+        self.assertEqual((DIVERGENCE, False), marks[1]['parti'], 'it stands where « sorti » was kept')
+        self.assertEqual((AGREEMENT, True), marks[1]['hier'])
+        self.assertEqual(['Il', 'est', 'hier'], [texts[1][a:b] for a, b, _level, _same in kept])
+
     def test_a_sentence_added_by_hand_is_out_of_the_scale_and_nothing_is_lost(self):
         shown = self._shown('Bonjour à tous.', 'Il est sorti hier.', 'Une phrase inventée ici.', 'Merci beaucoup.')
         self.assertEqual([0, 1, 2, 3], [p['segment'] for p in shown])
