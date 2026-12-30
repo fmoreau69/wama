@@ -1316,12 +1316,15 @@
         "huggingface:m-a-p/SheetSage2",
         "huggingface:m-a-p/YuE2-3B",
         "huggingface:microsoft/VibeVoice-ASR-HF",
+        "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+        "huggingface:thepatch/mdx23c-drumsep-GGUF",
         "ollama:gemma4:12b",
         "ollama:gemma4:e4b",
+        "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+        "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
         "ollama:qwen4:latest",
-        "ollama:translategemma:12b",
         "transcriber:canary-1b-v2",
         "transcriber:parakeet-tdt-0.6b-v3",
         "transcriber:qwen3-asr-0.6b",
@@ -1354,6 +1357,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1399,6 +1403,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1411,6 +1416,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "plan",
@@ -1427,6 +1433,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1477,6 +1484,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "task",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": true,
             "options_query": {
@@ -1491,6 +1499,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "plan",
@@ -1507,6 +1516,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "supports_vocals",
               "field": "model",
@@ -1572,6 +1582,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1584,6 +1595,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "plan",
@@ -1600,6 +1612,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "supports_vocals",
               "field": "model",
@@ -1648,6 +1661,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1660,6 +1674,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "vocals",
               "in": [
@@ -1690,6 +1705,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1737,6 +1753,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1749,6 +1766,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "any": [
                 {
@@ -1838,6 +1856,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "max_duration_s",
@@ -1899,6 +1918,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1911,6 +1931,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "render"
@@ -1926,6 +1947,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1990,6 +2012,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2002,6 +2025,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "render"
@@ -2017,6 +2041,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -2072,6 +2097,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2084,6 +2110,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "plan",
@@ -2100,6 +2127,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2147,6 +2175,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2159,6 +2188,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "extract_score"
@@ -2174,6 +2204,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2221,6 +2252,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2233,6 +2265,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "render"
@@ -2248,6 +2281,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2295,6 +2329,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2307,6 +2342,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "separate"
@@ -2322,6 +2358,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2371,6 +2408,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2385,6 +2423,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "separate"
@@ -2400,6 +2439,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "stems_by_query",
               "field": "separation_model",
@@ -2452,6 +2492,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2464,6 +2505,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "separate"
@@ -2479,6 +2521,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2526,6 +2569,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2538,6 +2582,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "remix"
@@ -2553,6 +2598,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2600,6 +2646,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2612,6 +2659,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "remix"
@@ -2627,6 +2675,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2668,6 +2717,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2680,6 +2730,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "remix"
@@ -2695,6 +2746,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2742,6 +2794,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2754,6 +2807,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "render"
@@ -2769,6 +2823,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2816,6 +2871,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2828,6 +2884,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "parts"
@@ -2843,6 +2900,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2890,6 +2948,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2902,6 +2961,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "rendered_parts"
@@ -2917,6 +2977,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2964,6 +3025,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2976,6 +3038,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "rendered_score"
@@ -2991,6 +3054,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3040,6 +3104,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -3054,6 +3119,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "parts",
@@ -3070,6 +3136,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3119,6 +3186,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -3133,6 +3201,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "extract_score",
@@ -3149,6 +3218,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3196,6 +3266,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3208,6 +3279,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "extract_lyrics"
@@ -3223,6 +3295,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3270,6 +3343,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3282,6 +3356,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "rendered_lyrics"
@@ -3297,6 +3372,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3346,6 +3422,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -3369,6 +3446,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "extract_lyrics",
@@ -3385,6 +3463,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3434,6 +3513,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -3452,6 +3532,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "vocals",
               "in": [
@@ -3473,6 +3554,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3553,6 +3635,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3565,6 +3648,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -3578,6 +3662,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3638,6 +3723,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3650,6 +3736,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "field": "output_format",
               "in": [
@@ -3966,7 +4053,6 @@
         ],
         "available": "wama.composer.surfaces._score_available",
         "columns": 48,
-        "row_height": 11.5,
         "context": {
           "stems": "stem_tracks"
         },
@@ -3993,6 +4079,7 @@
           "rendered_score": "rendered_score"
         },
         "reruns": "render",
+        "row_height": 11.5,
         "settings": [
           "remix_levels"
         ],
@@ -4214,6 +4301,7 @@
             "lyrics": "textarea — Paroles chantées, en sections balisées ([Verse], [Chorus]…). Laissées vides, elles se remplissent seules : écoutées dans le morceau repris (cover), écrites au lancement si vous demandez une chanson (étape « Paroles écrites »), ou écoutées dans le morceau produit (« Paroles chantées »). « Écrire les paroles » les écrit tout de suite, à la longueur du morceau, pour les relire avant de lancer. Des paroles balisées tapées dans la description y sont déplacées, et un fichier de paroles se donne par son onglet de la card. (n'agit que si vocals = \"auto\" | \"song\")",
             "lyrics_model": "select — Modèle d'écoute des paroles (défaut : 'auto')",
             "model": "select — Modèle (défaut : 'auto:text-to-music')",
+            "one_card": "bool (défaut : False)",
             "output_format": "select — Format de sortie (choix : original | mp3 | wav | flac | ogg | m4a | aac | opus) (défaut : 'original')",
             "output_quality": "select — Appliquée à la conversion vers le format choisi. (choix : web | balanced | max) (n'agit que si output_format = \"mp3\" | \"wav\" | \"flac\" | \"ogg\" | \"m4a\" | \"aac\" | \"opus\") (défaut : 'balanced')",
             "parts_model": "select — Modèle des partitions complètes (défaut : 'auto')",
@@ -4241,10 +4329,12 @@
         },
         "start_composer": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "generation_id": "int",
-            "process": "str"
+            "process": "str",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Composer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Composer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_composer",
@@ -4368,11 +4458,27 @@
       "kind": "model"
     },
     {
+      "key": "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:thepatch/mdx23c-drumsep-GGUF",
+      "kind": "model"
+    },
+    {
       "key": "ollama:gemma4:12b",
       "kind": "model"
     },
     {
       "key": "ollama:gemma4:e4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
       "kind": "model"
     },
     {
@@ -4385,10 +4491,6 @@
     },
     {
       "key": "ollama:qwen4:latest",
-      "kind": "model"
-    },
-    {
-      "key": "ollama:translategemma:12b",
       "kind": "model"
     },
     {
@@ -4476,6 +4578,10 @@
       "kind": "library"
     },
     {
+      "key": "sacrebleu",
+      "kind": "library"
+    },
+    {
       "key": "soundfile",
       "kind": "library"
     },
@@ -4485,10 +4591,6 @@
     },
     {
       "key": "torch",
-      "kind": "library"
-    },
-    {
-      "key": "torchaudio",
       "kind": "library"
     },
     {

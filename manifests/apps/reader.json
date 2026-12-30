@@ -956,11 +956,12 @@
         "ollama:glm-ocr:latest",
         "ollama:hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF:latest",
         "ollama:hf.co/SandLogicTechnologies/chandra-ocr-2-GGUF:Q6_K",
+        "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
         "ollama:hf.co/richardyoung/LightOnOCR-3-4B-GGUF:Q8_0",
+        "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
         "ollama:qwen4:latest",
-        "ollama:translategemma:12b",
         "reader:doctr"
       ],
       "source_attr": "READER_MODELS"
@@ -989,6 +990,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1039,6 +1041,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1051,6 +1054,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -1064,6 +1068,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1116,6 +1121,7 @@
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1133,6 +1139,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1150,6 +1157,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1199,6 +1207,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1213,6 +1222,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "read_as_score",
             "stales": [
               "read_score"
@@ -1228,6 +1238,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1277,6 +1288,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1291,6 +1303,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "read",
@@ -1307,6 +1320,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1354,6 +1368,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1366,6 +1381,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "any": [
                 {
@@ -1422,6 +1438,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "backend",
@@ -1503,6 +1520,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1515,6 +1533,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1532,6 +1551,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "backend",
@@ -1584,6 +1604,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1596,6 +1617,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1614,6 +1636,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1663,6 +1686,7 @@
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1681,6 +1705,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1699,6 +1724,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1763,6 +1789,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1775,6 +1802,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1793,6 +1821,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1848,6 +1877,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1860,6 +1890,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1878,6 +1909,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1933,6 +1965,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1945,6 +1978,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -1963,6 +1997,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2010,6 +2045,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2022,6 +2058,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -2037,6 +2074,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2084,6 +2122,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2096,6 +2135,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -2111,6 +2151,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2160,6 +2201,7 @@
             "options_cloud": "ocr",
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2175,6 +2217,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "all": [
                 {
@@ -2197,6 +2240,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2244,6 +2288,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2256,6 +2301,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "not": "read_as_score"
             },
@@ -2489,11 +2535,11 @@
       {
         "available": "wama.reader.surfaces._score_available",
         "columns": 48,
-        "row_height": 11.5,
         "edits": "score_file",
         "key": "score",
         "label": "Éditer la partition",
         "reads": {},
+        "row_height": 11.5,
         "slots": [
           {
             "brick": "score_view",
@@ -2549,7 +2595,6 @@
       {
         "available": "wama.reader.surfaces._text_available",
         "columns": 48,
-        "row_height": 11.5,
         "edits": "result_text",
         "key": "text",
         "label": "Corriger le texte",
@@ -2557,6 +2602,7 @@
           "source": "input_file"
         },
         "reruns": "analyze",
+        "row_height": 11.5,
         "slots": [
           {
             "brick": "source_view",
@@ -2634,6 +2680,7 @@
             "llm_temperature": "temperature — Le hasard du modèle. À 0, même entrée, même résultat ; plus haut, le résultat varie d'un lancement à l'autre. Un modèle distant ne garantit pas toujours le même résultat, même à 0. [0–2.0] (n'agit que si pas (read_as_score est posé))",
             "llm_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1] (n'agit que si pas (read_as_score est posé))",
             "mode": "select — Choisit le moteur le mieux mesuré sur ce type de page quand le moteur est sur « auto ». Auto : un petit modèle de vision regarde les pages au lancement, quand des moteurs sont mesurés par type de page. (choix : auto | printed | handwritten | form | table | chart | small_text) (n'agit que si pas (read_as_score est posé)) (défaut : 'auto')",
+            "one_card": "bool (défaut : False)",
             "orientation_model": "select — Modèle de redressement des pages (défaut : 'auto')",
             "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si (pas (read_as_score est posé) et backend = \"auto\") ou (read_as_score est posé et score_model = \"auto\") ou (pas (read_as_score est posé) et llm_model = \"auto\") ou orientation_model = \"auto\") (défaut : 50)",
             "read_as_score": "toggle — Lit la page comme une PARTITION imprimée : elle est rendue gravée et éditable (page « Éditer la partition »), téléchargeable en ABC ou en MusicXML. Cochée d'office quand la page porte des portées — décochable. (défaut : False)",
@@ -2650,10 +2697,12 @@
         },
         "start_reader": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "item_id": "int",
-            "process": "str"
+            "process": "str",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Reader (OCR) : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Reader (OCR) : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_reader",
@@ -2740,7 +2789,15 @@
       "kind": "model"
     },
     {
+      "key": "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+      "kind": "model"
+    },
+    {
       "key": "ollama:hf.co/richardyoung/LightOnOCR-3-4B-GGUF:Q8_0",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
       "kind": "model"
     },
     {
@@ -2753,10 +2810,6 @@
     },
     {
       "key": "ollama:qwen4:latest",
-      "kind": "model"
-    },
-    {
-      "key": "ollama:translategemma:12b",
       "kind": "model"
     },
     {

@@ -414,7 +414,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   après, 237 mesures reclassées, aucun taux ni autre détail changé, comparé ligne à ligne) ; rapport de transcription régénéré ;
   `transcriber.editor_parity` et `transcriber.batch_actions` verts en service ; premier appel d'un processus neuf : 0,2 s.
 - La migration `transcriber/0044` (additive) était jouée avant le commit.
-- ⏳ Le manifeste `apps/transcriber.json` reste périmé : `decision:transcriber-manifeste-translategemma`, déclarée dans `WAMA_QUALITE`.
+- ✅ (2026-12-30) Le manifeste `apps/transcriber.json` est régénéré : TranslateGemma retiré, accord de Fabien (`WAMA_QUALITE`).
 - **Cohere Transcribe 2** : confié par Fabien à une autre session.
 
 ## §PALIER — 2026-12-29 (15:24), « UN MODÈLE DÉCHARGÉ REND TOUTE SA PLACE — service d'un environnement » — ✅ commité — 🔚 « Valider » les sept propositions de « transformers », puis suivre la route de Cohere

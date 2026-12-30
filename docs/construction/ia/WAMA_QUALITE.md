@@ -4070,14 +4070,16 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 >      `637513698`).
 >    ⚠ **À savoir** : les défauts de BASE de quatre colonnes tombent avec le type (comme pour
 >    `backend` le 21/12 ; le défaut du modèle reste) ; `choices` reste déclaré sur les champs JSON.
->    ⚠ **Le manifeste de l'app au corpus** (`manifests/apps/transcriber.json`) est périmé sur `dev`
->    depuis le 21/12 (mesuré : 64 écarts, dont `backend` encore `CharField`, les clés `several` /
+>    ✅ **Le manifeste de l'app au corpus** (`manifests/apps/transcriber.json`), régénéré le 2026-12-30, était
+>    périmé sur `dev` depuis le 21/12 (mesuré : 64 écarts, dont `backend` encore `CharField`, les clés `several` /
 >    `auto_combines`, deux pistes, un outil). Le régénérer retire aussi `ollama:translategemma:12b`
 >    des modèles que le Transcriber propose — un retrait qui n'est pas de ce chantier : l'export
 >    garde cette perte tant qu'elle n'est pas acceptée.
->    ⏳ `decision:transcriber-manifeste-translategemma` **Décision de Fabien attendue** : ce modèle
->    ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste
->    se régénère en l'acceptant), ou perte à corriger à sa source ? Les huit retraits voulus du
+>    ✅ `decision:transcriber-manifeste-translategemma` (Fabien, 2026-12-29 : « ok on le retire ») : retiré des
+>    manifestes du Transcriber, du Reader et du Composer le 2026-12-30, la liste ENTIÈRE des pertes lue avant.
+>    Deux autres retraits s'y cachaient derrière « … et N autre(s) », voulus eux aussi : l'usage toujours
+>    visible (`show_if` retiré le 28/12) et `torchaudio` au Composer (son moteur lit la mélodie par la brique
+>    commune depuis `1aa207410`). Les huit retraits voulus du
 >    changement de type, eux, sont levés un à un (`--lifted`).
 >    ↳ *Vérifié le 2026-12-29, à la demande de Fabien.* Le Transcriber n'a jamais traduit : aucune
 >    étape de traduction dans son code ni dans l'historique git. TranslateGemma n'y était qu'un CHOIX

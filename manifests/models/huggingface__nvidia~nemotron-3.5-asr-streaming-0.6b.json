@@ -1,0 +1,106 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_audio"
+      ],
+      "languages": [
+        "en",
+        "es",
+        "de",
+        "fr",
+        "it",
+        "ar",
+        "ja",
+        "ko",
+        "pt",
+        "ru",
+        "hi",
+        "zh",
+        "vi",
+        "he",
+        "nl",
+        "cs",
+        "da",
+        "pl",
+        "no",
+        "sv",
+        "th",
+        "tr",
+        "bg",
+        "el",
+        "et",
+        "fi",
+        "hr",
+        "hu",
+        "lt",
+        "lv",
+        "ro",
+        "sk",
+        "uk",
+        "mt",
+        "sl"
+      ],
+      "modalities": [
+        "audio"
+      ],
+      "task": "transcription"
+    },
+    "composition": {
+      "runtime": {
+        "engine": "transformers"
+      }
+    },
+    "extra_info": {
+      "category": "speech",
+      "family": "nemotron-3.5-asr-streaming-0.6b",
+      "pipeline_class": "Nemotron3_5AsrForRNNT",
+      "vram_provenance": "estimated"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": "gguf"
+    },
+    "identity": {
+      "author": "nvidia",
+      "description_short": "Snapshot HF nemotron-3.5-asr-streaming-0.6b",
+      "gated": "no",
+      "license": "other",
+      "model_type": "speech",
+      "platform_ref": "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+      "publications": [
+        "2312.17279",
+        "2305.05084"
+      ],
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 5.275067706592381,
+      "ram_gb": 0.0,
+      "vram_gb": 6.8
+    }
+  },
+  "description": "Installed HuggingFace snapshot (speech/nemotron-3.5-asr-streaming-0.6b), catalogued by the generic scan of installed models.",
+  "key": "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+  "manifest_kind": "model",
+  "name": "nemotron-3.5-asr-streaming-0.6b",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

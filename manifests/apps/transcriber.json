@@ -85,11 +85,17 @@
             },
             {
               "args": [],
-              "class": "django.db.models.BooleanField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
-                "default": {
-                  "expr": "False",
+                "blank": {
+                  "expr": "True",
                   "imports": []
+                },
+                "default": {
+                  "expr": "wama.common.utils.model_keys.off_default",
+                  "imports": [
+                    "import wama.common.utils.model_keys"
+                  ]
                 }
               },
               "name": "preprocess_audio"
@@ -123,26 +129,20 @@
             },
             {
               "args": [],
-              "class": "django.db.models.CharField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
                 "blank": {
                   "expr": "True",
                   "imports": []
                 },
-                "db_default": {
-                  "expr": "'auto'",
-                  "imports": []
-                },
                 "default": {
-                  "expr": "'auto'",
-                  "imports": []
+                  "expr": "wama.common.utils.model_keys.auto_default",
+                  "imports": [
+                    "import wama.common.utils.model_keys"
+                  ]
                 },
                 "help_text": {
-                  "expr": "'Clé de catalogue du modèle de débruitage, ou « auto ».'",
-                  "imports": []
-                },
-                "max_length": {
-                  "expr": "200",
+                  "expr": "'Clé de catalogue du modèle de débruitage, ou « auto » — ou une liste : plusieurs modèles comparés.'",
                   "imports": []
                 }
               },
@@ -150,15 +150,17 @@
             },
             {
               "args": [],
-              "class": "django.db.models.BooleanField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
-                "db_default": {
-                  "expr": "False",
+                "blank": {
+                  "expr": "True",
                   "imports": []
                 },
                 "default": {
-                  "expr": "False",
-                  "imports": []
+                  "expr": "wama.common.utils.model_keys.off_default",
+                  "imports": [
+                    "import wama.common.utils.model_keys"
+                  ]
                 }
               },
               "name": "level_speech"
@@ -230,22 +232,20 @@
             },
             {
               "args": [],
-              "class": "django.db.models.CharField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
                 "blank": {
                   "expr": "True",
                   "imports": []
                 },
                 "default": {
-                  "expr": "'auto'",
-                  "imports": []
+                  "expr": "wama.common.utils.model_keys.auto_default",
+                  "imports": [
+                    "import wama.common.utils.model_keys"
+                  ]
                 },
                 "help_text": {
-                  "expr": "'Clé de catalogue du modèle, ou « auto » (tirage au lancement)'",
-                  "imports": []
-                },
-                "max_length": {
-                  "expr": "128",
+                  "expr": "'Clé de catalogue du modèle, ou « auto » (tirage au lancement) — ou une liste : plusieurs modèles comparés'",
                   "imports": []
                 }
               },
@@ -294,6 +294,31 @@
                 }
               },
               "name": "usage"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "choices": {
+                  "expr": "wama.common.manifests.builtin.dataset.fidelity_choices",
+                  "imports": [
+                    "import wama.common.manifests.builtin.dataset"
+                  ]
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "16",
+                  "imports": []
+                }
+              },
+              "name": "fidelity"
             },
             {
               "args": [],
@@ -363,46 +388,42 @@
             },
             {
               "args": [],
-              "class": "django.db.models.CharField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
                 "choices": {
                   "expr": "[('auto', 'Auto'), ('on', 'Actif'), ('off', 'Désactivé')]",
                   "imports": []
                 },
-                "db_default": {
-                  "expr": "'auto'",
-                  "imports": []
-                },
                 "default": {
-                  "expr": "'auto'",
-                  "imports": []
-                },
-                "max_length": {
-                  "expr": "8",
-                  "imports": []
+                  "expr": "wama.common.utils.model_keys.auto_default",
+                  "imports": [
+                    "import wama.common.utils.model_keys"
+                  ]
                 }
               },
               "name": "vad_mode"
             },
             {
               "args": [],
-              "class": "django.db.models.CharField",
+              "class": "django.db.models.JSONField",
               "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
                 "choices": {
                   "expr": "[('auto', 'Auto'), ('single', 'Une seule'), ('multi', 'Plusieurs')]",
                   "imports": []
                 },
-                "db_default": {
-                  "expr": "'auto'",
-                  "imports": []
-                },
                 "default": {
-                  "expr": "'auto'",
-                  "imports": []
-                },
-                "max_length": {
-                  "expr": "8",
-                  "imports": []
+                  "expr": "wama.common.utils.model_keys.auto_default",
+                  "imports": [
+                    "import wama.common.utils.model_keys"
+                  ]
                 }
               },
               "name": "language_mode"
@@ -1393,6 +1414,53 @@
             "origin_field": "timing",
             "parent": "sentences",
             "within": "words"
+          },
+          {
+            "attributes": {
+              "composed": "composed",
+              "divergence": "divergence",
+              "exact": "exact",
+              "level": "level",
+              "status": "status",
+              "text": "text"
+            },
+            "color_by": "level",
+            "fields": {
+              "end": "end_time",
+              "start": "start_time"
+            },
+            "key": "agreement",
+            "label": "Accord des versions",
+            "origin": "fusion",
+            "scale": "severity",
+            "shade_by": "exact",
+            "source": "wama.common.services.fusion_process:agreement_passages",
+            "steps": [
+              "accord",
+              "attention",
+              "divergence"
+            ]
+          },
+          {
+            "attributes": {
+              "exact": "exact",
+              "level": "level",
+              "support": "support",
+              "text": "word"
+            },
+            "color_by": "level",
+            "key": "agreement_words",
+            "label": "Accord mot à mot",
+            "origin": "fusion",
+            "parent": "agreement",
+            "scale": "severity",
+            "shade_by": "exact",
+            "steps": [
+              "accord",
+              "attention",
+              "divergence"
+            ],
+            "within": "words"
           }
         ]
       }
@@ -1410,12 +1478,14 @@
         "huggingface:kyutai/stt-1b-en_fr-trfs",
         "huggingface:linagora/linto_stt_fr_fastconformer_pc",
         "huggingface:microsoft/VibeVoice-ASR-HF",
+        "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
         "ollama:gemma4:12b",
         "ollama:gemma4:e4b",
+        "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+        "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
         "ollama:qwen4:latest",
-        "ollama:translategemma:12b",
         "transcriber:canary-1b-v2",
         "transcriber:parakeet-tdt-0.6b-v3",
         "transcriber:pyannote-diarization",
@@ -1454,6 +1524,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1502,6 +1573,7 @@
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1511,6 +1583,7 @@
               "available_inputs": [
                 "work_audio"
               ],
+              "language": "language",
               "priority": [
                 "whisper",
                 "vibevoice",
@@ -1526,6 +1599,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": true,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -1541,6 +1615,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1587,6 +1662,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1599,6 +1675,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "any": [
                 {
@@ -1651,6 +1728,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1693,7 +1771,7 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Réunion, entretien, conférence… : le modèle « auto » est choisi sur ce que WAMA a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur toute sa mesure. « Auto » : toute la mesure.",
+            "help": "Réunion, entretien, conférence… Il propose la fidélité ci-dessous, et guide le modèle « auto » : choisi sur ce que WAMA a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur toute sa mesure.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
@@ -1719,6 +1797,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1731,10 +1810,8 @@
             "remember": null,
             "scale": "",
             "section": "settings",
-            "show_if": {
-              "equals": "auto",
-              "field": "backend"
-            },
+            "several": false,
+            "show_if": null,
             "stales": [
               "transcribe"
             ],
@@ -1749,6 +1826,91 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": [
+              [
+                "auto",
+                "Selon l'usage"
+              ],
+              [
+                "verbatim",
+                "Verbatim (mot à mot)"
+              ],
+              [
+                "coherence",
+                "Cohérence (le sens)"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "Verbatim : chaque mot compte, hésitations et répétitions comprises. Cohérence : seul le sens compte. « Selon l'usage » : verbatim pour un entretien, cohérence pour tout le reste. Choisit le taux d'erreur mis en avant et les petits écarts montrés à la correction ; ne relance pas la transcription.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-quote-right",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Fidélité",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "fidelity",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": null,
+            "stales": null,
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "supports_hotwords",
               "field": "backend",
@@ -1800,6 +1962,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1812,6 +1975,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -1827,6 +1991,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "supports_clean_mode",
               "field": "backend",
@@ -1875,6 +2040,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1887,6 +2053,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -1902,6 +2069,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1948,6 +2116,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1960,6 +2129,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": true,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -1973,6 +2143,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2018,6 +2189,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2036,6 +2208,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": true,
             "show_if": "preprocess_audio",
             "stales": [
               "denoise"
@@ -2051,6 +2224,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2094,6 +2268,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2106,6 +2281,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": true,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2119,6 +2295,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2162,6 +2339,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2174,6 +2352,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2187,6 +2366,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2243,6 +2423,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2255,6 +2436,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": true,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -2270,6 +2452,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2326,6 +2509,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2338,6 +2522,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": true,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -2353,6 +2538,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2398,6 +2584,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2412,6 +2599,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": [
               "transcribe"
@@ -2427,6 +2615,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Diarisation",
@@ -2473,6 +2662,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2485,6 +2675,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2498,6 +2689,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2550,6 +2742,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2562,6 +2755,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "enable_diarization",
             "stales": [
               "diarize"
@@ -2577,6 +2771,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Résumé",
@@ -2623,6 +2818,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2635,6 +2831,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2648,6 +2845,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2700,6 +2898,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2715,6 +2914,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "generate_summary",
             "stales": [
               "summarize"
@@ -2730,6 +2930,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Cohérence",
@@ -2776,6 +2977,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2788,6 +2990,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -2801,6 +3004,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2844,6 +3048,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2856,6 +3061,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": "verify_coherence",
             "stales": [
               "coherence"
@@ -2871,6 +3077,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2916,6 +3123,7 @@
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2934,6 +3142,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": {
               "any": [
                 "generate_summary",
@@ -2955,6 +3164,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2996,6 +3206,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3008,6 +3219,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -3021,6 +3233,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3062,6 +3275,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3074,6 +3288,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -3087,6 +3302,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3128,6 +3344,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3140,6 +3357,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -3153,6 +3371,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -3194,6 +3413,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -3206,6 +3426,7 @@
             "remember": null,
             "scale": "",
             "section": "settings",
+            "several": false,
             "show_if": null,
             "stales": null,
             "step": null,
@@ -3448,6 +3669,7 @@
         }
       ],
       "ingest": {
+        "duration_field": "duration_seconds",
         "mode": "audio",
         "source": "source_url",
         "target": "audio",
@@ -3473,6 +3695,7 @@
             "backend",
             "quality_intent",
             "usage",
+            "fidelity",
             "hotwords",
             "clean_mode",
             "preprocess_audio",
@@ -3540,7 +3763,6 @@
         ],
         "available": "wama.transcriber.surfaces._available",
         "columns": 48,
-        "row_height": 11.5,
         "documents": [
           "latest"
         ],
@@ -3558,10 +3780,12 @@
           "write_cursor": "write_cursor",
           "write_results": "write_results"
         },
+        "row_height": 11.5,
         "saved": "wama.transcriber.surfaces._saved",
         "settings": [
           "title",
           "meeting_date",
+          "fidelity",
           "speaker_map"
         ],
         "slots": [
@@ -3573,8 +3797,22 @@
               "latest": "latest",
               "names": "speaker_map"
             },
-            "w": 48,
+            "w": 24,
             "x": 0,
+            "y": 0,
+            "zone": "grid"
+          },
+          {
+            "brick": "segment_list",
+            "h": 40,
+            "id": "compared",
+            "options": {
+              "compares": true,
+              "names": "speaker_map",
+              "title": "Version comparée"
+            },
+            "w": 24,
+            "x": 24,
             "y": 0,
             "zone": "grid"
           },
@@ -3653,7 +3891,8 @@
               "facts": "facts",
               "fields": [
                 "title",
-                "meeting_date"
+                "meeting_date",
+                "fidelity"
               ],
               "title": "Document"
             },
@@ -3720,29 +3959,31 @@
       "descriptions": {
         "add_to_transcriber": {
           "args": {
-            "backend": "select — Modèle de transcription (défaut : 'auto')",
+            "backend": "select — Modèle de transcription — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » ; [\"auto\"] : WAMA choisit plusieurs modèles, une variation chacun (défaut : 'auto')",
             "clean_mode": "toggle — Retire les répétitions et les mots de remplissage (« euh », « ben »…) : un texte à lire plutôt qu'un verbatim. Seuls certains modèles le savent (Fluid Speech). (défaut : False)",
             "coherence_rewording": "toggle — À cocher pour une réunion ou un compte rendu : chaque passage est proposé corrigé, à accepter ou à écarter. Décoché (entretien, verbatim) : les passages douteux sont signalés, rien n'est reformulé. (n'agit que si verify_coherence est posé) (défaut : False)",
-            "denoise_model": "select — Modèle de débruitage (n'agit que si preprocess_audio est posé) (défaut : 'auto')",
+            "denoise_model": "select — Modèle de débruitage — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » ; [\"auto\"] : WAMA choisit plusieurs modèles, une variation chacun (n'agit que si preprocess_audio est posé) (défaut : 'auto')",
             "diarization_model": "select — community-1 succède à 3.1 (mêmes auteurs). En cours d'évaluation sur des réunions annotées : le meilleur des deux n'est pas encore établi. (choix : speaker-diarization-3.1 | speaker-diarization-community-1) (n'agit que si enable_diarization est posé) (défaut : 'speaker-diarization-3.1')",
             "enable_diarization": "toggle — Séparation des locuteurs (pyannote) (défaut : True)",
+            "fidelity": "select — Verbatim : chaque mot compte, hésitations et répétitions comprises. Cohérence : seul le sens compte. « Selon l'usage » : verbatim pour un entretien, cohérence pour tout le reste. Choisit le taux d'erreur mis en avant et les petits écarts montrés à la correction ; ne relance pas la transcription. (choix : auto | verbatim | coherence) (défaut : 'auto')",
             "generate_summary": "toggle — Générer un résumé (défaut : False)",
             "hotwords": "textarea — Séparés par des virgules",
-            "language_mode": "select — « Auto » écoute plusieurs passages de l'audio avant de transcrire : s'il entend plusieurs langues, chaque passage est transcrit dans la sienne. « Une seule » garde la même langue partout (évite qu'un passage bruité soit traduit). « Plusieurs » la redécide à chaque passage de 30 s. (choix : auto | single | multi) (défaut : 'auto')",
+            "language_mode": "select — « Auto » écoute plusieurs passages de l'audio avant de transcrire : s'il entend plusieurs langues, chaque passage est transcrit dans la sienne. « Une seule » garde la même langue partout (évite qu'un passage bruité soit traduit). « Plusieurs » la redécide à chaque passage de 30 s. (choix : auto | single | multi) — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » (défaut : 'auto')",
             "language_model": "select — Modèle d'écoute des langues (défaut : 'auto')",
-            "level_speech": "toggle — Amène chaque voix au même niveau tout au long de l'audio (les voix faibles sont remontées, les fortes rabaissées, sans remonter le bruit des silences). Appliqué en premier, avant le prétraitement. Mesuré : aide les enregistrements lointains ou faits à bas niveau, neutre sur un enregistrement propre. (défaut : False)",
+            "level_speech": "toggle — Amène chaque voix au même niveau tout au long de l'audio (les voix faibles sont remontées, les fortes rabaissées, sans remonter le bruit des silences). Appliqué en premier, avant le prétraitement. Mesuré : aide les enregistrements lointains ou faits à bas niveau, neutre sur un enregistrement propre. — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » (défaut : False)",
             "listened_sources": "mapping — L'audio que lit la page de correction : l'original, ou la sortie d'un process qui le prépare.",
             "llm_model": "select — Modèle de langage (n'agit que si generate_summary est posé ou verify_coherence est posé) (défaut : 'auto')",
             "meeting_date": "date — Date",
-            "preprocess_audio": "toggle — Prétraitement audio (défaut : False)",
+            "one_card": "bool (défaut : False)",
+            "preprocess_audio": "toggle — Prétraitement audio — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » (défaut : False)",
             "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si backend = \"auto\" ou language_model = \"auto\" ou (preprocess_audio est posé et denoise_model = \"auto\") ou ((generate_summary est posé ou verify_coherence est posé) et llm_model = \"auto\")) (défaut : 50)",
             "reference_result": "str",
             "speaker_map": "mapping — Renommez chaque intervenant. Les noms apparaissent dans le document de sortie (l'audio et les segments ne sont pas modifiés).",
             "summary_type": "radio (choix : structured | meeting) (n'agit que si generate_summary est posé) (défaut : 'structured')",
             "title": "text — ex. Réunion projet WAMA",
-            "usage": "select — Réunion, entretien, conférence… : le modèle « auto » est choisi sur ce que WAMA a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur toute sa mesure. « Auto » : toute la mesure. (choix : auto | meeting | interview | lecture | podcast | phone) (n'agit que si backend = \"auto\") (défaut : 'auto')",
+            "usage": "select — Réunion, entretien, conférence… Il propose la fidélité ci-dessous, et guide le modèle « auto » : choisi sur ce que WAMA a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur toute sa mesure. (choix : auto | meeting | interview | lecture | podcast | phone) (défaut : 'auto')",
             "use_prepared_audio": "toggle — Décoché : l'audio nivelé ou débruité reste produit et écoutable (aperçu, page de correction — pour mieux entendre en corrigeant), mais la transcription et les locuteurs écoutent l'original. (défaut : True)",
-            "vad_mode": "select — Whisper et Albert sautent les passages jugés sans parole. « Auto » vérifie d'abord que le filtre ne rejette pas une parole lointaine (entretien enregistré à distance) et le désactive alors. « Désactivé » garde tout, au risque de texte inventé dans les longs silences. (choix : auto | on | off) (défaut : 'auto')",
+            "vad_mode": "select — Whisper et Albert sautent les passages jugés sans parole. « Auto » vérifie d'abord que le filtre ne rejette pas une parole lointaine (entretien enregistré à distance) et le désactive alors. « Désactivé » garde tout, au risque de texte inventé dans les longs silences. (choix : auto | on | off) — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » (défaut : 'auto')",
             "verify_coherence": "toggle — Relit toute la transcription : un score, des remarques, et les passages douteux, à revoir un à un dans la page de correction. (défaut : False)",
             "work_audio": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card",
             "work_result": "str"
@@ -3755,10 +3996,12 @@
         },
         "start_transcriber": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "process": "str",
-            "transcript_id": "int"
+            "transcript_id": "int",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Transcriber : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Transcriber : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_transcriber",
@@ -3852,11 +4095,23 @@
       "kind": "model"
     },
     {
+      "key": "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+      "kind": "model"
+    },
+    {
       "key": "ollama:gemma4:12b",
       "kind": "model"
     },
     {
       "key": "ollama:gemma4:e4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
       "kind": "model"
     },
     {
@@ -3869,10 +4124,6 @@
     },
     {
       "key": "ollama:qwen4:latest",
-      "kind": "model"
-    },
-    {
-      "key": "ollama:translategemma:12b",
       "kind": "model"
     },
     {
@@ -3957,6 +4208,10 @@
     },
     {
       "key": "resemble-enhance",
+      "kind": "library"
+    },
+    {
+      "key": "sacrebleu",
       "kind": "library"
     },
     {
