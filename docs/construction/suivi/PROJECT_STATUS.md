@@ -585,3 +585,23 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
     (`148a57628`) sur la seule branche distante `claude/nifty-darwin-qfkqog`, dont la suppression revient à Fabien.
 - Contrôles attendus : `check_docs` 0 cassée, 0 périmée ; `check_redundancy` 269, aucune dans les fichiers de la session ; 223 tests verts sur l'arbre
   principal (Transcriber : pipeline, évaluation, langues ; commun : glu, nuit, mesures).
+
+## §PASSATION — 2026-12-30 (10:18), « ÉVALUATIONS, COHERE, QUALITÉ DE TRANSCRIPTION » → session « Lots d'évaluation du Transcriber » — 🔚 relance de WAMA et du service « transformers », puis les 38 cards de Parakeet et LinTO, avec l'accord de Fabien
+
+Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qualité ; celle des évaluations et de Cohere est close. Ce qui a été fait :
+`§CLÔTURE — 2026-12-30`, « COHERE ÉPROUVÉ ». Ce qui passe à l'autre session :
+
+1. **Après la relance** (web, workers ET service « transformers » : sans lui, une card du Transcriber y échoue sur `named`), écritures en base, accord
+   DEMANDÉ à Fabien et pas encore donné :
+   - refaire les cards de Parakeet (15) et de LinTO (23), mesurées avant `d8ed94658` : cards SUCCESS du compte `wama_evaluation`, audios FLEURS-CS, par
+     `tool_api.start_transcriber` ; celles des réunions SUMM-RE aussi (Parakeet y est à 86,9 %) ;
+   - réparer les vitesses apprises (`ModelRuntimeStat`) des moteurs locaux, faussées par la campagne jouée sur l'ancien code ; valeurs d'avant dans
+     la sauvegarde de la base de la nuit du 29/12 ;
+   - compléter la langue et recalculer la note, sans retranscrire, des cards dont le moteur ne dit pas sa langue (Cohere, FrWhisper, Kyutai, VibeVoice).
+2. **Décisions de Fabien, posées, sans réponse** : `decision:cohere-borne-de-duree` (conseil : 5 min au lieu de 30, moteur à revalider),
+   `decision:duree-max-d-une-ecoute-decoupee` (conseil : oui), `decision:mesures-taches-sans-ensemble`, `decision:assistant-suite-d-une-tache`.
+3. **Restes du moteur de Cohere**, à reprendre si son rôle est relancé : `WAMA_QUALITE §10.14` point 8 (trois points). **Restes de l'écoute** :
+   `TRANSCRIBER_CORRECTION §5quater`, « Restes relevés par les relectures » (paroles du Composer réécoutées, écriture au fil de la lecture, barre).
+4. **À mesurer** : `sample=False` de VibeVoice sur huit enregistrements. **À relire à neuf** : `67ebb88ab` (ses dernières corrections), `f91e6b2ec`,
+   `5321c9401`, `031607785`.
+5. **À lire** : la première nuit sur le code relancé (mesures reprises seules, pause des tests sur un vrai commit seulement).
