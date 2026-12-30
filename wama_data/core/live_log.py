@@ -11,12 +11,12 @@ remplit pas au fil d'un réseau. Le journal la précède, et la card le garde : 
 
     {"wlive": 1, "software": "…"}                       la première ligne
     {"stream": {"name": "speed", "columns": [["value", "m/s"]], "rate": 100, "type": "timeseries",
-                "stamped": "source"}}                   un flux ; son RANG est celui de sa déclaration
+                "stamped": "source", "numbered": false}} un flux ; son RANG est celui de sa déclaration
     {"clock": [t_poste, t_wama, erreur]}                une mesure : l'heure de WAMA quand le poste disait t_poste
     [0, 1287, 5321.402, [12.7]]                         flux, numéro d'ordre, instant, valeurs
 
 UN JOURNAL = UNE HORLOGE : celle qui date ses échantillons. Deux postes font deux journaux. Les instants gardés
-sont ceux de la source, jamais corrigés ; l'écart avec WAMA est une DONNÉE à côté (`clock`), mesurée pendant toute
+sont ceux de la source, jamais corrigés ICI ; l'écart avec WAMA est une DONNÉE à côté (`clock`), mesurée pendant toute
 la prise : c'est ce qui rend une dérive visible au lieu de la perdre. Une source qui ne date pas ses données est
 datée par le poste qui les reçoit, et le dit (`stamped: reception`).
 """
@@ -29,6 +29,8 @@ from bisect import bisect_left, bisect_right
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+from .numbering import Numbering
+
 EXTENSION = '.wlive'
 VERSION = 1
 #: Qui date les échantillons d'un flux.
@@ -37,6 +39,44 @@ STAMPED = ('source', 'reception')
 FAR_S = 86400.0
 #: L'écart change-t-il d'un coup ? Plus que ses erreurs, une demi-seconde, et deux dix-millièmes du temps passé (un quartz dérive moins).
 _JUMP_S, _DRIFT_AT_MOST = 0.5, 0.0002
+#: Moins de mesures ne disent pas si une dérive est régulière.
+_STEADY_FROM = 5
+#: Un silence plus long entre deux mesures se dit : l'horloge a pu partir et revenir sans qu'aucune ne le voie.
+_SILENT_S = 120.0
+
+
+def _best_ends(measures):
+    """La mesure la plus précise du premier cinquième, et celle du dernier."""
+    side = max(1, len(measures) // 5)
+    return [min(part, key=lambda m: m[2]) for part in (measures[:side], measures[-side:])]
+
+
+def _longest_silence(measures) -> float:
+    return max((b[0] - a[0] for a, b in zip(measures, measures[1:])), default=0.0)
+
+
+def steady_line(measures) -> Optional[List[Tuple[float, float]]]:
+    """La DROITE qui mène d'une horloge à l'autre, par ses deux bouts `[(là-bas, ici), (là-bas, ici)]` aux instants de la
+    première et de la dernière mesure `(là-bas, ici, erreur)` ; None quand une mesure s'en écarte de plus que les erreurs
+    (l'horloge n'a pas dérivé régulièrement), ou qu'il y en a trop peu pour le savoir. Une droite et non les mesures une
+    à une : leur bruit de réseau passerait dans les intervalles entre deux échantillons.
+    Un TROU de plus de la moitié de la durée (réseau coupé) ne se corrige pas : une remise à l'heure s'y cache, que les
+    mesures groupées aux deux bouts ne voient pas. En dessous, l'un des côtés dépasse le quart de la durée, et un
+    saut de plus de quatre fois l'erreur écarterait ses mesures de la droite."""
+    if len(measures) < _STEADY_FROM:
+        return None
+    if 2 * _longest_silence(measures) > measures[-1][0] - measures[0][0]:
+        return None
+    first, last = _best_ends(measures)
+    if last[0] <= first[0] or last[1] <= first[1]:
+        return None
+    pace = (last[1] - first[1]) / (last[0] - first[0])
+
+    def here_at(there):
+        return first[1] + (there - first[0]) * pace
+    if any(abs(here - here_at(there)) > error + first[2] + last[2] for there, here, error in measures):
+        return None
+    return [(there, here_at(there)) for there in (measures[0][0], measures[-1][0])]
 
 
 def _real(value) -> Optional[float]:
@@ -65,16 +105,18 @@ class LogStream:
         self.units = {name: unit for name, unit in pairs if unit}
         self.rate = _real(declared.get('rate')) or None
         self.type = str(declared.get('type') or 'timeseries')
+        #: La source numérote-t-elle ses échantillons ? None : le journal ne le dit pas.
+        self.numbered = declared.get('numbered')
         self.stamped = declared.get('stamped') if declared.get('stamped') in STAMPED else 'source'
         self.times, self._places = array('d'), array('q')
         self.undated = 0
-        self._last, self._head, self._gaps, self._kept = None, None, [], 0
+        self._numbers = Numbering()
         #: Aucun de ses instants n'est à l'horloge mesurée : sa place est inconnue.
         self.other_clock = False
 
     def add(self, sequence, instant, values, place: int) -> None:
         if isinstance(sequence, int):
-            self._count(sequence)
+            self._numbers.add(sequence)
         instant = _real(instant)
         if instant is None or not isinstance(values, list):
             self.undated += 1                      # sans instant, un échantillon n'a pas de place : compté, dit
@@ -82,32 +124,9 @@ class LogStream:
         self.times.append(instant)
         self._places.append(place)
 
-    def _count(self, sequence: int) -> None:
-        """Un numéro sauté manque, jusqu'à ce qu'il arrive en retard. Un numéro déjà passé ouvre une seconde suite : la
-        source a recommencé à compter, ou ce sont des copies — la première suite reprend alors où elle en était."""
-        if self._last is None or sequence == self._last + 1:
-            pass
-        elif self._head is not None and sequence > self._head:       # des copies : ce qu'elles sautaient ne manque pas
-            del self._gaps[self._kept:]
-            if sequence > self._head + 1:
-                self._gaps.append((self._head + 1, sequence - 1))
-        elif sequence <= self._last:
-            for rank in range(len(self._gaps) - 1, -1, -1):
-                first, last = self._gaps[rank]
-                if first <= sequence <= last:
-                    self._gaps[rank:rank + 1] = [g for g in ((first, sequence - 1), (sequence + 1, last)) if g[0] <= g[1]]
-                    return
-            if self._head is None:
-                self._head, self._kept = self._last, len(self._gaps)
-        else:
-            self._gaps.append((self._last + 1, sequence - 1))
-        self._last = sequence
-        if self._head is not None and sequence > self._head:
-            self._head = None
-
     @property
     def losses(self) -> int:
-        return sum(last - first + 1 for first, last in self._gaps)
+        return self._numbers.losses
 
     def keep(self, first: int, last: int) -> None:
         """Ne garde que les lignes `first` à `last` (exclue) ; les autres sont comptées sans instant."""
@@ -184,9 +203,28 @@ class LiveLog:
         meilleure mesure de chaque bout. None avec moins de deux mesures."""
         if len(self.clock) < 2 or self.other_clock:
             return None
-        side = max(1, len(self.clock) // 5)
-        first, last = (min(part, key=lambda m: m[2]) for part in (self.clock[:side], self.clock[-side:]))
+        first, last = _best_ends(self.clock)
         return (last[1] - last[0]) - (first[1] - first[0]), first[2] + last[2], last[0] - first[0]
+
+    def apart(self) -> float:
+        """Le plus grand écart entre une mesure et la place donnée au journal (`offset`), quand il dépasse leurs erreurs ;
+        0 sinon. `drift` compare les deux bouts : une horloge partie puis revenue n'y paraît pas."""
+        base, error = self.offset() or (0.0, math.inf)
+        far = ((abs(here - there - base), own) for there, here, own in self.clock)
+        return max((away for away, own in far if away > own + error), default=0.0)
+
+    def silence(self) -> float:
+        """Le plus long temps sans mesure d'horloge, s'il mérite d'être dit ; 0 sinon."""
+        longest = _longest_silence(self.clock)
+        return longest if longest > _SILENT_S and not self.jump and not self.other_clock else 0.0
+
+    def correction(self) -> Optional[List[Tuple[float, float]]]:
+        """La droite qui corrige la dérive (`steady_line`), ou None quand il n'y a rien à corriger (dérive sous son
+        erreur) ou qu'on ne sait pas le faire juste (saut, dérive irrégulière)."""
+        drift = self.drift()
+        if self.jump or not drift or abs(drift[0]) <= drift[1]:
+            return None
+        return steady_line(self.clock)
 
 
 def read_log(path, samples: bool = True) -> LiveLog:

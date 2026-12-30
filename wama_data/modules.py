@@ -232,8 +232,9 @@ MODULES: Tuple[ModuleData, ...] = (
         "caméras, micros, écran, flux LSL/RTMaps/ROS → une card, une piste par source",
         doc='§7',
         bloque_par="née au bac à sable le 2026-12-28, monde Transversal (D5 : UNE app média et "
-                   "données, `ROADMAP §32.8`) : caméras, écran et micros ; aucune piste de données "
-                   "n'y entre encore, aucun flux LSL/RTMaps/ROS n'est lu en direct",
+                   "données, `ROADMAP §32.8`) : caméras, écran, micros, et depuis le 2026-12-29 les "
+                   "données d'un poste (`relay.py`, LSL et RTMaps ; ROS reste à écrire). À juger puis "
+                   "promouvoir ; jamais essayé avec un vrai poste d'acquisition",
     ),
     ModuleData(
         # ⚠ Précisé le 2026-09-15 (Fabien) : l'Analyzer n'est PAS le moteur d'exécution — c'est

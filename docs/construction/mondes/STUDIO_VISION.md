@@ -65,8 +65,8 @@ Conséquences :
   - mode **narratif** (court-métrage / documentaire scientifique : scénario, storyboard, voix off, B-roll).
   Le noyau est partagé (ingestion rushs, timeline/séquencement, transitions, rendu FFmpeg). La
   différence = la **logique de pilotage** = un **mode** (entrées/réglages déclarés via `app_modes`).
-  - ⏳ mode **direct** (idée de Fabien, 2026-12-29) : plusieurs caméras, un montage projeté pendant la prise ; étude et
-    question ouverte au `ROADMAP §32.8` (`decision:monteur-mode-direct`).
+  - ⏳ mode **régie** (idée de Fabien du 2026-12-29, acceptée comme mode le 2026-12-30) : plusieurs caméras, un montage projeté
+    pendant la prise ; étude au `ROADMAP §32.8`. Le nom de l'app et sa réunion avec l'Editor : `ROADMAP §34.3` (`decision:editor-perimetre`).
 - L'« **environnement à part** » du documentaire = une **page d'édition dédiée par mode**
   (timeline beat-sync vs éditeur scénario/storyboard), déclarée via la capacité
   **`edit_page={route,label,icon}`** (par mode). **On ne scinde en deux apps que si/quand le noyau

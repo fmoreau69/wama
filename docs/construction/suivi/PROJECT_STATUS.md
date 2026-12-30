@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**105** décision(s) en attente.
+**107** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -134,11 +134,13 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:partage-executions-studio` — Une exécution du Studio se partage-t-elle, ou seul son pipeline ?
   - `decision:vitrine-instance-ou-site` — La présentation est-elle une page de l'instance (l'accueil des visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas…
   - `decision:vitrine-ouvrir-une-app` — « Ouvrir » une app depuis sa card : son onglet Direct (il faut un compte), ou l'app PUBLIÉE à sa propre adresse (WAMA_VOLETS §3-ter, dont…
-  - `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la demande (Studio, « Recaler un flux par ses impulsions…
-  - `decision:monteur-mode-direct` — le direct est-il un MODE du Monteur (« un seul Monteur, avec des modes », STUDIO_VISION), qui déclare live_sources comme le Recorder et…
+  - `decision:recorder-journal-wlive` — le garder (recommandé) ? .rec et .wdat se lisent déjà, .xdf (LSL) est à écrire. Le décalage réel entre un enregistreur tiers et une prise…
+  - `decision:recorder-jeton-du-poste` — le poste porte le jeton du compte ENTIER, en clair si l'adresse est en http://. En faire un jeton qui ne sait qu'envoyer une prise…
+  - `decision:librairie-pyxdf` — autoriser pyxdf 1.18.0 (BSD-2, ne demande que numpy), la librairie du format, par la route des librairies ? Elle lit le fichier ; l'horloge…
   - `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b)
   - `decision:bibliographer-connecteurs` — troisième famille de connecteurs
   - `decision:bibliographer-lecture-fine-des-pdf` — lecture fine des PDF (GROBID : en-tête, références, financeurs ; service Java à héberger)
+  - `decision:editor-perimetre` — une seule app Editor pour l'image et la vidéo, montage et régie compris, et le montage du son dans le Composer ? Faits, avis du concile et…
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
   - `decision:editor-card-effet` — La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (ROUTE §10.7.6). Revue par Fabien le 2026-12-05 : toute card…
   - `decision:editor-librairies-effets` — Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle scout cherche, la route installe, licence vérifiée d'abord
@@ -347,7 +349,7 @@ celui de la source ; la synchro ne se perd jamais ; la card porte ensuite le `.w
   mourait en silence, une source rapide qui empêchait de mesurer l'horloge, un marqueur isolé mal placé. ⚠ La correction de la troisième n'est pas relue à neuf.
 - **Rouges antérieurs, sans ce travail aussi** : `tests_tool_api_coverage` ×2 (route `visitor_chat`, 95 ≠ 94) ; manifestes exportés de l'imager et du
   converter (`tests_process_pipeline`).
-- ⏳ Jamais essayé avec un vrai poste ; ✅ LSL et RTMaps, les deux (`1caf7b03f`) ; `decision:recorder-derive-d-horloge` ; le Data Analyzer reste à construire ;
+- ⏳ Jamais essayé avec un vrai poste ; ✅ LSL et RTMaps, les deux (`1caf7b03f`) ; ✅ dérive d'horloge décidée et écrite le 2026-12-30 ; le Data Analyzer reste à construire ;
   registre des appareils ; dossier distant ; juger `recorder_01` et le promouvoir.
 
 ## §PALIER — 2026-12-29, « BRIQUES UI : LE « + » DE L'EN-TÊTE, UN GROUPE PORTE UN NOM, LES MEMBRES D'UN PROJET » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 le portage des pages (session neuve, `WAMA_VOLETS §3-ter`)
@@ -458,7 +460,7 @@ montage projeté en direct. Détail, mesures et recommandations : `ROADMAP §32.
   son vrai paquet Python, moteur simulé ; LSL : contre une doublure écrite d'après sa source. Pas de relecture à neuf de ces deux fichiers.
 - **Études, rien de construit** : tenir la synchronisation dans la durée (corriger le placement, jamais les instants) ; plusieurs caméras et régie en direct
   (le direct écrit une liste de coupes, chaque caméra reste entière).
-- ⏳ `decision:recorder-derive-d-horloge`, `decision:monteur-mode-direct`, `decision:regie-boitier` ; donner le relais depuis « Formats de données » ; et ce que
+- ✅ Dérive d'horloge et mode régie décidés le 2026-12-30, le relais se télécharge sur « Formats de données » ; ⏳ `decision:regie-boitier` ; et ce que
   laissait le palier du matin (vrai poste, registre des appareils, dossier distant, `.xdf`, Data Analyzer, juger `recorder_01`).
 
 ## §PALIER — 2026-12-29 (après-midi), « LEVER LA PROTECTION D'UN AUTRE ; AUCUN SON À UN MOTEUR DISTANT QUAND LE COMPTE MASQUE SES DONNÉES » — ✅ commité, non poussé, migration `common/0090` appliquée — ✅ relancé et joué le 29/12 au soir — 🔚 session neuve : le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`, « Domaine AUDIO »)
@@ -633,3 +635,17 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   - 🔚 le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`) attend toujours sa session.
 - **Rouge d'avant, rejoué identique sur l'arbre principal** : `tests_ui_bricks_page.PageBrickTest` (`queue_front` trouvé dans un
   commentaire). Deux tests d'`EveryCreatorTakesAnAddressTest` ne rougissent que dans un arbre sans apps du bac à sable.
+
+## §PALIER — 2026-12-30, « LSL ET RTMAPS RELUS À NEUF DEUX FOIS, LA DÉRIVE CORRIGÉE D'OFFICE, L'EDITOR AU CONCILE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 `decision:editor-perimetre`, puis un essai avec un vrai poste
+
+**Demande de Fabien** : *« J'ai des doutes concernant LSL et RTMaps »* ; *« D'accord pour la correction automatique »* ; l'avis du concile sur l'Editor, le montage et
+le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.3` (Editor, faits confrontés au code, avis du concile, recommandation).
+- **Les doutes étaient fondés** : un émetteur LSL redémarré déplaçait toute la prise d'avant, un texte mal codé arrêtait l'écoute de tous les flux. Deux relectures à
+  neuf ; la seconde a trouvé un défaut grave dans la correction de dérive elle-même (une horloge remise à l'heure réseau coupé). Tout est corrigé et gardé.
+- **La dérive se corrige au ▶**, et la card le dit (pastille « N remarque(s) »). Les fichiers du poste se téléchargent sur « Formats de données ».
+- **Réemploi** : le lecteur `.wlive` porte le nom de son format (`sources/wlive.py` ; `GardeFouG1Test` était rouge depuis `75e337fe5`), et un seul compte des échantillons
+  perdus sert aux `.rec` et au direct (`core/numbering.py`).
+- **Preuves** : 1 454 tests du périmètre et des gardes transverses, 41 contre-épreuves rouges, 80 000 horloges simulées. ⚠ Les corrections de la seconde relecture ne sont pas
+  relues à neuf ; la page « Formats de données » n'a pas été vue servie ; aucun vrai poste, aucun vrai flux.
+- ⏳ `decision:recorder-jeton-du-poste`, `decision:librairie-pyxdf`, `decision:recorder-journal-wlive`, `decision:regie-boitier`. Restent aussi le registre des appareils, le dossier
+  distant, le Data Analyzer, le repère éclair + bip, et juger `recorder_01` puis le promouvoir.

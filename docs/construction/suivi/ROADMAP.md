@@ -12161,7 +12161,8 @@ formats et qualités.
     devient une card sans « Ajouter à la file » ;
   - *un logiciel tiers à installer* (OBS, Blender, LSL, RTMaps) : WAMA propose le LIEN officiel, la personne installe,
     WAMA se connecte (Fabien, même jour). ✅ Le champ vit au registre des sources (`ExternalSource.download_page`),
-    affiché sur « Sources externes » ; déclaré pour Blender seul, le seul que WAMA sache relier aujourd'hui.
+    affiché sur « Sources externes » ; déclaré pour Blender seul, le seul que WAMA APPELLE. Le lien de LSL et de RTMaps, qui
+    envoient sans que WAMA les appelle, est avec les fichiers à copier (`wama_data/relay_kits.py`, « Formats de données », 2026-12-30).
   - *Lu à la source le 2026-12-27* : OBS 33.0.3, GPL-2.0 ou ultérieure (en-tête d'`obs-main.cpp`), donc
     compatible avec l'AGPL-3.0 de WAMA. Une API complète y est DÉJÀ incluse depuis la version 28 (`obs-websocket`,
     port 4455, mot de passe) : environ 150 requêtes (scènes, sources, périphériques, pistes, filtres,
@@ -12182,8 +12183,10 @@ formats et qualités.
     ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-flux-du-poste ») : oui, l'import d'abord, *« le flux streaming se fera
     ensuite »* ; il manque *« de le relier au Recorder et les interfaces du monde data »*, celles-ci avec le Data Analyzer. ⏳ la liaison.
     Unanime. L'outil habituel enregistre, WAMA importe et aligne ; un relais au poste, s'il s'écrit un jour, parle le
-    protocole du serveur de flux de ②, jamais un format à lui. `.rec` et `.wdat` se lisent déjà, `.xdf` (LSL) est à
-    écrire. Le décalage réel entre un enregistreur tiers et une prise du navigateur n'est pas mesuré.
+    protocole du serveur de flux de ②, jamais un format à lui. ⚠ Avis NON suivi, écrit ici le 2026-12-30 (relevé par une
+    relecture) : le relais du 2026-12-29 a son format, le journal `.wlive`, et son envoi par paquets. Raison : une copie sur le
+    disque du poste AVANT l'envoi, qu'aucun serveur de flux ne fait. ⏳ `decision:recorder-journal-wlive` — le garder (recommandé) ?
+    `.rec` et `.wdat` se lisent déjà, `.xdf` (LSL) est à écrire. Le décalage réel entre un enregistreur tiers et une prise du navigateur n'est pas mesuré.
     ✅ Décidé par Fabien le 2026-12-28 (ex-question « recorder-monde ») : *« plutôt Transversal »*, à déplacer plus tard s'il le faut
     (*« c'est uniquement de l'agencement »*). Son idée pour un menu qui s'allonge : un sous-menu par monde (médias, données, labo, transversal).
     Unanime pour « Données » (la finalité est l'acquisition, `WAMA_MANIFEST_SPEC §1.1`). ⚠ L'arbitre craint une file
@@ -12224,7 +12227,7 @@ formats et qualités.
       puis envoie ce fichier à WAMA avec le jeton du compte (`/api/v1/takes/`) : une coupure ne perd rien, la suite repart
       seule. Il va en direct et ignore le proxy du poste, qui l'empêchait d'atteindre WAMA. WAMA ne peut pas écouter LSL
       lui-même : ses annonces ne passent pas la frontière de WSL2 ;
-    · *le journal* `.wlive` (`core/live_log.py`, lecteur `sources/live.py`) ne fait que s'allonger ; le `.wdat`, une base, s'écrit
+    · *le journal* `.wlive` (`core/live_log.py`, lecteur `sources/wlive.py`) ne fait que s'allonger ; le `.wdat`, une base, s'écrit
       d'un coup au ▶ (`take_assembly.py`, par `containers.write` tel quel), et se refait depuis le journal ;
     · *l'axe est l'heure de WAMA*. Chaque réponse la donne (`Wama-Time`) ; le poste et la page en déduisent l'écart de leur
       horloge, à la moitié du plus court aller-retour près. L'instant de la source n'est jamais touché : l'écart est à côté
@@ -12237,15 +12240,21 @@ formats et qualités.
     · *limites connues* (trois relectures à neuf) : ⏳ l'horloge de la page n'est mesurée qu'au départ, la dérive d'une caméra sur
       des heures n'est ni mesurée ni dite ; ⏳ un relais relancé ouvre une autre prise, ce que l'ancien n'avait pas envoyé s'importe
       depuis son journal ; ⏳ une horloge remise à l'heure en pleine prise est dite, pas réparée, et sous une demi-seconde elle se lit
-      comme une dérive ; ⏳ une source en retard de moins d'un jour sur l'horloge donnée au relais est placée là où elle le dit, et
-      l'avertissement du relais est répété au ▶ ; ⏳ `sources/rtmaps.py` compte encore comme perdu un échantillon arrivé en retard
-      (`live_log._count` ne le fait plus) ; ⏳ page filmée : une prise dont AUCUN octet n'est arrivé avant la fermeture reste sur le
+      comme une dérive (irrégulière, donc non corrigée) ; ⏳ une source en retard de moins d'un jour sur l'horloge donnée au relais est placée là où elle le dit, et
+      l'avertissement du relais est répété au ▶ ; ✅ un échantillon arrivé en retard n'est plus compté perdu par `sources/rtmaps.py`
+      (2026-12-30 : un seul compte, `core/numbering.py`) ; ⏳ page filmée : une prise dont AUCUN octet n'est arrivé avant la fermeture reste sur le
       poste sans être proposée (`takes_of`) ; une prise encore filmée ailleurs, reprise d'un autre poste, voit son son refermé, et la
       suite de ce son est refusée ; un flux arrêté plus d'un jour avant la première mesure d'horloge, seul de son journal à cet
       endroit, est placé avec le début des autres (dit) ; une prise incomplète mise en card ne propose plus sa fin. Mesuré : une demi-heure à 1 kHz, 1,8 million de lignes,
       s'écrit en 23 s et 108 Mo de mémoire.
-    ⏳ `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la
-    demande (Studio, « Recaler un flux par ses impulsions », qui lit le flux « Horloge … » tel quel). La corriger d'office dans le `.wdat` ?
+    ✅ Décidé par Fabien le 2026-12-30 (ex-question « recorder-derive-d-horloge ») : *« D'accord pour la correction automatique »*. ✅ Écrit le
+    même jour (`live_log.steady_line`, `sources/wlive.corrected`, le même geste pour un journal ouvert seul) : une dérive plus grande que son
+    erreur et régulière est corrigée au ▶ par une DROITE, gardée dans l'attribut `clock:<poste>`. Irrégulière, mesurée moins de cinq fois,
+    coupée d'un saut ou d'un silence de plus de la moitié de la durée, elle est dite et laissée à « Recaler un flux par ses impulsions ».
+    « Le dire sur la card » : une pastille « N remarque(s) » (`notices`, contrat du squelette), et l'attribut `take_remarks` du fichier. ⚠ La forme diffère de l'énoncé accepté : le temps commun n'a pas de pente à côté d'un flux
+    (`TemporalReferential` : un `offset`), donc le `.wdat` porte l'instant corrigé et GARDE celui de la source dans la colonne `source_time`
+    — la fonction (`pulses.retime`) et la colonne sont celles du Studio ; le journal du poste n'est jamais modifié. Une demi-heure à 1 kHz :
+    5 s et 12 Mo de plus.
     Fabien, 2026-12-29 : *« comment faire pour s'assurer que la synchronisation est correcte au fil des enregistrements sans
     surcharger les ressources ? »* Réponse et recommandation : bloc « Tenir la synchronisation » ci-dessous.
     ✅ Décidé par Fabien le 2026-12-29 (ex-question « recorder-logiciel-des-flux ») : *« les 2, LSL et RTMaps »*. Les deux
@@ -12253,16 +12262,39 @@ formats et qualités.
     · *RTMaps* (`wama_data/relay_rtmaps.py`) : le script d'un composant « Python » du diagramme ; une entrée par flux nommé dans ses
       réglages, l'instant est celui du diagramme. ⚠ Joué dans le VRAI paquet Python de RTMaps 4 (3 000 données à 1 kHz, instants
       intacts, journal identique chez WAMA), son moteur simulé : la licence de cette machine est échue (« Wrong host for license »).
-      Le Python du poste doit être antérieur à 3.12 (le pont importe `imp`) et avoir numpy ;
+      Le Python du poste doit être antérieur à 3.12 (le pont importe `imp`) et avoir numpy. 2026-12-30 : Fabien regarde s'il peut mettre
+      un RTMaps en version d'exécution, la licence de développement n'étant pas renouvelée ;
     · *LSL* (`wama_data/relay_lsl.py`) : écoute tout ce qui se diffuse. LSL date à l'horloge de l'ordinateur qui ÉMET : une prise par
       émetteur, que « Reprendre » réunit dans une card. ⚠ Éprouvé contre une doublure écrite d'après la source de `pylsl`, jamais avec un vrai flux.
-    ⏳ Rien dans l'interface ne donne ces fichiers : ils se prennent dans le dépôt (à proposer sur « Formats de données »).
+    ✅ 2026-12-30 : les fichiers se téléchargent sur « Formats de données », une archive par logiciel, avec l'adresse de WAMA et le lien vers
+    le jeton (`relay_kits.py`).
+    ✅ *Relu à neuf le 2026-12-30* (Fabien : *« J'ai des doutes concernant LSL et RTMaps »* — fondés). Corrigé, chaque point gardé par un test :
+    · un émetteur LSL redémarré DÉPLAÇAIT toute la prise d'avant : elle finissait d'envoyer en mesurant l'horloge de la suivante (même
+      défaut au redémarrage d'un diagramme RTMaps). Une horloge par prise (`SenderClock`), figée à la fin du diagramme (`hold`) ;
+    · un texte qui n'est pas en UTF-8 arrêtait l'écoute de TOUS les flux LSL ; il se perd seul, et c'est dit. Disque du poste plein : ce
+      qui est gardé part quand même ;
+    · deux prises du même nom nées dans la même seconde ; une structure RTMaps enregistrée octet par octet ; un nombre sans cadence rangé
+      en événements ; ce que LSL et RTMaps perdent avant le poste, dit « inconnu » au lieu de « aucune perte » ; un doute sur l'horloge, écrit
+      dans la prise et non plus seulement à l'écran du poste, et compté dans l'erreur.
+    ✅ *La correction elle-même relue à neuf le même jour*, treize écarts, tous confirmés. Le plus grave venait d'elle : réseau coupé une heure et
+    horloge remise à l'heure pendant la coupure, l'écart était « corrigé » comme une dérive (jusqu'à 1 s de faux, annoncé juste) ; le silence
+    ci-dessus y répond. Aussi : une horloge partie puis revenue, que rien ne disait (`LiveLog.apart`) ; Ctrl+C au milieu d'un paquet LSL, qui en
+    perdait la fin ; le disque encore plein à la fin, qui laissait un second poste sans la sienne ; l'erreur de l'horloge du diagramme ; une
+    phrase devenue fausse quand l'horloge finit par répondre ; un vecteur vide, dit. Mesuré ensuite : 40 000 horloges tirées au hasard (dérive, saut,
+    aller-retour, coupures, bruit), aucune erreur de plus de quatre fois le bruit du réseau qu'une mesure voyait et que rien ne disait ; reste celle qui
+    part ET revient pendant un même silence, qu'aucune mesure ne voit : un silence de plus de deux minutes se dit donc à la card.
+    ⏳ *Reste, relevé et non traité* : un paquet LSL à cheval sur le redémarrage de l'émetteur part entier dans la prise neuve ; un flux RTMaps ne dit pas de quel composant il vient, les noms ne se rapprochent donc pas d'un `.rec` ;
+    RTMaps en pause, en relecture ou à une autre vitesse n'est pas reconnu ; les premiers repères d'un flux LSL apparu entre deux recherches
+    (10 s) peuvent manquer sans être dits ; le débit d'un casque à électrodes ou d'un son n'est pas mesuré.
+    ⏳ `decision:recorder-jeton-du-poste` — le poste porte le jeton du compte ENTIER, en clair si l'adresse est en `http://`. En faire un jeton qui ne
+    sait qu'envoyer une prise (recommandé avant un poste partagé) ?
     ⏳ Relier les imports du monde Data : RTMaps `.rec` se lit (`wama_data/sources/rtmaps.py`) ; le lecteur LSL `.xdf`
-    reste à écrire (`sources/tabular.py`, en-tête).
+    reste à écrire (`sources/tabular.py`, en-tête). ⏳ `decision:librairie-pyxdf` — autoriser `pyxdf` 1.18.0 (BSD-2, ne demande que numpy), la
+    librairie du format, par la route des librairies ? Elle lit le fichier ; l'horloge resterait à la correction de WAMA.
     ✅ Décidé par Fabien le 2026-12-29 (ex-question « data-registres-page ») : UNE page pour les entrées et sorties du monde Data, avec
     tri, filtres et recherche, et pas de manifeste par format : « Formats de données » (`wama_data/formats.py`, menu WAMA), les
     trois registres réunis par extension ; l'assistant la lit par `list_data_formats`.
-  - **Tenir la synchronisation dans la durée** (Fabien, 2026-12-29 ; étude, rien de construit) :
+  - **Tenir la synchronisation dans la durée** (Fabien, 2026-12-29 ; étude ; ✅ la correction, 2026-12-30) :
     · *À quoi sert l'horloge du poste* : à rien pour un flux SEUL, daté par sa source. Elle sert à ranger PLUSIEURS sources sur un
       axe : deux quartz n'avancent pas à la même vitesse. 1 millionième d'écart fait 3,6 ms par heure ; mesuré sur cette machine le
       2026-12-29, l'heure de WAMA contre le quartz brut : 0,7 ms en 48 s, soit environ 50 ms par heure. L'écart de départ ne suffit
@@ -12272,8 +12304,9 @@ formats et qualités.
       montage mais n'aligne pas les prises de vue ; GENLOCK, toutes les images prises au même instant, sans dérive entre
       caméras ; WORD CLOCK, le même service pour le son ; PTP, les horloges accordées par le réseau, postes compris. Aucun ne dit
       l'heure de WAMA : il reste à mesurer UN écart pour le groupe au lieu d'un par caméra ;
-    · *Ce qui manque* : ⏳ une caméra de la page n'est située qu'à son départ. Contrôle sans charge proposé : à l'arrêt, comparer la
-      durée du fichier au temps écoulé à l'heure de WAMA ; ⏳ un repère commun (éclair et bip) au début et à la fin d'une longue
+    · *Ce qui manque* : ⏳ une caméra de la page n'est située qu'à son départ. Contrôle proposé : comparer la durée du
+      fichier au temps écoulé à l'heure de WAMA — au ▶ et non à l'arrêt (un fichier filmé par la page n'annonce pas sa durée, il faut le
+      parcourir), ce qui demande de garder l'heure de fin avec la prise ; ⏳ un repère commun (éclair et bip) au début et à la fin d'une longue
       prise, le seul contrôle qui voit TOUTE la chaîne, retard de la caméra compris ;
     · *Recommandation* : corriger d'office, mais dans le PLACEMENT (un décalage et une pente à côté du flux), jamais dans les
       instants de la source ; seulement quand la dérive dépasse son erreur de mesure et reste régulière ; le dire sur la card. Un saut
@@ -12295,9 +12328,9 @@ formats et qualités.
       images rapprochées, invisible au montage, trop pour mesurer un geste. Le regroupement synchrone de DeckLink l'exige des sources ;
     · *Recommandation* : commencer par (c), avec des caméras ordinaires, puisque l'enregistrement existe ; la liste des coupes, une fois définie,
       reçoit ensuite (a) et (b) sans rien changer au Monteur.
-    ⏳ `decision:monteur-mode-direct` — le direct est-il un MODE du Monteur (« un seul Monteur, avec des modes », `STUDIO_VISION`), qui déclare
-    `live_sources` comme le Recorder et partage donc son enregistrement (recommandé), ou une page du Recorder ? Et le nom : « Movie
-    Maker » est celui d'un logiciel de Microsoft ; proposé, « Monteur », mode « Régie ».
+    ✅ Décidé par Fabien le 2026-12-30 (ex-question « monteur-mode-direct ») : *« D'accord pour […] le Monteur mode Régie »* — le direct est un MODE
+    de l'app de montage, qui déclare `live_sources` comme le Recorder. *« mais Monteur est français »* : le nom et le périmètre de cette app
+    sont au §34 (`decision:editor-perimetre`).
     ⏳ `decision:regie-boitier` — quel boîtier exactement ? Il choisit entre (a) et (b).
   - *Ordre retenu* : ① la capture SIMPLE, sans rien installer : `WamaCapture` apprend l'écran
     (`getDisplayMedia`) et plusieurs sources à la fois, chacune gardée sur SA piste de l'axe commun, la mise en
@@ -12673,6 +12706,9 @@ trouvée : mesure locale).
 
 ## 34. App **Editor** (média : image, vidéo, son) — dossier de création (ouvert le 2026-12-04, demande de Fabien) 💡
 
+> ⏳ `decision:editor-perimetre` — une seule app **Editor** pour l'image et la vidéo, montage et régie compris, et le montage du son
+> dans le Composer ? Faits, avis du concile et recommandation : §34.3.
+
 > Fabien : « on a le projet d'ajouter des plugins et librairies d'effets qui combleront les manques via
 > l'app Editor. Je veux bien que tu consignes tout ça pour ne rien oublier à la création de l'app Editor. »
 >
@@ -12714,6 +12750,29 @@ trouvée : mesure locale).
 
 Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
 pas par elle qu'on les reprendra.
+
+### 34.3 Une app ou deux, et le son (Fabien, 2026-12-30)
+
+> *« faut-il que l'Editor prenne l'ensemble ? […] L'Editor pourrait alors être le même pour image et vidéo en 1 seul domaine. Et de la
+> même façon que j'envisage une app de montage, j'envisage une app de montage/mixage audio. Mais peut-être qu'il faut le faire
+> directement dans le Composer. Et donc que l'Editor s'occupe de tout ce qui est edition et montage images/vidéo. »*
+
+- **Ce qui existe, confronté au code** : ni l'Editor, ni une app de montage, ni une app de mixage n'ont de code. Couper, masquer,
+  réordonner les morceaux d'UN média, l'axe de temps, les images clés et la vitesse sont déjà communs à toute app. Manquent :
+  plusieurs médias sur une même ligne de temps, transitions, calques, effets. Le Composer sépare un morceau en pistes, les mélange en
+  direct et rend le mélange ; il n'a ni égaliseur, ni compression, ni placement de sons différents.
+- **Avis du concile du 2026-12-30** (4 agents, relecture croisée, sous le compte de Fabien ; arbitre `qwen-3.8-27b`) : UNE app, `Editor`,
+  montage et régie compris, unanime (le 2026-12-01, quatre voix sur cinq) ; le son dans le Composer, en second domaine, unanime, le son qui
+  accompagne une vidéo se réglant dans l'Editor ; DEUX domaines, image et vidéo, trois voix contre une (`gpt-oss-120b`, un seul). ⚠ Peu de voix
+  indépendantes : `gemma-4-31b` tenait trois des quatre avis, l'agent local n'ayant pas répondu. Risque nommé par tous : une interface surchargée.
+- **Recommandation de la session** : une app, `Editor` ; le son dans le Composer, d'accord avec le concile. Mais UN domaine, `image_video`, comme le
+  propose Fabien : la file est propre à un domaine (`MODES_QUEUE_UX §2bis`), deux domaines mettraient donc une photo et le film qui l'emploie dans deux
+  files, alors qu'un montage prend des images en entrée ; recadrer, calques et effets sont les mêmes ; et ce qui n'a de sens que sur une durée se montre
+  quand la card a une durée. Les deux exemples du critère ne s'y opposent pas : l'Imager a deux domaines parce qu'il PRODUIT, par deux moteurs ;
+  l'Anonymizer et l'Enhancer traitent image et vidéo dans un seul. Les modes : montage narratif, clip musical, régie ; l'interface les affiche en
+  français, le code les nomme en anglais.
+- **Ce que cela changerait** : la décision du 2026-12-01 (deux apps, le Monteur héritant de l'Editor) et, pour le son, celle du 2026-06-25 (mixage et
+  mastering en app dédiée « dans un second temps ») ; la règle de cette dernière reste : on ne scinde que si le noyau cesse d'être partagé.
 
 ### 34.3 Ce que WAMA a déjà — à employer, pas à réécrire
 

@@ -40,6 +40,18 @@
     <p>Rien ne se saisit ici&nbsp;: un format apparaît dès que son lecteur ou son écrivain est ajouté à WAMA.</p>
   </div>
 
+  <div class="wama-cat-hero" id="dataRelayKits">
+    <h3>Envoyer à WAMA ce qu'un poste d'acquisition enregistre</h3>
+    <p>À copier sur ce poste, dans un même dossier. Il garde tout sur son disque et l'envoie au fil de l'eau&nbsp;; WAMA ne s'y
+       connecte jamais. Il lui faut l'adresse de WAMA, <code>{{ address }}</code>, et
+       <a href="{% url 'accounts:profile' %}">le jeton de votre compte</a>, dans un fichier texte. La prise paraît dans l'onglet
+       «&nbsp;En direct&nbsp;».</p>
+    {% for key, kit in kits.items %}
+    <div class="df-row"><a class="btn btn-sm btn-outline-info me-2" href="{% url 'wama_data:relay_kit' key %}"><i class="fas fa-download me-1"></i>{{ kit.label }}</a>
+      {{ kit.description }}{% if kit.page %} <a href="{{ kit.page }}" target="_blank" rel="noopener">Site du logiciel</a>{% endif %}</div>
+    {% endfor %}
+  </div>
+
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='name:asc' placeholder='Rechercher (extension, logiciel, usage…)' %}
 
   <div class="wama-cat-grid" id="dataFormatsGrid" style="--cat-card-min: 320px;"

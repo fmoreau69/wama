@@ -18,12 +18,27 @@ import getpass
 import math
 import os
 import re
+import signal
+import threading
 import time
 from pathlib import Path
 
 from relay import Relay
 
 LOOK_S, CORRECT_S, PULL_S, JUMP_S = 10.0, 5.0, 0.05, 1.0
+#: Ce dont LSL est incertain quand il ne le dit pas : « below 1 ms » (documentation de `time_correction`).
+LSL_ERROR_S = 0.001
+
+
+class SenderClock:
+    """L'heure d'un émetteur, POUR UNE PRISE : redémarré, il en reçoit une autre, et l'ancienne prise, qui envoie encore
+    sa fin, garde la sienne. Tant que LSL n'a pas mesuré l'écart, le plus court retard d'arrivée en tient lieu."""
+
+    def __init__(self, local_clock):
+        self._local, self.correction, self.nearest, self.error = local_clock, None, math.inf, JUMP_S
+
+    def __call__(self):
+        return self._local() - (self.nearest if self.correction is None else self.correction)
 
 
 class Computer:
@@ -31,11 +46,17 @@ class Computer:
 
     def __init__(self, name, local_clock):
         self.name, self._local, self.heard, self.streams = name, local_clock, {}, {}
-        self.relay, self.correction, self.asked, self.nearest = None, None, -math.inf, math.inf
+        self.asked, self.untold = -math.inf, []
+        self.begin()
 
-    def clock(self):
-        """L'heure de cet ordinateur. Tant que LSL n'a pas mesuré l'écart, le plus court retard d'arrivée en tient lieu."""
-        return self._local() - (self.nearest if self.correction is None else self.correction)
+    def begin(self):
+        self.relay, self.clock, self.streams = None, SenderClock(self._local), {}
+
+    def note(self, text):
+        """Écrit dans la prise ce que sa card devra dire ; gardé jusqu'à ce qu'elle existe."""
+        self.untold.append(text)
+        while self.relay and self.untold:
+            self.relay.note(self.untold.pop(0))
 
 
 class Listener:
@@ -61,7 +82,8 @@ class Listener:
                 inlet.open_stream(2.0)
             except RuntimeError:
                 continue                           # annoncé, mais ne répond pas : redemandé au prochain tour
-            computer.heard[info.uid()] = {'inlet': inlet, 'who': self._who(info), 'stream': None, 'info': info}
+            computer.heard[info.uid()] = {'inlet': inlet, 'who': self._who(info), 'stream': None, 'info': info, 'unread': 0,
+                                          'text': info.channel_format() == self.lsl.cf_string}
             self.say(f'« {info.name()} » ({info.hostname()}) écouté')
             if computer.relay:                     # un ordinateur redémarré revient ainsi, à une autre horloge
                 self.correct(computer, computer.heard[info.uid()])
@@ -89,7 +111,7 @@ class Listener:
         taken = sum(name == info.name() for kept in computer.streams.values() for name, _s in kept)
         rate = info.nominal_srate()
         stream = computer.relay.stream(info.name() if not taken else f'{info.name()} {taken + 1}', names, rate=rate or None,
-                                       type='timeseries' if rate else 'events')
+                                       type='events' if held['text'] else 'timeseries')      # sans cadence : un signal irrégulier
         computer.streams.setdefault(held['who'], []).append((info.name(), stream))
         return stream
 
@@ -100,24 +122,39 @@ class Listener:
         for computer in list(self.computers.values()):
             for uid, held in list(computer.heard.items()):
                 try:
-                    samples, stamps = held['inlet'].pull_chunk(0.0)
+                    samples, stamps = self._next(computer, held)
                     while samples:
                         count += len(samples)
                         self._keep(computer, held, samples, stamps)
-                        samples, stamps = held['inlet'].pull_chunk(0.0)
+                        samples, stamps = self._next(computer, held)
                 except RuntimeError:
                     del computer.heard[uid]
                     self.say(f"« {held['info'].name()} » ({computer.name}) a cessé ; les autres continuent")
+                    computer.note(f"« {held['info'].name()} » a cessé pendant la prise")
         return count
 
+    def _next(self, computer, held):
+        """Ce qu'un flux a de prêt. Du texte se lit un à la fois : `pylsl` exige de l'UTF-8 et jette tout ce qu'il a lu avec
+        le texte qui n'en est pas ; celui-là seul se perd, et c'est dit."""
+        while True:
+            try:
+                return held['inlet'].pull_chunk(0.0, 1) if held['text'] else held['inlet'].pull_chunk(0.0)
+            except UnicodeDecodeError:
+                held['unread'] += 1
+                if held['unread'] == 1:
+                    self._told(computer, f"« {held['info'].name()} » : un texte au moins n'est pas en UTF-8, LSL ne sait pas le lire ; "
+                                         "il manque")
+
     def _keep(self, computer, held, samples, stamps):
-        computer.nearest = min(computer.nearest, self.lsl.local_clock() - stamps[-1])
+        computer.clock.nearest = min(computer.clock.nearest, self.lsl.local_clock() - stamps[-1])
         if held['inlet'].was_clock_reset():        # peut-être : un logiciel relancé le dit aussi
             self.correct(computer, held)
         if computer.relay is None:
             self.correct(computer)
             computer.relay = self.open_relay(computer.name, computer.clock)
             computer.relay.start()
+            while computer.untold:
+                computer.relay.note(computer.untold.pop(0))
         if held['stream'] is None:
             held['stream'] = self._open_stream(computer, held)
         for values, stamp in zip(samples, stamps):
@@ -128,12 +165,20 @@ class Listener:
         prise commence."""
         if computer.relay is None:
             return
-        self.say(f"L'horloge de « {computer.name} » a recommencé : une autre prise prend la suite")
+        self._told(computer, f"L'horloge de « {computer.name} » a recommencé : une autre prise prend la suite")
         computer.relay.stop(0)
         self.ended.append(computer.relay)
-        computer.relay, computer.streams, computer.correction, computer.nearest = None, {}, None, math.inf
+        computer.begin()
         for held in computer.heard.values():
             held['stream'] = None
+
+    @staticmethod
+    def _offset(inlet, timeout):
+        """`(écart, erreur)`. LSL dit son aller-retour depuis `time_correction_ex` ; les anciens `pylsl` ne l'ont pas."""
+        if hasattr(inlet, 'time_correction_ex'):
+            found, _when, trip = inlet.time_correction_ex(timeout)
+            return found, trip / 2
+        return inlet.time_correction(timeout), LSL_ERROR_S
 
     def correct(self, computer, held=None):
         """L'écart entre l'émetteur et ce poste, tel que LSL le mesure ; l'ancien reste quand rien ne répond. Un écart
@@ -141,15 +186,22 @@ class Listener:
         first, computer.asked = computer.asked == -math.inf, self.lsl.local_clock()
         for one in [held] if held else computer.heard.values():
             try:
-                found, before = one['inlet'].time_correction(2.0 if first or held else 0.2), computer.correction
+                (found, error), before = self._offset(one['inlet'], 2.0 if first or held else 0.2), computer.clock.correction
             except RuntimeError:
                 continue
             if before is not None and abs(found - before) > JUMP_S:
                 self._begin_again(computer)
-            computer.correction = found
+            if before is None and not first and computer.relay:
+                self._told(computer, f"L'horloge de « {computer.name} » a répondu : ses données sont à leur place")
+            computer.clock.correction, computer.clock.error = found, error
             return
         if first:
-            self.say(f"L'horloge de « {computer.name} » ne répond pas : ses données sont gardées, placées au retard du réseau près")
+            self._told(computer, f"L'horloge de « {computer.name} » n'a pas répondu au début : sans réponse, ses données restent "
+                                 "placées au retard du réseau près")
+
+    def _told(self, computer, text):
+        self.say(text)
+        computer.note(text)
 
     def turn(self):
         """Un passage : ce qui est arrivé, puis l'écart des horloges quand il a vieilli."""
@@ -161,7 +213,10 @@ class Listener:
 
     def stop(self, wait=60):
         """La fin : ce que LSL tient encore, puis ce que WAMA n'a pas. Rend les journaux restés incomplets sur WAMA."""
-        self.pull()
+        try:
+            self.pull()
+        except Exception as exc:                   # ce qui est déjà gardé doit partir quand même
+            self.say(f'Les dernières données de LSL ne sont pas gardées : {exc!r}')
         relays = [c.relay for c in self.computers.values() if c.relay] + self.ended
         until = time.monotonic() + wait
         return [r.path for r in relays if not r.stop(max(0.0, until - time.monotonic()))]
@@ -193,19 +248,23 @@ def main():
     def open_relay(computer, clock):
         name = re.sub(r'[^\w-]+', '-', '-'.join(filter(None, (given.name, computer)))).strip('-') or 'LSL'
         return Relay(given.server, token, given.folder, name=name, software='LSL', clock=clock, proxy=given.proxy)
-    listener, looked = Listener(pylsl, open_relay, wanted=given.streams), -math.inf
+    listener, looked, over = Listener(pylsl, open_relay, wanted=given.streams), -math.inf, threading.Event()
+    # Ctrl+C se LIT entre deux tours : au milieu d'un paquet, il perdrait ce que LSL a déjà donné et que rien ne garde encore.
+    before = signal.signal(signal.SIGINT, lambda *_: over.set())
     print('Écoute. Ctrl+C termine la prise.')
     try:
-        while True:
+        while not over.is_set():
             if time.monotonic() - looked >= LOOK_S:
                 listener.look()
                 looked = time.monotonic()
             if not listener.turn():
                 time.sleep(PULL_S)
-    except KeyboardInterrupt:
         print("Fin de la prise : envoi de ce qui reste…")
+    except Exception as exc:                       # le disque de ce poste est plein, un dossier retiré…
+        print(f"L'enregistrement s'ARRÊTE ({exc!r}). Envoi de ce qui est gardé…")
+    signal.signal(signal.SIGINT, before)           # pendant l'envoi de la fin, un second Ctrl+C arrête tout de suite
     left = listener.stop()
-    print('WAMA a tout.' if not left else "WAMA n'a pas tout. Entiers sur ce poste, à importer : " + ', '.join(map(str, left)))
+    print('WAMA a tout ce que ce poste a gardé.' if not left else "WAMA n'a pas tout. Entiers sur ce poste, à importer : " + ', '.join(map(str, left)))
 
 
 if __name__ == '__main__':

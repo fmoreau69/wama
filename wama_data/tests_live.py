@@ -259,6 +259,38 @@ class RelayTest(Workspace, TestCase):
         signal = load(relay.path).get('eye')
         self.assertEqual(({'gaze_x': 1.0, 'gaze_y': 2.0}, {'gaze_y': 'px'}), (signal.rows(0, 1)[0], signal.meta.units))
 
+    def test_what_a_source_cannot_count_is_said_and_what_it_counts_is_missed(self):
+        relay = self._relay(clock=lambda: 0.0)
+        silent, counted = relay.stream('a', ['value']), relay.stream('b', ['value'], numbered=True)
+        silent.push(1.0, at=0.0)
+        for number in (4, 7):
+            counted.push(1.0, at=0.0, sequence=number)
+        for push in (lambda: silent.push(1.0, at=0.0, sequence=1), lambda: counted.push(1.0, at=0.0)):
+            self.assertRaises(ValueError, push)
+        found = load(relay.path)
+        self.assertEqual((0, 2), (found.get('a').meta.losses, found.get('b').meta.losses))
+        self.assertIn('inconnu', found.get('a').meta.comments)
+        self.assertNotIn('inconnu', found.get('b').meta.comments)
+
+    def test_two_takes_of_one_name_may_begin_in_the_same_second(self):
+        from . import relay as module
+        with mock.patch.object(module.time, 'strftime', return_value='20261230-101500'):
+            self.assertEqual(2, len({self._relay(name='RTMaps').path for _ in range(2)}))
+
+    def test_what_the_clock_itself_does_not_know_is_in_the_error(self):
+        clock = SimpleNamespace(error=0.25)
+        relay = self._relay(clock=type('Clock', (), {'error': clock.error, '__call__': lambda self: 5.0})())
+        relay._open()
+        relay.measure_clock()
+        self.assertGreaterEqual(live_log.read_log(relay.path).clock[0][2], 0.25)
+
+    def test_a_disk_still_full_at_the_end_is_said_and_never_stops_the_others(self):
+        relay, told = self._relay(), []
+        relay.on_state = told.append
+        with mock.patch.object(relay, '_file', SimpleNamespace(flush=mock.Mock(side_effect=OSError('No space left')))):
+            self.assertFalse(relay.stop(0))
+        self.assertTrue(any('No space left' in line for line in told), told)
+
     def test_a_dated_source_says_by_which_clock(self):
         """Supposed, a computer put right by 5 s during the take would be 5 s wrong and nothing would show it."""
         relay = Relay('http://wama', 'x', self.folder, name='sans-horloge')
@@ -357,7 +389,7 @@ class RelayTest(Workspace, TestCase):
             self.assertRaises(ValueError, push)
         found = load(relay.path)
         self.assertEqual((3.0, 12.0), (found.get('a')._times[0], found.get('b')._times[0]))
-        self.assertEqual('', found.get('a').meta.comments)
+        self.assertNotIn('réception', found.get('a').meta.comments)
         self.assertIn('réception', found.get('b').meta.comments)
 
     def test_the_proxy_of_the_computer_is_not_asked_for_wama(self):
@@ -458,8 +490,9 @@ class Connection(Workspace):
 class LslOutlet:
     """Un flux diffusé, et ce que `pylsl` en montre (`StreamInfo`, `StreamInlet` : mêmes noms, mêmes retours)."""
 
-    def __init__(self, name, host, clock, *, uid, labels=None, units=None, channels=1, rate=100.0, source='', kind='EEG'):
-        self.said = dict(name=name, hostname=host, uid=uid, type=kind, channel_count=channels, nominal_srate=rate, source_id=source)
+    def __init__(self, name, host, clock, *, uid, labels=None, units=None, channels=1, rate=100.0, source='', kind='EEG', text=False):
+        self.said = dict(name=name, hostname=host, uid=uid, type=kind, channel_count=channels, nominal_srate=rate, source_id=source,
+                         channel_format=3 if text else 1)
         for key, value in self.said.items():
             setattr(self, key, lambda value=value: value)
         self.get_channel_labels, self.get_channel_units = (lambda: labels), (lambda: units)
@@ -470,6 +503,8 @@ class LslOutlet:
 
 
 class LslNetwork:
+    cf_string = 3
+
     def __init__(self, local_clock):
         self.local_clock, self.outlets, self.opened = local_clock, [], []
 
@@ -492,8 +527,10 @@ class LslNetwork:
             def pull_chunk(self, timeout=0.0, max_samples=1024):
                 if self.held.lost:
                     raise RuntimeError('the stream has been lost.')
-                taken, self.held.waiting = self.held.waiting[:2], self.held.waiting[2:]
-                return [t[0] for t in taken], [t[1] for t in taken]
+                some = min(2, max_samples)
+                taken, self.held.waiting = self.held.waiting[:some], self.held.waiting[some:]
+                # `pylsl` decodes once the samples are taken : what it cannot read goes with all the rest of the chunk
+                return [[v.decode('utf-8') if isinstance(v, bytes) else v for v in t[0]] for t in taken], [t[1] for t in taken]
 
             def time_correction(self, timeout):
                 if not self.held.answers:
@@ -531,7 +568,7 @@ class LslTest(Connection, SimpleTestCase):
 
     def test_each_sending_computer_makes_a_take_at_its_own_clock(self):
         eeg = LslOutlet('EEG', 'casque', lambda: self.now + 5e6, uid='a', channels=2, labels=['Fp1', None], units=['uV', None])
-        button = LslOutlet('bouton', 'console', lambda: self.now - 700, uid='b', rate=0.0, kind='Markers')
+        button = LslOutlet('bouton', 'console', lambda: self.now - 700, uid='b', rate=0.0, kind='Markers', text=True)
         listener = self._listener(eeg, button)
         eeg.send([1.0, 2.0], [3.0, 4.0], [5.0, 6.0])
         button.send(['début'])
@@ -602,6 +639,94 @@ class LslTest(Connection, SimpleTestCase):
         self.relays[0].has_all = False
         self.assertEqual([self.relays[0].path], listener.stop(), 'the first take is waited for too')
 
+    def test_the_end_asked_in_the_middle_of_a_packet_loses_none_of_it(self):
+        """LSL has already given the packet away : what an interruption leaves unread is nowhere."""
+        import contextlib
+        import io
+        import signal
+        import sys
+
+        from .relay import Stream
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now, uid='a')
+        self.network.outlets = [eeg]
+        eeg.send([1.0], [2.0])
+        (self.folder / 'jeton.txt').write_text('abc', encoding='utf-8')
+        keep, before = Stream.push, signal.getsignal(signal.SIGINT)
+
+        def push(stream, *values, **when):
+            signal.raise_signal(signal.SIGINT)
+            keep(stream, *values, **when)
+
+        def relay(server, token, folder, *, proxy='', **kwargs):
+            self.relays.append(OfflineRelay(folder, **kwargs))
+            return self.relays[-1]
+        with mock.patch.dict(sys.modules, {'pylsl': self.network}), mock.patch.object(self.module, 'Relay', relay), \
+                mock.patch.object(Stream, 'push', push), contextlib.redirect_stdout(io.StringIO()) as shown, \
+                mock.patch.object(sys, 'argv', ['relay_lsl.py', 'http://wama', str(self.folder / 'prises'), '--token-file',
+                                                str(self.folder / 'jeton.txt')]):
+            self.module.main()
+        self.assertEqual([[1.0], [2.0]], self._kept()['EEG'][1])
+        self.assertIn('WAMA a tout', shown.getvalue())
+        self.assertIs(before, signal.getsignal(signal.SIGINT))
+
+    def test_the_first_take_keeps_its_clock_while_it_sends_its_end(self):
+        """Met by the review of 2026-12-30 : the last measure was made at the clock of the NEXT take, hours away."""
+        shift, wama = [0.0], 9e8
+
+        class Answered(Relay):
+            def start(self):
+                pass
+
+            def request(relay, path, data, content_type):
+                return 200, {'take': 'T', 'size': relay.path.stat().st_size}, wama + self.now
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now + shift[0], uid='a')
+        self.network.outlets = [eeg]
+
+        def open_relay(computer, clock):
+            self.relays.append(Answered('http://wama', 'x', self.folder, name=computer, clock=clock, on_state=self.said.append))
+            self.addCleanup(self.relays[-1]._file.close)
+            return self.relays[-1]
+        listener = self.module.Listener(self.network, open_relay, say=self.said.append)
+        listener.look()
+        for value, moved in ((1.0, 0.0), (2.0, -900.0)):
+            eeg.reset, shift[0] = value > 1, moved
+            eeg.send([value])
+            listener.turn()
+        for relay in self.relays:
+            relay._ending.set()
+            relay._run()
+        self.assertEqual([wama, wama + 900], [live_log.read_log(relay.path).offset()[0] for relay in self.relays])
+        self.assertTrue(any('recommencé' in line for line in live_log.read_log(self.relays[0].path).said))
+
+    def test_a_text_that_cannot_be_read_costs_itself_alone_and_the_take_says_it(self):
+        marks = LslOutlet('marques', 'casque', lambda: self.now, uid='a', rate=0.0, text=True)
+        listener = self._listener(marks, eeg := LslOutlet('EEG', 'casque', lambda: self.now, uid='b'))
+        marks.send(['un'], ['début'.encode('latin-1')], ['trois'])
+        eeg.send([1.0])
+        listener.turn()
+        self.assertEqual({'marques': [['un'], ['trois']], 'EEG': [[1.0]]}, {k: v[1] for k, v in self._kept().items()})
+        self.assertTrue(any('UTF-8' in line for line in live_log.read_log(self.relays[0].path).said))
+
+    def test_numbers_without_a_rate_are_a_signal_and_lsl_says_how_sure_it_is(self):
+        """The type is what `pulse_retime` asks for ; an irregular eye tracker given as events could not reach it."""
+        eye = LslOutlet('eye', 'casque', lambda: self.now, uid='a', rate=0.0)
+        listener = self._listener(eye)
+        eye.inlet.time_correction_ex = lambda timeout: (0.0, self.now, 0.004)
+        eye.send([1.0])
+        listener.turn()
+        self.assertEqual(('timeseries', None), [(s.type, s.rate) for s in live_log.read_log(self.relays[0].path).streams][0])
+        self.assertEqual(0.002, self.relays[0].clock.error)
+
+    def test_a_full_disk_still_lets_what_is_kept_be_sent(self):
+        eeg = LslOutlet('EEG', 'casque', lambda: self.now, uid='a')
+        listener = self._listener(eeg)
+        eeg.send([1.0])
+        listener.turn()
+        eeg.send([2.0])
+        with mock.patch.object(self.relays[0], '_write', side_effect=OSError('No space left')):
+            self.assertEqual([], listener.stop())
+        self.assertTrue(any('No space left' in line for line in self.said), self.said)
+
     def test_a_computer_started_again_whose_stream_has_no_identity_opens_a_take(self):
         eeg = LslOutlet('EEG', 'casque', lambda: self.now, uid='a')
         listener = self._listener(eeg)
@@ -625,7 +750,12 @@ class LslTest(Connection, SimpleTestCase):
         listener.turn()
         self.assertEqual([6000.0], self._kept()['EEG'][0])
         self.assertAlmostEqual(6000.0, self.relays[0].clock(), places=6)
-        self.assertTrue(any('ne répond pas' in line for line in self.said), self.said)
+        self.assertTrue(any('pas répondu' in line for line in self.said), self.said)
+        self.assertTrue(any('pas répondu' in line for line in live_log.read_log(self.relays[0].path).said), 'the card tells it too')
+        self.assertGreaterEqual(self.relays[0].clock.error, 1, 'a delay of arrival is not a measure')
+        eeg.answers, self.now = True, self.now + 6
+        listener.turn()
+        self.assertTrue(any('a répondu' in line for line in live_log.read_log(self.relays[0].path).said), 'what is no longer true is said')
 
     def test_only_the_streams_asked_for_are_kept(self):
         eeg, eye = (LslOutlet(name, 'casque', lambda: self.now, uid=name) for name in ('EEG', 'eye'))
@@ -716,6 +846,29 @@ class RtmapsTest(Connection, SimpleTestCase):
         self.assertLess(self.relays[0].stopped, 5, 'RTMaps ends a component after 5 s')
         self.assertEqual(1, len(self.console), 'WAMA has all : nothing to say')
 
+    def test_a_structure_is_told_and_an_empty_vector_does_not_refuse_the_stream(self):
+        import numpy as np
+        component = self._component('structure, objets')
+        self._give(component, 0, memoryview(b'abcdef'), 1_000_000)
+        for ts in (1_000_000, 1_500_000):
+            self._give(component, 1, np.array([]), ts)
+        self._give(component, 1, np.array([4.0]), 2_000_000)
+        read = live_log.read_log(self.relays[0].path)
+        self.assertEqual([('objets', [[4.0]])], [(s.name, s.values(0, 9)) for s in read.streams])
+        self.assertEqual(1, len(self.console))
+        self.assertTrue(any('structure' in line for line in read.said), 'the card tells it too')
+        self.assertEqual(1, len([line for line in read.said if 'vecteur vide' in line]))
+
+    def test_a_take_that_still_sends_never_reads_the_time_of_the_next_diagram(self):
+        component = self._component('vitesse')
+        clock = component.relay.clock
+        with mock.patch.object(self.module.time, 'perf_counter', return_value=50.0) as here:
+            self._give(component, 0, 1, 7_000_000)
+            component.Death()
+            here.return_value, self.now = 53.0, 0.5
+            self.assertAlmostEqual(10.0, clock(), places=6)
+        self.assertEqual(1, len(self.asked))
+
     def test_the_time_of_the_diagram_is_not_asked_for_each_sample(self):
         """Two questions at once may get the same number in the bridge, and one of them would never be answered."""
         component = self._component('vitesse')
@@ -728,6 +881,12 @@ class RtmapsTest(Connection, SimpleTestCase):
             here.return_value, self.now = 51.5, 8.5
             self.assertAlmostEqual(8.5, component.relay.clock(), places=6)
         self.assertEqual(2, len(self.asked))
+
+    def test_the_time_the_question_took_is_in_the_error(self):
+        clock = self.module.DiagramClock()
+        with mock.patch.object(self.module.time, 'perf_counter', side_effect=[50.0, 50.02]):
+            clock()
+        self.assertAlmostEqual(0.01, clock.error, places=6)
 
     def test_a_missing_setting_is_said_at_the_start_and_an_incomplete_end_too(self):
         component = self.module.rtmaps_python()
@@ -748,9 +907,13 @@ class ClockTest(Workspace, SimpleTestCase):
     def _here(self, there):
         return self.BEGAN + (there - self.OWN) / 1.001
 
-    def _take(self, *others):
-        clock = [{'clock': [self.OWN + s, self._here(self.OWN + s) + (0.0002 if s % 20 else -0.0002), 0.001]}
-                 for s in range(0, 601, 10)]
+    def _bent(self, there):
+        """The same clock, whose pace changes after four minutes."""
+        return self._here(min(there, self.OWN + 240)) + max(0.0, there - self.OWN - 240)
+
+    def _take(self, *others, here=None, measured=range(0, 601, 10)):
+        clock = [{'clock': [self.OWN + s, (here or self._here)(self.OWN + s) + (0.0002 if s % 20 else -0.0002),
+                            0.0005 if s == 300 else 0.001]} for s in measured]       # the surest one, far from the start
         samples = [[0, i, self.OWN + 1 + i, [float(i)]] for i in range(600)]
         path = self._log('pc.wlive', SPEED, *clock, *samples)
         source = {'path': str(path), 'rel': 'users/1/pc.wlive', 'name': 'simulateur', 'began': None, 'data': True}
@@ -761,27 +924,67 @@ class ClockTest(Workspace, SimpleTestCase):
     def _video(self, name, began):
         return {'path': str(self.folder / name), 'rel': f'users/1/{name}', 'name': name, 'began': began, 'data': False}
 
-    def test_the_times_of_the_source_are_written_untouched_beside_the_measured_offset(self):
-        target, said = self._take()
-        found = load(target)
-        signal = found.get('speed')
-        self.assertEqual([self.OWN + 1 + i for i in range(600)], list(signal._times))
-        self.assertAlmostEqual(0, found.offset('speed') + signal._times[0], delta=0.7)
-        self.assertTrue(any('dérivé' in line for line in said), said)
-
-    def test_the_drift_measured_in_the_file_is_corrected_by_the_common_function(self):
-        """The two columns of the clock stream ARE the matches `pulse_retime` reads : nothing to prepare."""
+    def _apart(self, target, here):
+        """The greatest distance to the truth : as written, then once `pulse_retime` has read the clock stream."""
         from .frames import frame_from_referential
         from .functions.temporal.pulses import pulse_retime
-        target, _said = self._take()
         found, origin = load(target), float(probe(target).attributes['take_origin'])
         frame = frame_from_referential(found, 'speed')
-        truth = [self._here(self.OWN + 1 + i) - origin for i in range(600)]
-        before = max(abs(a - b) for a, b in zip(frame.df['time'], truth))
-        corrected = pulse_retime(frame, frame_from_referential(found, 'Horloge simulateur'))
-        after = max(abs(a - b) for a, b in zip(corrected.df['time'], truth))
-        self.assertGreater(before, 0.25)
-        self.assertLess(after, 0.001)
+        truth = [here(self.OWN + 1 + i) - origin for i in range(600)]
+        again = pulse_retime(frame, frame_from_referential(found, 'Horloge simulateur'))
+        return [max(abs(a - b) for a, b in zip(f.df['time'], truth)) for f in (frame, again)]
+
+    def test_a_steady_drift_is_corrected_and_the_times_of_the_source_stay_in_their_column(self):
+        """Fabien, 2026-12-30 : corrected without asking. Asking again in the Studio must not correct twice."""
+        target, said = self._take()
+        written, again = self._apart(target, self._here)
+        self.assertLess(written, 0.001)
+        self.assertLess(again, 0.001)
+        self.assertAlmostEqual(self._here(self.OWN + 1), float(probe(target).attributes['take_origin']), delta=0.001)
+        self.assertEqual([self.OWN + 1 + i for i in range(600)],
+                         [row['source_time'] for row in load(target).get('speed').rows(0, 600)])
+        self.assertTrue(any('dérivé' in line and '; corrigé' in line for line in said), said)
+        clock = json.loads(probe(target).attributes['clock:simulateur'])
+        self.assertTrue(clock['corrected'] and len(clock['line']) == 2, clock)
+        self.assertIn('corrigé', probe(target).attributes['take_remarks'])
+        alone = load(self.folder / 'pc.wlive')               # the copy of the computer, opened by itself : the same place
+        self.assertAlmostEqual(0.0, alone.span()[0], places=6)
+        self.assertAlmostEqual(599 / 1.001, alone.span()[1], delta=0.001)
+        self.assertEqual(self.OWN + 1, alone.get('speed').rows(0, 1)[0]['source_time'])
+
+    def test_an_unsteady_drift_is_left_as_measured_for_the_common_function(self):
+        """The two columns of the clock stream ARE the matches `pulse_retime` reads : nothing to prepare."""
+        target, said = self._take(here=self._bent)
+        written, corrected = self._apart(target, self._bent)
+        self.assertGreater(written, 0.1)
+        self.assertLess(corrected, 0.001)
+        self.assertEqual([self.OWN + 1 + i for i in range(600)], list(load(target).get('speed')._times))
+        self.assertTrue(any('irrégulière' in line for line in said), said)
+
+    def test_a_clock_put_right_while_the_network_was_down_is_never_taken_for_a_drift(self):
+        """Met by the second review of 2026-12-30 : the measures of both ends lie on the line, and 0.1 s was wrongly "corrected"."""
+        target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN - 0.1 * (there > self.OWN + 100),
+                                  measured=[*range(0, 61, 10), *range(3600, 3661, 10)])
+        self.assertEqual(self.OWN + 1, load(target).get('speed')._times[0])
+        self.assertTrue(any("écartée jusqu'à 100 ms" in line and 'non corrigé' in line for line in said), said)
+        _target, said = self._take(measured=[*range(0, 201, 10), *range(400, 601, 10)])
+        self.assertTrue(any('; corrigé' in line for line in said), 'a shorter silence hides nothing the measures would not show')
+        self.assertTrue(any('injoignable pendant 3 min' in line for line in said), said)
+
+    def test_a_clock_that_goes_away_and_comes_back_is_said(self):
+        _target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN)
+        self.assertEqual(1, len(said), 'a clock that keeps its pace : nothing but the report')
+        _target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN + 0.4 * (200 < there - self.OWN < 400))
+        self.assertTrue(any("écartée jusqu'à 400 ms" in line for line in said), said)
+
+    def test_too_few_measures_never_correct_anything(self):
+        target, said = self._take(measured=(0, 300, 600))
+        self.assertEqual(self.OWN + 1, load(target).get('speed')._times[0])
+        self.assertTrue(any('trop peu mesurée' in line for line in said), said)
+
+    def test_what_lies_far_outside_the_measures_is_said(self):
+        _target, said = self._take(measured=range(0, 301, 10))
+        self.assertTrue(any('hors des mesures' in line for line in said), said)
 
     def test_a_video_is_linked_where_it_began_on_the_same_axis(self):
         target, said = self._take(self._video('face.webm', self.BEGAN - 2.5), self._video('dos.webm', self.BEGAN + 4))
@@ -898,7 +1101,7 @@ class CardOfATakeTest(Workspace, SimpleTestCase):
         from wama.common.services import assembly_process as assembly
         token = self.folder / 'takes' / '20261229-101500-0123abcd'
         token.mkdir(parents=True)
-        data = self._log('x.wlive', SPEED, {'clock': [0.0, 1_800_000_000.0, 0.001]}, [0, 1, 1.0, [1.0]])
+        data = self._log('x.wlive', SPEED, {'clock': [0.0, 1_800_000_000.0, 0.001]}, {'said': 'un doute du poste'}, [0, 1, 1.0, [1.0]])
         data = data.rename(token / '01_simulateur.wlive')
         video = token / '02-1800000003000_vue-de-face.webm'
         video.write_bytes(b'video')
@@ -910,6 +1113,8 @@ class CardOfATakeTest(Workspace, SimpleTestCase):
                 mock.patch('wama.common.utils.media_probe.stream_layout', return_value=[('v:0', 'vp8', '160', '120')]):
             made = assembly.assembly_step('output_file')(item, ctx)
         self.assertTrue(made['output_ref'].endswith('.wdat') and 'Essai' in made['output_ref'], made)
+        self.assertEqual(['1 remarque'], [notice['label'] for notice in made['notices']])
+        self.assertIn('un doute du poste', made['notices'][0]['title'])
         media = probe(self.folder / 'made.wdat').media
         self.assertEqual([(files[1][1].name, 'vue de face', 2.0)], [(m['file'], m['description'], m['offset']) for m in media])
         self.assertEqual(b'video', video.read_bytes())

@@ -69,7 +69,7 @@ class AssembledFileTest(SimpleTestCase):
 
     def test_one_source_comes_back_closed_and_nothing_is_encoded_again(self):
         made, _said = self._play(self._record('01_ecran.webm', image=True))
-        self.assertEqual({'fields': {'output_file': 'out/ecran.webm'}, 'output_ref': 'out/ecran.webm'}, made)
+        self.assertEqual({'fields': {'output_file': 'out/ecran.webm'}, 'output_ref': 'out/ecran.webm', 'notices': []}, made)
         tracks, duration = self._tracks('.webm')
         self.assertEqual([('vp8', 'ecran')], tracks)
         self.assertAlmostEqual(2, duration, delta=0.2)
@@ -116,6 +116,11 @@ class AssembledFileTest(SimpleTestCase):
                                 SimpleNamespace(name='02_rien.webm', path=str(self.folder / '02_rien.webm')))
         self.assertEqual('out/camera.webm', made['output_ref'])
         self.assertTrue(any('rien' in line for line in said), said)
+        from wama.common.models import JOB_SUCCESS
+        from wama.common.utils.card_chips import notice_chips
+        chip, = notice_chips([SimpleNamespace(status=JOB_SUCCESS, output_summary={'notices': made['notices']})])
+        self.assertEqual('1 remarque', chip['label'])
+        self.assertIn('rien', chip['title'], 'the console is wiped, the card stays')
         with self.assertRaisesRegex(ValueError, 'aucune piste'):
             self._play(SimpleNamespace(name='02_rien.webm', path=str(self.folder / '02_rien.webm')))
 

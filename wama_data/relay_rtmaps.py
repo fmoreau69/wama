@@ -34,14 +34,21 @@ class DiagramClock:
     du pont Python) ; l'une n'aurait alors jamais sa réponse, et le composant resterait bloqué."""
 
     def __init__(self):
-        self._lock, self._asked, self._shift = threading.Lock(), None, 0.0
+        self._lock, self._asked, self._shift, self._over = threading.Lock(), None, 0.0, False
+        self.error = 0.0                           # ce que la demande à RTMaps laisse d'incertain : la moitié de son aller-retour
+
+    def hold(self):
+        """Le diagramme s'arrête : son heure est suivie sans plus la demander. L'envoi de la fin peut durer plus que lui, et
+        l'heure du diagramme SUIVANT n'est pas celle de cette prise."""
+        with self._lock:
+            self._over = self._asked is not None
 
     def __call__(self):
         with self._lock:
             here = time.perf_counter()
-            if self._asked is None or here - self._asked >= ASK_AGAIN_S:
+            if not self._over and (self._asked is None or here - self._asked >= ASK_AGAIN_S):
                 said, back = rt.current_time() / 1e6, time.perf_counter()
-                self._asked, self._shift, here = back, said - (here + back) / 2, back
+                self._asked, self._shift, self.error, here = back, said - (here + back) / 2, (back - here) / 2, back
             return here + self._shift
 
 
@@ -62,12 +69,15 @@ def declared(text):
 
 
 def values_of(data):
-    """Les valeurs d'une donnée RTMaps ; None quand ce n'est pas une mesure (image, trame CAN, objet)."""
+    """Les valeurs d'une donnée RTMaps, aucune pour un vecteur vide ; None quand ce n'est pas une mesure (image, trame
+    CAN, objet, structure : le pont rend celle-ci en octets)."""
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        return None
     if hasattr(data, 'tolist'):                    # un vecteur arrive en tableau numpy
         data = data.tolist()
     if isinstance(data, (int, float, str)):
         return [data]
-    if isinstance(data, list) and data and all(isinstance(v, (int, float)) for v in data):
+    if isinstance(data, list) and all(isinstance(v, (int, float)) for v in data):
         return data
     return None
 
@@ -92,7 +102,7 @@ class rtmaps_python(BaseComponent):
         token_file, folder = self.get_property('wama_token_file'), self.get_property('wama_folder')
         if not token_file or not folder:
             raise ValueError('WAMA : choisir le fichier du jeton (wama_token_file) et le dossier du poste (wama_folder)')
-        self.streams, self.refused = {}, set()
+        self.streams, self.refused, self.empty = {}, set(), set()
         self.relay = Relay(self.get_property('wama_address'), Path(token_file).read_text(encoding='utf-8-sig').strip(), folder,
                            name=self.get_property('wama_name') or 'RTMaps', software='RTMaps', clock=DiagramClock(),
                            on_state=rt.report_warning)
@@ -107,7 +117,14 @@ class rtmaps_python(BaseComponent):
         if values is None:
             if port not in self.refused:
                 self.refused.add(port)
-                rt.report_warning(f"WAMA : « {name} » n'est ni un nombre, ni un vecteur, ni un texte ; ce flux n'est pas enregistré")
+                told = f"« {name} » n'est ni un nombre, ni un vecteur, ni un texte ; ce flux n'est pas enregistré"
+                rt.report_warning(f'WAMA : {told}')
+                self.relay.note(told)
+            return
+        if not values:                             # un détecteur qui ne voit rien : aucune colonne où garder cet instant
+            if port not in self.empty:
+                self.empty.add(port)
+                self.relay.note(f"« {name} » a donné au moins un vecteur vide ; ces instants-là ne sont pas gardés")
             return
         width = len(values)
         if (port, width) not in self.streams:      # la taille d'un vecteur se découvre avec sa première donnée
@@ -122,5 +139,7 @@ class rtmaps_python(BaseComponent):
         if self.relay is None:
             return
         relay, self.relay = self.relay, None
+        relay.clock.hold()
         if not relay.stop(END_S):
-            rt.report_warning(f"WAMA n'a pas tout reçu. L'enregistrement est entier sur ce poste, à importer : {relay.path}")
+            rt.report_warning("WAMA n'avait pas encore tout reçu. Si la prise n'y arrive pas entière, l'importer depuis ce poste : "
+                              f"{relay.path}")

@@ -182,6 +182,12 @@ class LectureTest(unittest.TestCase):
         ref = sources.load(_ecrire(self.dossier, donnees=d), streams=['Accel.X_axis'])
         self.assertEqual(ref.get('Accel.X_axis').meta.losses, 3)
 
+    def test_a_sample_that_comes_late_is_not_lost(self):
+        """The count is the one of the live logs (`core/numbering.py`) : 1 was missing until it came."""
+        d = ''.join(f"00:00.{i + 1}00000 / Accel.X_axis#{number}@00:00.{number + 1}00000=1\n" for i, number in enumerate((0, 2, 1, 3)))
+        ref = sources.load(_ecrire(self.dossier, donnees=d), streams=['Accel.X_axis'])
+        self.assertEqual(ref.get('Accel.X_axis').meta.losses, 0)
+
     def test_aucune_perte_quand_les_index_se_suivent(self):
         ref = sources.load(_ecrire(self.dossier, donnees=self.DONNEES), streams=['Accel.X_axis'])
         self.assertEqual(ref.get('Accel.X_axis').meta.losses, 0)

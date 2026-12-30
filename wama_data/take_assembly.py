@@ -5,14 +5,16 @@ Une prise qui porte des DONNÉES devient un `.wdat` (2026-12-29, `ROADMAP §32.8
 Rien n'est écrit ici que `containers.write` ne sache déjà écrire : ce module POSE les sources sur un même axe.
 
 L'AXE EST L'HEURE DE WAMA, son zéro le premier départ connu (attribut `take_origin`). Chacun y a sa place :
-  * un flux d'un journal garde les instants de SA source ; son `offset` est l'écart mesuré de l'horloge du poste ;
+  * un flux d'un journal garde les instants de SA source ; son `offset` est l'écart mesuré de l'horloge du poste ; une
+    dérive régulière, plus grande que son erreur, est CORRIGÉE (Fabien, 2026-12-30) ;
   * une vidéo, un son restent des fichiers, LIÉS (`WamaMedia`) avec leur départ ;
   * une base déjà faite par WAMA se replace par son `take_origin`.
 Une source dont le départ n'est pas connu commence avec les autres, et c'est DIT : jamais supposé en silence.
 
 Les mesures d'horloge entrent dans le fichier comme un flux (`time` : l'heure de WAMA sur l'axe, `other_time` : la
-même à l'horloge du poste). C'est la correspondance que lit `pulse_retime` : recaler une dérive est un geste du
-catalogue, choisi par la personne ; ici, on ne corrige rien, on montre.
+même à l'horloge du poste, corrigée comme ses flux). C'est la correspondance que lit `pulse_retime`, le geste du
+catalogue pour ce qui n'est pas corrigé d'office. La correction est la SIENNE : même fonction (`pulses.retime`), même
+colonne `source_time` pour les instants d'origine, qui ne se perdent jamais.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-ORIGIN, BEGAN = 'take_origin', 'take_began'
+ORIGIN, BEGAN, REMARKS = 'take_origin', 'take_began', 'take_remarks'
 
 
 def _free(wanted, taken) -> str:
@@ -38,7 +40,7 @@ def _free(wanted, taken) -> str:
 
 def _log_part(source):
     from .core.live_log import read_log
-    from .sources.live import offset_of, starts_at, stream_spec
+    from .sources.wlive import corrected, offset_of, read_again, starts_at, stream_spec
     log, label = read_log(source['path']), source['name']
     start, known = starts_at(log), log.offset()
     if start is None:
@@ -62,22 +64,38 @@ def _log_part(source):
     if log.jump:
         said.append(f"« {label} » : l'horloge de ce poste a sauté de {log.jump:.1f} s pendant la prise (remise à l'heure) ; "
                     "ses données ne sont pas à leur place d'un côté du saut. Leur ordre d'arrivée reste dans le journal")
-    facts = {}
+    if silent := log.silence():
+        said.append(f"« {label} » : WAMA injoignable pendant {silent / 60:.0f} min ; l'horloge du poste n'a pas été mesurée pendant ce "
+                    "temps, une remise à l'heure n'y serait vue que par ce qui en reste après")
+    facts, line = {}, None
     if known:
         facts = {'offset_s': known[0], 'error_s': known[1], 'measures': len(log.clock)}
         if drift := log.drift():
-            facts.update(drift_s=drift[0], drift_error_s=drift[1], over_s=drift[2])
-            if abs(drift[0]) > drift[1] and not log.jump:
-                said.append(f"« {label} » : son horloge a dérivé de {1000 * drift[0]:.0f} ms en {drift[2] / 60:.0f} min "
-                            f"(« Horloge {label} » la mesure ; au Studio, « Recaler un flux par ses impulsions » la corrige)")
+            line, apart = log.correction(), max(log.apart(), abs(drift[0]) if abs(drift[0]) > drift[1] else 0.0)
+            facts.update(drift_s=drift[0], drift_error_s=drift[1], over_s=drift[2], apart_s=apart, corrected=bool(line), line=line)
+            if apart and not line and not log.jump:
+                said.append(f"« {label} » : son horloge s'est écartée jusqu'à {1000 * apart:.0f} ms de celle de WAMA, de façon irrégulière "
+                            f"ou trop peu mesurée : non corrigé (« Horloge {label} » la mesure ; au Studio, « Recaler un flux par ses "
+                            "impulsions » la corrige)")
+            if line:
+                said.append(f"« {label} » : son horloge a dérivé de {1000 * drift[0]:.0f} ms en {drift[2] / 60:.0f} min ; corrigé, les "
+                            "instants d'origine sont dans la colonne « source_time »")
+                dated = [s.times for s in log.streams if len(s.times) and not s.other_clock]
+                beyond = max(line[0][0] - min(t[0] for t in dated), max(t[-1] for t in dated) - line[-1][0])
+                if (left := beyond * abs(drift[0]) / drift[2]) > drift[1]:
+                    said.append(f"« {label} » : {beyond / 60:.0f} min de données hors des mesures de l'horloge ; jusqu'à "
+                                f"{1000 * left:.0f} ms de dérive y restent")
 
     def add(place, shift):
         for stream in log.streams:
             if len(stream.times):
                 offset = offset_of(log, stream, base, start)
-                place(stream_spec(stream, offset).to_signal(), offset - shift)
+                spec = stream_spec(stream, offset)
+                place((corrected(spec, line, base) if line and not stream.other_clock else spec).to_signal(), offset - shift)
         if known:
-            place(_clock_signal(label, log.clock, base, shift), 0.0)
+            place(_clock_signal(label, log.clock, base, shift, line), 0.0)
+    if line:
+        start = read_again([start], line, base)[0]
     return {'began': start + base if known else None, 'add': add, 'said': said, 'clock': facts,
             'software': log.software}
 
@@ -94,13 +112,18 @@ def _going_forward(measures):
     return kept
 
 
-def _clock_signal(label, measures, base, shift):
-    """Les mesures d'horloge d'un poste, leurs DEUX temps sur l'axe : ce que `pulse_retime` compare aux flux relus."""
+def _clock_signal(label, measures, base, shift, line=None):
+    """Les mesures d'horloge d'un poste, leurs DEUX temps sur l'axe : ce que `pulse_retime` compare aux flux relus.
+    L'heure du poste y est corrigée comme eux (`line`) : recaler une seconde fois ne corrige pas deux fois, il ne reste
+    que le bruit de chaque mesure ; `offset` reste l'écart mesuré."""
     from wama.common.catalog.data_types import DataType
 
     from .core.temporal import Signal, SignalMeta
+    from .sources.wlive import read_again
     measures = _going_forward(measures)
-    rows = [{'other_time': there + base - shift, 'offset': here - there, 'error': error} for there, here, error in measures]
+    own = [there for there, _here, _error in measures]
+    rows = [{'other_time': at + base - shift, 'offset': here - there, 'error': error}
+            for at, (there, here, error) in zip(read_again(own, line, base) if line else own, measures)]
     return Signal(SignalMeta(name=f'Horloge {label}', data_type=DataType.EVENTS, is_base=False,
                              units={'other_time': 's', 'offset': 's', 'error': 's'},
                              comments="l'heure de WAMA et celle du poste, au même moment"),
@@ -128,8 +151,9 @@ def _base_part(source):
             renamed[name] = place(found.get(name), found.offset(name) + base - shift)
     held = beside_the_streams(source['path'], info)
     held.media = [{**m, 'offset': float(m.get('offset') or 0.0) + base} for m in held.media]
-    held.attributes = {k: v for k, v in held.attributes.items() if k not in (ORIGIN, BEGAN)}
-    return {'began': began, 'add': add, 'said': [], 'clock': {}, 'software': '', 'held': held, 'renamed': renamed}
+    held.attributes = {k: v for k, v in held.attributes.items() if k not in (ORIGIN, BEGAN, REMARKS)}
+    said = (info.attributes or {}).get(REMARKS, '').splitlines()      # ce qu'elle disait d'elle-même reste vrai
+    return {'began': began, 'add': add, 'said': said, 'clock': {}, 'software': '', 'held': held, 'renamed': renamed}
 
 
 def _attribute(context, key, value, label) -> None:
@@ -164,19 +188,23 @@ def _gather(context, made, shift, label, names, say) -> None:
         _attribute(context, key, value, label)
 
 
-def write_take(sources, target, say) -> None:
+def write_take(sources, target, say) -> list:
     """Écrit `target` (`.wdat`) depuis `sources` = `[{path, rel, name, began, data}]` — `data` : le fichier porte
-    des données ; `began` : l'heure de WAMA à son départ, ou None ; `rel` : son chemin dans WAMA. `say(texte)` dit
-    ce que la personne doit savoir. Lève `ValueError` quand aucune donnée ne se lit."""
+    des données ; `began` : l'heure de WAMA à son départ, ou None ; `rel` : son chemin dans WAMA. Rend les REMARQUES,
+    ce que la personne doit savoir ; elles sont aussi dans le fichier (`take_remarks`), et `say(texte)` les dit. Lève `ValueError` quand aucune donnée ne se lit."""
     from .containers import Context, write
     from .core.live_log import EXTENSION
     from .core.temporal import TemporalReferential
-    parts, labels = [], set()
+    parts, labels, remarks = [], set(), []
+
+    def remark(text):
+        remarks.append(text)
+        say(text)
     for source in ({**s, 'name': _free([s['name']], labels)} for s in sources if s['data']):
         try:
             made = (_log_part if Path(source['path']).suffix.lower() == EXTENSION else _base_part)(source)
         except (ValueError, OSError) as exc:
-            say(f"« {source['name']} » laissé de côté : {exc}")
+            remark(f"« {source['name']} » laissé de côté : {exc}")
             continue
         parts.append((source, made))
     if not parts:
@@ -187,7 +215,7 @@ def write_take(sources, target, say) -> None:
     zero = origin or 0.0
     if any(k is None for k in known) and len(known) > 1:
         names = [s['name'] for s, k in zip([s for s, _m in parts] + videos, known) if k is None]
-        say(f"Départ inconnu pour {', '.join(names)} : placé avec le début de la prise, à vérifier.")
+        remark(f"Départ inconnu pour {', '.join(names)} : placé avec le début de la prise, à vérifier.")
 
     referential, context = TemporalReferential(Path(target).stem), Context()
     names = set()                                # flux et tables : le catalogue les range ensemble
@@ -200,9 +228,9 @@ def write_take(sources, target, say) -> None:
             return signal.meta.name
         made['add'](place, shift)
         if 'held' in made:
-            _gather(context, made, shift, source['name'], names, say)
+            _gather(context, made, shift, source['name'], names, remark)
         for text in made['said']:
-            say(text)
+            remark(text)
         if made['clock']:
             _attribute(context, f"clock:{source['name']}", json.dumps(made['clock']), 'journal')
         if made['software']:
@@ -212,5 +240,8 @@ def write_take(sources, target, say) -> None:
     if origin is not None:
         context.attributes[ORIGIN] = repr(origin)
         context.attributes[BEGAN] = datetime.fromtimestamp(origin, timezone.utc).isoformat(timespec='milliseconds')
+    if remarks:
+        context.attributes[REMARKS] = '\n'.join(remarks)
     report = write(referential, target, context=context, overwrite=True)
     say(f'{report.notes} ; {len(context.media)} vidéo(s) ou son(s) lié(s)')
+    return remarks

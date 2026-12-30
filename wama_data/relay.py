@@ -19,14 +19,19 @@ WAMA est sur le réseau local : le relais y va en direct et ignore le proxy du p
 saurait pas l'atteindre. S'il en faut un, `proxy='http://…'`.
 
 `clock` : l'horloge qui date les échantillons (LSL : `pylsl.local_clock` ; celle du système : `time.time`), en
-secondes, exigée dès qu'une source date ses données : supposée, un écart passerait en silence. Le relais mesure son écart
+secondes, exigée dès qu'une source date ses données : supposée, un écart passerait en silence. Son attribut `error`, si elle
+en a un, est ce dont elle-même est incertaine (secondes) : il s'ajoute à l'erreur de chaque mesure. Le relais mesure son écart
 avec celle de WAMA pendant toute la prise et l'écrit dans le journal ; il ne corrige aucun instant. Ce que
 le poste date lui-même à la réception l'est par une horloge qu'une remise à l'heure en pleine prise ne fait pas sauter.
 
 Deux logiciels ont déjà leur branchement, à copier à côté de ce fichier : `relay_lsl.py` (LSL) et `relay_rtmaps.py` (RTMaps).
 
+Un poste ENVOIE à WAMA ; WAMA ne se connecte jamais à un poste, n'y lance et n'y arrête rien.
+
 Le relais relancé ouvre une AUTRE prise : ce que l'ancien n'avait pas envoyé est dans son journal, à importer.
 """
+import contextlib
+import itertools
 import json
 import math
 import threading
@@ -65,15 +70,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Stream:
     """Un flux : `push(valeurs, at=instant)`. Sans `at`, la source ne date pas ses données : le poste les date à
-    leur arrivée, et le journal le dit."""
+    leur arrivée, et le journal le dit. `sequence` : le numéro que la SOURCE donne (flux déclaré `numbered`)."""
 
-    def __init__(self, relay, rank, stamped, name, width):
-        self._relay, self._rank, self._stamped, self._sequence = relay, rank, stamped, 0
+    def __init__(self, relay, rank, stamped, name, width, numbered=False):
+        self._relay, self._rank, self._stamped, self._sequence, self._numbered = relay, rank, stamped, 0, numbered
         self._name, self._width, self._warned = name, width, False
 
     def push(self, *values, at=None, sequence=None):
         if (at is None) != (self._stamped == 'reception'):
             raise ValueError("un flux est daté par sa source ou à la réception, jamais tantôt l'un tantôt l'autre")
+        if (sequence is not None) != self._numbered:
+            raise ValueError("un flux est numéroté par sa source (`numbered=True`) ou ne l'est pas, jamais tantôt l'un tantôt l'autre")
         if len(values) != self._width:
             raise ValueError(f'« {self._name} » : {len(values)} valeur(s) pour {self._width} colonne(s) déclarée(s)')
         apart = 0 if at is None else abs(at - self._relay.clock())
@@ -81,7 +88,7 @@ class Stream:
             self._warned = True
             told = (f"« {self._name} » est daté à {apart:.0f} s de l'horloge donnée au relais (`clock=`) : livré en "
                     "retard, ou daté par une autre horloge. Sa place est à vérifier.")
-            self._relay._write({'said': told})
+            self._relay.note(told)
             self._relay.on_state(told)
         with self._relay._writing:
             self._sequence = self._sequence + 1 if sequence is None else int(sequence)
@@ -98,8 +105,12 @@ class Relay:
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({'http': proxy, 'https': proxy} if proxy else {}), _NoRedirect())
         Path(folder).mkdir(parents=True, exist_ok=True)
-        self.path = Path(folder) / f"{time.strftime('%Y%m%d-%H%M%S')}_{name}.wlive"
-        self._file = open(self.path, 'xb')
+        born = f"{time.strftime('%Y%m%d-%H%M%S')}_{name}"
+        for rank in itertools.count(1):              # deux prises du même nom peuvent naître la même seconde
+            self.path = Path(folder) / f"{born}{f'-{rank}' if rank > 1 else ''}.wlive"
+            with contextlib.suppress(FileExistsError):
+                self._file = open(self.path, 'xb')
+                break
         self._writing, self._ending, self._thread = threading.RLock(), threading.Event(), None
         self._streams, self.take, self.sent, self.failed, self.complete = 0, None, 0, None, False
         self._write({'wlive': 1, 'software': software})
@@ -110,15 +121,21 @@ class Relay:
             self._file.write(json.dumps(fact, ensure_ascii=False, separators=(',', ':')).encode('utf-8') + b'\n')
             self._file.flush()
 
-    def stream(self, name, columns, *, rate=None, type='timeseries', stamped='source'):
-        """Déclare un flux — `columns` : `[(mesure, unité)]`, ou `[mesure]` —, avant ou pendant la prise."""
+    def note(self, text):
+        """Ce que la personne qui ouvrira la prise dans WAMA doit savoir : répété au ▶ de la card."""
+        self._write({'said': text})
+
+    def stream(self, name, columns, *, rate=None, type='timeseries', stamped='source', numbered=False):
+        """Déclare un flux — `columns` : `[(mesure, unité)]`, ou `[mesure]` —, avant ou pendant la prise. `numbered` : la
+        source numérote ses échantillons ; sans cela, ce qu'elle perd avant ce poste ne se voit pas, et c'est écrit."""
         if stamped != 'reception' and not self._clock_given:
             raise ValueError(f'« {name} » est daté par sa source : dire par quelle horloge (`Relay(clock=…)`)')
         columns = [[c, ''] if isinstance(c, str) else list(c) for c in columns]
         with self._writing:
-            self._write({'stream': {'name': name, 'columns': columns, 'rate': rate, 'type': type, 'stamped': stamped}})
+            self._write({'stream': {'name': name, 'columns': columns, 'rate': rate, 'type': type, 'stamped': stamped,
+                                    'numbered': numbered}})
             self._streams += 1
-            return Stream(self, self._streams - 1, stamped, name, len(columns))
+            return Stream(self, self._streams - 1, stamped, name, len(columns), numbered)
 
     # ── WAMA ─────────────────────────────────────────────────────────────────────────────────────────────────
     def request(self, path, data, content_type):
@@ -156,7 +173,9 @@ class Relay:
         """L'écart des deux horloges, par le plus court de quelques allers-retours : son erreur en est la moitié."""
         found = [m for _said, m in (self._packet(b'') for _ in range(CLOCK_TRIES)) if m and m[2] >= 0]
         if found:
-            self._write({'clock': list(min(found, key=lambda m: m[2]))})
+            there, here, error = min(found, key=lambda m: m[2])
+            with contextlib.suppress(OSError):       # un disque plein n'empêche pas d'envoyer ce qui y est
+                self._write({'clock': [there, here, error + getattr(self.clock, 'error', 0.0)]})
 
     def _open(self):
         said, _measure = self._ask('', json.dumps({'sources': [
@@ -228,5 +247,8 @@ class Relay:
         if self._thread:
             self._thread.join(wait)
         with self._writing:
-            self._file.flush()
+            try:
+                self._file.flush()
+            except OSError as exc:                 # disque plein : `return` quand même, un autre relais attend sa fin
+                self.on_state(f"Les dernières données ne tiennent pas sur le disque de ce poste ({exc}) : elles sont perdues.")
         return self.complete and self.sent == self.path.stat().st_size

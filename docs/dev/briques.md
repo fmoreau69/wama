@@ -4431,12 +4431,13 @@ Les fichiers qu'une card porte côte à côte deviennent UN fichier, sans réenc
 
 - **Domicile** : `wama/common/services/assembly_process.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Le process « Assemblage » d'une card — commun à toute app dont la card GARDE plusieurs fichiers pris ensemble (2026-12-28, le Recorder d'abord ; `ROADMAP §32.8`) : ses pistes deviennent UN fichier.
-- **API publique** (6) :
+- **API publique** (7) :
   - `register_data_assembly(*, nature: str, extension: str, write) -> None` — Un monde déclare ce qu'une card qui porte des fichiers de `nature` (`app_registry.MEDIA_CATEGORIES`)
   - `container_for(tracks) -> str` — L'extension du résultat pour `tracks` = `[(nature 'v'|'a', codec)]`, toutes sources confondues.
   - `track_name(name) -> str` — Le nom d'une piste, tel que la personne a nommé sa source : le fichier sans son rang ni son
   - `delays(starts) -> list` — De combien chaque source commence après la première — des zéros dès qu'un départ manque.
   - `assemble(sources, target, late=()) -> None` — Écrit dans `target` les pistes de `sources` = `[(chemin, nom de la piste, pistes)]`, sans réencoder.
+  - `remarks_notice(remarks) -> list` — Ce que l'assemblage a remarqué, en UNE pastille de la card (`notices`, contrat du squelette) : la console s'efface,
   - `assembly_step(output: str='output_file')` — La GLU du process au contrat du squelette : les fichiers que la card a reçus, dans leur ordre, en un
 
 ### Axe de temps partagé (transport commun)

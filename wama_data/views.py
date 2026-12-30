@@ -17,7 +17,7 @@ import zipfile
 
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.http import JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
@@ -42,12 +42,14 @@ def formats(request):
     from wama.common.utils.volet import volet
 
     from .formats import DATABASE, EXPORT, FLAT, IN_SERVICE, READ, TO_WRITE, WRITE, entries
+    from .relay_kits import KITS
     shown = (('data_readers', 'lecteurs'), ('data_containers', 'bases écrites'), ('data_export_formats', "formats d'export"))
     for key, _label in shown:
         synchronize(key)                       # avant de lire : le bouton d'un autre processus a pu recharger
     rows = list(entries().values())
     return render(request, 'wama_data/formats.html', {
-        'rows': rows, 'volet': volet(medias=False, actions=False),
+        'rows': rows, 'volet': volet(medias=False, actions=False), 'kits': KITS,
+        'address': request.build_absolute_uri('/').rstrip('/'),
         'registries': [{'key': key, 'label': label, 'count': REGISTRIES[key].count()} for key, label in shown],
         'facets': [
             {'cle': 'usage', 'label': 'Sert à', 'tous': 'Tout', 'options': {u: u for u in (READ, WRITE, EXPORT)}},
@@ -56,6 +58,16 @@ def formats(request):
         ],
         'sort_options': [('name:asc', TRIS['name']), ('uses:desc', "Le plus d'usages")],
     })
+
+
+@login_required
+@require_GET
+def relay_kit(request, software):
+    """Les fichiers à copier sur un poste d'acquisition (`relay_kits.KITS`), en une archive."""
+    from .relay_kits import KITS, archive
+    if software not in KITS:
+        raise Http404
+    return FileResponse(archive(KITS[software]), as_attachment=True, filename=f'wama-relais-{software}.zip')
 
 
 @login_required

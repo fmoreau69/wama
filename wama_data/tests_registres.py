@@ -83,6 +83,29 @@ class FormatsPageTest(TestCase):
             self.assertEqual('wama_data:formats_catalog', REGISTRIES[key].url_name)
             self.assertIn(f'data-wama-refresh="{key}"', html, 'each registry keeps its own refresh')
 
+    def test_every_file_a_computer_needs_is_offered_as_it_is_in_wama(self):
+        """Until 2026-12-30 nothing in the interface gave them : they were taken from the repository."""
+        import io
+        import zipfile
+        from pathlib import Path
+
+        from .relay_kits import KITS
+        here = Path(__file__).parent
+        self.assertEqual({p.name for p in here.glob('relay*.py')} - {'relay_kits.py'}, {n for kit in KITS.values() for n in kit.files})
+        address = reverse('wama_data:relay_kit', args=['lsl'])
+        self.assertEqual(302, self.client.get(address).status_code, 'an account is needed, as for its token')
+        self.client.force_login(self.user)
+        html = self.client.get(reverse('wama_data:formats_catalog')).content.decode()
+        for key, kit in KITS.items():
+            with self.subTest(kit=key):
+                address = reverse('wama_data:relay_kit', args=[key])
+                self.assertIn(f'href="{address}"', html)
+                answer = self.client.get(address)
+                self.assertIn('attachment', answer['Content-Disposition'])
+                with zipfile.ZipFile(io.BytesIO(b''.join(answer.streaming_content))) as packed:
+                    self.assertEqual({n: (here / n).read_bytes() for n in kit.files}, {n: packed.read(n) for n in packed.namelist()})
+        self.assertEqual(404, self.client.get(reverse('wama_data:relay_kit', args=['autre'])).status_code)
+
     def test_what_is_declared_without_a_writer_is_said_not_hidden(self):
         from unittest import mock
 

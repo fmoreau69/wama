@@ -50,7 +50,7 @@ _DATA_ASSEMBLY: dict = {}
 def register_data_assembly(*, nature: str, extension: str, write) -> None:
     """Un monde déclare ce qu'une card qui porte des fichiers de `nature` (`app_registry.MEDIA_CATEGORIES`)
     devient : un fichier `extension`, écrit par `write(sources, chemin, say)` — `sources` = `[{path, rel, name,
-    began, data}]`, `say(texte)` ce que la personne doit savoir. Idempotent."""
+    began, data}]`, `say(texte)` la console ; il rend ses REMARQUES, que la card montre (`remarks_notice`). Idempotent."""
     _DATA_ASSEMBLY.update(nature=nature, extension=extension, write=write)
 
 
@@ -104,6 +104,15 @@ def assemble(sources, target, late=()) -> None:
                          f"({(getattr(exc, 'stderr', '') or str(exc)).strip()[-200:]}).") from exc
 
 
+def remarks_notice(remarks) -> list:
+    """Ce que l'assemblage a remarqué, en UNE pastille de la card (`notices`, contrat du squelette) : la console s'efface,
+    la card reste. Une liste vide efface celle d'un rendu précédent."""
+    if not remarks:
+        return []
+    return [{'key': 'assembly_remarks', 'icon': 'fa-circle-info', 'title': '\n'.join(remarks),
+             'label': '1 remarque' if len(remarks) == 1 else f'{len(remarks)} remarques'}]
+
+
 def _told(value, data: bool) -> dict:
     """Un fichier de la card, tel que l'écrivain d'un monde le reçoit."""
     from wama.common.services.live_takes import began_at
@@ -136,14 +145,15 @@ def assembly_step(output: str = 'output_file'):
                 unread.append(track_name(value.name))
         if not sources and not data:
             raise ValueError("Cette card n'a aucune piste d'image ou de son à assembler.")
-        for name in unread:
-            ctx.console(f'« {name} » : aucune piste lisible, laissée de côté.')
+        remarks = [f'« {name} » : aucune piste lisible, laissée de côté.' for name in unread]
+        for text in remarks:
+            ctx.console(text)
         if data:
             extension = _DATA_ASSEMBLY['extension']
             name = own_name(item) or (data[0]['name'] if len(data) == 1 and not starts else 'enregistrement')
             rel, path = ctx.output_place(extension.lstrip('.'), source_name=f'{user_file_name(name)}{extension}')
-            _DATA_ASSEMBLY['write'](data + starts, path, ctx.console)
-            return {'fields': {output: rel}, 'output_ref': rel}
+            remarks += _DATA_ASSEMBLY['write'](data + starts, path, ctx.console)
+            return {'fields': {output: rel}, 'output_ref': rel, 'notices': remarks_notice(remarks)}
         extension = container_for([track for source in sources for track in source[2]])
         name = own_name(item) or (sources[0][1] if len(sources) == 1 else 'enregistrement')
         rel, path = ctx.output_place(extension.lstrip('.'), source_name=f'{user_file_name(name)}{extension}')
@@ -152,9 +162,10 @@ def assembly_step(output: str = 'output_file'):
         late = delays(known)
         if None in known and any(known):
             missing = ', '.join(source['name'] for source in starts if source['began'] is None)
-            ctx.console(f'Départ inconnu pour {missing} : toutes les sources commencent ensemble, à vérifier.')
+            remarks.append(f'Départ inconnu pour {missing} : toutes les sources commencent ensemble, à vérifier.')
+            ctx.console(remarks[-1])
         if any(late):
             ctx.console('Départs : ' + ', '.join(f"{source[1]} +{1000 * wait:.0f} ms" for source, wait in zip(sources, late)))
         assemble(sources, path, late)
-        return {'fields': {output: rel}, 'output_ref': rel}
+        return {'fields': {output: rel}, 'output_ref': rel, 'notices': remarks_notice(remarks)}
     return step

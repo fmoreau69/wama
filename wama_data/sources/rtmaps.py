@@ -62,6 +62,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from wama.common.catalog.data_types import DataType
 
+from ..core.numbering import Numbering
 from ..core.temporal import NEAREST, PREVIOUS, SignalMeta
 from . import SourceInfo, SourceReader, StreamSpec, register_reader
 
@@ -230,8 +231,7 @@ class RecReader(SourceReader):
         # flottant en liste coûte ~4× un `array('d')`.
         temps: Dict[str, array] = {f: array('d') for f in voulus}
         charges: Dict[str, List[Any]] = {f: [] for f in voulus}
-        dernier_idx: Dict[str, int] = {}
-        losses: Dict[str, int] = {f: 0 for f in voulus}
+        numbers: Dict[str, Numbering] = {f: Numbering() for f in voulus}
 
         with path.open('r', encoding='latin-1', errors='replace') as fh:
             for ligne in fh:
@@ -243,11 +243,7 @@ class RecReader(SourceReader):
                     continue
 
                 idx = int(m.group('idx'))
-                precedent = dernier_idx.get(name)
-                if precedent is not None and idx != precedent + 1:
-                    # ④ Un index non consécutif = échantillon(s) perdu(s) à l'acquisition.
-                    losses[name] += max(0, idx - precedent - 1)
-                dernier_idx[name] = idx
+                numbers[name].add(idx)     # ④ Un index sauté = échantillon(s) perdu(s) à l'acquisition.
 
                 toi = to_seconds(m.group('toi'))
                 ts = to_seconds(m.group('ts'))
@@ -270,7 +266,7 @@ class RecReader(SourceReader):
                 name=name,
                 data_type=DataType.TIMESERIES,
                 default_lookup=NEAREST,
-                losses=losses[name],
+                losses=numbers[name].losses,
                 comments=f"rtmaps · {encodages.get(name, '?')}",
             )
             out.append(StreamSpec(meta=meta, times=list(temps[name]),
