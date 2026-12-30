@@ -115,9 +115,11 @@ FEATURES = [
             "refaite que si elle manque, si la géométrie d'une caméra a changé, ou quand on coche ou "
             "décoche « Profondeur monoculaire ». Une inclinaison mesurée sur les passages piétons "
             "(« Inclinaison des caméras par la longueur des passages piétons ») reste alors valable d'un "
-            "calcul à l'autre : elle est refusée quand la hauteur de calibration a changé depuis la mesure.",
+            "calcul à l'autre : elle est refusée quand la hauteur de calibration a changé depuis la mesure. "
+            "La passe « Calculs profondeur » la garde aussi (elle mesure le plan des cartes sans remplacer "
+            "celui en service). Pour la refaire : décocher, relancer « Calculs profondeur », recocher.",
             default=False, scope='compute',
-            processes=TRACKING),
+            processes=('depth_calc',) + TRACKING),
     Feature('stable_learned_measures', "Mesures apprises gardées d'un tracking à l'autre",
             "Chaque tracking 360° apprend sur ses garés deux mesures qu'il range pour le SUIVANT : "
             "l'inclinaison des caméras (⚑ Inclinaison des caméras par l'écartement des garés) et les courbes "
@@ -701,7 +703,7 @@ FEATURES = [
             "`placement_spread`) ; l'overlay de profondeur viendra plus tard. Voir "
             "CAM_ANALYZER_CHAINE_TRAITEMENT.md §[E].",
             default=False, scope='compute',
-            processes=TRACKING),
+            processes=('depth_calc',) + TRACKING),
 ]
 
 # Les FAMILLES de bascules (2026-12-19, validées par Fabien) : une par LEVIER, dans l'ordre de la

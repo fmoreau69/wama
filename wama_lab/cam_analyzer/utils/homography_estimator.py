@@ -88,6 +88,25 @@ def ground_calib_refresh_needed(calib, desired, stale, keep_fallbacks=False):
     return bool(sources - {desired})
 
 
+def kept_ground_calib(session):
+    """Le plan de sol que la passe « Calculs profondeur » LAISSE en service, ou None si elle doit le refaire.
+
+    Cette passe ré-estimait le plan à chaque lancement, même ⚑ stable_ground_calib cochée : « ▶ Calculs » et
+    « Tout relancer » défaisaient ce que la bascule promet au tracking (mesuré le 2026-12-29 : gauche
+    20 → 15,5°, mobiles hors chaussée par caméra 24,6 → 35,0 %). Même règle que le tracking
+    (`ground_calib_refresh_needed`) ; décision de Fabien, 2026-12-30. La source voulue est celle de
+    `store_ground_calib` : la profondeur, sinon la recherche homographique."""
+    from .features import effective
+    switches = effective(session)
+    if not switches.get('stable_ground_calib', False):
+        return None
+    calib = (session.config or {}).get('ground_calib') or {}
+    desired = 'depth' if switches.get('depth_estimation', False) else 'homographie'
+    if ground_calib_refresh_needed(calib, desired, stale_calibrations(session), keep_fallbacks=True):
+        return None
+    return calib
+
+
 #: Mesures que chaque tracking 360° APPREND sur ses garés et range dans la config pour le SUIVANT :
 #: l'inclinaison par l'écartement des garés (⚑ offset_pitch_calib) et les courbes de distance
 #: (⚑ range_correction).

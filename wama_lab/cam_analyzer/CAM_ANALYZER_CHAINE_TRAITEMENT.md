@@ -1625,10 +1625,12 @@ population.
 
 *Le plan de sol ré-estimé dégrade.* Témoin sans aucune bascule changée, seul le plan recalculé (gauche 20 → 15,5°) :
 mobiles hors chaussée par caméra 24,6 → 35,0 % (confirmé), accord entre caméras 2,65 → 3,34 m ; en face, passages
-piétons 1,46 → 1,38 m et objets coupés 3,54 → 3,08 % (confirmés). Le plan d'origine est donc gardé. ⚠ La passe
-« Calculs profondeur » le ré-estime à CHAQUE lancement, même ⚑ `stable_ground_calib` cochée : « ▶ Calculs » et « Tout
-relancer » le remplacent. ⏳ `decision:cam-plan-de-sol-et-passe-profondeur` Fabien : que cette passe garde le plan en
-service quand la bascule est cochée.
+piétons 1,46 → 1,38 m et objets coupés 3,54 → 3,08 % (confirmés). Le plan d'origine est donc gardé.
+✅ Décidé et livré le 2026-12-30 (Fabien) : « Calculs profondeur » ré-estimait ce plan à CHAQUE lancement, même
+⚑ `stable_ground_calib` cochée ; elle le garde désormais (`homography_estimator.kept_ground_calib`, même règle que le
+tracking), et mesure toujours le plan des cartes (`depth_planes`) sans remplacer celui en service. Elle le refait s'il
+manque, si la géométrie d'une caméra a changé, ou si la source voulue a changé. Pour le refaire exprès : décocher,
+relancer la passe, recocher. ⚠ Vaut une fois les workers relancés sur ce code.
 
 *Les 44 bascules inversées une à une, puis 7 croisements : aucun essai n'a de gain confirmé sans une perte confirmée
 en face* (`parked_motion_guard` mis à part, plus bas). La combinaison cochée reste la meilleure trouvée.

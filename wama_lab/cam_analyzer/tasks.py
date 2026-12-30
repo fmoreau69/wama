@@ -2064,6 +2064,8 @@ def compute_depth_calc_task(self, session_id: str):
     `depth` (ÉTAGE 1) et DÉRIVE, SANS ré-inférer : (a) le plan de sol par caméra (RANSAC sur la zone
     roulable → `ground_calib` source='depth' quand ⚑ depth_estimation est ON) via `store_ground_calib`,
     (b) le cross-check distance profondeur↔pinhole/homographie (`depth_report`) via `depth_distance_report`.
+    ⚑ stable_ground_calib cochée : le plan en service est GARDÉ (`kept_ground_calib`), celui des cartes est mesuré
+    et rangé au rapport (`depth_planes`) sans le remplacer.
 
     Découplage « analyse d'abord, calculs ensuite » : on lance l'analyse (GPU) UNE fois, puis on relance
     ces calculs autant qu'on veut (CPU, aucun import torch/cv2 → sûr sous WSL2). Session-wide."""
@@ -2071,7 +2073,7 @@ def compute_depth_calc_task(self, session_id: str):
     from .models import AnalysisSession, DepthFrame
     from .utils.pass_tracking import mark_started, mark_completed, mark_failed
     from .utils import depth_estimator
-    from .utils.homography_estimator import store_ground_calib
+    from .utils.homography_estimator import kept_ground_calib, store_ground_calib
 
     try:
         session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
@@ -2091,8 +2093,10 @@ def compute_depth_calc_task(self, session_id: str):
         seeds = {pos: (p['pitch_deg'], p['height_m']) for pos, p in planes.items() if 'skipped' not in p}
         scales = {pos: p['scale'] for pos, p in planes.items() if 'skipped' not in p and p.get('scale')}
 
-        # (a) Calib sol (repli homographie si ⚑ depth_estimation OFF ou plan écarté).
-        calib = store_ground_calib(session, depth_seeds=seeds)
+        # (a) Calib sol : celle en service si ⚑ stable_ground_calib la garde, sinon refaite (repli
+        # homographie si ⚑ depth_estimation OFF ou plan écarté).
+        kept = kept_ground_calib(session)
+        calib = store_ground_calib(session, depth_seeds=seeds) if kept is None else kept
         n_depth = sum(1 for v in (calib or {}).values()
                       if isinstance(v, dict) and v.get('source') == 'depth')
 
@@ -2107,12 +2111,15 @@ def compute_depth_calc_task(self, session_id: str):
         session.results_summary = rs
         session.save(update_fields=['results_summary'])
 
-        summary = {'ground_calib': calib, 'planes_from_depth': n_depth, 'depth_planes': planes,
+        summary = {'ground_calib': calib, 'ground_calib_kept': kept is not None,
+                   'planes_from_depth': n_depth, 'depth_planes': planes,
                    'depth_report': rep}
         mark_completed(session, 'depth_calc', output_summary=summary)
         _console(session.user_id,
                  f"Calculs profondeur : plans {_depth_planes_label(planes)} ; "
-                 f"{n_depth} plan(s) de sol retenus par la calib ; "
+                 + ("calibration sol en service GARDÉE (⚑ Calibration sol gardée d'un tracking à l'autre ; la "
+                    "décocher pour la refaire) ; " if kept is not None
+                    else f"{n_depth} plan(s) de sol retenus par la calib ; ") +
                  f"cross-check distance {'écrit' if rep else 'sans donnée'} — le tracking consommera la calib")
         return {'session_id': session_id, **summary}
     except Exception as e:

@@ -742,6 +742,39 @@ class StableGroundCalibTest(SimpleTestCase):
         self.assertIn("keep_fallbacks=_ff0.get('stable_ground_calib', False)",
                       inspect.getsource(prepare_tracking_inputs))
 
+    def _depth_pass(self, calib, **switches):
+        """La passe « Calculs profondeur » jouée sur `calib`, sans base ni carte : (résumé, calibrations refaites)."""
+        from unittest import mock
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.utils import depth_estimator, homography_estimator, pass_tracking
+        session = mock.Mock(config={'ground_calib': calib, 'features': switches}, results_summary={}, user_id=1)
+        plane = {'pitch_deg': 15.5, 'height_m': 2.4, 'scale': 1.0}
+        redone = {'left': {'source': 'depth', 'pitch_deg': 15.5}}
+        with mock.patch('wama_lab.cam_analyzer.models.AnalysisSession.objects') as sessions, \
+                mock.patch('wama_lab.cam_analyzer.models.DepthFrame.objects'), \
+                mock.patch.object(tasks, 'close_old_connections'), mock.patch.object(tasks, '_console'), \
+                mock.patch.object(pass_tracking, 'mark_started'), mock.patch.object(pass_tracking, 'mark_failed'), \
+                mock.patch.object(pass_tracking, 'mark_completed') as completed, \
+                mock.patch.object(depth_estimator, 'ground_plane_from_stored_depth', return_value=plane), \
+                mock.patch.object(depth_estimator, 'depth_distance_report', return_value=None), \
+                mock.patch.object(homography_estimator, 'stale_calibrations', return_value=[]), \
+                mock.patch.object(homography_estimator, 'store_ground_calib', return_value=redone) as store:
+            sessions.select_related.return_value.get.return_value = session
+            tasks.compute_depth_calc_task.run('x')
+        self.assertEqual(session.results_summary['depth_planes']['left'], plane, 'le plan des cartes reste mesuré')
+        return completed.call_args.kwargs['output_summary'], store.call_count
+
+    def test_the_depth_pass_keeps_the_plane_in_service_when_ticked(self):
+        """Décision de Fabien, 2026-12-30 : « Calculs profondeur » ré-estimait le plan à chaque lancement, bascule
+        cochée ou non (gauche 20 → 15,5°, mobiles hors chaussée par caméra 24,6 → 35,0 %)."""
+        depth = {'depth_estimation': True}
+        summary, redone = self._depth_pass(self.DEPTH_FRONT, stable_ground_calib=True, **depth)
+        self.assertEqual((redone, summary['ground_calib'], summary['ground_calib_kept']), (0, self.DEPTH_FRONT, True))
+        summary, redone = self._depth_pass(self.DEPTH_FRONT, stable_ground_calib=False, **depth)
+        self.assertEqual((redone, summary['ground_calib_kept']), (1, False), 'bascule éteinte : comme avant')
+        for calib, why in (({}, 'aucune calibration'), ({'rear': {'source': 'homographie'}}, 'profondeur cochée depuis')):
+            self.assertEqual(self._depth_pass(calib, stable_ground_calib=True, **depth)[1], 1, why)
+
 
 class StableLearnedMeasuresTest(SimpleTestCase):
     """⚑ stable_learned_measures (2026-12-28, Fabien : « on mélange des calibrations et mesures plus ou moins
