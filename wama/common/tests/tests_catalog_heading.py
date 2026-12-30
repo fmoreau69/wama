@@ -82,7 +82,7 @@ class EveryCatalogPageShowsItsMenuEntryTest(TestCase):
                 if 'wama-cat-header' not in html:
                     continue                    # a page without the catalog header
                 checked += 1
-                heading = re.search(r'class="wama-cat-header[^"]*">\s*<h2[^>]*>(.*?)</h2>', html, re.S).group(1)
+                heading = re.search(r'class="wama-cat-header[^"]*"[^>]*>\s*<h2[^>]*>(.*?)</h2>', html, re.S).group(1)
                 self.assertIn(f'fas {page["icon"]}', heading)
                 self.assertIn(page['label'], heading)
                 self.assertIn(f'<title>{page["label"]} — WAMA</title>', re.sub(r'\s+', ' ', html))

@@ -53,7 +53,7 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
   {% if missing %}<div class="wama-cat-empty">{{ missing }}</div>{% endif %}
 
   {% if not opened and not missing %}
-  <div class="wama-cat-grid" style="--cat-card-min: 260px;">
+  <div {% include 'common/_catalog_grid.html' with min=260 %}>
     {% for b in tree %}
     <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
       <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
@@ -65,7 +65,7 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
   {% if not tree %}<div class="wama-cat-empty">Aucun classeur pour l'instant.</div>{% endif %}
   {% if received %}
   <h3 class="h6 mt-3">Partagés avec moi</h3>
-  <div class="wama-cat-grid" style="--cat-card-min: 260px;" data-binders-received>
+  <div {% include 'common/_catalog_grid.html' with min=260 %} data-binders-received>
     {% for b in received %}
     <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
       <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
@@ -83,7 +83,7 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
 
   {% if inside %}
   <h3 class="h6 mt-3">Sous-classeurs</h3>
-  <div class="wama-cat-grid" style="--cat-card-min: 260px;">
+  <div {% include 'common/_catalog_grid.html' with min=260 %}>
     {% for b in inside %}
     <div class="wama-cat-card" data-binder-tone="{{ b.tone }}">
       <h4><i class="wama-binder-dot"></i> {{ b.name }}{% if b.kind_label %} <span class="wama-cat-badge"><i class="fas {{ b.icon }}"></i> {{ b.kind_label }}</span>{% endif %}</h4>
@@ -96,8 +96,7 @@ elle est DÉRIVÉE, le serveur dit ce qu'elle montre.
 
   {% for group in groups %}
   <h3 class="h6 mt-3">{{ group.label }} <span class="wama-cat-badge">{{ group.items|length }}</span></h3>
-  <div class="wama-cat-grid" style="--cat-card-min: 260px;" data-wama-inspecte=".wama-cat-card"
-       data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with min=260 inspecte=True %}>
     {% for item in group.items %}
     <div class="wama-cat-card" data-id="{{ item.family }}:{{ item.nature }}:{{ item.element_id }}"
          data-family="{{ item.family }}" data-nature="{{ item.nature }}" data-element="{{ item.element_id }}">

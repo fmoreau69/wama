@@ -24,7 +24,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 <div class="wama-cat-wrap" id="ppPage">
   {% include 'common/_catalog_header.html' with registre='pipelines' %}
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <p class="mb-0">Un <b>pipeline</b> enchaîne des apps et des fonctions&nbsp;: la sortie de l'une devient
       l'entrée de la suivante. Ceux que les apps déclarent sont système et s'ouvrent au Studio pour être vus&nbsp;;
       ceux que vous enregistrez au <a href="{% url 'studio:index' %}">Studio</a> naissent privés, se
@@ -32,7 +32,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       pipeline qu'on vous a partagé en fait votre copie.</p>
   </div>
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <div class="wama-cat-stat"><b>{{ declared|length }}</b> déclaré{{ declared|length|pluralize }} par les apps</div>
     <div class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</div>
     {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagé{{ counts.shared|pluralize }} avec vous</div>{% endif %}
@@ -40,8 +40,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, app, monde…)' %}
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 300px;" id="pipelinesGrid"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='pipelinesGrid' min=300 inspecte=True classe='mt-3' %}>
     {% for p in saved %}
     <div class="wama-cat-card" data-id="saved:{{ p.pk }}" data-pk="{{ p.pk }}"
          data-f-provenance="{{ p.group }}" data-f-noeuds="{{ p.nodes }}">
@@ -66,7 +65,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       </div>
     </div>
     {% endfor %}
+    {% if not saved and not declared %}<div class="wama-cat-empty">Aucun pipeline à montrer.</div>{% endif %}
   </div>
-  {% if not saved and not declared %}<div class="wama-cat-empty">Aucun pipeline à montrer.</div>{% endif %}
 </div>
 {% endblock %}

@@ -167,8 +167,10 @@ def _file_name(item, field: str) -> str:
     """Le nom du fichier que porte `item.<field>`, '' s'il est vide."""
     return getattr(getattr(item, field, None), 'name', '') or ''
 #: Lignes au-delà desquelles une place gardée est refusée : une disposition postée reste une page.
-#: En rangées du jour (`ROW_HEIGHT`) : 1 600, les 400 rangées de 46 px d'avant le 2026-12-21.
-MAX_LAYOUT_ROWS = 1600
+#: En rangées du jour (`ROW_HEIGHT`). 1 600 jusqu'au 2026-12-30 : une page d'app. Un CATALOGUE va plus loin — sa
+#: grille suit son contenu, et la page des outils de l'assistant fait 42 700 px en ligne (mesuré ce jour-là) :
+#: au-delà du plafond, la brique défilerait en elle-même et aucun geste ne se garderait.
+MAX_LAYOUT_ROWS = 16000
 #: Plafond d'un texte édité sur une surface : un document qu'on relit et corrige, pas un flux.
 MAX_TEXT_CHARS = 2_000_000
 #: Dossier des VIGNETTES des briques sous `STATIC_ROOT` (2026-10-18, décision de Fabien) : une
@@ -2940,6 +2942,34 @@ register_brick(UIBrick(
     description="Le titre et l'icône de la page, ceux de son entrée du menu, son « + » quand elle ajoute "
                 "quelque chose, et, pour un registre, son actualisation et sa constellation.",
     mount='common/_catalog_header.html',
+    declarations=('app',)))
+
+# Étape ② du portage, le même jour : UNE BRIQUE PAR PARTIE (décision de Fabien, 2026-12-26), pas de brique
+# « contenu ». Une page contient celles que son entrée du menu déclare (`register_account_page(centre=…)`).
+register_brick(UIBrick(
+    key='catalog_intro', name='Présentation',
+    description="Le bandeau d'une page catalogue : ce qu'elle montre, d'où cela vient et comment s'en servir.",
+    mount='common/_catalog_intro.html',
+    declarations=('app',)))
+
+register_brick(UIBrick(
+    key='catalog_stats', name='Compteurs',
+    description="Les totaux d'une page catalogue : combien d'éléments, de quelle provenance, dans quel état.",
+    mount='common/_catalog_stats.html',
+    declarations=('app',)))
+
+register_brick(UIBrick(
+    key='catalog_addition', name="Formulaire d'ajout",
+    description="Le formulaire par lequel une page catalogue ajoute un élément (un serveur MCP…). Il n'est sur "
+                "la page que pour un compte qui a le droit d'ajouter.",
+    mount='common/_catalog_addition.html',
+    declarations=('app',)))
+
+register_brick(UIBrick(
+    key='brick_opacity', name='Cadre des briques',
+    description="Le curseur de l'opacité des briques, cadenas fermé : un réglage du compte, le même sur toutes "
+                "ses pages.",
+    mount='common/_brick_opacity.html',
     declarations=('app',)))
 
 # Sa hauteur suit son contenu, comme la card d'entrée : c'est la page qui défile. Celle de la file

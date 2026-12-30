@@ -231,6 +231,7 @@ class CommonConfig(AppConfig):
         trio journal · RAG · souvenirs se lit dans cet ordre, le calendrier le précède.
         """
         from .app_registry import register_account_page as page
+        from .utils.volet import CATALOG_BRICKS, CATALOG_INTRO_FIRST
         try:
             page('calendar', section='mine', label='Mon calendrier', icon='fa-calendar-days',
                  tone='primary', access='account', url_name='common:calendar', order=20,
@@ -246,7 +247,8 @@ class CommonConfig(AppConfig):
             # Les DISCUSSIONS avec l'assistant (registre `discussions`, 2026-12-23) : celles du menu
             # du chat, à renommer, reprendre, supprimer et partager en lecture.
             page('discussions', section='mine', label='Mes discussions', icon='fa-comments',
-                 tone='info', access='account', url_name='common:discussions_catalog', order=55)
+                 tone='info', access='account', url_name='common:discussions_catalog', order=55,
+                 centre=CATALOG_INTRO_FIRST)
             # Les CLASSEURS (registre `binders`, 2026-12-24) : ranger sans déplacer.
             page('binders', section='mine', label='Mes classeurs', icon='fa-folder-tree',
                  tone='success', access='account', url_name='common:binders', order=57)
@@ -267,6 +269,7 @@ class CommonConfig(AppConfig):
             # Mon atelier (décisions de Fabien : ce qui se personnalise et peut être partagé).
             page('page_layouts', section='workshop', label='Agencements', icon='fa-table-columns',
                  tone='primary', access='account', url_name='common:page_layouts_catalog', order=88,
+                 centre=('catalog_header', 'catalog_intro', 'catalog_stats', 'brick_opacity', 'toolbar', 'catalog_grid'),
                  description="L'agencement de vos pages — briques déplacées, redimensionnées, "
                              "ajoutées ou retirées —, à rétablir, partager ou proposer par défaut ; "
                              "ceux qu'on vous partage et ceux validés, à adopter.")
@@ -275,6 +278,7 @@ class CommonConfig(AppConfig):
             # personnalise et peut être partagé ; le choix se fait au Profil.
             page('themes', section='workshop', label='Thèmes', icon='fa-palette',
                  tone='primary', access='account', url_name='common:themes_catalog', order=89,
+                 centre=CATALOG_INTRO_FIRST,
                  description="Les thèmes de WAMA et ceux tirés d'une charte graphique — les vôtres, "
                              "ceux qu'on vous partage et ceux rendus système, à partager.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
@@ -287,19 +291,20 @@ class CommonConfig(AppConfig):
                              "derniers rapports nocturnes")
             page('projects', section='admin', label='Projets', icon='fa-diagram-project',
                  access='admin', url_name='common:projects', order=93,
+                 centre=('catalog_header', 'catalog_intro', 'toolbar', 'catalog_grid'),
                  description="Tous les projets : leurs membres, leurs rôles et leur propriétaire, pour "
                              "débloquer un projet. Ce qui y est partagé reste à ses membres.")
             page('apps', section='wama', label='Apps', icon='fa-th-large', tone='primary',
                  access='public', url_name='common:apps_catalog', order=10)
             page('docs', section='wama', label='Documentation', icon='fa-file-lines',
-                 tone='success', access='account', url_name='common:docs_catalog', order=20)
+                 tone='success', access='account', url_name='common:docs_catalog', order=20, centre=CATALOG_BRICKS)
             page('licenses', section='wama', label='Licences', icon='fa-scale-balanced',
                  tone='success', access='public', url_name='common:licenses_catalog', order=40)
             page('backends', section='wama', label='Backends', icon='fa-gears', tone='info',
-                 access='public', url_name='common:backends_catalog', order=60)
+                 access='public', url_name='common:backends_catalog', order=60, centre=CATALOG_BRICKS)
             page('media_formats', section='wama', label='Formats médias', icon='fa-photo-film',
                  tone='primary', access='public', url_name='common:media_formats_catalog',
-                 order=70)
+                 order=70, centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_grid'))
             page('input_ports', section='wama', label='Entrées des cards',
                  icon='fa-right-to-bracket', tone='primary', access='public',
                  url_name='common:input_ports_catalog', order=72)
@@ -308,29 +313,32 @@ class CommonConfig(AppConfig):
             # Les LANGUES (registre `languages`, 2026-12-25, demande de Fabien) : l'inventaire de
             # toutes les langues de WAMA, et le lien d'une langue aux modèles et apps qui la portent.
             page('languages', section='wama', label='Langues', icon='fa-language',
-                 tone='info', access='public', url_name='common:languages_catalog', order=74,
+                 tone='info', access='public', url_name='common:languages_catalog', order=74, centre=CATALOG_BRICKS,
                  description="Les langues que WAMA sert : les modèles qui les déclarent, les apps "
                              "qui les proposent, et les paires de traduction notées.")
             page('ui_bricks', section='wama', label='Briques UI', icon='fa-puzzle-piece',
-                 tone='info', access='public', url_name='common:ui_bricks_catalog', order=75)
+                 tone='info', access='public', url_name='common:ui_bricks_catalog', order=75, centre=CATALOG_BRICKS)
             # Les registres dont la page est commune (`services/registry_pages`, 2026-12-30).
             page('pipeline_nodes', section='wama', label='Nœuds de pipeline', icon='fa-circle-nodes',
-                 tone='primary', access='public', url_name='common:pipeline_nodes_catalog', order=76)
+                 tone='primary', access='public', url_name='common:pipeline_nodes_catalog', order=76,
+                 centre=CATALOG_BRICKS)
             page('tools', section='wama', label="Outils de l'assistant", icon='fa-screwdriver-wrench',
-                 tone='warning', access='public', url_name='common:tools_catalog', order=77)
+                 tone='warning', access='public', url_name='common:tools_catalog', order=77, centre=CATALOG_BRICKS)
             page('tracks', section='wama', label='Pistes de marques', icon='fa-timeline',
-                 tone='info', access='public', url_name='common:tracks_catalog', order=78)
+                 tone='info', access='public', url_name='common:tracks_catalog', order=78, centre=CATALOG_BRICKS)
             page('measures', section='wama', label='Mesures internes', icon='fa-gauge-high',
-                 tone='success', access='public', url_name='common:measures_catalog', order=79)
+                 tone='success', access='public', url_name='common:measures_catalog', order=79, centre=CATALOG_BRICKS)
             # Les Registres : une SURFACE (outil gardé, 2026-10-13), dont la page est aussi le
             # hub de cette section. Sa vue n'a pas de décorateur : le middleware la ferme au
             # visiteur et la garde par la politique `registries`.
             page('registries', section='wama', label='Registres', icon='fa-layer-group',
-                 tone='warning', access='public', surface='registries', order=80)
+                 tone='warning', access='public', surface='registries', order=80, centre=CATALOG_INTRO_FIRST)
             page('sources', section='wama', label='Sources', icon='fa-satellite-dish',
-                 tone='danger', access='public', url_name='common:sources_catalog', order=90)
+                 tone='danger', access='public', url_name='common:sources_catalog', order=90,
+                 centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'))
             page('mcp_servers', section='wama', label='Serveurs MCP', icon='fa-plug',
                  tone='danger', access='public', url_name='common:mcp_servers', order=91,
+                 centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'),
                  description="Les programmes externes que l'assistant pilote par MCP, et leurs outils")
         except Exception:
             import logging

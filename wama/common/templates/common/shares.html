@@ -68,9 +68,8 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
 
   {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' translate='0' sort_options=sort_options sort_value='since:desc' placeholder='Rechercher un partage (nom, app, personne…)' %}
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="sharesGrid"
-       data-unshare-catalogue-url="{% url 'common:api_catalogue_unshare' %}"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='sharesGrid' min=320 inspecte=True classe='mt-3' %}
+       data-unshare-catalogue-url="{% url 'common:api_catalogue_unshare' %}">
     {% for s in items %}
     <div class="wama-cat-card" data-id="{{ s.label }}" data-shared-entry="{{ s.surface }}:{{ s.nature }}:{{ s.pk }}"
          data-f-sens="{{ s.direction }}" data-f-app="{{ s.app_label }}"

@@ -37,7 +37,7 @@
 
   {% include 'common/_catalog_header.html' with registre='backends' %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ inv.backends_count }}</b> backends</span>
     <span class="wama-cat-stat"><b>{{ inv.apps_count }}</b> apps</span>
     <span class="wama-cat-stat"><b>{{ inv.routes_count }}</b> natures routées</span>
@@ -53,7 +53,7 @@
     {% endif %}
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <h3>Ce que WAMA sait exécuter — et par quel chemin on y arrive</h3>
     <p>La page dérive du code à chaque affichage (<code>wama/&lt;app&gt;/backends/</code>) — elle
        ne peut pas être périmée, et un backend ajouté y apparaît sans qu'on déclare quoi que ce

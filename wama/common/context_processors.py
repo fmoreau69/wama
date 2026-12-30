@@ -32,7 +32,11 @@ def volet_defaut(request):
     # (et ne fait lire en base) que pour un volet rendu et disposable. Les contrôles de page
     # (2026-10-29) : une fonction aussi, lue par la page de base. Lue deux fois (la largeur des volets
     # avant le premier rendu, la grille ensuite), la disposition ne se calcule qu'une.
-    return {'volet': VOLET_AUCUN if account_page_of(url_name) else VOLET_DEFAUT,
+    page = account_page_of(url_name)
+    return {'volet': VOLET_AUCUN if page else VOLET_DEFAUT,
+            # Ce que la zone centrale d'une page du MENU contient (2026-12-30) : ses pièces communes s'y marquent
+            # (`common/_brick_mark.html`). Les pièces d'une file, elles, se marquent d'elles-mêmes.
+            'page_contains': (page or {}).get('centre') or (),
             # L'allure des briques, cadenas fermé (2026-12-26) : posée sur `<html>` par la page de base.
             'brick_opacity': brick_opacity(getattr(request, 'user', None)), 'default_brick_opacity': DEFAULT_OPACITY,
             'panel_layout': lru_cache(maxsize=1)(partial(layout_config, request)),

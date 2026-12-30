@@ -4535,6 +4535,13 @@ MECHANISMS = (
                        # ce que le titre d'une brique offre : son « + », sa page (`UIBrick.adds`, `.page`)
                        'wama/common/templatetags/wama_bricks.py',
                        'wama/common/templates/common/_brick_title_actions.html',
+                       # la marque d'une pièce, sur une page du menu qui dit la contenir ; les parties d'un catalogue
+                       'wama/common/templates/common/_brick_mark.html',
+                       'wama/common/templates/common/_catalog_header.html',
+                       'wama/common/templates/common/_catalog_intro.html',
+                       'wama/common/templates/common/_catalog_stats.html',
+                       'wama/common/templates/common/_catalog_addition.html',
+                       'wama/common/templates/common/_catalog_grid.html',
                        'wama/common/services/ui_smoke_layout.py'),
               symbol='WamaPanels'),         # global de base.html : compté par son symbole
     Mechanism('additions', "Ce qui s'ajoute (les « + »)",

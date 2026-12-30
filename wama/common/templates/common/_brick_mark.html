@@ -1,0 +1,7 @@
+{% comment %}
+WAMA Common — la MARQUE d'une brique du centre (2026-12-30, `WAMA_VOLETS §3-ter`, portage des pages, étape ②) :
+l'attribut `data-wama-brick`, posé seulement quand la page DÉCLARE que sa zone centrale contient cette brique
+(`page_contains`, lu de son entrée du menu : `register_account_page(centre=…)`). Une pièce commune se rend ainsi à
+l'identique sur une page qui ne se range pas (lecture d'un document, Profil…). Posée DANS la balise de la pièce.
+  brick — la clé de la brique au registre (`surfaces.BRICKS`).
+{% endcomment %}{% if brick in page_contains %} data-wama-brick="{{ brick }}"{% endif %}

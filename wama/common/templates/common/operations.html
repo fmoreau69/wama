@@ -96,8 +96,7 @@
 
     <section data-f-groupe>
       <h4 class="ops-section"><i class="fas fa-list-check me-1"></i>Opérations</h4>
-      <div class="wama-cat-grid" id="wamaOperations"
-           data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active"
+      <div {% include 'common/_catalog_grid.html' with id='wamaOperations' inspecte=True %}
            data-run-api="{% url 'common:api_operations_run' %}" data-jobs-api="{% url 'common:api_operations_jobs' %}">
         {% for op in operations %}
         <form class="wama-cat-card" data-operation="{{ op.key }}" data-id="{{ op.key }}"
@@ -122,15 +121,14 @@
 
     <section data-f-groupe>
       <h4 class="ops-section"><i class="fas fa-clock-rotate-left me-1"></i>Opérations lancées</h4>
-      <div class="wama-cat-grid" id="wamaOperationJobs" data-nature="{{ natures.job }}"
-           data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+      <div {% include 'common/_catalog_grid.html' with id='wamaOperationJobs' inspecte=True %} data-nature="{{ natures.job }}">
         <p class="text-body-secondary">Lecture…</p>
       </div>
     </section>
 
     <section data-f-groupe>
       <h4 class="ops-section"><i class="fas fa-moon me-1"></i>Rapports nocturnes</h4>
-      <div class="wama-cat-grid" data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+      <div {% include 'common/_catalog_grid.html' with inspecte=True %}>
         {% for r in reports %}
         <div class="wama-cat-card" data-id="{{ r.file }}" data-f-nature="{{ natures.report }}"
              {% if r.cadence %}data-f-rythme="{{ r.cadence }}"{% endif %}

@@ -38,7 +38,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
      data-propose="{% url 'common:page_layout_propose' %}">
   {% include 'common/_catalog_header.html' %}
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <p class="mb-0">L'<b>agencement</b> d'une page, ce sont ses briques&nbsp;: leurs places, leurs tailles,
       celles qu'on retire ou qu'on ajoute. Le cadenas de l'en-tête d'une page la rend modifiable, et ce
       que vous y changez se garde pour votre compte seul. Un agencement se <b>partage</b>, et se
@@ -48,7 +48,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       vos touches clavier se règlent ailleurs (<a href="{% url 'common:ui_bricks_catalog' %}">Briques UI</a>).</p>
   </div>
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <div class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</div>
     {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagé{{ counts.shared|pluralize }} avec vous</div>{% endif %}
     <div class="wama-cat-stat"><b>{{ counts.system }}</b> validé{{ counts.system|pluralize }}</div>
@@ -61,15 +61,14 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
     {% endif %}
   </div>
 
-  <div class="my-3">{% include 'common/_brick_opacity.html' %}</div>
+  {% include 'common/_brick_opacity.html' with classe='my-3' %}
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (page, brique…)' %}
 
   {% comment %}`data-f-<facette>` : la provenance, la nature de la page, son app, la portée, puis une
   facette par sorte de modification (`layout_changes`, clé = son libellé) — la fiche du volet les
   redit, comme le faisaient « Mes pages » (l'app) et « Interfaces » (la portée).{% endcomment %}
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="pageLayoutsGrid"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='pageLayoutsGrid' min=320 inspecte=True classe='mt-3' %}>
     {% for row in rows %}
     <div class="wama-cat-card" data-id="{{ row.tile }}:{{ row.page }}:{{ row.pk|default:'' }}"
          {% if row.pk %}data-pk="{{ row.pk }}"{% endif %} data-page="{{ row.page }}" data-tile="{{ row.tile }}"

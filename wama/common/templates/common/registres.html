@@ -44,7 +44,7 @@
   d'en-tête serait ambigu (actualiser quoi ?).{% endcomment %}
   {% include 'common/_catalog_header.html' with overview_scene=True %}
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <h3>Ce qui se tient à jour, et comment</h3>
     <p>
       WAMA construit un catalogue par capacité. Chacun déclare sa <strong>nature</strong> — et
@@ -54,7 +54,7 @@
     </p>
   </div>
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <div class="wama-cat-stat"><b>{{ registres|length }}</b> registre{{ registres|length|pluralize }}</div>
     <div class="wama-cat-stat"><b>{{ total_entrees }}</b> entrée{{ total_entrees|pluralize }} au total</div>
     <div class="wama-cat-stat"><b>{{ nb_actualisables }}</b> actualisable{{ nb_actualisables|pluralize }}</div>
@@ -63,8 +63,7 @@
 
   {% include 'common/_filter_bar.html' with facettes=facettes_registres cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, source, description…)' %}
 
-  <div class="wama-cat-grid mt-3"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with inspecte=True classe='mt-3' %}>
     {% for r in registres %}
     <div class="wama-cat-card" data-id="{{ r.key }}" data-f-nature="{{ r.nature }}" data-cle="{{ r.key }}">
       <h4>

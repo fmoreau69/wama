@@ -105,8 +105,7 @@
     tuile (titre, description, facettes). C'est aussi ce qui donne enfin une barre d'outils
     utile à cette section — Fabien : « la Répartition par licence n'a pas de barre d'outils ».
     {% endcomment %}
-    <div class="wama-cat-grid" style="--cat-card-min: 300px;"
-         data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    <div {% include 'common/_catalog_grid.html' with min=300 inspecte=True %}>
       {% for e in audit.repartition %}
       <div class="wama-cat-card" data-id="{{ e.id }}">
         <h4>

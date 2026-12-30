@@ -54,8 +54,7 @@
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='name:asc' placeholder='Rechercher (extension, logiciel, usage…)' %}
 
-  <div class="wama-cat-grid" id="dataFormatsGrid" style="--cat-card-min: 320px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='dataFormatsGrid' min=320 inspecte=True %}>
     {% for r in rows %}
     <div class="wama-cat-card" data-id="{{ r.extension }}" data-f-usage="{{ r.uses|join:' · ' }}"
          data-f-nature="{{ r.nature }}" data-f-etat="{{ r.state }}"

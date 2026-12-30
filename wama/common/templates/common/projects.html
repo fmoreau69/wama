@@ -16,12 +16,12 @@ qui est partagé avec lui. Un compte ouvre les siens depuis « Mes classeurs » 
   {% include 'common/_binder_sheet.html' %}
   {% else %}
   {% include 'common/_catalog_header.html' %}
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <p class="mb-0">Tous les projets de cette instance. Leur fiche dit qui en est membre et qui en répond&nbsp;; vous pouvez y
       débloquer un membre, un rôle ou la propriété. Ce qui est partagé avec un projet reste à ses membres.</p>
   </div>
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' translate='0' placeholder='Filtrer (projet, propriétaire…)' %}
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 260px;">
+  <div {% include 'common/_catalog_grid.html' with min=260 classe='mt-3' %}>
     {% for p in rows %}
     <div class="wama-cat-card" data-id="{{ p.pk }}" data-f-state="{% if p.blocked %}À débloquer{% else %}Suivi{% endif %}">
       <h4>{{ p.name }}{% if p.blocked %} <span class="wama-cat-badge" title="Ni propriétaire ni responsable désigné dont le compte soit actif">À débloquer</span>{% endif %}</h4>

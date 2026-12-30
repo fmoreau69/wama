@@ -38,7 +38,7 @@
 
   {% include 'common/_catalog_header.html' with registre='docs' %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ docs|length }}</b> documents</span>
     {% if is_admin %}<span class="wama-cat-stat"><b>{{ nb_generees }}</b> dérivés, écrits par <code>doc_facts</code></span>{% endif %}
     <span class="wama-cat-stat"><b>{{ nb_familles }}</b> familles</span>
@@ -46,7 +46,7 @@
     {% if nb_absents %}<span class="wama-cat-stat doc-absent"><b>{{ nb_absents }}</b> déclaré(s) mais absent(s) du disque</span>{% endif %}
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     {% if is_admin %}
     <h3>La doc de WAMA — construction, développement, utilisation</h3>
     <p>La doc de <b>construction</b> garde la trace de ce qu'est WAMA et de pourquoi il l'est&nbsp;:
@@ -77,8 +77,7 @@
   {% comment %}`data-id` = clé du doc, lue par WamaInspector au clic ; `data-f-famille` et
   `data-f-audience` = les facettes déclarées par la vue, aussi visibles en badge (une facette
   qu'on ne voit pas sur la carte n'explique pas ce qu'elle filtre).{% endcomment %}
-  <div class="wama-cat-grid" id="docsGrid" style="--cat-card-min: 320px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='docsGrid' min=320 inspecte=True %}>
     {% for d in docs %}
     <div class="wama-cat-card" data-id="{{ d.key }}"
          data-f-famille="{{ d.family }}" data-f-audience="{{ d.audience }}">

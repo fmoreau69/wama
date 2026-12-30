@@ -1192,9 +1192,11 @@ class RegistryRowContractTest(SimpleTestCase):
 
     def test_no_registry_page_keeps_a_local_row_rule(self):
         root = Path(__file__).resolve().parents[3]
+        # 2026-12-30 : the attribute is written by the common grid, a page asks for it (`inspecte=True`).
+        tiles = re.compile(r'data-wama-inspecte="\.wama-cat-card"|_catalog_grid\.html\'[^%]*\binspecte=True')
         pages = [path for base in ('wama', 'wama_lab', 'wama_data')
                  for path in (root / base).rglob('*.html')
-                 if 'data-wama-inspecte=".wama-cat-card"' in path.read_text(encoding='utf-8', errors='replace')]
+                 if tiles.search(path.read_text(encoding='utf-8', errors='replace'))]
         self.assertGreater(len(pages), 10, 'the registry pages are found')
         local = [f'{path.relative_to(root).as_posix()} : {m.group(0)}' for path in pages
                  for m in self.LOCAL_ROW.finditer(path.read_text(encoding='utf-8', errors='replace'))]

@@ -49,7 +49,7 @@
 
   {% include 'common/_catalog_header.html' with registre='ui_bricks' %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ bricks|length }}</b> brique{{ bricks|length|pluralize }}</span>
     <span class="wama-cat-stat"><b>{{ surfaces_count }}</b> surface{{ surfaces_count|pluralize }} qui les compose{{ surfaces_count|pluralize:"nt" }}</span>
     {% if page_count %}<span class="wama-cat-stat"><b>{{ page_count }}</b> montée{{ page_count|pluralize }} par les pages d'app</span>{% endif %}
@@ -58,7 +58,7 @@
     {% endif %}
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <h3>Les pièces dont les pages de WAMA se composent</h3>
     <p>Une <b>brique</b> est un panneau commun&nbsp;: un lecteur, une liste de segments, un historique de
        versions, les actions d'un élément. Les briques composent deux sortes de pages&nbsp;: les
@@ -93,8 +93,7 @@
   {% comment %}`data-id` = la clé de la brique, lue par l'inspecteur au clic ; `data-f-usage` = la
   facette déclarée par la vue, AUSSI visible en badge ; `data-f-text` = l'index de recherche
   (clé, nom, ce qu'elle lit et produit, les apps qui la montent, ses mécanismes).{% endcomment %}
-  <div class="wama-cat-grid" id="uiBricksGrid" style="--cat-card-min: 340px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='uiBricksGrid' min=340 inspecte=True %}>
     {% for b in bricks %}
     <div class="wama-cat-card" data-id="{{ b.key }}" data-f-usage="{{ b.usage }}" data-f-montage="{{ b.mounted }}"
          data-f-text="{{ b.key }} {{ b.name }}{% for r in b.reads %} {{ r.value }}{% endfor %}{% for e in b.emits %} {{ e }}{% endfor %}{% for s in b.surfaces %} {{ s.app }} {{ s.app_label }} {{ s.label }}{% endfor %}{% for a in b.apps %} {{ a.app }} {{ a.app_label }}{% endfor %}{% for m in b.mechanisms %} {{ m.key }} {{ m.name }}{% endfor %}">

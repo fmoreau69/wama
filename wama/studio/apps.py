@@ -34,8 +34,9 @@ class StudioConfig(AppConfig):
         # ce qu'un compte compose, partage ou retire. `access='account'` : la vue est
         # `login_required`, l'accès au Studio se lit du chemin (`refused_app`).
         from wama.common.app_registry import register_account_page
+        from wama.common.utils.volet import CATALOG_INTRO_FIRST
         register_account_page('pipelines', section='workshop', label='Pipelines',
                               icon='fa-diagram-project', color='#fb923c', access='account',
-                              url_name='studio:pipelines_catalog', order=11,
+                              url_name='studio:pipelines_catalog', order=11, centre=CATALOG_INTRO_FIRST,
                               description="Les pipelines déclarés par les apps et ceux enregistrés au "
                                           "Studio : les ouvrir, les partager, les retirer.")

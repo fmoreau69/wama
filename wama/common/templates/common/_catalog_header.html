@@ -23,7 +23,7 @@ Variables :
 {% endcomment %}
 {% load wama_catalog %}
 {% page_heading titre icone as heading %}
-<div class="wama-cat-header d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+<div class="wama-cat-header d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2"{% include 'common/_brick_mark.html' with brick='catalog_header' %}>
   <h2 class="mb-0 text-body-emphasis">{% if heading.icon %}<i class="fas {{ heading.icon }} me-2"></i>{% endif %}{{ heading.label }}{% if heading.adds %} <span class="wama-title-actions is-inline">{% include 'common/_title_adds.html' with adds=heading.adds %}</span>{% endif %}</h2>
   {% if registre %}<div class="d-flex align-items-center gap-2">{% scene_button registre %}{% refresh_button registre %}</div>
   {% elif overview_scene %}<div class="d-flex align-items-center gap-2">{% scene_button '' %}</div>{% endif %}

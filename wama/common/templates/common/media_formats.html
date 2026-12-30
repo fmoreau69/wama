@@ -25,7 +25,7 @@
 
   {% include 'common/_catalog_header.html' with registre='media_formats' %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ total_extensions }}</b> extension{{ total_extensions|pluralize }} reconnue{{ total_extensions|pluralize }}</span>
     <span class="wama-cat-stat"><b>{{ nb_natures }}</b> nature{{ nb_natures|pluralize }}</span>
     {% if nb_sans_sortie %}
@@ -33,7 +33,7 @@
     {% endif %}
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <h3>Ce que WAMA sait reconnaître</h3>
     <p>Une <b>nature</b> dit ce qu'un fichier EST ; les extensions sont ce que WAMA rattache à
        cette nature. <b>Aucune distinction entrée/sortie</b> : un fichier a la même nature des
@@ -47,7 +47,7 @@
        différence avec le monde Data, où un format demande son propre <b>lecteur</b>.</p>
   </div>
 
-  <div class="wama-cat-grid" style="--cat-card-min: 320px;">
+  <div {% include 'common/_catalog_grid.html' with min=320 %}>
     {% for l in lignes %}
     <div class="wama-cat-card" data-id="{{ l.nature }}">
       <h4>

@@ -78,8 +78,7 @@
       <input name="phonemes" class="form-control form-control-sm w-auto pr-phonemes" maxlength="200" placeholder="phonèmes (facultatif)">
       <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Créer</button>
     </form>
-    <div class="wama-cat-grid mt-2" style="--cat-card-min: 320px;"
-         data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    <div {% include 'common/_catalog_grid.html' with min=320 inspecte=True classe='mt-2' %}>
       {% for k in pronunciations_account %}
       <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-name="{{ k.term }}" data-language="{{ k.language }}" data-listen="{{ k.listen }}">
         <h4>
@@ -116,8 +115,7 @@
 
   {% include 'common/_filter_bar.html' with facettes=facettes_pronunciations cible='.pr-system' mode='client' placeholder='Filtrer (terme, orthographe, phonèmes…)' %}
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 260px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with min=260 inspecte=True classe='mt-3' %}>
     {% for e in system_entries %}
     <div class="wama-cat-card pr-system" data-id="{{ e.language }}:{{ e.term }}" data-f-langue="{{ e.language }}"
          data-f-forme="{% if e.phonemes %}phonemes{% else %}spelling{% endif %}"

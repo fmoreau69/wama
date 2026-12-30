@@ -6,7 +6,7 @@ il se pose DANS la balise, que la page ouvre et referme autour de ses tuiles (`.
     <div {% templatetag openblock %} include 'common/_catalog_grid.html' with id='backendsGrid' min=340 inspecte=True {% templatetag closeblock %}>
 
   id       — (option) l'identifiant que lisent les scripts de la page.
-  min      — la largeur minimale d'une tuile, en pixels.
+  min      — (option) la largeur minimale d'une tuile, en pixels (330 sans elle, `wama-catalog.css`).
   inspecte — (option) un clic sur une tuile montre sa fiche dans le volet droit (`wama-inspector.js`).
   classe   — (option) une classe de plus sur le conteneur (`mt-3`).
-{% endcomment %}class="wama-cat-grid{% if classe %} {{ classe }}{% endif %}"{% if id %} id="{{ id }}"{% endif %} style="--cat-card-min: {{ min }}px;"{% if inspecte %} data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active"{% endif %}
+{% endcomment %}class="wama-cat-grid{% if classe %} {{ classe }}{% endif %}"{% if id %} id="{{ id }}"{% endif %}{% if min %} style="--cat-card-min: {{ min }}px;"{% endif %}{% include 'common/_brick_mark.html' with brick='catalog_grid' %}{% if inspecte %} data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active"{% endif %}

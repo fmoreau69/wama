@@ -1800,11 +1800,16 @@ class CentreBricksTest(TestCase):
         """2026-12-30 (porting of the pages, step 1) — every page was given the four bricks of a queue. The
         central zone CONTAINS what the page declares : a queue page its queue, a page of the menu what its
         entry says (`register_account_page(centre=…)`), any other nothing. And every page of the menus, opened,
-        marks only bricks it declares, and marks each of them : a mark without a slot is not arranged, a slot
-        without a mark is a brick the assistant would move without it being there."""
+        marks only bricks it declares, and marks each of them, in the order it says : a mark without a slot is not
+        arranged, a slot without a mark is a brick the assistant would move without it being there, and the engine
+        without a screen stacks them in the declared order.
+
+        2026-12-30 (step 2) — and a CATALOGUE leaves no part out (Fabien, 2026-12-26 : « une brique par partie ») :
+        what a page draws beside its bricks falls under their grid as soon as it is arranged."""
         import re
 
         from django.urls import reverse
+        from lxml import html as parser
 
         from wama.common.app_registry import APP_CATALOG, account_pages, register_account_page
         from wama.common.utils.volet import CENTRE_BRICKS, QUEUE_BRICKS, centre_kinds, left_slots, page_key_of
@@ -1817,7 +1822,7 @@ class CentreBricksTest(TestCase):
             register_account_page('probe', section='mine', label='x', icon='x', access='account',
                                   url_name='x', centre=('item_preview',))
         mark, left = re.compile(r'data-wama-brick="(\w+)"'), {slot.kind for slot in left_slots()}
-        opened, declaring = 0, 0
+        opened, declaring, catalogues = 0, 0, 0
         for page in account_pages():
             key = page_key_of(page['url_name'])
             if key in APP_CATALOG:
@@ -1827,11 +1832,54 @@ class CentreBricksTest(TestCase):
                 self.assertLessEqual(set(page['centre']), {kind for kind, _h in CENTRE_BRICKS})
                 response = self.client.get(reverse(page['url_name']))
                 self.assertEqual(200, response.status_code)
-                self.assertEqual(set(page['centre']), set(mark.findall(response.content.decode())) - left)
+                text = response.content.decode()
+                self.assertEqual(list(page['centre']), [kind for kind in mark.findall(text) if kind not in left])
                 opened += 1
                 declaring += bool(page['centre'])
+                if 'catalog_grid' in page['centre']:
+                    wrap = parser.fromstring(text).xpath('//div[contains(@class, "wama-cat-wrap")]')
+                    self.assertEqual(1, len(wrap))
+                    beside = [part.get('id') or part.get('class') or part.tag for part in wrap[0]
+                              if isinstance(part.tag, str) and not part.get('data-wama-brick')]
+                    self.assertEqual([], beside, 'a part of the page that is no brick')
+                    catalogues += 1
         self.assertGreater(opened, 30)
+        self.assertGreaterEqual(catalogues, 17, 'the catalogues ported by step 2')
         self.assertGreaterEqual(declaring, 1, 'a page that declares its centre : else nothing is measured')
+
+    def test_a_part_reserved_to_some_accounts_is_not_marked_for_the_others(self):
+        """2026-12-30 — the form that adds an MCP server is there for an administrator only : the page of
+        another account marks everything else it declares, and the common pieces mark nothing on a page that does
+        not declare them (the Profile carries the same opacity setting)."""
+        import re
+
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        from wama.common.app_registry import account_page_of
+        self.client.force_login(get_user_model().objects.create_user('volet_plain', password='x'))
+        found = lambda name: re.findall(r'data-wama-brick="(catalog_\w+|toolbar|brick_opacity)"',        # noqa: E731
+                                        self.client.get(reverse(name)).content.decode())
+        declared = account_page_of('common:sources_catalog')['centre']
+        self.assertIn('catalog_addition', declared)
+        self.assertEqual([kind for kind in declared if kind != 'catalog_addition'], found('common:sources_catalog'))
+        self.assertIn('brick_opacity', found('common:page_layouts_catalog'))
+        self.assertEqual([], found('accounts:profile'))
+
+    def test_the_grid_of_a_catalogue_is_written_once(self):
+        """2026-12-30 — twenty-four templates copied the attributes of that container ; the piece holds them
+        (`common/_catalog_grid.html`), so that marking it marks every page."""
+        from pathlib import Path
+
+        from django.conf import settings
+        # The host of the detail quotes a container in its comment ; the results of cam_analyzer are a list of its
+        # own, filled by its script, that borrows the look of the tiles.
+        spared = {'_catalog_grid.html', '_inspector_registre.html'}
+        by_hand = [page.relative_to(settings.BASE_DIR).as_posix()
+                   for world in ('wama', 'wama_data', 'wama_lab')
+                   for page in Path(settings.BASE_DIR, world).rglob('templates/**/*.html')
+                   if page.name not in spared and 'cam_analyzer' not in page.parts
+                   and 'class="wama-cat-grid' in page.read_text(encoding='utf-8')]
+        self.assertEqual([], by_hand)
 
     def test_the_centre_bricks_are_declared_once_per_domain(self):
         from wama.common.app_registry import APP_CATALOG

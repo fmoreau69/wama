@@ -188,11 +188,20 @@ CENTRE_BRICKS = (
     ('toolbar', 4),
     ('queue', 48),
     ('catalog_header', 4),
+    ('catalog_intro', 8),
+    ('catalog_stats', 4),
+    ('brick_opacity', 8),
+    ('catalog_addition', 4),
     ('catalog_grid', 48),
 )
 
 #: Ce que contient le centre d'une page de FILE — toute app du catalogue —, un jeu par domaine.
 QUEUE_BRICKS = ('entry_card', 'global_progress', 'toolbar', 'queue')
+
+#: Ce que contient le centre d'un CATALOGUE du menu (`register_account_page(centre=…)`), dans l'ordre de sa page :
+#: les compteurs avant la présentation, ou après elle. Une page qui a une partie de plus écrit sa liste.
+CATALOG_BRICKS = ('catalog_header', 'catalog_stats', 'catalog_intro', 'toolbar', 'catalog_grid')
+CATALOG_INTRO_FIRST = ('catalog_header', 'catalog_intro', 'catalog_stats', 'toolbar', 'catalog_grid')
 
 
 #: Les briques que la page « DIRECT » REÇOIT (2026-11-28, `CARD_DESIGN §11.8` exigence 6), par leur

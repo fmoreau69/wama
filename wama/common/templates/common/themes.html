@@ -26,7 +26,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 <div class="wama-cat-wrap" id="thPage">
   {% include 'common/_catalog_header.html' with registre='themes' %}
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <p class="mb-0">Un <b>thème</b> donne ses couleurs à toutes les pages de WAMA. Ceux que WAMA déclare
       sont système&nbsp;; un thème tiré d'une <b>charte graphique</b> (un labo, une équipe, un
       établissement) naît privé à son auteur, se <b>partage</b> — à une unité, un projet, tous, ou une
@@ -35,7 +35,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       <a href="{% url 'accounts:profile' %}">Mon profil</a>.</p>
   </div>
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <div class="wama-cat-stat"><b>{{ declared|length }}</b> déclaré{{ declared|length|pluralize }} par WAMA</div>
     <div class="wama-cat-stat"><b>{{ counts.mine }}</b> charte{{ counts.mine|pluralize }} à vous</div>
     {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</div>{% endif %}
@@ -44,8 +44,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, base, police…)' %}
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 300px;" id="themesGrid"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='themesGrid' min=300 inspecte=True classe='mt-3' %}>
     {% for c in charters %}
     <div class="wama-cat-card" data-id="charter:{{ c.pk }}" data-pk="{{ c.pk }}"
          data-f-provenance="{{ c.group }}" data-f-base="{{ c.base }}">

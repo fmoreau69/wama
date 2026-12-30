@@ -26,22 +26,21 @@ déclaration `data-wama-inspecte`, sans rien de plus.
 <div class="wama-cat-wrap" id="dsPage" data-api="{{ manage_api }}" data-home="{{ home_url }}">
   {% include 'common/_catalog_header.html' with registre='discussions' %}
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <p class="mb-0">Vos <b>discussions</b> avec l'assistant — celles que le menu du chat reprend, au
       navigateur comme en message privé. Les <b>renommer</b>, les <b>reprendre</b>, les <b>supprimer</b>,
       et les <b>partager</b> en lecture&nbsp;: à une unité, un projet, tous, ou une personne, qui les lit
       sans y écrire.</p>
   </div>
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <div class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</div>
     {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</div>{% endif %}
   </div>
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (titre, numéro…)' %}
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 300px;" id="discussionsGrid"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='discussionsGrid' min=300 inspecte=True classe='mt-3' %}>
     {% for d in discussions %}
     <div class="wama-cat-card" data-id="discussion:{{ d.pk }}" data-pk="{{ d.pk }}" data-title="{{ d.title }}"
          data-f-provenance="{{ d.group }}" data-f-lieu="{{ d.surface_label }}">
@@ -61,8 +60,8 @@ déclaration `data-wama-inspecte`, sans rien de plus.
       </div>
     </div>
     {% endfor %}
+    {% if not discussions %}<div class="wama-cat-empty">Aucune discussion : elles naissent dans le chat de l'assistant.</div>{% endif %}
   </div>
-  {% if not discussions %}<div class="wama-cat-empty">Aucune discussion : elles naissent dans le chat de l'assistant.</div>{% endif %}
 </div>
 {% endblock %}
 

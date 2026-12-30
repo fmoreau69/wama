@@ -1,0 +1,6 @@
+{% comment %}
+WAMA Common — la PRÉSENTATION d'une page catalogue (2026-12-30) : le bandeau qui dit ce que la page montre et
+comment s'en servir. Les attributs de son conteneur, posés DANS la balise que la page ouvre autour de son texte.
+
+    <div {% templatetag openblock %} include 'common/_catalog_intro.html' {% templatetag closeblock %}>
+{% endcomment %}class="wama-cat-hero"{% include 'common/_brick_mark.html' with brick='catalog_intro' %}

@@ -70,7 +70,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
   {% if rows %}
   {% url 'model_manager:api_library_action' as library_action_url %}
   {% url 'model_manager:api_library_action_state' as library_state_url %}
-  <div class="wama-cat-grid" style="--cat-card-min: 320px;" data-library-catalog
+  <div {% include 'common/_catalog_grid.html' with min=320 %} data-library-catalog
        data-action-url="{{ library_action_url }}" data-state-url="{{ library_state_url }}"
        {% if can_install_libraries %}data-decide-url="{% url 'common:api_supervision_decide' %}"{% endif %}
        data-can-plan="{{ can_plan_libraries|yesno:'1,0' }}" data-can-install="{{ can_install_libraries|yesno:'1,0' }}">

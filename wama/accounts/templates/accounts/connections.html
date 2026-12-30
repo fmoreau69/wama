@@ -41,7 +41,7 @@
 
   {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='state:asc' placeholder='Rechercher (service, usage, compte…)' %}
 
-  <div class="wama-cat-grid mt-3" id="connectionsGrid" data-addition-form="service" style="--cat-card-min: 300px;">
+  <div {% include 'common/_catalog_grid.html' with id='connectionsGrid' min=300 classe='mt-3' %} data-addition-form="service">
     {% for r in rows %}
     <div class="wama-cat-card" data-id="{{ r.id }}" data-f-famille="{{ r.family }}" data-f-type="{{ r.kind }}"
          data-f-etat="{{ r.state }}" data-s-state="{{ r.rank }}" data-s-label="{{ r.label }}"

@@ -101,8 +101,7 @@ remplit (`WAMA_VOLETS §2`).{% endcomment %}
     </div>
   </div>
 
-  <div class="wama-cat-grid" style="--cat-card-min: 300px;" id="fcGrid"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active"></div>
+  <div {% include 'common/_catalog_grid.html' with id='fcGrid' min=300 inspecte=True %}></div>
   <div class="wama-cat-empty" id="fcEmpty" style="display:none;">Aucune fonction ne correspond aux filtres.</div>
 </div>
 

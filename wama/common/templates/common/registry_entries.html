@@ -39,18 +39,17 @@
 
   {% include 'common/_catalog_header.html' with registre=registre %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ rows|length }}</b> {{ noun }}</span>
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     {% for paragraph in intro %}<p>{{ paragraph|safe }}</p>{% endfor %}
   </div>
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='name:asc' placeholder=placeholder %}
 
-  <div class="wama-cat-grid" id="registryEntriesGrid" style="--cat-card-min: 320px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='registryEntriesGrid' min=320 inspecte=True %}>
     {% for r in rows %}
     <div class="wama-cat-card" data-id="{{ r.id }}"{% for facet, value in r.data %} data-f-{{ facet }}="{{ value }}"{% endfor %}
          data-s-name="{{ r.name }}"{% for sort, value in r.order %} data-s-{{ sort }}="{{ value }}"{% endfor %}

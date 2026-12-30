@@ -174,8 +174,7 @@
                 placeholder="La consigne — envoyée telle quelle au modèle comme prompt système"></textarea>
       <div><button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Créer</button></div>
     </form>
-    <div class="wama-cat-grid mt-2" style="--cat-card-min: 340px;"
-         data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    <div {% include 'common/_catalog_grid.html' with min=340 inspecte=True classe='mt-2' %}>
       {% for k in skills_account %}
       <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-name="{{ k.name }}">
         <h4>
@@ -241,8 +240,7 @@
 
   {% include 'common/_filter_bar.html' with facettes=facettes_skills cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, app, consigne…)' %}
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 340px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with min=340 inspecte=True classe='mt-3' %}>
     {% for s in cat.skills %}
     <div class="wama-cat-card" data-id="{{ s.nom }}" data-f-famille="{{ s.famille }}" data-nom="{{ s.nom }}">
       <h4>

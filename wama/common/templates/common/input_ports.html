@@ -50,7 +50,7 @@
 
   {% for group in groups %}
   <h3 class="ip-group">Rôle <code>{{ group.key }}</code></h3>
-  <div class="wama-cat-grid" style="--cat-card-min: 320px;">
+  <div {% include 'common/_catalog_grid.html' with min=320 %}>
     {% for t in group.tokens %}
     <div class="wama-cat-card" data-id="{{ t.id }}">
       <h4>

@@ -46,7 +46,7 @@ smoke.{% endcomment %}
   elle ouvrait sur le bandeau de stats. Icône = celle de son entrée de menu.{% endcomment %}
   {% include 'common/_catalog_header.html' with registre='external_sources' %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ lignes|length }}</b> sources déclarées</span>
     <span class="wama-cat-stat"><b>{{ nb_locales }}</b> services locaux</span>
     <span class="wama-cat-stat"><b>{{ nb_a_cle }}</b> à clé d'API{% if user_key_count %} (dont <b>{{ user_key_count }}</b> par utilisateur){% endif %}</span>
@@ -60,7 +60,7 @@ smoke.{% endcomment %}
     {% endif %}
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <h3>À quoi WAMA se connecte — et est-ce que ça répond</h3>
     <p>La <b>déclaration</b> (identité, adresse, portée, attribution de licence) vient du code
        (<code>common/external_sources.py</code>) et ne peut pas être périmée. La <b>sonde</b>
@@ -74,7 +74,7 @@ smoke.{% endcomment %}
   </div>
 
   {% if can_manage_keys %}
-  <details class="wama-cat-hero" id="mcpAdd">
+  <details {% include 'common/_catalog_addition.html' %} id="mcpAdd">
     <summary><i class="fas fa-plug me-1"></i>Ajouter un serveur MCP</summary>
     <p class="mt-2">Un programme que l'assistant pourra piloter, joint par son adresse. WAMA lit ses
        outils : <b>tous demandent votre accord</b>, à chaque appel, tant que vous n'avez pas coché ceux
@@ -99,7 +99,7 @@ smoke.{% endcomment %}
   `data-f-type` = facette « Type » (famille d'usage, `KINDS`), `data-f-portee` = facette
   « Portée ». Le type s'affiche aussi en badge : une facette invisible sur la carte
   n'explique pas ce qu'elle filtre.{% endcomment %}
-  <div class="wama-cat-grid" id="sourcesGrid" style="--cat-card-min: 360px;">
+  <div {% include 'common/_catalog_grid.html' with id='sourcesGrid' min=360 %}>
     {% for l in lignes %}
     <div class="wama-cat-card" data-id="{{ l.key }}" data-f-type="{{ l.kind }}"
          data-f-portee="{% if l.locale %}locale{% else %}sortante{% endif %}"

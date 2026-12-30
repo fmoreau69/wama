@@ -4896,11 +4896,12 @@ _PAGE_LAYOUT_JS = """() => {
 #: ÉPINGLE à la fenêtre, plus extérieure), la frontière au-dessus (avant son titre, qui superpose) ou
 #: au-dessous.
 _AIM_JS = """([id, where]) => {
+    // Avant et après : dans la marge, pas SUR la brique — au bout d’une colonne, son bord imbrique (Fabien, 2026-12-22).
     const el = window.WamaLayout.page().elementOf(id), box = e => e.getBoundingClientRect();
     const item = box(el), head = box(el.querySelector('.wama-brick-head')), body = box(el.querySelector('.wama-brick-body'));
     const x = item.left + item.width * 0.45, y = body.top + body.height / 2;
     return {hold: [head.left + 40, head.top + head.height / 2], title: [head.left + head.width * 0.4, head.top + head.height / 2],
-            inside: [x, y], right: [item.right - item.width * 0.15, y], before: [x, item.top - 4], after: [x, item.bottom],
+            inside: [x, y], right: [item.right - item.width * 0.15, y], before: [x, item.top - 4], after: [x, item.bottom + 4], end: [x, item.bottom],
             half: body.width / 2}[where]; }"""
 
 
@@ -5878,7 +5879,8 @@ def _page_layout_gestures(page, verdict):
         order.insert(order.index(b) + 1, a)
         # Une brique qui est la FILLE d'une composition (« Mes fichiers », 2026-12-28) y reçoit ce qu'on lui apporte.
         housed = _in_a_nest(first['said'][zone], b)
-        play(a, b, 'after', 'Imbriquer' if housed else 'Insérer', zone,
+        # (Dans une composition, sous la brique commence le titre de la suivante : son bord, pas au-delà.)
+        play(a, b, 'end' if housed else 'after', 'Imbriquer' if housed else 'Insérer', zone,
              lambda now: f'{b},{a}' in now['said'][zone] if housed else now[zone] == order)
 
         def nested(way, now):
@@ -6101,6 +6103,135 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
     return (not failed), (f"{app} : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
                           + (f" ; non joués : {', '.join(unplayed)}" if unplayed else '')
                           + (f" — ÉCHECS : {failed}" if failed else ''))
+
+
+def _arranged_pages() -> list:
+    """`[(entrée du menu, clé de disposition, chemin)]` — les pages du MENU dont la zone centrale déclare ce
+    qu'elle contient (`register_account_page(centre=…)`) : une page portée y entre d'elle-même."""
+    from django.urls import reverse
+
+    from wama.common.app_registry import APP_CATALOG, account_pages
+    from wama.common.utils.volet import page_key_of
+    return [(page, page_key_of(page['url_name']), reverse(page['url_name'])) for page in account_pages()
+            if page['centre'] and page_key_of(page['url_name']) not in APP_CATALOG]
+
+
+#: Le centre d'une page de catalogue disposée : ses briques dans l'ordre de l'écran, celles qui ne tiennent pas
+#: ENTIÈRES dans leur panneau, ce que la page dessine encore hors d'elles, les tuiles montrées et la choisie.
+_CATALOGUE_JS = """() => {
+    const lay = window.WamaLayout.page(), at = lay.places(), seen = e => !!(e && e.offsetHeight);
+    const order = Object.keys(at).filter(k => at[k].zone === 'grid').sort((a, b) => at[a].y - at[b].y || at[a].x - at[b].x);
+    const cut = order.filter(k => { const b = lay.elementOf(k).querySelector('.wama-brick-body');
+                                    return b && b.scrollHeight > b.clientHeight + 2; });
+    const wrap = document.querySelector('.wama-cat-wrap'), grid = document.querySelector('[data-wama-brick="catalog_grid"]');
+    return {order, cut, tall: Math.max(0, ...order.map(k => at[k].h)),
+            left: wrap ? [...wrap.children].filter(e => seen(e) && !e.matches('.wama-centre-grid')).map(e => e.id || e.className || e.tagName) : [],
+            tiles: grid ? [...grid.querySelectorAll('.wama-cat-card')].filter(seen).length : 0,
+            inspects: !!(grid && grid.dataset.wamaInspecte), active: document.querySelectorAll('.wama-cat-active').length,
+            height: grid ? grid.offsetHeight : 0}; }"""
+
+
+def check_catalog_layout(page_hook=None, only=None):
+    """LES CATALOGUES EN BRIQUES (2026-12-30, `WAMA_VOLETS §3-ter`, étape ② du portage) — (ok, détail). Chaque page du
+    menu qui déclare un catalogue, ouverte avec le compte de test (le niveau administrateur prêté, le formulaire
+    d'ajout n'est que pour lui) : jamais disposée, elle est telle qu'avant ; cadenas ouvert, chaque partie qu'elle
+    déclare est une brique, entière, et rien d'elle ne reste dehors ; une brique déplacée se GARDE au serveur et au
+    rechargement, aussi longue que soit la grille ; dans sa brique, le filtre filtre encore, la grille se resserre
+    puis revient, et un clic choisit une tuile ; « Par défaut » rend la page. Les gestes eux-mêmes sont ceux de
+    `check_page_layout`. `only` : ces entrées du menu seulement. `page_hook(page)` : avant l'ouverture."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.accounts.permissions import set_account_tier
+    from wama.common.services.nightly_tests import SkipScenario
+    from .ui_smoke_accounts import _admin_session
+    pages = [row for row in _arranged_pages() if 'catalog_grid' in row[0]['centre'] and (not only or row[0]['key'] in only)]
+    granted = _in_plain_thread(_admin_session)
+    if granted is None:
+        raise SkipScenario('compte de test administrateur absent')
+    user, tier, session = granted
+    verdicts, errors = [], []
+    settled = ('() => !!(window.WamaLayout && window.WamaLayout.page())')
+    try:
+        with _undisposed(user.pk, [key for _p, key, _u in pages]) as stored, sync_playwright() as p:
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1500, 'height': 1400})
+                context.add_cookies(_cookie(session.session_key))
+                for entry, key, path in pages:
+                    page = context.new_page()
+                    page.set_default_timeout(15000)
+                    page.on('pageerror', lambda e, k=key: errors.append(f'{k} : {e}'))
+                    if page_hook:
+                        page_hook(page)
+                    verdict = lambda ok, text, k=entry['key']: verdicts.append((bool(ok), f'{k} : {text}'))    # noqa: E731
+                    try:
+                        _catalogue_gestures(page, BASE_URL.rstrip('/') + path, entry, lambda: stored(key), settled, verdict)
+                    except Exception as error:
+                        verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
+                    page.close()
+            finally:
+                browser.close()
+    finally:
+        _in_plain_thread(lambda: (set_account_tier(user, tier), session.delete()))
+    shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
+    verdicts.append((not shown, f'aucune erreur JS ({shown[:3]})'))
+    failed = [text for ok, text in verdicts if not ok]
+    return (not failed and len(pages) > 0), (f"{len(pages)} catalogue(s), {len(verdicts) - len(failed)}/{len(verdicts)} constats"
+                                             + (f" — ÉCHECS : {failed}" if failed else ''))
+
+
+def _catalogue_gestures(page, url, entry, stored, settled, verdict):
+    """Une page de catalogue, de son ouverture à « Par défaut » (`check_catalog_layout`)."""
+    page.goto(url, wait_until='load', timeout=45000)
+    plain = page.evaluate("() => [!!document.querySelector('.wama-centre-grid'),"
+                          " [...document.querySelectorAll('.wama-cat-wrap [data-wama-brick]')].map(e => e.dataset.wamaBrick)]")
+    verdict(plain == [False, list(entry['centre'])], f"jamais disposée, elle est telle qu'avant ({plain})")
+    page.click('#wamaLayoutToggle')
+    page.wait_for_function(settled, timeout=30000)
+    page.evaluate(_SECTIONS_SETTLED_JS)
+    page.evaluate(_AT_REST_JS)
+    first = page.evaluate(_CATALOGUE_JS)
+    verdict(first['order'] == list(entry['centre']) and not first['left'],
+            f"une brique par partie, rien dehors ({first['order']} ; dehors {first['left']})")
+    verdict(not first['cut'], f"chaque brique est entière, sans défiler en elle-même ({first['cut']}, {first['tall']} rangées)")
+    a, b = first['order'][:2]
+    shown = _page_drag(page, a, b, 'after')
+    page.evaluate(_AT_REST_JS)
+    moved = [b, a, *first['order'][2:]]
+    now = page.evaluate(_CATALOGUE_JS)['order']
+    for _ in range(24):
+        if stored():
+            break
+        page.wait_for_timeout(250)
+    kept = (stored() or {}).get('slots') or {}
+    verdict(now == moved and set(moved) <= set(kept), f"« {a} » sous « {b} » (« {shown['chip']} » → {now}), gardé au serveur ({sorted(kept)})")
+    page.goto(url, wait_until='load', timeout=45000)
+    page.wait_for_function(settled, timeout=30000)
+    page.evaluate(_AT_REST_JS)
+    back = page.evaluate(_CATALOGUE_JS)
+    verdict(back['order'] == moved and not back['left'] and not back['cut'],
+            f"rechargée, elle s'ouvre comme on l'a rangée ({back['order']} ; dehors {back['left']} ; coupées {back['cut']})")
+    field = page.locator('[data-wama-brick="toolbar"] input[type="text"]').first
+    if 'toolbar' in entry['centre'] and back['tiles']:
+        field.fill('zzzz-rien-de-tel')
+        page.wait_for_timeout(700)
+        none = page.evaluate(_CATALOGUE_JS)
+        field.fill('')
+        page.wait_for_timeout(700)
+        page.evaluate(_AT_REST_JS)
+        again = page.evaluate(_CATALOGUE_JS)
+        verdict(none['tiles'] == 0 and again['tiles'] == back['tiles'] and not again['cut'],
+                f"le filtre filtre encore : {back['tiles']} → {none['tiles']} → {again['tiles']} tuiles ({again['cut']})")
+    if back['inspects'] and back['tiles']:
+        page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4').first.click()
+        page.wait_for_timeout(300)
+        verdict(page.evaluate(_CATALOGUE_JS)['active'] == 1, 'un clic choisit une tuile')
+    if page.evaluate('() => window.WamaLayout.page().frozen()'):
+        page.click('#wamaLayoutToggle')
+    page.click('.wama-layout-banner [data-page-layout="reset"]')
+    page.evaluate(_AT_REST_JS)
+    given = page.evaluate(_CATALOGUE_JS)['order']
+    verdict(given == first['order'], f"« Par défaut » rend la page ({given})")
 
 
 def _assistant_gesture(page, url, app, verdict, arrange):
@@ -7493,6 +7624,27 @@ def register_surface_scenarios():
                          f"sans rien perdre ; la bande des étapes sur une ligne ; « Par défaut » rend la card"),
             run=(lambda a=label, p=path: (lambda ctx: check_card_layout(a, p)))(),
             timeout_s=120, vram_gb=0.0,
+        )
+    # Les pages du MENU qui se rangent (2026-12-30, étape ② du portage) : chacune est mesurée par le scénario des
+    # catalogues ; les gestes de la disposition, qui sont communs, se jouent sur UN catalogue, et sur une page de
+    # chaque autre composition du centre (trois minutes chacune : pas dix-sept fois les mêmes).
+    register(
+        id='common.catalog_layout', app='common', stage='ui',
+        description=("Catalogues en briques : sur chaque page du menu qui le déclare, une brique par partie et rien "
+                     "dehors, chacune entière ; déplacée, elle se garde au rechargement ; le filtre, l'inspecteur "
+                     "et « Par défaut » y marchent encore"),
+        run=lambda ctx: check_catalog_layout(),
+        timeout_s=420, vram_gb=0.0,
+    )
+    played = {'catalog_grid' in row[0]['centre'] or row[0]['centre']: row for row in reversed(_arranged_pages())
+              if row[0]['access'] != 'admin'}
+    for page, key, path in played.values():
+        register(
+            id=f"common.{page['key']}.layout", app='common', stage='ui',
+            description=(f"Agencement de la page « {page['label']} » : les mêmes gestes que sur la page d'une app, pour "
+                         f"toute page dont la zone centrale contient les mêmes briques"),
+            run=(lambda k=key, p=path: (lambda ctx: check_page_layout(k, p)))(),
+            timeout_s=420, vram_gb=0.0,
         )
     register(
         id='common.page_controls', app='common', stage='ui',

@@ -51,6 +51,20 @@ def _templates():
                 yield page
 
 
+#: The pieces that carry the attribute without being a page : the host (its comment quotes it), the grid.
+PIECES = ('_inspector_registre.html', '_catalog_grid.html')
+
+
+def _source(page):
+    """The template as its page writes it, the common GRID rendered in place (2026-12-30) : the container a page
+    declares is an attribute of that piece (`inspecte=True`), no longer written by hand in every template."""
+    import re
+
+    from django.template import Context, Template
+    return re.sub(r"\{% include 'common/_catalog_grid\.html'[^%]*%\}",
+                  lambda tag: Template(tag.group(0)).render(Context()), page.read_text(encoding='utf-8'))
+
+
 def _registry_pages():
     """Les PAGES qui incluent l'hôte du détail (le partiel lui-même exclu)."""
     return [p for p in _templates() if p.name != '_inspector_registre.html'
@@ -60,7 +74,7 @@ def _registry_pages():
 class CablageDeLInspecteurDeRegistreTest(SimpleTestCase):
 
     def _lire(self, nom):
-        return (COMMUN / nom).read_text(encoding='utf-8')
+        return _source(COMMUN / nom)
 
     def test_chaque_page_declare_son_conteneur_et_son_hote(self):
         manques = []
@@ -139,7 +153,7 @@ class CablageDeLInspecteurDeRegistreTest(SimpleTestCase):
         depuis le 2026-09-09 sans aucun conteneur : un souvenir cliqué ne montrait rien."""
         missing = []
         for page in _registry_pages():
-            src = page.read_text(encoding='utf-8')
+            src = _source(page)
             rel = page.relative_to(RACINE).as_posix()
             if 'data-wama-inspecte' not in src:
                 missing.append(f"{rel} : hôte inclus, aucun conteneur `data-wama-inspecte`")
@@ -149,10 +163,16 @@ class CablageDeLInspecteurDeRegistreTest(SimpleTestCase):
 
     def test_every_page_declaring_a_container_includes_the_host(self):
         """L'inverse : un conteneur sans hôte pose la surbrillance et ne montre rien."""
-        orphans = [p.relative_to(RACINE).as_posix() for p in _templates()
-                   if p.name != '_inspector_registre.html'      # son commentaire cite l'attribut
-                   and 'data-wama-inspecte=' in p.read_text(encoding='utf-8')
-                   and '_inspector_registre.html' not in p.read_text(encoding='utf-8')]
+        sources = {p: _source(p) for p in _templates()}
+        hosts = lambda text: '_inspector_registre.html' in text                                  # noqa: E731
+        orphans = []
+        for page, text in sources.items():
+            if page.name in PIECES or 'data-wama-inspecte=' not in text or hosts(text):
+                continue
+            # A piece (`_supervision.html`) holds the container of the PAGES that include it : theirs is the host.
+            around = [t for t in sources.values() if f"/{page.name}'" in t] if page.name.startswith('_') else []
+            if not around or not all(map(hosts, around)):
+                orphans.append(page.relative_to(RACINE).as_posix())
         self.assertEqual([], orphans)
 
     def test_staticfiles_sert_la_meme_brique(self):

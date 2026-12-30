@@ -38,7 +38,7 @@
 
   {% include 'common/_catalog_header.html' with registre='languages' %}
 
-  <div class="wama-cat-stats">
+  <div {% include 'common/_catalog_stats.html' %}>
     <span class="wama-cat-stat"><b>{{ stats.total }}</b> langue{{ stats.total|pluralize }}</span>
     <span class="wama-cat-stat"><b>{{ stats.with_models }}</b> portée{{ stats.with_models|pluralize }} par des modèles</span>
     <span class="wama-cat-stat"><b>{{ stats.offered }}</b> offerte{{ stats.offered|pluralize }} par une app</span>
@@ -46,7 +46,7 @@
     {% if stats.undeclared %}<span class="wama-cat-stat lg-none"><b>{{ stats.undeclared }}</b> modèle{{ stats.undeclared|pluralize }} de texte sans langue déclarée</span>{% endif %}
   </div>
 
-  <div class="wama-cat-hero">
+  <div {% include 'common/_catalog_intro.html' %}>
     <h3>Les langues que WAMA sert</h3>
     <p>Chaque langue dit <b>qui la porte</b>&nbsp;: les <b>modèles</b> qui la déclarent, par tâche
        (transcrire, traduire, dire, lire un document…), les <b>apps</b> dont un réglage la propose —
@@ -65,8 +65,7 @@
   {% comment %}`data-id` = le code de la langue, lu par l'inspecteur au clic ; `data-f-*` = les
   facettes ; `data-s-*` = les tris ; `data-f-text` = l'index de recherche (nom, nom propre, code,
   tâches, modèles nommés, apps et réglages, paires).{% endcomment %}
-  <div class="wama-cat-grid" id="languagesGrid" style="--cat-card-min: 320px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='languagesGrid' min=320 inspecte=True %}>
     {% for r in rows %}
     <div class="wama-cat-card" data-id="{{ r.code }}" data-f-usage="{{ r.uses|join:' · ' }}"
          data-f-etat="{{ r.state }}" data-f-tache="{% for t in r.tasks %}{% if not forloop.first %} · {% endif %}{{ t.label }}{% endfor %}"

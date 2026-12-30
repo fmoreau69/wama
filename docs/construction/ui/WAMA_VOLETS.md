@@ -4577,7 +4577,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   |---|---|---|---|---|
   | **files d'app** | les 10 apps, chaque domaine | ✅ | ✅ 4 briques par domaine (`CENTRE_BRICKS`) | rien ; Console, À propos et Aide sont des onglets de page, hors briques |
   | **pages d'édition** | 8 surfaces (anonymizer ×2, composer, describer, reader ×2, transcriber, face_analyzer en lecture) | ✅ | ✅ | rien |
-  | **catalogues** | 22 gabarits : discussions, classeurs, jeux de données, licences, backends, sources (+ MCP), registres, skills, thèmes, prononciations, langues, entrées, formats, partages, documentation, agencements, briques UI, opérations, librairies, fonctions, pipelines, connexions | ✅ (langues, entrées, formats : le gauche seul) | ❌ | l'en-tête (`_catalog_header.html`) est une pièce commune ; le filtre l'est aussi, et c'est DÉJÀ la brique `toolbar` (ci-dessous) ; la grille n'est qu'une classe CSS (`wama-cat-grid`) réécrite dans chaque gabarit : la pièce commune est à créer |
+  | **catalogues** | 22 gabarits : discussions, classeurs, jeux de données, licences, backends, sources (+ MCP), registres, skills, thèmes, prononciations, langues, entrées, formats, partages, documentation, agencements, briques UI, opérations, librairies, fonctions, pipelines, connexions | ✅ (langues, entrées, formats : le gauche seul) | 🔄 | ✅ (2026-12-30, étape ②) les pages à UNE grille, 17 du menu : discussions, agencements, thèmes, documentation, backends, formats de médias, langues, briques UI, nœuds de pipeline, outils de l'assistant, pistes, mesures, registres, sources, serveurs MCP, projets, pipelines ; ⏳ celles à plusieurs parties (étape ③) : classeurs, jeux de données, licences, skills, prononciations, entrées, formats de données, partages, opérations, librairies, fonctions, connexions |
   | **catalogues à leur façon** | model manager, applications, médiathèque, Mon RAG (sa card de dépôt seule est une brique), souvenirs, journal | ✅ (médiathèque : le gauche seul) | ❌ | mêmes rôles, pièces écrites par la page : les ramener d'abord aux communes |
   | **pages uniques** | accueil (la discussion), calendrier, profil, lecture d'un document, d'une discussion, de la sortie d'un rôle ; et, avec le volet GAUCHE seul : notifications, préférences, comptes, droits, limites, demande d'accès, scènes 3D, connexion et inscription | ✅ | ❌ | une brique propre chacune, ou rien : le cadre seul peut suffire |
   | **Studio** | le canevas | ✅ | ❌ | `studio_canvas` est au registre pour ses touches, pas rangeable ; la bande des process reste à dessiner (« Studio », non décidé) |
@@ -4611,20 +4611,43 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
        les opérations, les skills et les prononciations ont plusieurs grilles, les licences et d'autres un bandeau et des
        compteurs entre l'en-tête et le filtre, et le registre des licences est un tableau. Il faut dire ce que devient
        chaque partie AVANT de marquer. ✅ **Décidé par Fabien le 2026-12-26 : UNE BRIQUE PAR PARTIE** (un domaine
-       chacune), les mêmes gestes partout ; pas de brique « contenu ». Reste à l'écrire avec le portage.
+       chacune), les mêmes gestes partout ; pas de brique « contenu ». ✅ Écrit pour les pages à une grille (étape ②,
+       ci-dessous) ; ⏳ plusieurs grilles, un tableau : l'étape ③.
 
   **Le filtre est déjà une brique** : `_filter_bar.html` n'est qu'une façade de `_toolbar.html`, inscrite sous `toolbar` et
   décrite comme « celle des registres et des catalogues ». Il ne lui manque que la marque dans son enveloppe `registre`.
   Quatre catalogues n'ont pas ce filtre : classeurs, entrées, formats, fonctions (celle-ci a sa recherche à elle). Donc
   DEUX briques à inscrire : l'en-tête et la grille. ✅ **Inscrites le 2026-12-30** : `catalog_header` et `catalog_grid`.
   La pièce commune de la grille est `common/_catalog_grid.html` : les attributs de son conteneur, posés DANS la balise que
-  la page ouvre (un `include` n'enveloppe pas de contenu) ; la page Backends est la première à s'en servir. Aucune des deux
-  n'est encore MARQUÉE : une marque sans brique déclarée monterait une grille vide.
+  la page ouvre (un `include` n'enveloppe pas de contenu).
 
-  **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② 🔚 la pièce commune de la grille sur
-  les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages les plus simples — en-tête, filtre, une grille (backends, thèmes, registres, documentation,
-  agencements, briques UI, pipelines, sources) —, un seul scénario ; ③ les catalogues à plusieurs parties, puis les six à
-  leur façon ; ④ les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
+  ✅ **Étape ② (2026-12-30) : dix-sept catalogues se rangent.** Ce que la brique mère « Zone centrale » contient sur ces
+  pages, dans l'ordre de chacune (`volet.CATALOG_BRICKS`, ou `CATALOG_INTRO_FIRST` quand la présentation vient d'abord) :
+  l'en-tête `catalog_header`, les compteurs `catalog_stats`, la présentation `catalog_intro`, le filtre `toolbar`, la grille
+  `catalog_grid` ; et, là où la page en a une : le formulaire d'ajout `catalog_addition` (serveurs MCP, un administrateur
+  seulement) et le réglage `brick_opacity` (agencements).
+    - **Une pièce commune par partie, et la marque dans la pièce** : `_catalog_stats.html`, `_catalog_intro.html`,
+      `_catalog_addition.html`, à côté de l'en-tête et de la grille ; toute page du catalogue écrit sa grille par la pièce,
+      portée ou non (`test_the_grid_of_a_catalogue_is_written_once`).
+    - **La marque suit la déclaration** (`_brick_mark.html`) : une pièce ne se marque que si l'entrée du menu dit que la page
+      contient cette brique (`page_contains`, `context_processors.volet_defaut`). Porter une page = lui écrire `centre=`, et
+      c'est tout ; une page qui ne le dit pas garde le rendu d'avant, et une pièce montée ailleurs (le réglage d'opacité au
+      Profil) n'y devient pas une brique.
+    - **Rien ne reste dehors** : ce qu'une page dessine à côté de ses briques passerait sous leur grille. La garde refuse
+      tout élément sans marque dans une page de catalogue, et compare l'ordre déclaré à celui de la page (le moteur sans
+      écran empile dans l'ordre déclaré). Les lignes « rien à montrer » sont entrées dans la grille.
+    - **Le plafond d'une disposition est passé de 1 600 à 16 000 rangées** (`surfaces.MAX_LAYOUT_ROWS`) : mesurée, la page
+      des outils fait 31 700 px (42 700 en liste), au-delà des 18 400 px permis ; la disposition y était refusée en entier.
+    - **Au navigateur** : `common.catalog_layout` mesure les dix-sept (une brique par partie, chacune entière, gardée au
+      rechargement, le filtre et l'inspecteur dedans, « Par défaut ») ; les gestes complets se jouent sur un catalogue et
+      sur une page de chaque autre composition (`common.<entrée>.layout`).
+    - Appris : au bout d'une colonne, on insère au-delà de la dernière brique, pas sur son bord (décision du 2026-12-22) —
+      un volet de deux briques l'a montré, le scénario visait le bord ; et deux scénarios qui prêtent le niveau
+      administrateur au même compte se le retirent.
+
+  **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② ✅ la pièce commune de la grille sur
+  les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages à une grille, un seul scénario
+  (2026-12-30) ; ③ 🔚 les catalogues à plusieurs parties, puis les six à leur façon ; ④ les pages uniques, une par une, à l'usage ; ⑤ le Lab, session à part (Fabien), le face_analyzer d'abord ;
   ⑥ le Studio.
 
   **La méthode qui a tenu** : une brique se marque dans la PIÈCE COMMUNE (`data-wama-brick`), jamais page par page ; elle

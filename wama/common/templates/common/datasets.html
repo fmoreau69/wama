@@ -90,8 +90,7 @@
 
   {% comment %}`data-f-*` = les facettes déclarées par la vue, en libellés ; « · » sépare plusieurs valeurs.
   Le volet les affiche telles quelles, avec le titre, la description et le texte de `.wama-cat-meta`.{% endcomment %}
-  <div class="wama-cat-grid" id="datasetsGrid" style="--cat-card-min: 340px;"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='datasetsGrid' min=340 inspecte=True %}>
     {% for d in cards %}
     <div class="wama-cat-card" data-id="{{ d.key }}"
          data-f-usage="{{ d.uses_label|join:' · ' }}" data-f-sujet="{{ d.subjects_label|join:' · ' }}"
