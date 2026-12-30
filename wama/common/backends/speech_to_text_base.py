@@ -187,6 +187,12 @@ class SpeechToTextBackend(BaseModelBackend):
     # 2026-12-29, Cohere Transcribe : 5,2 Go pour 5 min, 9,2 pour 26 ; rien ne reste d'un passage à l'autre).
     max_audio_seconds: Optional[float] = None
 
+    #: Silence (s) que le découpage commun pose autour de CHAQUE passage de ce moteur ; 0 = aucun. Certains
+    #: modèles perdent les mots collés au bord d'une coupe, d'autres non : la valeur se MESURE par modèle
+    #: (`WAMA_QUALITE §9bis`, 2026-12-30 : Parakeet y gagne 5 points d'erreur, LinTO en perd 2, Fluid
+    #: Speech n'y est pas sensible). Les temps rendus sont ceux de l'audio, silence déduit.
+    passage_silence_seconds: float = 0.0
+
     # `catalogue_key` et `authorize()` : HÉRITÉS du contrat commun depuis le 2026-10-07 (posés
     # par le gestionnaire pour un modèle DISTANT, `albert:whisper-large-v3`).
 

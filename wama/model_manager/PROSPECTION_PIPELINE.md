@@ -8512,3 +8512,18 @@ Le premier backend proposé passait tous les contrôles et l'essai. Sa lecture e
 
 ⚠ La matière **compacte** retire l'usage publié par le modèle : relancé ainsi, avec un relais sur un autre modèle, le rôle a écrit un backend
 que l'essai a refusé quatre fois. Le script du skill `route-modele` la forçait ; elle se demande désormais (`--compact`).
+
+## Session du 2026-12-30 — Parakeet Ultra et Nemotron 3.5 ASR installés ; un Hub muet laissait un modèle sans tâche
+
+Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
+- **Parakeet Ultra** (`huggingface:moondream/parakeet-ultra`) est Parakeet TDT 0.6B v3 ré-entraîné : même
+  architecture, mêmes 25 langues, licence CC-BY-4.0. Ses poids sont là, mais le plan disait « rien ne reste à faire »
+  sur un modèle inutilisable. Cause : le Hub a répondu 429 à la dernière lecture de l'installation, et
+  `provenance.record_after_install` jetait alors la TÂCHE du candidat avec l'identité manquante ; un modèle sans
+  tâche ne doit rien à la route. ✅ Corrigé dans la route : l'identité se lit dans la fiche installée avec les poids
+  (`provenance.installed_card_identity`). Garde : `tests_identity_route`, contre-épreuve rouge.
+- **Nemotron 3.5 ASR** (`huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b`) : installé, manifeste proposé
+  (moteur `transformers`), ⏳ le « Valider » d'un administrateur ; puis le rôle backend. Sa classe demande un
+  transformers récent : l'environnement « transformers » (5.27.1), pas le venv de référence (4.57.6).
+- ⏳ Les deux se mesurent ensuite à PLUSIEURS longueurs de passage avant d'être jugés (`WAMA_QUALITE §9bis`,
+  « Longueur des passages et silence »), sur les enregistrements qui y sont nommés.

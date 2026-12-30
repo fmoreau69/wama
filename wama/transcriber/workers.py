@@ -164,9 +164,11 @@ def _save_segments(transcript: Transcript, segments) -> int:
 
 
 # ── Découpage des audios longs (chunking + recollage des timestamps) ─────────
-def _split_audio_chunks(audio_path: str, chunk_seconds: float, out_dir: str):
+def _split_audio_chunks(audio_path: str, chunk_seconds: float, out_dir: str, silence: float = 0.0):
     """Découpe l'audio en morceaux ≤ chunk_seconds. Retourne [(chunk_path, start_offset_s), …].
-    Lecture par tranches via soundfile (un morceau en mémoire à la fois).
+    Lecture par tranches via soundfile (un morceau en mémoire à la fois). `silence` : secondes de silence
+    écrites avant et après chaque morceau (`passage_silence_seconds` du moteur) ; le décalage rendu reste
+    celui de l'audio, `_without_silence` les retire des temps.
 
     Chaque coupe tombe au point le plus CALME des `PAUSE_SEARCH_SECONDS` qui précèdent la limite
     (`speech_activity.quietest_point`, 2026-10-02) — plus à intervalle fixe, qui tranchait un mot
@@ -199,6 +201,10 @@ def _split_audio_chunks(audio_path: str, chunk_seconds: float, out_dir: str):
                 stop = low + int(at * sr)
         data, _ = sf.read(src, start=start, stop=stop, dtype='float32')
         cpath = os.path.join(out_dir, f"_chunk_{idx:03d}.wav")
+        if silence:
+            import numpy as np
+            quiet = np.zeros((int(silence * sr),) + data.shape[1:], dtype=data.dtype)
+            data = np.concatenate([quiet, data, quiet])
         sf.write(cpath, data, sr)
         chunks.append((cpath, start / float(sr)))
         start, idx = stop, idx + 1
@@ -217,6 +223,20 @@ def _offset_segments(segments, offset: float):
                 if w.get('end') is not None:
                     w['end'] += offset
     return segments or []
+
+
+def _without_silence(result, silence: float, seconds: float):
+    """Les temps d'un passage entendu entre deux silences, rendus à l'axe du passage : ramenés de
+    `silence`, et tenus dans ses `seconds` (un mot daté dans le silence appartient au bord)."""
+    if silence and result is not None:
+        def hold(value):
+            return min(max((value or 0.0) - silence, 0.0), seconds)
+        for seg in result.segments or []:
+            seg.start_time, seg.end_time = hold(seg.start_time), hold(seg.end_time)
+            for word in seg.words or []:
+                if isinstance(word, dict):
+                    word.update({k: hold(word[k]) for k in ('start', 'end') if word.get(k) is not None})
+    return result
 
 
 def _is_remote(backend) -> bool:
@@ -294,16 +314,22 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
         from wama.common.utils.audio_decode import probe_duration_seconds
         duration = probe_duration_seconds(audio_path)
 
-    def heard(path, kw, seconds=0.0):
-        return _completed(backend.transcribe(audio_path=path, **kw), path, seconds, kw)
-    if not cap or not duration or duration <= cap:
+    silence = float(getattr(backend, 'passage_silence_seconds', 0.0) or 0.0)
+
+    def heard(path, kw, seconds=0.0, around=0.0):
+        result = backend.transcribe(audio_path=path, **kw)
+        if around:
+            import soundfile as sf
+            seconds = max(sf.info(path).duration - 2 * around, 0.0)
+        return _completed(_without_silence(result, around, seconds), path, seconds, kw)
+    if not cap or not duration or (duration <= cap and not silence):
         return heard(audio_path, kwargs, duration)
 
     # Les morceaux : des copies de LECTURE, dans le dossier de travail commun (retiré même sur erreur).
     from wama.common.utils.work_dir import work_dir
     with work_dir('transcriber_chunks') as tmp:
-        passes = [((lambda path: lambda kw: heard(path, kw))(cpath), offset, 1.0)
-                  for cpath, offset in _split_audio_chunks(audio_path, cap, str(tmp))]
+        passes = [((lambda path: lambda kw: heard(path, kw, around=silence))(cpath), offset, 1.0)
+                  for cpath, offset in _split_audio_chunks(audio_path, cap, str(tmp), silence)]
         result = _transcribe_passes(kwargs, passes)
         result.by_sentence = cap != getattr(backend, 'max_audio_seconds', None)
         return result

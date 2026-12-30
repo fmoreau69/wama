@@ -1920,7 +1920,8 @@ une réunion, sans prétraitement : Whisper **28,5 %** · Qwen3-ASR 1.7B **30,2 
   mesurés sur de la parole LUE ; sur de la réunion spontanée mixée, il n'est pas utilisable en l'état.
   ⚠ *2026-12-16 — la conclusion « ce n'est pas WAMA » n'est PAS établie* : Fabien, « c'est normalement
   un bon modèle […] c'est à mon avis un problème d'intégration et de fonctionnement dans wama qui sera à
-  corriger, de même pour kyutai ». Bloc ci-dessous ; ⏳ à rouvrir dans le chantier Transcriber.
+  corriger, de même pour kyutai ». ✅ *Il avait raison pour Parakeet (2026-12-30)* : c'était la longueur des
+  passages que WAMA lui donnait — bloc « Longueur des passages » ci-dessous. Kyutai reste ⏳.
 
 **2026-12-16 — Parakeet et Kyutai : ce qui est MESURÉ, la cause n'est pas établie (⏳ chantier
 Transcriber).** Relevé des cards SUMM-RE (texte rendu contre la référence, trous de plus d'une minute
@@ -1959,8 +1960,33 @@ session, non versionnés) :
 - ⚠ Les rejeux ont lu l'audio ORIGINAL de la card (`t.audio.path`) ; une card en service peut transcrire
   le fichier PRÉTRAITÉ (16 kHz, débruité, nivelé — `workers.py:756`, `audio_preprocessor.py`).
 
-⏳ **Pistes d'intégration à instruire** (relecteur neuf du 2026-12-16, lignes ouvertes — rien conclu) :
-- Parakeet — (P2) l'usage publié pour l'audio long (attention locale `rel_pos_local_attn`, découpage de
+✅ **2026-12-30 — Longueur des passages et silence : ce que WAMA imposait à Parakeet** (question de Fabien : « il
+ne faudrait pas que Wama dégrade la qualité des modèles par des mécanismes propres à WAMA »). Quatre premières
+minutes de 6 enregistrements français (cards 740, 748, 938 : réunions SUMM-RE ; 1134 à 1136 : entretiens CFPP ; la
+réunion 008a, écartée plus haut, mesurée mais pas comptée), découpe réelle du worker, WER
+moyen `text_v2` :
+
+| moteur | 30 s | 30 s + silence | 15 s | 10 s | 10 s + silence | déclaré |
+|---|---|---|---|---|---|---|
+| Parakeet TDT 0.6B v3 | 0,717 | 0,581 | 0,576 | 0,492 | **0,438** | 30 s → **10 s, silence de 0,25 s** |
+| LinTO FastConformer | 0,533 | 0,522 | — | **0,492** | 0,514 | 30 s → **10 s** |
+| Fluid Speech Pro | 0,428 | 0,432 | 0,436 | 0,445 | 0,448 | 600 s, inchangé (**0,423**) |
+| Qwen3-ASR 1.7B | **0,427** | — | — | 0,438 | 0,431 | 30 s, inchangé |
+| Canary 1B v2 | **0,453** | 0,463 | — | 0,467 | 0,477 | 30 s, inchangé |
+
+- **L'appel au modèle n'est pas en cause** : NeMo lancé seul, hors de tout code WAMA, rend sur les mêmes passages de
+  30 s la même erreur que le backend, au dixième (88,5 et 73,6 %). L'horodatage, le niveau sonore remonté,
+  l'attention locale ne changent rien (P2 à P4 ci-dessous sont donc closes). C'est la LONGUEUR du passage.
+- **Le silence n'aide pas tout le monde** : il est donc DÉCLARÉ par modèle (`passage_silence_seconds`, contrat des
+  moteurs de parole), posé par le découpage commun et retiré des temps rendus. 0,5 s fait moins bien que 0,25 s
+  (0,448) ; à silence égal, 6 s (0,459) et 8 s (0,443) aussi. Entre 10 et 30 s avec silence : non mesuré.
+- **Un modèle neuf se mesure à plusieurs longueurs avant d'être jugé** : aucun réglage ne vaut pour tous, et une
+  valeur recopiée d'un modèle voisin a trompé deux fois (LinTO le 01/10, Parakeet ici).
+- ⏳ Les notes de Parakeet et de LinTO d'avant ce jour (82,6 et 42,8 % sur les réunions) sont prises à l'ancienne
+  longueur : à rejouer avant de les lire, et le tirage « auto » les lit encore.
+
+**Pistes d'intégration** (relecteur neuf du 2026-12-16) — Parakeet ✅ closes le 2026-12-30, Kyutai ⏳ ouvertes :
+- Parakeet ✅ — (P2) l'usage publié pour l'audio long (attention locale `rel_pos_local_attn`, découpage de
   la convolution de sous-échantillonnage) n'est jamais appliqué : le chargement prend la configuration de
   l'archive telle quelle (`nemo_asr_backend.py:219`) ; les configurations de Parakeet et de Fluid Speech
   sont pourtant identiques sur ces points, la différence est dans les poids et le CHARGEMENT
@@ -1985,9 +2011,9 @@ sous-agent (fichiers cités par lui, non relus ligne à ligne ici).
   fin il ne reste que le dernier. Aucun chiffre de vitesse ni de qualité n'est publié : « sans perte » n'est
   pas établi, et l'usage est une voix proche du micro, pas une réunion.
 - *À reprendre, par ordre d'intérêt* :
-  1. ⏳ 0,25 s de silence ajoutée aux deux bouts de chaque morceau (leur correctif d'un morceau « que le
-     modèle ne décodait pas ») : même symptôme que nos fenêtres muettes de Kyutai (K1, K3) et de Parakeet.
-     `workers._split_audio_chunks` n'en ajoute aucun. Un essai court, à mesurer sur le corpus ;
+  1. ✅ 0,25 s de silence ajoutée aux deux bouts de chaque morceau (leur correctif d'un morceau « que le
+     modèle ne décodait pas ») : mesuré et posé le 2026-12-30 pour Parakeet, déclaré par modèle (bloc
+     « Longueur des passages » ci-dessus) ; ⏳ à essayer sur Kyutai (K1, K3) ;
   2. ⏳ transcrire en LOTS les morceaux d'un audio long : `_transcribe_passes` les joue l'un après l'autre,
      et Whisper n'emploie pas le mode par lots de faster-whisper (aucune mention au backend). D'autant plus utile que la
      découpe à 10 s d'un audio bilingue coûte 1,5 à 6 fois le temps ;

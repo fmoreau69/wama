@@ -56,7 +56,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:qualite-auto-amelioration` — gouvernance de l'auto-amélioration : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ?
   - `decision:qualite-accord-entre-familles` — la consistance de lignée dans M6 : pondérer l'accord par la diversité des familles (deux YOLO ≠ un YOLO + un DETR) — déclarer la famille où…
   - `decision:modele-neuf-face-aux-mesures` — Modèle neuf face aux modèles mesurés — piste de Fabien, ⏳ à discuter : sur les modèles qui ont À LA FOIS une mesure interne et des notes a…
-  - `decision:transcriber-manifeste-translategemma` — Décision de Fabien attendue : ce modèle ne figure plus parmi ceux que les menus du Transcriber proposent — retrait voulu (le manifeste se…
   - `decision:mesures-taches-sans-ensemble` — 52 modèles locaux au moins n'ont aucune mesure possible — segment (10), text-to-music (7), text-to-speech (7), classify, obb, pose et…
   - `decision:cohere-borne-de-duree` — relancer le rôle backend de Cohere, à revalider, pour des blocs de 5 min au lieu de 30 ? La garde de la carte lui réserve 4 Go (mesurés au…
 - **[Harnais d'agents — état de l'art](../ia/WAMA_HARNESS.md)**
@@ -85,6 +84,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-peremption-amont-plus-recent` — Fabien : marquer périmée une passe dont un amont déclaré a été recalculé après elle (sur 4da52df3 : « Cap visuel »)
   - `decision:cam-plan-de-sol-et-passe-profondeur` — Fabien : que cette passe garde le plan en service quand la bascule est cochée
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
+- **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
+  - `decision:duree-max-d-une-ecoute-decoupee` — chaque passage FINI doit-il reculer la durée max d'une étape ? Elle vaut 400 % de la durée prévue, 15 min au moins (règle de Fabien,…
 - **[Profils, permissions, rétention](../exploitation/PROFILES_PERMISSIONS.md)**
   - `decision:registres-role-ingenierie` — Mesuré le 2026-11-15, et à trancher (Fabien) : sur l'instance en service, la POLITIQUE des Registres en base (AppAccessPolicy, registries)…
   - `decision:compte-envoi-des-mails` — Reste une décision d'exploitation : le mot de passe du compte d'envoi (wama-noreply@, DSI) à poser dans .env (WAMA_EMAIL_PASSWORD) — sans…
@@ -685,3 +686,19 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
     À régler avec l'étape ②, dont c'est le scénario ;
   - ⏳ `tests_catalog_heading` : le titre « Outils de l'assistant » est comparé sans son apostrophe échappée (la garde, pas la page) ;
   - ⏳ `tests_domain_page` : des instruments de `ui_smoke.py` lisent les cards hors du volet montré.
+
+## §PALIER — 2026-12-30 (nuit), « DEUX VERSIONS CÔTE À CÔTE ; WAMA NE DÉGRADE PLUS PARAKEET » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 « Valider » le manifeste de Nemotron 3.5 ASR, puis son backend et celui de Parakeet Ultra
+
+- **Page de correction** : une seconde liste de segments, sur la source au choix, à côté de la première ; « Tout
+  accepter » laisse de côté les mots des autres versions et se choisit par type (`TRANSCRIBER_CORRECTION §9.2`).
+- **Longueur des passages** : Parakeet passe de 30 à 10 s avec 0,25 s de silence autour (erreur moyenne 71,7 → 43,8 %),
+  LinTO de 30 à 10 s (53,3 → 49,2 %) ; Canary, Qwen et Fluid Speech gardent la leur (`WAMA_QUALITE §9bis`).
+  ⏳ Leurs notes d'avant sont à rejouer : le tirage « auto » les lit encore.
+- **TranslateGemma** retiré des manifestes du Transcriber, du Reader et du Composer (accord de Fabien).
+- **Route des modèles** : un Hub muet en fin d'installation ne laisse plus un modèle sans tâche (`PROSPECTION_PIPELINE`).
+- ⏳ Suite demandée le 29/12 : l'étape « Traduction » du Transcriber (`ROADMAP`, Phase 4) ; les idées de Murmure à
+  compléter sur l'existant (`WAMA_QUALITE`, « Murmure cartographié ») : lots de morceaux, recouvrement, vocabulaire de
+  l'utilisateur, direct, nettoyage hors verbatim.
+- Preuves : page de correction au navigateur, 15 groupes de gestes sur 15 ; Parakeet rejoué par le chemin réel avec ses valeurs
+  déclarées. ⏳ Deux tests rouges ANTÉRIEURS : `tests_volet` (une touche écrite à la main dans `wama-timeline.js`) et
+  `tests_manifest_losses` (la citation d'un modèle désinstallé).

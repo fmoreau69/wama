@@ -237,6 +237,7 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         # Une capacité se DÉCLARE : un MagicMock répondrait « vrai » à toute question.
         asr.supports_vad_filter = False
         asr.max_audio_seconds = None
+        asr.passage_silence_seconds = 0.0
         asr.load.return_value = True
         asr.transcribe.return_value = TranscriptionResult(
             success=not fail, text='bonjour à tous', language='fr', error='boom' if fail else None,
@@ -630,6 +631,46 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertTrue(27.0 <= offsets[1] <= 27.4, offsets)
         self.assertEqual(len(wave), sum(lengths), 'every sample lands in exactly one piece')
         self.assertTrue(all(n <= 30 * rate for n in lengths), lengths)
+
+    def test_an_engine_that_needs_silence_around_its_passes_gets_it_and_the_times_stay_right(self):
+        """2026-12-30 (Fabien : « il ne faudrait pas que WAMA dégrade la qualité des modèles ») : Parakeet loses
+        the words glued to a cut. What an engine DECLARES (`passage_silence_seconds`) surrounds each of its
+        passes, a short audio included ; its times come back on the axis of the audio. No other engine changes."""
+        import tempfile
+        from types import SimpleNamespace
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import TranscriptionResult, TranscriptionSegment
+        from wama.transcriber import workers
+
+        def played(path, duration, **engine):
+            heard = []
+
+            def transcribe(audio_path, **kwargs):
+                sound, rate = sf.read(audio_path)
+                loud = np.flatnonzero(np.abs(sound) > 0.1) / rate
+                heard.append((round(loud[0], 2), round(len(sound) / rate - loud[-1], 2), len(sound) / rate))
+                words = [{'word': 'a', 'start': 0.1, 'end': 0.5}, {'word': 'b', 'start': 0.5, 'end': heard[-1][2]}]
+                return TranscriptionResult(True, 'a b', language='fr', segments=[
+                    TranscriptionSegment('', 0.1, heard[-1][2], 'a b', words=words)])
+            result = workers._transcribe_maybe_chunked(
+                SimpleNamespace(transcribe=transcribe, max_audio_seconds=10, **engine), path, duration, {})
+            return heard, result.segments
+        with tempfile.TemporaryDirectory() as folder:
+            for seconds in (25, 4):
+                path = f'{folder}/{seconds}.wav'
+                sf.write(path, np.full(seconds * 8000, 0.5, dtype='float32'), 8000)
+                heard, segments = played(path, float(seconds), passage_silence_seconds=0.25)
+                self.assertEqual({(0.25, 0.25)}, {(before, after) for before, after, _ in heard})
+                self.assertAlmostEqual(seconds, sum(length - 0.5 for _, _, length in heard), delta=0.01)
+                self.assertEqual(0.0, segments[0].start_time, 'a time read in the silence belongs to the edge')
+                self.assertAlmostEqual(0.25, segments[0].words[0]['end'])
+                self.assertAlmostEqual(seconds, segments[-1].end_time, delta=0.01)
+                for one, following in zip(segments, segments[1:]):
+                    self.assertAlmostEqual(one.end_time, following.start_time, delta=0.01)
+                bare, _ = played(path, float(seconds))
+                self.assertEqual({(0.0, 0.0)}, {(before, after) for before, after, _ in bare})
 
     def test_each_segment_keeps_its_language_and_the_card_the_most_spoken(self):
         from wama.common.backends.speech_to_text_base import TranscriptionSegment

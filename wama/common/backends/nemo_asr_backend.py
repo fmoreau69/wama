@@ -46,17 +46,17 @@ class NemoASRBackend(SpeechToTextBackend):
     #: Modèles du catalogue servis (clés = `model_id` du catalogue, segment après `transcriber:`).
     #: `settings_key` = dossier de famille dans `MODEL_PATHS['speech']` ; `multitask` = exige sa
     #: langue (Canary) ; `max_audio_seconds` = une passe sûre (Canary est entraîné sur des
-    #: segments ≤ 40 s). Parakeet : 30 s MESURÉS le 2026-12-16 sur SUMM-RE 007a (20 min, découpe
-    #: réelle du worker) — en passes de 600 s (« ~24 min en attention pleine » de sa carte) il
-    #: rendait 2 301 caractères pour 29 474, six trous de plus d'une minute, WER 0,982 ; en passes de
-    #: 30 s, 8 051 caractères, aucun trou, WER 0,870. ⚠ Valeur PROVISOIRE : le texte reste très
-    #: incomplet (passages en anglais, fenêtres vides) et la cause n'est PAS établie — un défaut
-    #: d'intégration dans WAMA est probable (Fabien, 2026-12-16), à instruire (`WAMA_QUALITE §9bis`).
+    #: segments ≤ 40 s) ; `passage_silence_seconds` = le silence posé autour de chaque passage. Parakeet :
+    #: 10 s et 0,25 s de silence, MESURÉS le 2026-12-30 (6 enregistrements français, 4 min chacun, WER
+    #: moyen) : 0,717 en passages de 30 s, 0,492 à 10 s, 0,438 à 10 s avec silence ; 600 s le rendaient
+    #: presque muet (0,982, 2026-12-16). L'intégration n'y est pour rien — NeMo appelé seul rend la même
+    #: erreur, au dixième, sur les mêmes passages : c'était la LONGUEUR que WAMA lui donnait.
     SUPPORTED_MODELS = {
         'canary-1b-v2': {'platform_ref': 'huggingface:nvidia/canary-1b-v2', 'settings_key': 'canary',
                          'multitask': True, 'max_audio_seconds': 30},
         'parakeet-tdt-0.6b-v3': {'platform_ref': 'huggingface:nvidia/parakeet-tdt-0.6b-v3', 'settings_key': 'parakeet',
-                                 'multitask': False, 'max_audio_seconds': 30},
+                                 'multitask': False, 'max_audio_seconds': 10,
+                                 'passage_silence_seconds': 0.25},
         # LinTO STT FR FastConformer (Linagora, CC-BY 4.0, 2026-10-01) — installé par la
         # prospection, intégré par la chaîne (rôle `model` : moteur `nemo` prouvé par le `.nemo`).
         # Sans `settings_key` : ses poids se trouvent par sa CLÉ de catalogue (cf.
@@ -65,19 +65,20 @@ class NemoASRBackend(SpeechToTextBackend):
         # de `backend_for_model`. Français seul. Passe de 30 s (MESURÉ le 2026-10-02, 300 s de
         # SUMM-RE) : entraîné sur des énoncés de 30 s au plus (ses manifestes `…_max30`), il rend la
         # MOITIÉ des mots en une passe de 300 s (712 sur 1 335, WER 54 %) ; en fenêtres de 30 s
-        # coupées dans une pause, 948 mots, WER 39 %. Les 600 s de Parakeet, recopiées le 01/10,
-        # n'avaient pas été mesurées sur lui.
+        # coupées dans une pause, 948 mots, WER 39 %. Passe de 10 s depuis le 2026-12-30 : WER moyen
+        # 0,533 → 0,492 sur 6 enregistrements ; le silence, lui, le dessert (0,514).
         'linagora/linto_stt_fr_fastconformer_pc': {
             'platform_ref': 'huggingface:linagora/linto_stt_fr_fastconformer_pc',
             'model_key': 'huggingface:linagora/linto_stt_fr_fastconformer_pc',
-            'multitask': False, 'max_audio_seconds': 30},
+            'multitask': False, 'max_audio_seconds': 10},
         # Fluid Speech Pro (FluidVoice-Labs, CC-BY 4.0, 2026-11-17) — installé par la prospection.
         # Parakeet TDT 0.6B v3 plus UN bloc entre le sous-échantillonnage et la 1ʳᵉ couche
         # Conformer (`frame_cleaner` : sa forme est lue dans l'archive, `cfg.fluid_speech`), et un
         # MODE PROPRE (texte édité, sans répétitions ni mots de remplissage) livré comme un
         # adaptateur de rang faible DANS le même point de contrôle. Le chargement ordinaire de NeMo
         # le refuse (« Unexpected key(s) … encoder.fv_insert ») : `_restore_fluid_speech`.
-        # Passe de 600 s : celle de Parakeet v3, dont il garde l'encodeur et l'attention.
+        # Passe de 600 s, la meilleure des six essayées le 2026-12-30 (WER 0,423 ; 0,445 à 10 s) : son bloc
+        # de plus le rend insensible à la longueur, quand Parakeet v3, son modèle de base, s'effondre.
         'FluidVoice-Labs/fluid-speech-pro': {
             'platform_ref': 'huggingface:FluidVoice-Labs/fluid-speech-pro',
             'model_key': 'huggingface:FluidVoice-Labs/fluid-speech-pro',
@@ -225,6 +226,7 @@ class NemoASRBackend(SpeechToTextBackend):
             self._loaded = True
             self._current_model = hf_repo(spec['platform_ref'])   # lu par `catalogue_key_for`
             self.max_audio_seconds = spec['max_audio_seconds']
+            self.passage_silence_seconds = spec.get('passage_silence_seconds', 0.0)
             logger.info(f"[NeMo] '{model_id}' loaded ✓ ({type(self._model).__name__})")
             return True
         except Exception as e:
