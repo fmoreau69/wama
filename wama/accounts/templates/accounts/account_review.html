@@ -44,7 +44,7 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
   {% include 'common/_filter_bar.html' with facettes=facettes cible='.wama-cat-card' mode='client' translate='0' sort_options=sort_options sort_value='since:desc' placeholder='Rechercher un élément (nom, famille…)' %}
 
   {% if tiles %}
-  <div class="d-flex gap-2 mt-2" data-review-bulk>
+  <div class="d-flex gap-2 mt-2" data-review-bulk title="Sauf ce qui est protégé ou encore partagé : cela se décide à part">
     <button type="button" class="btn btn-sm btn-outline-success" data-bulk="keep"><i class="fas fa-check me-1"></i>Garder tout ce qui est affiché…</button>
     <button type="button" class="btn btn-sm btn-outline-danger" data-bulk="reject"><i class="fas fa-trash me-1"></i>Rejeter tout ce qui est affiché…</button>
   </div>
@@ -54,9 +54,8 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
     <button type="button" class="btn btn-sm btn-outline-emphasis py-0 mt-1" data-review-reload>Relire la liste</button>
   </div>
 
-  <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="reviewGrid"
-       data-decide-url="{% url 'accounts:account-review-decide' account.pk %}" data-at-once="{{ at_once }}"
-       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  <div {% include 'common/_catalog_grid.html' with id='reviewGrid' min=320 inspecte=True classe='mt-3' %}
+       data-decide-url="{% url 'accounts:account-review-decide' account.pk %}" data-at-once="{{ at_once }}">
     {% for t in tiles %}
     <div class="wama-cat-card" data-id="{{ t.label }}" data-review-key="{{ t.key }}"
          data-f-famille="{{ t.family }}" data-f-nature="{{ t.nature }}"

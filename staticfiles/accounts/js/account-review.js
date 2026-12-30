@@ -38,6 +38,7 @@
         asked.text = many ? 'Garder ces ' + labels.length + ' éléments ? Ils deviennent les vôtres'
             + (offered.length ? '.' : ' et restent privés : filtrez par famille pour en ouvrir plusieurs à un même niveau.') + names
             : 'Garder « ' + labels[0] + ' » ? Il devient le vôtre.'
+                + (about.shared ? '\nIl reste partagé avec les personnes qui l’ont.' : '')
                 + (about.protected ? '\nIl est protégé : sa protection le suit chez vous, et votre accord est enregistré.' : '');
         asked.okLabel = 'Garder'; asked.danger = false;
         if (offered.length) asked.choice = { label: 'Qui le verra', options: [{ value: 'private', label: 'Vous seul' }].concat(offered) };
@@ -103,7 +104,8 @@
                 } else if (last && !reasons.length && (parts || !tiles().length)) location.reload();
                 else if (bulk) bulk.classList.toggle('d-none', !tiles().length);
                 // Le clavier continue où il en était : la tuile décidée n'est plus là pour garder le focus.
-                var button = next && next.isConnected && next.querySelector('[data-decide]');
+                while (next && !shown(next)) next = next.nextElementSibling;
+                var button = next && next.isConnected && next.querySelector(next.dataset.reviewKey ? '.wama-cat-actions [data-decide]' : '[data-decide]');
                 if (button) button.focus();
             });
         }
@@ -131,11 +133,12 @@
             var button = event.target.closest('[data-bulk]');
             if (!button) return;
             var keep = button.dataset.bulk === 'keep', places = {};
-            // Ce qui est encore partagé ne se rejette qu'à part : il disparaîtrait aussi chez ceux qui l'ont.
+            // Protégé ou encore partagé, un élément se décide à part : sa question en dit plus.
             tiles().filter(shown).forEach(function (tile) {
-                if (!(keep ? tile.dataset.cannotKeep : tile.dataset.cannotReject || tile.dataset.shared)) places[tile.dataset.reviewKey] = tile;
+                var d = tile.dataset;
+                if (!d.shared && !d.protected && !(keep ? d.cannotKeep : d.cannotReject)) places[d.reviewKey] = tile;
             });
-            if (!Object.keys(places).length) { WamaApp.toast(keep ? 'Rien d’affiché ne peut être gardé.' : 'Rien d’affiché ne peut être rejeté.', 'info'); return; }
+            if (!Object.keys(places).length) { WamaApp.toast(keep ? 'Rien d’affiché ne se garde d’un bloc.' : 'Rien d’affiché ne se rejette d’un bloc.', 'info'); return; }
             ask(places, keep);
         });
     }

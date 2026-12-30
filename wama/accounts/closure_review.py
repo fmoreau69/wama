@@ -136,9 +136,25 @@ def readable_file(person, rel: str) -> bool:
     account = get_user_model().objects.filter(pk=int(parts[1]), is_active=False).first()
     if not _open_to(person, account) or level_of_path(rel):
         return False
-    carriers = [apps.get_model(row['label'])._default_manager.filter(pk=row['pk']).first() for row in direct_references(rel)]
+    carriers = [_element_of(apps.get_model(row['label'])._default_manager.filter(pk=row['pk']).first(), account)
+                for row in direct_references(rel)]
     carriers.append(item_for_output_path(account, rel, carried=True)[1])
     return any(readable(person, obj) for obj in carriers)
+
+
+def _element_of(row, account):
+    """L'élément de `account` dont `row` porte un fichier : elle-même, la card qu'elle nomme (`ElementInput`), ou celle à
+    qui elle tient (la vue d'une caméra à sa session, une ligne de lot à sa card) — la règle se juge sur lui, pas sur elle."""
+    from wama.common.models import owner_id_of
+    from wama.common.services.protection import named_element
+    if row is None:
+        return None
+    if hasattr(row, 'object_type') and hasattr(row, 'object_id'):
+        return named_element(row.app, row.object_type, row.object_id)
+    if owner_id_of(row) is not None:
+        return row
+    held_by = (getattr(row, field.name) for field in row._meta.concrete_fields if field.many_to_one)
+    return next((obj for obj in held_by if obj is not None and owner_id_of(obj) == account.pk), None)
 
 
 # ── Ce qui attend une décision ───────────────────────────────────────
@@ -153,7 +169,8 @@ def to_review(account, plan: dict) -> list:
 
 
 def recount(account) -> int:
-    """Combien d'éléments attendent, écrit au plan pour la supervision ; qui examine est prévenu la première fois."""
+    """Combien d'éléments attendent, écrit au plan pour la supervision ; chacun est prévenu quand il a de quoi décider —
+    pas à chaque passage : de nouveau seulement si, tout décidé, un élément lui revient (partagé, que personne n'a repris)."""
     with transaction.atomic():
         plan = closure._plan_held(account)
         if plan.get('choice') != closure.REVIEW:
@@ -162,9 +179,12 @@ def recount(account) -> int:
         held = _guarded([o for entry in found for o in entry.objects()])
         plan = {**plan, 'to_review': len(found),
                 'reserved': sum(any(_key(o) in held for o in entry.objects()) for entry in found)}
-        if found and not plan.get('told'):
+        told_of, now = plan.get('told_of', []), _audiences(account, plan)
+        if fresh := [who for who in now if who not in told_of]:   # il n'avait rien à décider jusque-là
             plan['told'] = timezone.now().isoformat()
-            _tell(account, plan, f"Compte de {account.get_username()} :")
+            plan.pop('recalled', None)
+            _tell(account, plan, f"Compte de {account.get_username()} :", fresh)
+        plan['told_of'] = list(now)
         closure._keep(account, plan)
     return len(found)
 
@@ -187,29 +207,30 @@ def waiting(user) -> list:
     return found
 
 
-def _tell(account, plan: dict, about: str) -> None:
-    """Prévient qui examine de ce qu'il peut décider ; ce qui est réservé, un administrateur."""
-    from wama.common.utils.notifications import notify_in_app
-
+def _audiences(account, plan: dict) -> dict:
+    """Qui a de quoi décider : `{'reviewer' | 'admins': (personnes, combien)}` — à qui examine, ce qu'il peut décider ; ce
+    qui est réservé, aux administrateurs."""
     from .permissions import administrators, is_admin_tier
-
-    def tell(persons, count):
-        notify_in_app(persons, 'account_review', f"{about} {count} élément(s) à examiner",
-                      body="Pour chacun : gardez-le, et choisissez qui le verra, ou rejetez-le. Le compte part quand tout est décidé.",
-                      url=review_url(account.pk))
-    admin = closure._asker(plan)
-    admins = [admin] if admin is not None else administrators(like=account)
-    person = get_user_model().objects.filter(pk=plan.get('recipient'), is_active=True).first()
     count, reserved = plan.get('to_review', 0), plan.get('reserved', 0)
+    person = get_user_model().objects.filter(pk=plan.get('recipient'), is_active=True).first()
     if person is None or not may_review(person, account):       # plus en fonction : ceux qui ont toujours la main
-        tell(admins, count)
+        person, reserved = None, count
     elif is_admin_tier(person):
-        tell([person], count)
-    else:
-        if count > reserved:
-            tell([person], count - reserved)
-        if reserved:
-            tell(admins, reserved)
+        reserved = 0
+    admin = closure._asker(plan)
+    found = {'reviewer': ([person], count - reserved),
+             'admins': ([admin] if admin is not None else administrators(like=account), reserved)}
+    return {who: said for who, said in found.items() if said[1] > 0}
+
+
+def _tell(account, plan: dict, about: str, who=None) -> None:
+    """Prévient ceux de `who` (tous sans) de ce qu'ils peuvent décider."""
+    from wama.common.utils.notifications import notify_in_app
+    for key, (persons, count) in _audiences(account, plan).items():
+        if who is None or key in who:
+            notify_in_app(persons, 'account_review', f"{about} {count} élément(s) à examiner",
+                          body="Pour chacun : gardez-le, et choisissez qui le verra, ou rejetez-le. Le compte part quand tout est décidé.",
+                          url=review_url(account.pk))
 
 
 def remind(now=None) -> int:

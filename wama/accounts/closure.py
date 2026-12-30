@@ -353,7 +353,7 @@ def close(admin, account, choice: str, recipient: str = '', force: bool = False,
         same = choice == REVIEW == before.get('choice') and before.get('recipient') == heir.pk
         _keep(account, {'choice': choice, 'recipient': getattr(heir, 'pk', None),
                         'force': bool(force) and choice != REVIEW, 'personal': bool(personal) and choice == TRANSFER,
-                        **({key: before[key] for key in ('told', 'recalled', 'to_review', 'reserved') if key in before} if same else {}),
+                        **({key: before[key] for key in ('told', 'told_of', 'recalled', 'to_review', 'reserved') if key in before} if same else {}),
                         'by': admin.pk, 'since': before.get('since') or timezone.now().isoformat()})
         transaction.on_commit(lambda: _launch(account.pk), robust=True)
     logger.info('[comptes] suppression de %s demandée par %s (%s%s)', account.get_username(),
@@ -510,7 +510,7 @@ def _settle(account, entry: Entry, plan: dict, heir, verdict: str = '') -> tuple
     (`LEFT_REASONS`) — et les entrées à juger À PART : les cards d'un lot qui ne part pas d'un bloc, chacune dans SA
     transaction (un échec n'annule pas les fichiers des autres). `verdict` : ce que `heir`, qui examine, a décidé."""
     from wama.common.models import normalize_job_status
-    from wama.common.services.card_transfer import relinquish_element, relinquish_lot
+    from wama.common.services.card_transfer import _cession_lines, relinquish_element, relinquish_lot
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.services.share_removal import _stop_first, erasure_pending
     from wama.common.services.sharing import RefusDePartage
@@ -531,11 +531,13 @@ def _settle(account, entry: Entry, plan: dict, heir, verdict: str = '') -> tuple
         report = (relinquish_lot(entry.target, entry.model) if entry.is_lot
                   else relinquish_element(entry.target))
     except RefusDePartage as exc:
-        if len(cards) > 1:                                     # une seule card retient tout le lot : chacune se juge
+        why = _why(entry, exc)
+        # Une seule card retient tout le lot : chacune se juge. Refusé d'un bloc par tous, il reste entier : ses cards,
+        # seules, seraient reproposées à ceux qui viennent de le refuser.
+        if len(cards) > 1 and not (why == 'nobody' and _cession_lines(entry.target).exists()):
             return Counter(), cards
         if plan['choice'] == REVIEW:
             return _follow(account, entry, plan, heir, verdict, shared=True)
-        why = _why(entry, exc)
         if why == 'nobody' and plan['choice'] in TO_SOMEONE:
             return _hand_over(account, entry, heir, plan, shared=True)
         if why in FORCED and plan.get('force'):

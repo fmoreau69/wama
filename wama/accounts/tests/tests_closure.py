@@ -790,7 +790,7 @@ class AnotherPersonReviewsTest(ClosingScene):
         def told(*held):
             Notification.objects.all().delete()
             plan = {**closure.plan_of(self.leaver)}
-            plan.pop('told', None)
+            plan.pop('told_of', None)
             closure._keep(self.leaver, plan)
             with mock.patch.object(closure_review, '_protected', side_effect=lambda found: {
                     self._key(o) for o in found if o in held}):
@@ -801,6 +801,35 @@ class AnotherPersonReviewsTest(ClosingScene):
         self.assertEqual({'cl_heir': '3'}, told())
         self.assertEqual({'cl_heir': '2', 'cl_admin': '1'}, told(skill))
         self.assertEqual({'cl_admin': '3'}, told(skill, manifest, self.lot))
+
+    def test_what_comes_back_late_is_announced_once(self):
+        """Shared, nobody took it: a month later it waits for an administrator, who had nothing to decide until then."""
+        self._responsible()
+        self._shared()
+        self._review('cl_heir')
+        self.assertEqual({'cl_heir'}, {n.recipient.username for n in Notification.objects.filter(kind='account_review')})
+        Notification.objects.all().delete()
+        with mock.patch('wama.common.services.card_transfer._stages', return_value=[]):
+            answer_any(self.reader, self._offer(), False)
+            for _night in range(2):
+                self._advance()
+        self.assertEqual(['cl_admin'], [n.recipient.username for n in Notification.objects.filter(kind='account_review')])
+
+    def test_a_batch_everybody_refused_stays_whole_and_is_offered_to_nobody_again(self):
+        lot = _batch(self.leaver)
+        cards = [_job(self.leaver, batch=lot) for _n in range(2)]
+        for card in cards:
+            share_with_person(self.leaver, card, _job_model(), self.reader, 'read')
+        self._review()
+        offers = ObjectGrant.objects.filter(granted_by=self.leaver, offered=True, level=ObjectGrant.LEVEL_OWN)
+        while offer := offers.filter(state=ObjectGrant.STATE_OFFERED).first():
+            answer_any(offer.beneficiary, offer, False)
+        before = offers.count()
+        self._advance()
+        self.assertEqual((before, {lot.pk}), (offers.count(), {type(c).objects.get(pk=c.pk).batch_id for c in cards}))
+        self.assertTrue(self._tiles()[self._key(lot)]['shared'])
+        self.assertTrue(self._decide([lot], False, everywhere=True)['results'][0]['done'])
+        self.assertEqual([False, False], [self._exists(c) for c in cards])
 
     def test_a_program_alone_never_decides_of_a_protected_element(self):
         from wama.common.services import protection_context
@@ -908,6 +937,14 @@ class AnotherPersonReviewsTest(ClosingScene):
         with mock.patch.object(closure_review, '_guarded', side_effect=lambda found: {self._key(o) for o in found}):
             self.assertFalse(closure_review.readable_file(self.heir, rel))
         cards.filter(pk=self.private.pk).update(input_file='')
+        from wama.common.models import ElementInput
+        from wama.common.services.process_runs import address
+        line = ElementInput.objects.create(user=self.leaver, port='work', rank=0, file=rel, **address(self.private))
+        self.assertTrue(closure_review.readable_file(self.heir, rel), 'the input of a port is read as its card')
+        with mock.patch.object(closure_review, '_guarded', side_effect=lambda found: {
+                self._key(o) for o in found if isinstance(o, type(self.private))}):
+            self.assertFalse(closure_review.readable_file(self.heir, rel), 'and closed as it is')
+        line.delete()
         foreign = _job(self.reader, batch=_batch(self.reader))
         cards.filter(pk=foreign.pk).update(input_file=rel)
         self.assertFalse(closure_review.readable_file(self.heir, rel))
@@ -1117,6 +1154,6 @@ class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
         for part in ('2 éléments', 'sans retour possible', '"danger":true', '• x', '• y'):
             self.assertIn(part, reject)
         self.assertIn('restent privés', engine.eval("WamaAccountReview.question(true, ['x', 'y'], []).text"))
-        for args, about, part in (("false, ['x'], []", 'shared', 'chez toutes les personnes'), ("true, ['x'], []", 'protected', 'votre accord')):
+        for args, about, part in (("false, ['x'], []", 'shared', 'chez toutes les personnes'), ("true, ['x'], []", 'protected', 'votre accord'), ("true, ['x'], []", 'shared', 'reste partagé')):
             self.assertIn(part, engine.eval(f"WamaAccountReview.question({args}, {{{about}: '1'}}).text"))
             self.assertNotIn(part, engine.eval(f"WamaAccountReview.question({args}, {{}}).text"))
