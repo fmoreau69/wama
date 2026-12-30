@@ -668,3 +668,23 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
 - **Preuves** : 514 tests du Cam Analyzer verts, 14 contre-épreuves rouges, base rejouée à l'identique. Gardes transverses : 4 erreurs dans `tests_media_tests_hygiene`, étrangères
   (un compte `wama_nightly_test` resté dans la base de test partagée depuis le 27/12). ⚠ Rien vérifié au navigateur ; les corrections ne sont pas relues à neuf.
 - ⏳ Restes et leviers non essayés (positions vraies, relief du sol, apparence…) : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Relecture à neuf du 2026-12-30 ».
+
+## §PALIER — 2026-12-30 (nuit), « PORTAGE DES PAGES EN BRIQUES UI, ÉTAPE ① » — ✅ commité, non poussé, sans migration, sans effet visible — 🔴 relancer WAMA (web + workers) — 🔚 étape ② : la grille d'un catalogue en pièce commune sur les autres pages, puis la marque (`WAMA_VOLETS §3-ter`, « CARTOGRAPHIE »)
+
+- **Une clé de disposition PAR PAGE** (`volet.page_key_of`) : trente pages de `/common/` en partageaient une. Les apps, le Studio, le
+  Lab et l'accueil gardent la leur ; l'ancienne clé partagée n'est pas relue (décision de Fabien), et aucune disposition n'était gardée dessous.
+- **La brique mère « Zone centrale » contient ce que la PAGE déclare** (`volet.centre_kinds`) : la file pour une app, `centre=` pour une
+  entrée du menu (« Mon RAG »), rien pour une autre. Chaque page du menu, ouverte, ne marque que ce qu'elle déclare.
+- **Deux briques inscrites** : `catalog_header`, `catalog_grid` (pièce `common/_catalog_grid.html`, Backends la première). Pas encore marquées.
+- **L'assistant** désigne une page par la clé qu'il lui connaît (`journal`, `licenses`, `scene:licenses`) ; un nom sans page est refusé.
+- **Les six rouges de la reprise** : quatre corrigés (les menus de l'en-tête passent par le clavier commun ; trois gardes en retard) ; le
+  volet de la page Langues l'était par `59cbc59d4` ; reste la touche écrite à la main dans `brick-segment-list.js`, dont la correction attend dans `lot-tools`.
+- **Preuves** : photo de 67 pages avant/après (apps, pages d'édition et cards identiques) ; neuf contre-épreuves rouges ; au navigateur
+  `common.panel_layout` 33/33, `common.centre_layout` 64/64, `common.page_controls` 43/43. ⚠ Ce dernier rougit de cinq gestes dans un worktree
+  sans `media/` : « Mes fichiers » y est vide, donc sans flèche. Des fichiers témoins pour le compte de test suffisent.
+- **Vus en route, identiques sur le code d'avant, NON corrigés** :
+  - ⏳ `check_page_layout` ne se joue que sur les pages d'app ; joué sur « Mon RAG » (86/87) et le journal (74/75), il montre deux défauts :
+    imbriquer l'assistant sous « Détail de l'élément » n'est pas dit comme fait, et un volet épinglé n'est pas à son bord au rechargement.
+    À régler avec l'étape ②, dont c'est le scénario ;
+  - ⏳ `tests_catalog_heading` : le titre « Outils de l'assistant » est comparé sans son apostrophe échappée (la garde, pas la page) ;
+  - ⏳ `tests_domain_page` : des instruments de `ui_smoke.py` lisent les cards hors du volet montré.
