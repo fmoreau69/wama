@@ -8521,7 +8521,8 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   sur un modèle inutilisable. Cause : le Hub a répondu 429 à la dernière lecture de l'installation, et
   `provenance.record_after_install` jetait alors la TÂCHE du candidat avec l'identité manquante ; un modèle sans
   tâche ne doit rien à la route. ✅ Corrigé dans la route : l'identité se lit dans la fiche installée avec les poids
-  (`provenance.installed_card_identity`). Garde : `tests_identity_route`, contre-épreuve rouge.
+  (`provenance.installed_card_identity`), et la tâche s'écrit toujours sous NOTRE nom (`canonical_task`) : sous
+  celui du Hub, aucun contrat ne la connaît. Garde : `tests_identity_route`, deux contre-épreuves rouges.
 - **Nemotron 3.5 ASR** (`huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b`) : installé, manifeste proposé
   (moteur `transformers`), ⏳ le « Valider » d'un administrateur ; puis le rôle backend. Sa classe demande un
   transformers récent : l'environnement « transformers » (5.27.1), pas le venv de référence (4.57.6).

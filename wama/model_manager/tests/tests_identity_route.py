@@ -62,7 +62,8 @@ class IdentitySetsTheAccessRegimeTest(TestCase):
     def test_a_silent_hub_leaves_the_installed_card_and_the_task_of_the_candidate(self):
         """2026-12-29, parakeet-ultra : the Hub rate-limited the last reading of an installation. The row
         kept no task, so no app could offer it and the route said nothing was left to do. The card came
-        with the weights : it is read there, and the task judged on the candidate is kept."""
+        with the weights : it is read there, and the task judged on the candidate is kept — under WAMA's
+        name : no task contract knows the Hub's, and an unserved model passed for a finished one."""
         import tempfile
         from pathlib import Path
         for repo, card in (('org/quiet', '---\nlicense: cc-by-4.0\nlanguage: [fr, en]\n---\n# Quiet\n'),
@@ -78,7 +79,7 @@ class IdentitySetsTheAccessRegimeTest(TestCase):
                         {'kind': 'hf', 'ref': repo, 'task': 'automatic-speech-recognition'},
                         [f'huggingface:{repo}'])
                 row = AIModel.objects.get(model_key=f'huggingface:{repo}')
-                self.assertTrue(row.capabilities.get('task'))
+                self.assertEqual('transcription', row.capabilities.get('task'))
                 self.assertEqual('org', row.author)
                 self.assertEqual('', row.gated)
                 self.assertEqual(('cc-by-4.0', ['fr', 'en']) if card else ('', None),

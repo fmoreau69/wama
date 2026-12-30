@@ -679,9 +679,12 @@ def record_after_install(spec: dict, appeared_keys, owner=None) -> dict:
     # Par la règle commune (`capabilities_for_task`, 2026-12-18) : la carte d'un modèle de
     # conversation qui VOIT (`image-text-to-text`) porte `vision` ; les entrées de sa tâche
     # écrasaient son image, et ses tâches ouvertes restaient sans la modalité qui les fonde.
-    from wama.model_manager.models import capabilities_for_task
+    # Écrite dans NOTRE vocabulaire (2026-12-30) : sous son nom du Hub, aucun contrat de tâche ne la connaît,
+    # et la route disait d'un modèle sans backend que rien ne restait à faire.
+    from wama.model_manager.models import canonical_task, capabilities_for_task
     card = identity.pop('declared', None) or {}
-    task = (spec.get('task') or '').strip() or (card.get('capabilities') or {}).get('task') or ''
+    task = canonical_task((spec.get('task') or '').strip()
+                          or (card.get('capabilities') or {}).get('task') or '')
     declared = capabilities_for_task(dict(card.get('capabilities') or {}), task)
     # Les capacités JUGÉES sur le candidat (2026-10-06, Swin2SR : `scale: 4` perdu à
     # l'installation) priment sur la carte et sur les défauts de la tâche — la tâche du spec,
