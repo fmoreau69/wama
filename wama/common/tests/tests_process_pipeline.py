@@ -1011,6 +1011,26 @@ class AProcessSplitFromItsDownstreamTest(WhatALaunchReplaysTest):
         item.level = False
         self.assertIn('render', pipeline.refresh(item), 'a setting the origin watched still voids it')
 
+    def test_a_replayed_step_never_reads_an_output_the_old_line_did_not_keep(self):
+        """2026-12-30 (57 real cards of the Transcriber) : the old line did the prep in itself and
+        kept no file. A summary alone leaves it be ; a render to replay needs that file, so the
+        prep is played for good — by a whole launch as by the ▶ of the render."""
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('prep', watched=('level',), split_from='render', outputs=('prepared',)),
+            ProcessSpec('render', depends_on=('prep',), watched=('prompt',)),
+            ProcessSpec('summary', depends_on=('render',), watched=('kind',)),
+        ), label='Demo')
+        item = self._old_card(pipeline)
+        item.kind = 'long'
+        self.assertEqual(['summary'], _keys(pipeline.steps_to_run(item, 'any')))
+        self.assertEqual(['prep', 'render'], _keys(pipeline.steps_to_run(item, 'any', only='render')))
+        with mock.patch.object(process_runs, 'output_lost',
+                               side_effect=lambda row: row is not None and row.node_id == 'render'):
+            self.assertEqual(['prep', 'render', 'summary'], _keys(pipeline.steps_to_run(item, 'any')))
+            item.prepared = 'kept.wav'
+            self.assertEqual(['render', 'summary'], _keys(pipeline.steps_to_run(item, 'any')),
+                             'a file the card holds is read, not made again')
+
     def test_a_line_rendered_after_the_split_holds_nothing(self):
         pipeline, item = self._split(), _Element(level=True, kind='short')
         self._played(pipeline, item, 'render', self._output(f'out{item.pk}.txt', 'A'))

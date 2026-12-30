@@ -2118,6 +2118,12 @@ class AppPipeline:
         # Un process DÉTACHÉ dont la ligne d'origine vaut encore (`_held_within`, et elle est à
         # jour : ses réglages n'ont pas changé) est REPRIS comme un process à jour — sans ligne.
         held = {key for key, host in self._held(self._live_rows(item)).items() if host in fresh}
+        # …sauf pour une étape à rejouer qui LIT sa sortie : la ligne d'origine l'a faite en elle-même,
+        # sans la garder. Vécu le 2026-12-30 (cards débruitées d'avant le détachement du nivellement) :
+        # le nivellement « repris » n'avait aucun fichier, le débruitage échouait, et la transcription
+        # écoutait l'original sous une card dite prétraitée.
+        unkept = {key for key in held if self.spec(key).outputs
+                  and not any(getattr(item, field, None) for field in self.spec(key).outputs)}
         if only is not None:
             by_key = {spec.key: spec for spec in steps}
             if only not in by_key:
@@ -2130,7 +2136,8 @@ class AppPipeline:
                 key = pending.pop()
                 if key in needed or key not in by_key:
                     continue
-                if (key in fresh and not process_runs.output_lost(fresh[key])) or key in held:
+                if ((key in fresh and not process_runs.output_lost(fresh[key]))
+                        or key in held - unkept):
                     continue                      # un amont encore valable est REPRIS
                 if key in rendered:
                     continue                      # périmé, mais c'est LUI que la sélection désigne
@@ -2145,8 +2152,12 @@ class AppPipeline:
         while grown:
             grown = False
             for spec in steps:
-                if spec.key not in todo and any(d in todo for d in self.read_upstreams(spec, item)):
+                reads = set(self.read_upstreams(spec, item))
+                if spec.key not in todo and reads & todo:
                     todo.add(spec.key)
+                    grown = True
+                if spec.key in todo and (reads & unkept) - todo:
+                    todo |= reads & unkept
                     grown = True
         return [spec for spec in steps if spec.key in todo]
 
