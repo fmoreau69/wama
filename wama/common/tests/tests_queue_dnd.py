@@ -806,12 +806,12 @@ class NavigationAuClavierTest(TestCase):
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, header)
         # Mesuré le 2026-09-14 : écouté sur le sous-menu, ↓ était intercepté par Bootstrap (qui
-        # capture sur le document) et le focus sortait vers « Applications ». La capture sur
-        # `window` est ce qui passe avant lui.
-        # ⚠ Et en CAPTURE : la 1ʳᵉ version écoutait `window` en BULLE — le commentaire disait
-        # « capture », le code ne la faisait pas, et la sonde a montré ↓ toujours détourné.
-        self.assertRegex(header, r"(?s)window\.addEventListener\('keydown', function \(ev\) \{\s*"
-                                 r"if \(!sous\.contains\(ev\.target\)\) return;.*?\}, true\);")
+        # capture sur le document) et le focus sortait vers « Applications ». Depuis le 2026-12-30 le
+        # sous-menu s'inscrit EN AVANCE au clavier commun : l'écoute en capture sur `window`, qui
+        # passe avant lui, et la limite au focus dedans y vivent une fois, tenues par
+        # `KeyDispatcherTest.test_a_menu_of_the_header_is_heard_ahead_and_only_with_the_focus_inside_it`.
+        self.assertIn('window.WamaKeys.ahead(sous, function (ev) {', header)
+        self.assertNotIn("sous.addEventListener('keydown'", header)
 
 
 class MenuApplicationsEnCascadeTest(TestCase):

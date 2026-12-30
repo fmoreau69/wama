@@ -137,11 +137,10 @@
         });
         owner.addEventListener('hidden.bs.dropdown', function () { field.value = ''; paint(); });
 
-        // En CAPTURE sur `window`, comme les sous-menus de l'en-tête : Bootstrap capte sur le document le
-        // clavier de ses menus, il passerait avant.
-        window.addEventListener('keydown', function (ev) {
+        // En avance sur Bootstrap, qui capte le clavier de ses menus (`WamaKeys.ahead`), comme les sous-menus.
+        window.WamaKeys.ahead(host, function (ev) {
             var inField = ev.target === field, at = rows().indexOf(ev.target);
-            if (!inField && at < 0) { return; }
+            if (!inField && at < 0) { return false; }
             var to = null;
             if (ev.key === 'ArrowDown') {
                 to = asked.q ? rows()[at + 1] || ev.target
@@ -149,11 +148,10 @@
             } else if (ev.key === 'ArrowUp') { to = at > 0 ? rows()[at - 1] : field;
             } else if (ev.key === 'Enter' && inField) { to = rows()[0]; if (to) { to.click(); }
             } else if (ev.key === 'Escape' && field.value) { field.value = ''; paint(); to = field;
-            } else { return; }
-            ev.preventDefault();
-            ev.stopPropagation();
+            } else { return false; }
             if (to) { to.focus(); }
-        }, true);
+            return true;
+        });
     }
 
     window.WamaNavSearch = { found: found, arrange: arrange, shares: shares };

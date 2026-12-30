@@ -6387,6 +6387,39 @@ class KeyDispatcherTest(SimpleTestCase):
         self.assertEqual(['zone', 'preview'], out['left'], 'what it leaves goes to the one containing it')
         self.assertEqual(['preview'], out['outside'], 'the hand outside the inner brick : not asked')
 
+    def test_a_menu_of_the_header_is_heard_ahead_and_only_with_the_focus_inside_it(self):
+        """2026-12-30 : Bootstrap hears the keys of its menus in CAPTURE on the document, before any
+        listener on the menu itself. `ahead` is the ONE listener that passes before it (capture on
+        the window) : it asks the menu the focus is in, and stops the key only if the menu took it."""
+        self.engine.eval('''
+            var early = [];
+            window.addEventListener = function (k, fn, capture) { early.push([k, fn, capture]); };
+        ''' + _js('common/js/wama-keys.js'))
+        out = self._eval('''
+            var menu = root(), other = root();
+            function type(target, code) {
+                var e = {target: target, code: code, key: code, stopped: false, defaultPrevented: false,
+                         preventDefault: function () { this.defaultPrevented = true; },
+                         stopPropagation: function () { this.stopped = true; }};
+                early[0][1](e);
+                return [e.stopped, e.defaultPrevented];
+            }
+            var off = window.WamaKeys.ahead(menu, function (e) { calls.push(e.code); return e.code !== 'Enter'; });
+            window.WamaKeys.ahead(other, function () { calls.push('other'); return true; });
+            var r = {listeners: early.length, capture: early[0][0] + ' ' + early[0][2]};
+            r.taken = type(el('text', menu), 'ArrowDown');
+            r.left = type(el('text', menu), 'Enter');
+            r.outside = type(el('body'), 'ArrowDown');
+            off(); r.gone = type(el('text', menu), 'ArrowDown');
+            r.calls = calls;
+            return r;
+        ''')
+        self.assertEqual((1, 'keydown true'), (out['listeners'], out['capture']), 'one listener, whatever the menus')
+        self.assertEqual([True, True], out['taken'], 'Bootstrap never hears a key the menu took')
+        self.assertEqual([False, False], out['left'], 'a key the menu leaves goes on (Enter follows the link)')
+        self.assertEqual([[False, False]] * 2, [out['outside'], out['gone']])
+        self.assertEqual(['ArrowDown', 'Enter'], out['calls'], 'only the menu that has the focus is asked')
+
     def test_the_roots_with_the_hand_are_marked_and_the_mark_follows_it(self):
         """2026-12-08 (Fabien's decision : the cascade, and SEEING who has the hand rather than a
         hand that expires) : every brick root that has the hand carries `data-wama-keys-hand` —
@@ -6538,9 +6571,8 @@ class PageKeyListenersTest(SimpleTestCase):
         'wama/common/static/common/js/wama-assistant-listen.js': (1, "le 1er geste reprend le micro suspendu"),
         'wama/static/presentation/wama-presentation.js': (1, "page autonome, sans le gabarit de base"),
         'wama/templates/includes/_presentation_nav.html': (1, "inclus par deux pages d'archive autonomes"),
-        # Only while the focus is INSIDE its submenu (a control keeping its keys), in capture on
-        # `window` to pass before Bootstrap's own menu keys.
-        'wama/templates/includes/header.html': (1, "le sous-menu « Bac à sable » : n'agit que focus dedans"),
+        # The header's submenus and its search left the list on 2026-12-30 : both must pass before
+        # Bootstrap's own menu keys, through ONE listener of the common keyboard (`WamaKeys.ahead`).
     }
 
     def test_page_wide_key_listeners_only_go_down(self):
@@ -7933,13 +7965,15 @@ class TrackLanesTest(SimpleTestCase):
         self.assertEqual({'mask': [], 'split': [{'gesture': 'split', 'mark': 1, 'at': 20}], 'merge': [],
                           'label': [],
                           # Les outils des ÉVÉNEMENTS (images clés, 2026-12-06) : rien sur des segments.
-                          'add': [], 'move': [], 'delete': [], 'shape': []}, out[0],
+                          'add': [], 'move': [], 'delete': [], 'shape': [],
+                          # Réordonner (2026-12-14) : ni l'un ni l'autre sans segment choisi.
+                          'earlier': [], 'later': []}, out[0],
                          'nothing chosen : only the cut under the playhead')
         self.assertEqual({'mask': [{'gesture': 'mask', 'mark': 1}, {'gesture': 'mask', 'mark': 2}],
                           'split': [],
                           'merge': [{'gesture': 'merge', 'mark': 0, 'count': 3}],
                           'label': [{'gesture': 'label', 'mark': rank} for rank in (0, 1, 2)],
-                          'add': [], 'move': [], 'delete': [], 'shape': []}, out[1],
+                          'add': [], 'move': [], 'delete': [], 'shape': [], 'earlier': [], 'later': []}, out[1],
                          'each chosen segment not yet masked ; segments that follow merge ; no cut '
                          'on a bound ; an event takes no gesture')
         self.assertEqual(['mask', 'split', 'label'], out[2], 'two segments apart do not merge')
@@ -7949,6 +7983,24 @@ class TrackLanesTest(SimpleTestCase):
                          'of each track, in the history of the card (Fabien, 2026-12-09)')
         self.assertEqual([['mask'], [], []], out[5:],
                          'only what the track allows ; nothing where no gesture is made')
+
+    def test_one_chosen_segment_goes_before_or_after_its_shown_neighbour(self):
+        """Reordering in the montage (2026-12-14, `ROUTE §10.7.14 ⑳`) : the body names the rank of the
+        neighbour SHOWN on the line, a segment out of the card leaving a gap in the ranks."""
+        out = self._eval('''
+            var line = [{rank: 0, mark: {start: 0, end: 10}}, {rank: 3, mark: {start: 30, end: 40}},
+                        {rank: 5, mark: {start: 50, end: 60}}, {rank: 6, mark: {time: 55}}];
+            var track = function (gestures) { return {gestures: gestures, entries: line}; };
+            var both = function (o) { return [o.earlier, o.later]; };
+            return [[0], [3], [5], [0, 3], []].map(function (chosen) {
+                return both(T.offered(track(['reorder']), chosen, 5, 60)); })
+                .concat([both(T.offered(track(['mask']), [3], 5, 60))]);
+        ''')
+        go = lambda mark, to: [{'gesture': 'reorder', 'mark': mark, 'to': to}]       # noqa: E731
+        self.assertEqual([[], go(0, 3)], out[0], 'the first segment has nothing before it')
+        self.assertEqual([go(3, 0), go(3, 5)], out[1])
+        self.assertEqual([go(5, 3), []], out[2], 'the last one ; an event is no neighbour')
+        self.assertEqual([[[], []]] * 3, out[3:], 'several segments, none, or a track that does not allow it')
 
     def test_a_lane_takes_gestures_only_where_the_item_keeps_them_and_was_told_where(self):
         out = self._eval('''

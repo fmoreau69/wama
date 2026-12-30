@@ -1144,7 +1144,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       le son, celui qui reprend le micro, le relâché d'Espace du transport et de R de l'écriture, la
       présentation autonome et sa navigation d'archive) et le sous-menu « Bac à sable » de l'en-tête
       (il n'agit que le focus DEDANS, en capture sur `window` pour passer avant Bootstrap —
-      `tests_queue_dnd` le tient). ⚠ La garde ne lisait que les `.js` : depuis la revérification du
+      `tests_queue_dnd` le tient ; ✅ sorti de la liste le 2026-12-30, avec la recherche des menus qui en avait
+      ajouté une seconde : les deux s'inscrivent par `WamaKeys.ahead(menu, fn)`, UNE écoute en capture pour toute la
+      page, qui ne demande que le menu où est le focus). ⚠ La garde ne lisait que les `.js` : depuis la revérification du
       29/10 elle lit aussi les scripts EN LIGNE des gabarits (c'est elle qui a trouvé le
       face_analyzer). Le **jumeau `WamaApp.isTyping`** n'avait plus de lecteur : retiré (voir plus haut).
     - **Les apps du BAC À SABLE en héritent sans régénération ni portage** : tout le clavier vit

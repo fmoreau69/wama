@@ -8,6 +8,8 @@
  * la card et vidait la sélection multiple, et Échap qui fermait une modale vidait cette sélection.
  *
  * Une frappe, dans cet ordre — la première étape qui la prend l'arrête :
+ *   −1. dans un MENU de l'en-tête inscrit par `ahead` (ses sous-menus, sa recherche), le menu :
+ *      Bootstrap capte sur le document le clavier de ses menus, il faut passer avant lui ;
  *   0. déjà PRISE (`defaultPrevented`) plus près du focus — un champ, un panneau qui écoute sur
  *      son propre élément (les notifications), une note gravée de la partition (le clavier
  *      d'abcjs) ;
@@ -177,6 +179,33 @@
         global.setTimeout(markHand, 0);
     }
 
+    /** EN AVANCE sur Bootstrap (2026-12-30) : `handle(e)` reçoit la frappe quand le focus est DANS `root`, et rend
+     *  vrai s'il l'a prise — Bootstrap ni personne d'autre ne la voit alors. Bootstrap écoute en CAPTURE sur le
+     *  document le clavier de tout `.dropdown-menu` : écouter sur l'élément, « plus près du focus », vient après lui
+     *  (mesuré le 2026-09-14). UNE écoute pour toute la page, au lieu d'une par menu. Rend la désinscription. */
+    var menus = [];
+    function ahead(root, handle) {
+        var entry = { root: root, handle: handle };
+        menus.push(entry);
+        return function () {
+            var at = menus.indexOf(entry);
+            if (at >= 0) menus.splice(at, 1);
+        };
+    }
+    function dispatchAhead(e) {
+        for (var i = 0; i < menus.length; i++) {
+            if (!menus[i].root.contains(e.target)) continue;
+            var took = false;
+            try { took = menus[i].handle(e); }
+            catch (err) { console.error('[keys]', err); }
+            if (!took) continue;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
+    }
+    if (global.addEventListener) global.addEventListener('keydown', dispatchAhead, true);
+
     if (doc && doc.addEventListener) {
         doc.addEventListener('keyup', released);
         doc.addEventListener('pointerdown', function (e) {
@@ -287,6 +316,7 @@
 
     global.WamaKeys = {
         register: register,
+        ahead: ahead,
         typing: typing,
         combo: combo,
         action: action,

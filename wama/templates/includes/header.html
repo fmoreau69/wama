@@ -169,13 +169,12 @@
                         ev.stopPropagation();
                         montrerEtEntrer();
                     });
-                    // ⚠ En CAPTURE sur `window`, pas sur le sous-menu (mesuré le 2026-09-14) :
+                    // ⚠ EN AVANCE (`WamaKeys.ahead`), pas sur le sous-menu (mesuré le 2026-09-14) :
                     // Bootstrap écoute le clavier de ses menus en CAPTURE sur le document. Il passait
                     // donc AVANT nous, prenait ce sous-menu (classe `dropdown-menu`) pour un des siens,
                     // remontait au premier déclencheur du document et déplaçait le focus dans
-                    // « Applications » — ↓ faisait sortir du sous-menu. `window` capture avant lui.
-                    window.addEventListener('keydown', function (ev) {
-                        if (!sous.contains(ev.target)) return;
+                    // « Applications » — ↓ faisait sortir du sous-menu.
+                    window.WamaKeys.ahead(sous, function (ev) {
                         var items = entreesDuSous(), i = items.indexOf(document.activeElement), cible = null;
                         switch (ev.key) {
                         case 'ArrowDown': cible = items[(i + 1) % items.length]; break;
@@ -186,14 +185,11 @@
                             cacher();
                             declencheur.focus();
                             break;
-                        default: return;          // Entrée : le lien suit, comme au clic
+                        default: return false;    // Entrée : le lien suit, comme au clic
                         }
-                        // Bootstrap écoute le clavier de ses menus sur le DOCUMENT : on l'arrête ici,
-                        // sinon il agirait sur « Applications » depuis ce sous-menu posé sous <body>.
-                        ev.preventDefault();
-                        ev.stopPropagation();
                         if (cible) cible.focus();
-                    }, true);   // ← la CAPTURE : sans ce `true`, on passait APRÈS Bootstrap (mesuré)
+                        return true;
+                    });
                     var menu = li.closest('.dropdown');
                     if (menu) menu.addEventListener('hide.bs.dropdown', cacher);
                 });

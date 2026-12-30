@@ -245,6 +245,7 @@ class PagesDeclarantesTest(TestCase):
         from django.urls import NoReverseMatch, reverse
 
         rendues, introuvables, detournees = [], [], []
+        self.heads = set()          # the pages that declare a head block (`volet(tete=True)`)
         for libelle, nom_url in self.PAGES:
             try:
                 chemin = reverse(nom_url)
@@ -256,6 +257,8 @@ class PagesDeclarantesTest(TestCase):
                 detournees.append(f"{libelle} (HTTP {reponse.status_code})")
                 continue
             rendues.append((libelle, reponse.content.decode('utf-8', 'replace')))
+            if reponse.context['volet']['tete']:
+                self.heads.add(libelle)
         self.assertFalse(introuvables, f"URL(s) irrésolvable(s) : {introuvables}")
         # 10 et non 11 : la page de CONNEXION redirige (302) parce que ce test est authentifié —
         # il le faut pour les pages d'administration. Elle est mesurée en VISITEUR plus bas,
@@ -285,21 +288,33 @@ class PagesDeclarantesTest(TestCase):
 
         Les deux vont ensemble : sans `wama-sans-volet`, retirer l'aside laisserait 360 px de
         bande morte (le CSS réserve la place sur `body > .container-fluid`, en `!important`).
+
+        Une page qui déclare son bloc de TÊTE garde son volet, à condition de le remplir (la gestion
+        des comptes y met la fiche du compte choisi depuis le 2026-11-26).
         """
-        vides = []
+        vides, heads_only = [], []
         for libelle, html in self._pages_rendues():
             if any(m in html for m in MARQUEURS.values()):
                 self.assertNotIn(SANS_VOLET, html,
                                  f"{libelle} : classe « sans volet » posée alors qu'une section "
                                  "est rendue — le panneau serait masqué avec son contenu")
                 continue
+            if libelle in self.heads:
+                heads_only.append(libelle)
+                self.assertIn(ASIDE, html, f"{libelle} : le bloc de tête déclaré n'a pas de volet")
+                self.assertNotIn(SANS_VOLET, html, f"{libelle} : le bloc de tête est masqué")
+                self.assertRegex(html, r'<div id="right-panel-top">\s*<(?!/div)',
+                                 f"{libelle} : bloc de tête déclaré et laissé vide")
+                continue
             vides.append(libelle)
             self.assertNotIn(ASIDE, html, f"{libelle} : l'aside subsiste alors qu'il est vide")
             self.assertIn(SANS_VOLET, html,
                           f"{libelle} : classe absente → 360 px de bande morte à droite")
-        self.assertGreaterEqual(len(vides), 5,
-                                f"trop peu de pages au volet entièrement vide ({vides}) — "
+        # The accounts page was the fifth empty one ; it carries its head block since 2026-11-26.
+        self.assertGreaterEqual(len(vides + heads_only), 5,
+                                f"trop peu de pages au volet entièrement vide ({vides}, {heads_only}) — "
                                 "le retrait du 2026-08-22 a-t-il été défait ?")
+        self.assertTrue(heads_only, 'no page keeps its head block alone : that branch measures nothing')
 
     def test_la_page_de_connexion_en_visiteur(self):
         """Mesurée déconnectée : c'est le seul état où elle s'affiche."""

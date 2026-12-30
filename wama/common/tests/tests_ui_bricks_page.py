@@ -244,10 +244,12 @@ class PageBrickTest(TestCase):
 
     def test_a_composition_is_read_from_the_code_not_from_its_comments(self):
         """The viewer's script names, in comments only, the media picker that CALLS it and the
-        queue scripts it resembles : none is a piece of it ; the overlay class it sets is one."""
+        drag script it resembles : none is a piece of it ; the overlay class it sets is one, and the
+        queue too since it CALLS it (`WamaQueue.masked` : a card the filter hides is skipped)."""
         parts = BRICKS['media_viewer'].mechanisms()
         self.assertIn('preview', parts)
-        for prose in ('media_picker', 'queue_front', 'queue_dnd', 'inspector'):
+        self.assertIn('queue_front', parts, 'called by the code, not only named in a comment')
+        for prose in ('media_picker', 'queue_dnd', 'inspector'):
             with self.subTest(prose=prose):
                 self.assertNotIn(prose, parts)
 
