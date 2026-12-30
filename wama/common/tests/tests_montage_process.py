@@ -38,9 +38,10 @@ class MontageFileTest(SimpleTestCase):
         Image.new('RGB', size, color).save(self.folder / name, **saved)
         return SimpleNamespace(name=name, path=str(self.folder / name))
 
-    def _video(self, name, size, seconds, *, sound=False, rate=10):
+    def _video(self, name, size, seconds, *, sound=False, rate=10, green_from=None):
         from wama.common.utils.ffmpeg_utils import run_ffmpeg
-        run_ffmpeg(['-f', 'lavfi', '-i', f'color=red:size={size}:rate={rate}:duration={seconds}',
+        then = f",drawbox=color=lime:t=fill:enable='gte(t,{green_from})'" if green_from else ''
+        run_ffmpeg(['-f', 'lavfi', '-i', f'color=red:size={size}:rate={rate}:duration={seconds},format=rgb24{then}',
                     *(['-f', 'lavfi', '-i', f'sine=duration={seconds}'] if sound else []), '-pix_fmt', 'yuv420p', self.folder / name])
         return SimpleNamespace(name=name, path=str(self.folder / name))
 
@@ -73,16 +74,16 @@ class MontageFileTest(SimpleTestCase):
             self.assertAlmostEqual(4.5, float(probe(str(made))['duration']), delta=.12)
 
     def test_a_passage_shortens_the_whole_and_goes_through_black(self):
-        files = [self._photo('a.png', (160, 120), 'red'), self._photo('b.png', (160, 120), 'blue')]
-        made = self._play(*files, image_seconds=2, transition='black', transition_seconds=1)
-        self.assertAlmostEqual(3, float(probe_video(str(made))['duration']), delta=.1)
-        self.assertEqual([(1, 0, 0), (0, 0, 0), (0, 0, 1)], [self._color(made, at) for at in (.5, 1.5, 2.5)])
+        files = [self._photo(f'{color}.png', (160, 120), color) for color in ('red', 'blue', 'lime')]
+        made = self._play(*files, image_seconds=2, transition='black', transition_seconds=.6)
+        self.assertAlmostEqual(4.8, float(probe_video(str(made))['duration']), delta=.1)
+        self.assertEqual([(1, 0, 0), (0, 0, 0), (0, 0, 1), (0, 0, 0), (0, 1, 0)], [self._color(made, at) for at in (.5, 1.7, 2.4, 3.1, 4.4)])
 
-    def test_what_the_card_hides_of_a_video_is_not_shown(self):
-        cut = {0: {'kept': [[0, .5], [2, 3]], 'kept_duration': 1.5}}
-        made = self._play(self._video('a.mp4', '160x120', 3, sound=True), self._photo('b.png', (160, 120), 'blue'), cut=cut, image_seconds=1)
+    def test_what_the_card_hides_of_a_video_is_not_shown_and_its_order_is_kept(self):
+        cut = {0: {'kept': [[2, 3], [0, .5]], 'kept_duration': 1.5}}
+        made = self._play(self._video('a.mp4', '160x120', 3, sound=True, green_from=1.9), self._photo('b.png', (160, 120), 'blue'), cut=cut, image_seconds=1)
         self.assertAlmostEqual(2.5, float(probe_video(str(made))['duration']), delta=.12)
-        self.assertEqual([(1, 0, 0), (0, 0, 1)], [self._color(made, at) for at in (1.2, 2)])
+        self.assertEqual([(0, 1, 0), (1, 0, 0), (0, 0, 1)], [self._color(made, at) for at in (.5, 1.2, 2)])
 
     def test_the_sound_can_be_left_out(self):
         made = self._play(self._video('a.mp4', '160x120', 1, sound=True), keep_sound=False)
