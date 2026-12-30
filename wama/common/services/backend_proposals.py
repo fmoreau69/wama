@@ -749,22 +749,16 @@ def _load_refusal(backend, model_key: str):
     # Ce que le chargement JOURNALISE en erreur est sa cause : un `load()` qui attrape son exception
     # et rend False ne disait rien d'autre que « False » (VibeVoice-ASR-HF, 2026-12-09 : l'import de
     # la classe du modèle échouait, le rôle s'est repris deux fois à l'aveugle).
-    errors = []
-    handler = _ErrorCollector(errors)
-    module_logger = logging.getLogger(type(backend).__module__)
-    module_logger.addHandler(handler)
     try:
-        loaded = backend.load(model_id_of(model_key))
-        if loaded:
-            return _reload_refusal(backend, model_id_of(model_key))
+        with _journaled(backend) as errors:
+            loaded = backend.load(model_id_of(model_key))
+            if loaded:
+                return _reload_refusal(backend, model_id_of(model_key))
     except ServiceNotReady as wait:          # la carte, ou un service : rien n'est dit de ce backend
         return {'ran': False, 'reason': str(wait)}
-    finally:
-        module_logger.removeHandler(handler)
-    cause = f' ; journalisé : {errors[-1]}' if errors else ''
     return {'ran': True, 'ok': False,
-            'error': f'load() a rendu {loaded!r} — le contrat commun attend True '
-                     f'(BaseModelBackend.load -> bool, True une fois chargé){cause}'}
+            'error': _with_cause(f'load() a rendu {loaded!r} — le contrat commun attend True '
+                                 f'(BaseModelBackend.load -> bool, True une fois chargé)', errors)}
 
 
 def _held_objects(backend) -> dict:
@@ -804,9 +798,29 @@ def _same(one, other) -> bool:
         return False
 
 
+@contextmanager
+def _journaled(backend):
+    """Ce que le module du backend journalise en ERREUR pendant le bloc, dans l'ordre."""
+    errors = []
+    handler = _ErrorCollector(errors)
+    module_logger = logging.getLogger(type(backend).__module__)
+    module_logger.addHandler(handler)
+    try:
+        yield errors
+    finally:
+        module_logger.removeHandler(handler)
+
+
+def _with_cause(said: str, errors: list) -> str:
+    """Le verdict, et la dernière erreur journalisée (`_journaled`) : un backend qui attrape son exception
+    ne rend que son texte. « 'str' object cannot be interpreted as an integer », sans ligne ni fonction :
+    deux passages du rôle ont buté dessus (Nemotron 3.5 ASR, 2026-12-30)."""
+    return said + (f' ; journalisé : {errors[-1]}' if errors else '')
+
+
 class _ErrorCollector(logging.Handler):
-    """Recueille, pendant un chargement, ce que le module du backend journalise en ERREUR : le
-    message, et l'exception qui l'accompagne (type et texte)."""
+    """Recueille ce que le module du backend journalise en ERREUR : le message, et l'exception qui
+    l'accompagne — où elle est née dans le module, et qui l'a levée (`failure_text`)."""
 
     def __init__(self, sink: list):
         super().__init__(level=logging.ERROR)
@@ -815,8 +829,7 @@ class _ErrorCollector(logging.Handler):
     def emit(self, record):
         text = record.getMessage()
         if record.exc_info and record.exc_info[1] is not None:
-            error = record.exc_info[1]
-            text += f' ({type(error).__name__}: {error})'
+            text += f" ({failure_text(record.exc_info[1], record.name.rpartition('.')[2])})"
         self.sink.append(text)
 
 
@@ -869,16 +882,18 @@ def _smoke_image(code: str, *, module: str, model_key: str, out_dir: Path) -> di
                     return refused
                 # 10 pas : on éprouve un COMPORTEMENT (chargement, nombre, variété), pas une
                 # qualité — deux images à 10 pas coûtent ce qu'une coûtait à 20.
-                result = backend.generate(GenerationParams(
-                    prompt='a red apple on a wooden table', model=model_id_of(model_key),
-                    width=256, height=256, steps=10, guidance_scale=4.0, seed=0,
-                    num_images=SMOKE_IMAGES))
+                with _journaled(backend) as errors:
+                    result = backend.generate(GenerationParams(
+                        prompt='a red apple on a wooden table', model=model_id_of(model_key),
+                        width=256, height=256, steps=10, guidance_scale=4.0, seed=0,
+                        num_images=SMOKE_IMAGES))
             backend.unload()
         except Exception as e:
             return {'ran': True, 'ok': False, 'error': failure_text(e, module, code),
                     'seconds': round(time.time() - started, 1)}
     if not getattr(result, 'success', False) or not result.images:
-        return {'ran': True, 'ok': False, 'error': getattr(result, 'error', 'aucune image'),
+        return {'ran': True, 'ok': False,
+                'error': _with_cause(getattr(result, 'error', None) or 'aucune image', errors),
                 'seconds': round(time.time() - started, 1)}
     images = list(result.images)
     if len(images) != SMOKE_IMAGES:
@@ -982,7 +997,8 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
             with mock.patch('torch.cuda.is_available', return_value=False):
                 if refused := _load_refusal(backend, model_key):
                     return refused
-                result = backend.transcribe(audio_path=str(extract), language=language)
+                with _journaled(backend) as errors:
+                    result = backend.transcribe(audio_path=str(extract), language=language)
                 cut_short = (transcribed_long(backend, clip.file.path, reference, language, Path(tmp))
                              if getattr(result, 'success', False) else '')
             backend.unload()
@@ -993,7 +1009,7 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
     text = (getattr(result, 'text', '') or '').strip()
     if not getattr(result, 'success', False) or not text:
         return {'ran': True, 'ok': False, 'seconds': seconds,
-                'error': getattr(result, 'error', None) or 'aucun texte'}
+                'error': _with_cause(getattr(result, 'error', None) or 'aucun texte', errors)}
     segments = list(result.segments or [])
     starts = [s.start_time for s in segments]
     if not segments or starts != sorted(starts) or any(
@@ -1039,10 +1055,11 @@ def transcribed_long(backend, clip_path, reference, language, folder: Path) -> s
     extract = folder / 'smoke_speech_long.wav'
     sf.write(str(extract), audio, rate)
     duration = len(audio) / float(rate)
-    result = backend.transcribe(audio_path=str(extract), language=language)
+    with _journaled(backend) as errors:
+        result = backend.transcribe(audio_path=str(extract), language=language)
     on = f'sur un extrait de {duration:.0f} s'
     if not getattr(result, 'success', False):
-        return f"{on} : {getattr(result, 'error', None) or 'échec'}"
+        return _with_cause(f"{on} : {getattr(result, 'error', None) or 'échec'}", errors)
     heard, spoken = len((result.text or '').split()), len(expected.split())
     if heard < SMOKE_SPEECH_LONG_SHARE * spoken:
         return (f'{on}, {heard} mots rendus pour {spoken} prononcés : la suite est perdue — une librairie qui '

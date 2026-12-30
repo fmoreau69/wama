@@ -11,6 +11,7 @@ reste de la règle :
 Aucun GPU, aucun LLM : le code proposé est écrit ici.
 """
 import json
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -297,6 +298,30 @@ class SpeechSmokeContractTest(SimpleTestCase):
         res = self._smoke('', [])
         self.assertFalse(res['ok'])
         self.assertIn('aucun texte', res['error'])
+
+    def test_an_exception_the_backend_catches_still_says_where_it_was_raised(self):
+        """2026-12-30 (Nemotron 3.5 ASR) : a `transcribe` that returns `error=str(e)` named neither the line
+        nor the callee ; the role met the same words twice and stopped. What it journals says both, and the
+        role then receives the code of that callee (`run_backend.raised_material`). Counter-check: silent, the
+        bare text stays."""
+        body = ("return TranscriptionResult(success=True, text=TEXT, language=language or \"\",\n"
+                "                                   segments=[TranscriptionSegment(\"\", s, e, t) for s, e, t in SEGMENTS])")
+        self.assertIn(body, TRANSCRIBING)
+
+        def refused(logged):
+            swallowing = ('try:\n            return _read(audio_path)\n'
+                          '        except Exception as e:\n'
+                          f'            {logged}\n'
+                          '            return TranscriptionResult(success=False, text="", error=str(e))')
+            code = TRANSCRIBING.replace(body, swallowing).replace(
+                'SUPPORTED_MODELS', 'import logging\n\n\ndef _read(path):\n    return range(path)\n\n\nSUPPORTED_MODELS', 1)
+            with mock.patch.object(sys.modules[__name__], 'TRANSCRIBING', code):
+                return self._smoke('', [])['error']
+        said = "'str' object cannot be interpreted as an integer"
+        told = refused('logging.getLogger(__name__).error("échec : %s", e, exc_info=True)')
+        self.assertTrue(told.startswith(said), told)
+        self.assertRegex(told, r'asr_smoke\.py ligne \d+ : `return range\(path\)`')
+        self.assertEqual(said, refused('pass'))
 
     def test_segments_out_of_order_or_outside_the_extract_fail(self):
         for segments in ([(1.0, 1.5, 'tous'), (0.0, 0.5, 'bonjour')], [(0.0, 9.0, 'bonjour')]):
