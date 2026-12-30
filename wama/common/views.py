@@ -3339,7 +3339,8 @@ def discussion_read_view(request, pk):
     except ud.DiscussionRefused:
         raise Http404("Discussion introuvable.")
     return render(request, 'common/discussion_read.html', {
-        'discussion': ud.as_dict(row, request.user), 'export_entries': _discussion_export_entries(),
+        'discussion': ud.as_dict(row, request.user),
+        'export_entries': _discussion_export_entries() if ud.exportable(request.user, pk) else [],
         'entries': ud.transcript(request.user, pk),
         'volet': volet(medias=False, actions=False)})
 

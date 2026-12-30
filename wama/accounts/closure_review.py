@@ -38,10 +38,12 @@ REFUSALS = {
     'twin': "Vous en avez déjà un identique.",
     'running': "Un traitement est encore en cours sur lui : réessayez une fois fini.",
     'protected': "Sa protection ne permet pas de le reprendre.",
+    'gone': "Déjà décidé, ou la revue vient d'être close.",
     'failed': "Il n'a pas pu être traité (le détail est au journal du serveur).",
     closure.WAITING: "Il était partagé : ceux qui l'ont reçu sont d'abord invités à le reprendre.",
 }
 RESERVED = "Protégé ou encore partagé : un administrateur le décide."
+ELSEWHERE = "Il est encore partagé : le rejeter l'efface aussi chez ceux qui l'ont. Confirmez-le pour lui seul."
 OVER = "Rien à examiner ici : la revue est finie, ou elle ne vous est pas confiée."
 
 
@@ -95,10 +97,14 @@ def _protected(objects) -> set:
     return {_key(o) for o, _level in protected_elements(objects)}
 
 
+def _shared(objects) -> set:
+    from wama.common.services.card_transfer import _shared_among
+    return {_key(o) for o in _shared_among(objects)}
+
+
 def _guarded(objects) -> set:
     """Les clés de ceux qu'un administrateur seul décide : protégés, ou encore partagés."""
-    from wama.common.services.card_transfer import _shared_among
-    return {_key(o) for o in _shared_among(objects)} | _protected(objects)
+    return _shared(objects) | _protected(objects)
 
 
 def _key(obj) -> str:
@@ -117,14 +123,22 @@ def readable(person, obj) -> bool:
 
 
 def readable_file(person, rel: str) -> bool:
-    """De même pour un FICHIER de l'espace d'un compte supprimé, qu'un de ses éléments porte."""
+    """De même pour un FICHIER de l'espace d'un compte supprimé : celui d'un de SES éléments que `person` lit. Pour le
+    servir seulement (`media_serving.serve_media`) : l'employer dans une card demande d'abord de garder l'élément."""
+    from django.apps import apps
+
     from wama.common.services.protection import level_of_path
+    from wama.common.services.send_to import item_for_output_path
     from wama.common.utils.file_references import direct_references
     parts = str(rel).split('/')
     if len(parts) < 3 or parts[0] != 'users' or not parts[1].isdigit():
         return False
     account = get_user_model().objects.filter(pk=int(parts[1]), is_active=False).first()
-    return bool(_open_to(person, account)) and not level_of_path(rel) and bool(direct_references(rel))
+    if not _open_to(person, account) or level_of_path(rel):
+        return False
+    carriers = [apps.get_model(row['label'])._default_manager.filter(pk=row['pk']).first() for row in direct_references(rel)]
+    carriers.append(item_for_output_path(account, rel, carried=True)[1])
+    return any(readable(person, obj) for obj in carriers)
 
 
 # ── Ce qui attend une décision ───────────────────────────────────────
@@ -150,7 +164,7 @@ def recount(account) -> int:
                 'reserved': sum(any(_key(o) in held for o in entry.objects()) for entry in found)}
         if found and not plan.get('told'):
             plan['told'] = timezone.now().isoformat()
-            _tell(account, plan, f"Compte de {account.get_username()} : {len(found)} élément(s) à examiner")
+            _tell(account, plan, f"Compte de {account.get_username()} :")
         closure._keep(account, plan)
     return len(found)
 
@@ -173,16 +187,29 @@ def waiting(user) -> list:
     return found
 
 
-def _tell(account, plan: dict, title: str) -> None:
+def _tell(account, plan: dict, about: str) -> None:
+    """Prévient qui examine de ce qu'il peut décider ; ce qui est réservé, un administrateur."""
     from wama.common.utils.notifications import notify_in_app
 
-    from .permissions import administrators
+    from .permissions import administrators, is_admin_tier
+
+    def tell(persons, count):
+        notify_in_app(persons, 'account_review', f"{about} {count} élément(s) à examiner",
+                      body="Pour chacun : gardez-le, et choisissez qui le verra, ou rejetez-le. Le compte part quand tout est décidé.",
+                      url=review_url(account.pk))
+    admin = closure._asker(plan)
+    admins = [admin] if admin is not None else administrators(like=account)
     person = get_user_model().objects.filter(pk=plan.get('recipient'), is_active=True).first()
+    count, reserved = plan.get('to_review', 0), plan.get('reserved', 0)
     if person is None or not may_review(person, account):       # plus en fonction : ceux qui ont toujours la main
-        person = closure._asker(plan)
-    notify_in_app([person] if person is not None else administrators(like=account), 'account_review', title,
-                  body="Pour chacun : gardez-le, et choisissez qui le verra, ou rejetez-le. Le compte part quand tout est décidé.",
-                  url=review_url(account.pk))
+        tell(admins, count)
+    elif is_admin_tier(person):
+        tell([person], count)
+    else:
+        if count > reserved:
+            tell([person], count - reserved)
+        if reserved:
+            tell(admins, reserved)
 
 
 def remind(now=None) -> int:
@@ -198,8 +225,8 @@ def remind(now=None) -> int:
                 if (plan.get('choice') != closure.REVIEW or not plan.get('to_review') or plan.get('recalled')
                         or not plan.get('told') or parse_datetime(plan['told']) > before):
                     continue
+                _tell(account, plan, f"Rappel : compte de {account.get_username()},")
                 closure._keep(account, {**plan, 'recalled': True})
-                _tell(account, plan, f"Rappel : compte de {account.get_username()}, {plan['to_review']} élément(s) à examiner")
             told += 1
         except Exception:
             logger.exception('[comptes] revue de %s : relance non faite', account.get_username())
@@ -257,7 +284,16 @@ def _excerpt(target) -> str:
     return text if len(text) <= 1200 else text[:1200] + '…'
 
 
-def _tile(person, entry, objects, held: set, protected: set, scopes: dict) -> dict:
+def _note(person, entry) -> str:
+    """Ce que « garder » ne fera pas, quand ça ne se devine pas : un souvenir gardé par un responsable ne sert que lui."""
+    from .permissions import is_admin_tier
+    if not hasattr(entry.model, 'settle_kept') or is_admin_tier(person):
+        return ''
+    return ("Gardé, il sert à votre assistant, et à lui seul. Pour qu'il serve à une unité ou à tout WAMA, "
+            "laissez-le : un administrateur peut l'ouvrir en le gardant.")
+
+
+def _tile(person, entry, objects, shared: set, protected: set, scopes: dict) -> dict:
     """`outside` : comment le nommer hors de la page (l'assistant, un modèle distant) — ni un élément protégé, ni ce que
     contient un souvenir ou une discussion."""
     from wama.common.services.access_requests import _label
@@ -266,16 +302,18 @@ def _tile(person, entry, objects, held: set, protected: set, scopes: dict) -> di
     target, cards = entry.target, objects[1:] if entry.is_lot else []
     address, named = getattr(target, 'review_url', None), getattr(target, 'review_label', None)
     label = named() if callable(named) else _label(target)
-    guarded = any(_key(o) in held for o in objects)
-    locked, personal = any(_key(o) in protected for o in objects), closure._is_personal(entry)
+    opened_to, locked = any(_key(o) in shared for o in objects), any(_key(o) in protected for o in objects)
+    guarded, personal = opened_to or locked, closure._is_personal(entry)
     return {'key': _key(target), 'family': _family(entry), 'label': label,
             'outside': UNNAMED if locked else '' if personal else label, 'protected': locked,
-            'nature': 'Lot' if entry.is_lot else 'Élément', 'text': _excerpt(target) if entry.is_row else '',
+            'nature': 'Lot' if len(cards) > 1 else 'Élément', 'text': _excerpt(target) if entry.is_row else '',
             'url': address() if callable(address) else '',
             'date': getattr(target, 'updated_at', None) or getattr(target, 'created_at', None),
             'preview_url': '' if entry.is_row else _preview(cards[0] if cards else target),
-            'cards': [{'key': _key(card), 'label': _label(card), 'preview_url': _preview(card)} for card in cards] if len(cards) > 1 else [],
-            'guarded': guarded, 'shared': scope_label(target) if guarded else '',
+            'cards': [{'key': _key(card), 'label': _label(card), 'preview_url': _preview(card), 'shared': _key(card) in shared,
+                       'protected': _key(card) in protected, 'cannot_keep': _refused(closure.Entry(card, entry.model), True, [card])}
+                      for card in cards] if len(cards) > 1 else [],
+            'guarded': guarded, 'shared': opened_to, 'shared_with': scope_label(target) if opened_to else '', 'note': _note(person, entry),
             'cannot_keep': REFUSALS.get(_refused(entry, True, objects), ''),
             'cannot_reject': REFUSALS.get(_refused(entry, False, objects), ''),
             # Protégé, il se garde privé : l'ouvrir demande l'accord que la fenêtre « Partager… » fait donner.
@@ -289,11 +327,12 @@ def board(person, account_id, limit: int = TILES) -> dict:
     account, plan = opened(person, account_id)
     found = [(entry, entry.objects()) for entry in to_review(account, plan)]
     every = [o for _entry, objects in found for o in objects]
-    held, protected = _guarded(every), _protected(every)
+    shared, protected = _shared(every), _protected(every)
+    held = shared | protected
     mine = found if is_admin_tier(person) else [
         (entry, objects) for entry, objects in found if not any(_key(o) in held for o in objects)]
     scopes: dict = {}
-    tiles = [_tile(person, entry, objects, held, protected, scopes) for entry, objects in mine[:limit]]
+    tiles = [_tile(person, entry, objects, shared, protected, scopes) for entry, objects in mine[:limit]]
     return {'account': account, 'tiles': tiles, 'count': len(mine), 'reserved': len(found) - len(mine),
             'waiting': plan.get('waiting', 0)}
 
@@ -319,42 +358,51 @@ def _once_theirs(person, scope: str):
     return follow
 
 
-def _decide_one(person, account, entry, keep: bool, scope: str, every: bool) -> str:
+def _decide_one(person, account, entry, keep: bool, scope: str, every: bool, everywhere: bool) -> str:
     """Décide d'une entrée ; rend '' quand c'est fait, sinon pourquoi."""
+    from wama.common.services.protection import DECIDED_IN_WAMA
+    from wama.common.services.protection_context import a_person_decides
     from wama.common.services.sharing import RefusDePartage
     objects = entry.objects()
-    guarded = _guarded(objects)
+    shared, protected = _shared(objects), _protected(objects)
+    guarded = shared | protected
     if guarded and not every:
         return RESERVED
+    if protected and not a_person_decides():
+        return DECIDED_IN_WAMA[:1].upper() + DECIDED_IN_WAMA[1:] + '.'
+    if shared and not keep and not everywhere:
+        return ELSEWHERE
     if refusal := _refused(entry, keep, objects):
         return REFUSALS[refusal]
     if keep and scope not in ('', 'private') and (guarded or scope not in {c['value'] for c in _scopes(person, entry, {})}):
         return ("Protégé ou encore partagé, il se garde tel quel : ouvrez-le ensuite par « Partager… »." if guarded
                 else "Cette portée n'est pas offerte pour cet élément.")
-    todo, done, kept_back = deque([entry]), 0, []
+    todo, done, missed, reasons = deque([entry]), 0, 0, []
     while todo:
         one = todo.popleft()
         try:
             outcome, apart = closure.settle_reviewed(account, one, person, keep, _once_theirs(person, scope))
         except RefusDePartage as exc:
-            outcome, apart = Counter(), []
-            kept_back.append(str(exc))
+            outcome, apart, missed = Counter(), [], missed + max(1, len(closure._cards(one)))
+            reasons.append(str(exc))
         except Exception:
             logger.exception('[comptes] revue : %s#%s non traité', one.target._meta.label, one.target.pk)
             outcome, apart = Counter({'failed': 1}), []
         todo.extend(apart)
         done += outcome[closure.GIVEN] + outcome[closure.GONE]
-        kept_back += [REFUSALS.get(why, REFUSALS['failed']) for why, n in outcome.items()
-                      if n and why not in (closure.GIVEN, closure.GONE)]
-    if not kept_back:
+        for why, n in outcome.items():
+            if n and why not in (closure.GIVEN, closure.GONE):
+                missed += n
+                reasons.append(REFUSALS.get(why, REFUSALS['failed']))
+    if done and not missed:
         return ''
-    reasons = ' '.join(dict.fromkeys(kept_back))
-    return f"{done} fait(s), {len(kept_back)} non : {reasons}" if done else reasons
+    said = ' '.join(dict.fromkeys(reasons)) or REFUSALS['gone']   # rien fait : un autre l'a décidé entre-temps
+    return f"{done} fait(s), {missed} non : {said}" if done else said
 
 
-def decide(person, account_id, keys, keep: bool, scope: str = '') -> dict:
+def decide(person, account_id, keys, keep: bool, scope: str = '', everywhere: bool = False) -> dict:
     """`person` garde (`keep`) ou rejette les éléments `keys` ; `scope` ouvre ce qui est gardé (forme de
-    `sharing.scope_choices`). Rend `{'results': [{'key', 'done', 'reason'}], 'remaining', 'finished'}`. Chaque élément a sa
+    `sharing.scope_choices`) ; `everywhere` : rejeter aussi ce qui est encore partagé, donc chez ceux qui l'ont. Rend `{'results': [{'key', 'done', 'reason'}], 'remaining', 'finished'}`. Chaque élément a sa
     transaction : un refus n'arrête pas les autres. Lève `ReviewRefused`."""
     from .permissions import is_admin_tier
     account, plan = opened(person, account_id)
@@ -368,7 +416,7 @@ def decide(person, account_id, keys, keep: bool, scope: str = '') -> dict:
     results = []
     for key in keys:
         reason = ("Déjà décidé." if key not in known
-                  else _decide_one(person, account, known[key], bool(keep), scope or '', is_admin_tier(person)))
+                  else _decide_one(person, account, known[key], bool(keep), scope or '', is_admin_tier(person), bool(everywhere)))
         results.append({'key': key, 'done': not reason, 'reason': reason})
     left = recount(account)
     if not left:

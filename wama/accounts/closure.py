@@ -138,7 +138,7 @@ def catalogue_rows(account) -> list:
 def personal_rows(account, plan: dict) -> list:
     """Les éléments « à leur auteur » que le choix concerne (`Registry.when_account_closes`) : examinés avec le reste, ou
     remis à la personne désignée ; [] quand le choix est de supprimer : ils partent avec le compte."""
-    from wama.common.registries import ASKED, EXAMINED, FOLLOWS, OWNED
+    from wama.common.registries import ASKED, FOLLOWS, OWNED
     choice = plan.get('choice')
     if choice not in TO_SOMEONE:
         return []
@@ -147,15 +147,20 @@ def personal_rows(account, plan: dict) -> list:
         fate = registry.when_account_closes
         if fate == FOLLOWS:
             found += _family_owned(registry, account)
-        elif fate == ASKED and (choice == REVIEW or plan.get('personal')):
-            found += _readable(registry, account, protected=choice == REVIEW)
-        elif fate == EXAMINED and choice == REVIEW:
-            found += _worth_examining(registry, account)
+        elif choice == REVIEW:
+            found += _examined(registry, account)
+        elif fate == ASKED and plan.get('personal'):
+            found += _readable(registry, account)
     return found
 
 
-def _worth_examining(registry, account) -> list:
-    """Ce qu'une famille `EXAMINED` donne à examiner : son modèle le dit (`worth_examining`)."""
+def _examined(registry, account) -> list:
+    """Ce qu'une famille `ASKED` ou `EXAMINED` donne à examiner ; de la seconde, son modèle le dit (`worth_examining`)."""
+    from wama.common.registries import ASKED, EXAMINED
+    if registry.when_account_closes == ASKED:
+        return _readable(registry, account, protected=True)
+    if registry.when_account_closes != EXAMINED:
+        return []
     rows = _family_owned(registry, account)
     return list(rows.model.worth_examining(rows))
 
@@ -178,11 +183,13 @@ def _readable(registry, account, protected: bool = False) -> list:
 def entries(account, plan: dict) -> list:
     """Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue, et ce
     qui est à leur auteur quand quelqu'un le reçoit."""
-    from wama.common.utils.batch_common import batch_elements, batch_model_for
+    from wama.common.utils.batch_common import batch_elements, batch_model_for, prefetch_elements
     found = []
     for model in element_models():
         lot_model, inside = batch_model_for(model), set()
-        for lot in (lot_model._default_manager.filter(user=account) if lot_model is not None else ()):
+        lots = list(lot_model._default_manager.filter(user=account)) if lot_model is not None else []
+        prefetch_elements(lots, model)
+        for lot in lots:
             inside |= {e.pk for e in batch_elements(lot, model)}
             found.append(Entry(lot, model, is_lot=True))
         found += [Entry(e, model) for e in model._default_manager.filter(user=account).exclude(pk__in=inside)]
@@ -230,7 +237,7 @@ def inventory(account, admin=None) -> dict:
     """Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant. `admin` :
     qui la lit, proposé pour examiner quand l'unité du compte n'a pas de responsable."""
     from wama.common.models import Project
-    from wama.common.registries import EXAMINED, OWNED
+    from wama.common.registries import ASKED, EXAMINED, OWNED
     from wama.common.sandbox import apps_developed_by
     from wama.common.services.card_transfer import _shared_among
     from wama.common.services.protection import protected_elements
@@ -254,7 +261,7 @@ def inventory(account, admin=None) -> dict:
     return {'username': account.get_username(), 'families': families, **total,
             'personal': [{'label': r.label, 'total': len(rows), 'shared': len(_shared_among(rows)),
                           'held': len(protected_elements(rows)), 'becomes': r.when_account_closes,
-                          **({'examined': len(_worth_examining(r, account))} if r.when_account_closes == EXAMINED else {})}
+                          **({'examined': len(_examined(r, account))} if r.when_account_closes in (ASKED, EXAMINED) else {})}
                          for r in _families(OWNED) if (rows := list(_family_owned(r, account)))],
             'projects': Project.objects.filter(owner=account).count(),
             'apps': len(apps_developed_by(account.get_username())), 'reviewer': suggested(account, admin),
@@ -507,6 +514,7 @@ def _settle(account, entry: Entry, plan: dict, heir, verdict: str = '') -> tuple
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.services.share_removal import _stop_first, erasure_pending
     from wama.common.services.sharing import RefusDePartage
+    entry.target.refresh_from_db()                             # les cards lues d'avance (`entries`) se relisent ici
     size = max(1, len(_cards(entry)))
     if any(erasure_pending(o) for o in entry.objects()):
         return Counter({WAITING: size}), []                    # « Effacer partout (RGPD) » demandé : un admin y répond d'abord
@@ -523,10 +531,10 @@ def _settle(account, entry: Entry, plan: dict, heir, verdict: str = '') -> tuple
         report = (relinquish_lot(entry.target, entry.model) if entry.is_lot
                   else relinquish_element(entry.target))
     except RefusDePartage as exc:
-        if plan['choice'] == REVIEW and (not verdict or len(cards) <= 1):
-            return _follow(account, entry, plan, heir, verdict, shared=True)
         if len(cards) > 1:                                     # une seule card retient tout le lot : chacune se juge
             return Counter(), cards
+        if plan['choice'] == REVIEW:
+            return _follow(account, entry, plan, heir, verdict, shared=True)
         why = _why(entry, exc)
         if why == 'nobody' and plan['choice'] in TO_SOMEONE:
             return _hand_over(account, entry, heir, plan, shared=True)
@@ -606,7 +614,7 @@ def advance(account, again: bool = True) -> dict:
         _tell_blocked(account, current, left)
     if current.get('choice') == REVIEW:
         from .closure_review import recount
-        recount(account)
+        summary['to_review'] = recount(account)                # par élément de la page, pas par card d'un lot jugé
     return summary
 
 

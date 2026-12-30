@@ -29,9 +29,10 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
   {% endwith %}
 
   <div class="wama-cat-hero">
-    <p class="mb-0">Ce compte est supprimé. Voici ce qu'il n'avait partagé avec personne : pour chaque élément,
-      gardez-le (il devient le vôtre, et vous choisissez qui le verra) ou rejetez-le (il est effacé). Rien ne bouge avant votre
-      décision ; quand tout est décidé, le compte disparaît avec les fichiers restés dans son espace.</p>
+    <p class="mb-0">Ce compte est supprimé. Voici ce qu'il laisse : pour chaque élément, gardez-le (il devient le vôtre, et vous
+      choisissez qui le verra) ou rejetez-le (il est effacé). Rien ne bouge avant votre décision ; quand tout est décidé, le compte
+      disparaît avec les fichiers restés dans son espace. Ce qu'il avait partagé est d'abord proposé à ceux qui l'ont reçu. Partent
+      avec lui sans être montrés : ses réglages, ses échanges par l'API ou dans un salon, et la simple trace de ses traitements.</p>
   </div>
 
   <div class="wama-cat-stats">
@@ -48,7 +49,10 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
     <button type="button" class="btn btn-sm btn-outline-danger" data-bulk="reject"><i class="fas fa-trash me-1"></i>Rejeter tout ce qui est affiché…</button>
   </div>
   {% endif %}
-  <div class="alert alert-warning small py-2 mt-2 mb-0 d-none" data-review-refused role="alert" style="white-space:pre-line;"></div>
+  <div class="alert alert-warning small py-2 mt-2 mb-0 d-none" data-review-refused role="alert">
+    <div data-review-reasons style="white-space:pre-line;"></div>
+    <button type="button" class="btn btn-sm btn-outline-emphasis py-0 mt-1" data-review-reload>Relire la liste</button>
+  </div>
 
   <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="reviewGrid"
        data-decide-url="{% url 'accounts:account-review-decide' account.pk %}" data-at-once="{{ at_once }}"
@@ -57,40 +61,42 @@ fenêtre « Partager… » (`sharing.scope_choices`). Logique : `accounts/js/acc
     <div class="wama-cat-card" data-id="{{ t.label }}" data-review-key="{{ t.key }}"
          data-f-famille="{{ t.family }}" data-f-nature="{{ t.nature }}"
          data-s-since="{{ t.date|date:'U'|default:'0' }}" data-s-label="{{ t.label }}" data-s-family="{{ t.family }}"
+         {% if t.shared %}data-shared="1"{% endif %} {% if t.protected %}data-protected="1"{% endif %}
          {% if t.cannot_keep %}data-cannot-keep="{{ t.cannot_keep }}"{% endif %}
          {% if t.cannot_reject %}data-cannot-reject="{{ t.cannot_reject }}"{% endif %}
          {% if t.preview_url %}data-preview-url="{{ t.preview_url }}"{% endif %}>
       <h4>{{ t.label }} <span class="wama-cat-badge">{{ t.family }}</span></h4>
       <div class="wama-cat-meta">
         {% if t.date %}{{ t.date|date:'d/m/Y H:i' }}{% endif %}{% if t.cards %} · lot de {{ t.cards|length }}{% endif %}
-        {% if t.guarded %} · <i class="fas fa-lock" aria-hidden="true"></i> {% if t.protected %}protégé{% elif t.shared %}partagé : {{ t.shared }}{% else %}partagé{% endif %}{% endif %}
+        {% if t.guarded %} · <i class="fas fa-lock" aria-hidden="true"></i> {% if t.protected %}protégé{% endif %}{% if t.protected and t.shared %}, {% endif %}{% if t.shared %}encore partagé{% if t.shared_with %} : {{ t.shared_with }}{% endif %}{% endif %}{% endif %}
       </div>
       {% if t.text %}<div class="small" style="white-space:pre-line;max-height:9rem;overflow:auto;" data-review-text>{{ t.text }}</div>{% endif %}
       {% if t.cards %}
       <details class="small mt-1"><summary>Décider card par card</summary>
         {% for c in t.cards %}
-        <div class="d-flex align-items-center gap-1 mt-1" data-review-part="{{ c.key }}">
+        <div class="d-flex align-items-center gap-1 mt-1" data-review-part="{{ c.key }}"{% if c.shared %} data-shared="1"{% endif %}{% if c.protected %} data-protected="1"{% endif %}>
           <span class="text-truncate me-auto" title="{{ c.label }}">{{ c.label }}</span>
           {% if c.preview_url %}<button type="button" class="btn btn-sm btn-outline-secondary py-0 preview-media-link" data-preview-url="{{ c.preview_url }}" title="Aperçu" aria-label="Aperçu de {{ c.label }}"><i class="fas fa-eye"></i></button>{% endif %}
-          <button type="button" class="btn btn-sm btn-outline-success py-0" data-decide="keep" title="Garder cette card…" aria-label="Garder {{ c.label }}"><i class="fas fa-check"></i></button>
+          {% if not c.cannot_keep %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-decide="keep" title="Garder cette card…" aria-label="Garder {{ c.label }}"><i class="fas fa-check"></i></button>{% endif %}
           <button type="button" class="btn btn-sm btn-outline-danger py-0" data-decide="reject" title="Rejeter cette card…" aria-label="Rejeter {{ c.label }}"><i class="fas fa-trash"></i></button>
         </div>
         {% endfor %}
       </details>
       {% endif %}
+      {% if t.note %}<div class="small text-body-secondary">{{ t.note }}</div>{% endif %}
       {% if t.cannot_keep %}<div class="small text-body-secondary">{{ t.cannot_keep }}</div>{% endif %}
       {% if t.cannot_reject %}<div class="small text-body-secondary">{{ t.cannot_reject }}</div>{% endif %}
       <div class="wama-cat-actions btn-group-actions">
-        {% if t.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ t.url }}">Lire</a>{% endif %}
-        {% if not t.cannot_keep %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-decide="keep">Garder…</button>{% endif %}
-        {% if not t.cannot_reject %}<button type="button" class="btn btn-sm btn-outline-danger py-0" data-decide="reject">Rejeter…</button>{% endif %}
+        {% if t.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ t.url }}" aria-label="Lire {{ t.label }}">Lire</a>{% endif %}
+        {% if not t.cannot_keep %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-decide="keep" aria-label="Garder {{ t.label }}">Garder…</button>{% endif %}
+        {% if not t.cannot_reject %}<button type="button" class="btn btn-sm btn-outline-danger py-0" data-decide="reject" aria-label="Rejeter {{ t.label }}">Rejeter…</button>{% endif %}
       </div>
     </div>
     {% empty %}
     <p class="text-body-secondary">Plus rien à décider ici{% if reserved %} pour vous : le reste revient à un administrateur{% endif %}.</p>
     {% endfor %}
   </div>
-  {% if count > tiles|length %}<p class="text-body-secondary small mt-2">Les {{ tiles|length }} premiers éléments sur {{ count }} : les suivants viennent quand ceux-ci sont décidés.</p>{% endif %}
+  {% if count > tiles|length %}<p class="text-body-secondary small mt-2">Les {{ tiles|length }} premiers éléments sur {{ count }}, et le filtre ne porte que sur eux : les suivants viennent quand ceux-ci sont décidés.</p>{% endif %}
   {{ scopes|json_script:'reviewScopes' }}
 {% endif %}
 </div>

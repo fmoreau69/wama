@@ -363,7 +363,8 @@ def check_account_closure(screenshot=None, page_hook=None):
     2. « Transférer » demande la personne, et n'envoie rien sans elle ; « Annuler » non plus ;
     3. à examiner : la ligne dit « Suppression en cours », rien n'a bougé, le partagé attend ; la fenêtre rouverte le dit et
        mène à la page de revue ;
-    4. la page de revue : une tuile par élément, pas le partagé ; « Rejeter… » demande, Annuler ne fait rien, confirmé
+    4. la page de revue : une tuile par élément, pas le partagé ; un élément encore partagé se rejette à part, en disant
+       qu'il part chez tous ; « Rejeter… » demande, Annuler ne fait rien, confirmé
        l'élément est effacé ; « Garder… » demande qui le verra, l'élément est à qui examine ;
     5. la personne accepte, le geste refait finit : le compte n'est plus, le skill partagé est à elle ;
     et zéro erreur JS. Les étapes 3 et 5 passent par le worker (`common.close_account`)."""
@@ -500,6 +501,20 @@ def check_account_closure(screenshot=None, page_hook=None):
                     return asked, scopes
 
                 exists = lambda key: _in_plain_thread(PromptSkill.objects.filter(pk=skills[key].pk).exists)   # noqa: E731
+                # Une tuile encore partagée (marquée ici dans la page) : dit à part, et hors du geste de masse.
+                mark = "([name, on]) => { document.querySelector(`[data-id=\"${name}\"]`).dataset.shared = on; }"
+                page.evaluate(mark, [names['rejected'], '1'])
+                asked, _scopes = decide('rejected', 'reject', confirm=False)
+                if 'chez toutes les personnes' not in asked:
+                    faults.append(f"rejeter un élément encore partagé ne le dit pas : « {asked[:160]} »")
+                page.click('[data-bulk="reject"]')
+                page.wait_for_selector('.wama-confirm.show', timeout=10000)
+                asked = page.inner_text('.wama-confirm.show')
+                page.click('.wama-confirm.show [data-confirm-cancel]')
+                page.wait_for_selector('.wama-confirm', state='detached', timeout=10000)
+                if names['rejected'] in asked or names['kept'] not in asked:
+                    faults.append(f"« Rejeter tout » prend ce qui est partagé : « {asked[:160]} »")
+                page.evaluate(mark, [names['rejected'], ''])
                 asked, _scopes = decide('rejected', 'reject', confirm=False)
                 if 'sans retour possible' not in asked or not exists('rejected'):
                     faults.append(f"« Rejeter… » : « {asked[:120]} », élément encore là : {exists('rejected')}")

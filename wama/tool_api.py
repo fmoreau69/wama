@@ -7971,7 +7971,8 @@ def list_account_review(user, username: str = '', limit: int = 25) -> dict:
         {"reviews": [{"account", "count", "url"}]} without username, else
         {"username", "count", "reserved" (left to an administrator), "waiting" (offered to those who
          received them), "elements": [{"key", "family", "kind", "label", "cards", "cannot_keep",
-         "cannot_reject", "scopes": [{"value", "label"}]}], "page", "link"} or {"error"}
+         "cannot_reject", "shared" (others still have it: rejecting erases it for them too), "note",
+         "scopes": [{"value", "label"}]}], "page", "link"} or {"error"}
     """
     from wama.accounts import closure_review
     if not (username or '').strip():
@@ -7986,7 +7987,8 @@ def list_account_review(user, username: str = '', limit: int = 25) -> dict:
     return {'username': account.get_username(), **{key: found[key] for key in ('count', 'reserved', 'waiting')},
             'elements': [{'key': tile['key'], 'family': tile['family'], 'kind': tile['nature'], 'label': tile['outside'],
                           'cards': len(tile['cards']), 'cannot_keep': tile['cannot_keep'],
-                          'cannot_reject': tile['cannot_reject'], 'scopes': tile['scopes']} for tile in found['tiles']],
+                          'cannot_reject': tile['cannot_reject'], 'shared': tile['shared'], 'note': tile['note'],
+                          'scopes': tile['scopes']} for tile in found['tiles']],
             **_page_link('accounts:account-review', account.pk)}
 
 
@@ -8001,7 +8003,8 @@ def _reviewed_account(username) -> tuple:
 
 
 @tool_effect(WRITE, approval=True)
-def decide_account_review(user, username: str, keys: list, keep: bool, scope: str = '', confirm: bool = False) -> dict:
+def decide_account_review(user, username: str, keys: list, keep: bool, scope: str = '', everywhere: bool = False,
+                          confirm: bool = False) -> dict:
     """
     Keep or reject elements left by a deleted WAMA account (list_account_review). Kept, an element becomes
     the user's, opened in the same gesture to `scope`; rejected, it is erased for good. The account
@@ -8012,6 +8015,8 @@ def decide_account_review(user, username: str, keys: list, keep: bool, scope: st
         keys:     the `key` of each element, as list_account_review gives them (25 at most).
         keep:     true to keep them, false to reject them.
         scope:    who will see what is kept: one `value` of the element's `scopes`; empty: the user alone.
+        everywhere: to reject elements that are still shared, once the user knows it erases them for
+                  everybody who has them.
         confirm:  true once the user has agreed to this decision.
 
     Returns:
@@ -8028,8 +8033,10 @@ def decide_account_review(user, username: str, keys: list, keep: bool, scope: st
             return {'error': "keys requis : les éléments à décider (list_account_review)."}
         if not _truthy(confirm):
             return _unconfirmed(f"{'Garder' if _truthy(keep) else 'Rejeter et effacer'} {len(keys)} élément(s) du compte "
-                                f"{account.get_username()}", keys=keys, scope=scope)
-        done = closure_review.decide(user, account.pk, keys, _truthy(keep), scope or '')
+                                f"{account.get_username()}" + (", chez toutes les personnes qui les ont aussi"
+                                                               if _truthy(everywhere) and not _truthy(keep) else ''),
+                                keys=keys, scope=scope, everywhere=_truthy(everywhere))
+        done = closure_review.decide(user, account.pk, keys, _truthy(keep), scope or '', _truthy(everywhere))
     except closure_review.ReviewRefused as refusal:
         return {'error': str(refusal)}
     return {**done, **_page_link('accounts:account-review', account.pk)}

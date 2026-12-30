@@ -64,6 +64,18 @@ class ClosingScene(TestCase):
         share_with_person(self.leaver, job, _job_model(), self.reader, 'read')
         return job
 
+    def _two_shared_cards(self):
+        """A lot of two shared cards, one of which carries a person's voice : it cannot change hands."""
+        lot = _batch(self.leaver)
+        voice, plain = _job(self.leaver, batch=lot), _job(self.leaver, batch=lot)
+        for job in (voice, plain):
+            share_with_person(self.leaver, job, _job_model(), self.reader, 'read')
+        patch = mock.patch.object(_job_model(), 'share_consent_subject',
+                                  lambda job: "la voix d'une personne" if job.pk == voice.pk else '', create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return voice, plain
+
     def _close(self, *choice, **options):
         with mock.patch.object(closure, '_launch'):
             closure.close(self.admin, self.leaver, *(choice or (closure.ERASE,)), **options)
@@ -218,18 +230,6 @@ class ClosingAnAccountTest(ClosingScene):
         self.assertEqual({'failed': 1}, report['left'])
         self.assertEqual((True, False), (self._exists(self.private), self._exists(other)))
         self.assertFalse(self._gone())
-
-    def _two_shared_cards(self):
-        """A lot of two shared cards, one of which carries a person's voice : it cannot change hands."""
-        lot = _batch(self.leaver)
-        voice, plain = _job(self.leaver, batch=lot), _job(self.leaver, batch=lot)
-        for job in (voice, plain):
-            share_with_person(self.leaver, job, _job_model(), self.reader, 'read')
-        patch = mock.patch.object(_job_model(), 'share_consent_subject',
-                                  lambda job: "la voix d'une personne" if job.pk == voice.pk else '', create=True)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return voice, plain
 
     def test_one_card_that_cannot_be_ceded_holds_back_itself_alone(self):
         voice, plain = self._two_shared_cards()
@@ -570,9 +570,9 @@ class AnotherPersonReviewsTest(ClosingScene):
     def _key(self, obj):
         return closure_review._key(obj)
 
-    def _decide(self, objects, keep, scope='', person=None):
+    def _decide(self, objects, keep, scope='', person=None, **options):
         with mock.patch.object(closure, '_launch') as launched, self.captureOnCommitCallbacks(execute=True):
-            said = closure_review.decide(person or self.admin, self.leaver.pk, [self._key(o) for o in objects], keep, scope)
+            said = closure_review.decide(person or self.admin, self.leaver.pk, [self._key(o) for o in objects], keep, scope, **options)
         self.launched = launched.called
         return said
 
@@ -656,6 +656,29 @@ class AnotherPersonReviewsTest(ClosingScene):
         self.private.refresh_from_db()
         self.assertEqual(self.admin.pk, self.private.user_id)
 
+    def test_what_someone_else_decided_in_between_is_not_said_done(self):
+        """Two reviewers on the same page: the second learns it, whatever the instant."""
+        skill, _manifest = self._rows()
+        self._review()
+        with mock.patch.object(closure, '_still_theirs', return_value=False):
+            said = self._decide([skill], True)['results'][0]
+        self.assertEqual((False, closure_review.REFUSALS['gone']), (said['done'], said['reason']))
+
+    def test_reading_the_review_does_not_cost_more_with_each_batch(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        def cost():
+            with CaptureQueriesContext(connection) as seen:
+                for entry in closure_review.to_review(self.leaver, closure.plan_of(self.leaver)):
+                    entry.objects()
+            return len(seen)
+        self._review()
+        before = cost()
+        for _n in range(4):
+            _job(self.leaver, batch=_batch(self.leaver))
+        self.assertEqual(before, cost())
+
     def test_an_element_already_decided_or_never_left_is_not_touched(self):
         foreign = _job(self.reader, batch=_batch(self.reader))
         self._review()
@@ -688,6 +711,7 @@ class AnotherPersonReviewsTest(ClosingScene):
         for row in kept:
             row.refresh_from_db()
             self.assertEqual(self.admin.pk, row.user_id)
+        self.assertEqual('web', talk.surface, 'a private message becomes a discussion of the web')
         self.assertEqual(1, document.chunks().count())
         from wama.common.services import binders
         self.assertEqual([str(self.lot.pk)], [i['element_id'] for g in binders.contents(self.admin, binder.pk) for i in g['items']])
@@ -708,7 +732,9 @@ class AnotherPersonReviewsTest(ClosingScene):
         self._responsible()
         first, second = self._memory(), self._memory(MemoryItem.KIND_SEMANTIC)
         self._review()
-        self.assertEqual([], self._tiles(self.heir)[self._key(first)]['scopes'])
+        theirs = self._tiles(self.heir)[self._key(first)]
+        self.assertEqual(([], True), (theirs['scopes'], 'un administrateur' in theirs['note']), 'it would serve them alone: said')
+        self.assertEqual('', self._tiles()[self._key(first)]['note'])
         self.assertIn('public', [c['value'] for c in self._tiles()[self._key(first)]['scopes']])
         self.assertTrue(self._decide([first], True, 'public')['results'][0]['done'])
         self.assertTrue(self._decide([second], True, person=self.heir)['results'][0]['done'])
@@ -755,6 +781,36 @@ class AnotherPersonReviewsTest(ClosingScene):
         self.assertTrue(self._decide([skill], True)['results'][0]['done'])
         skill.refresh_from_db()
         self.assertEqual(self.admin.pk, skill.owner_id)
+
+    def test_each_one_is_told_of_what_they_can_decide(self):
+        """Everything reserved: the responsible would find an empty page, an administrator is told."""
+        self._responsible()
+        skill, manifest = self._rows()
+
+        def told(*held):
+            Notification.objects.all().delete()
+            plan = {**closure.plan_of(self.leaver)}
+            plan.pop('told', None)
+            closure._keep(self.leaver, plan)
+            with mock.patch.object(closure_review, '_protected', side_effect=lambda found: {
+                    self._key(o) for o in found if o in held}):
+                closure_review.recount(self.leaver)
+            return {n.recipient.username: n.title.split(' : ')[1].split()[0]
+                    for n in Notification.objects.filter(kind='account_review')}
+        self._review('cl_heir')
+        self.assertEqual({'cl_heir': '3'}, told())
+        self.assertEqual({'cl_heir': '2', 'cl_admin': '1'}, told(skill))
+        self.assertEqual({'cl_admin': '3'}, told(skill, manifest, self.lot))
+
+    def test_a_program_alone_never_decides_of_a_protected_element(self):
+        from wama.common.services import protection_context
+        skill, _manifest = self._rows()
+        self._held(skill)
+        self._review()
+        with mock.patch.object(protection_context, 'a_person_decides', return_value=False):
+            for keep in (True, False):
+                self.assertIn('dans WAMA', self._decide([skill], keep)['results'][0]['reason'])
+        self.assertTrue(self._exists(skill))
 
     def test_the_consent_to_a_protected_element_is_written_in_the_name_of_who_decided(self):
         from wama.common.models import ShareConsent
@@ -809,6 +865,10 @@ class AnotherPersonReviewsTest(ClosingScene):
         from wama.common.services import user_discussions
         from wama.common.utils.media_paths import readable_by
         from wama.common.utils.scoping import can_view, listable_by
+
+        def served(person):
+            self.client.force_login(person)
+            return self.client.get('/media/' + rel).status_code == 200
         self._responsible()
         path = self._file('read.txt')
         rel = str(path.relative_to(settings.MEDIA_ROOT)).replace('\\', '/')
@@ -823,14 +883,34 @@ class AnotherPersonReviewsTest(ClosingScene):
                 talks = True
             except user_discussions.DiscussionRefused:
                 talks = False
-            return can_view(self.private, person), readable_by(rel, person), talks
+            return can_view(self.private, person), served(person), talks
         self.assertEqual((False, False, False), seen(self.heir), 'not before the review')
         self._review()
         self.assertEqual((True, True, True), seen(self.heir))
         self.assertEqual((False, False, False), seen(self.reader))
+        self.assertFalse(readable_by(rel, self.heir), 'read, never taken into a card of theirs')
+        with self.assertRaises(user_discussions.DiscussionRefused):
+            user_discussions.export(self.heir, talk.pk)
+        self.assertFalse(user_discussions.exportable(self.heir, talk.pk))
         self.assertFalse(listable_by(type(self.private).objects.filter(pk=self.private.pk), self.heir).exists())
         User.objects.filter(pk=self.leaver.pk).update(is_active=True)                          # whatever reopened it
         self.assertEqual((False, False, False), seen(self.heir), 'reopened, it is theirs alone again')
+
+    def test_a_file_is_read_only_through_an_element_they_may_read(self):
+        """A responsible reads neither the file of what is reserved, nor the one only another account's card names."""
+        self._responsible()
+        path = self._file('held.txt')
+        rel = str(path.relative_to(settings.MEDIA_ROOT)).replace('\\', '/')
+        cards = type(self.private).objects
+        cards.filter(pk=self.private.pk).update(input_file=rel)
+        self._review()
+        self.assertTrue(closure_review.readable_file(self.heir, rel))
+        with mock.patch.object(closure_review, '_guarded', side_effect=lambda found: {self._key(o) for o in found}):
+            self.assertFalse(closure_review.readable_file(self.heir, rel))
+        cards.filter(pk=self.private.pk).update(input_file='')
+        foreign = _job(self.reader, batch=_batch(self.reader))
+        cards.filter(pk=foreign.pk).update(input_file=rel)
+        self.assertFalse(closure_review.readable_file(self.heir, rel))
 
     # ── What the review does not change ──────────────────────────────────────────────
 
@@ -857,6 +937,30 @@ class AnotherPersonReviewsTest(ClosingScene):
         job.refresh_from_db()
         self.assertEqual(self.admin.pk, job.user_id)
 
+    def test_rejecting_what_is_still_shared_says_so_and_asks_for_it(self):
+        """Erased for its author, it is erased for everybody: never by the gesture made for a private element."""
+        job = self._shared()
+        with mock.patch('wama.common.services.card_transfer._stages', return_value=[]):
+            self._review()
+            lot = next(e.target for e in closure_review.to_review(self.leaver, closure.plan_of(self.leaver)) if e.target.pk != self.lot.pk)
+            tiles = self._tiles()
+            self.assertEqual((True, False), (tiles[self._key(lot)]['shared'], tiles[self._key(self.lot)]['shared']))
+            self.assertEqual(closure_review.ELSEWHERE, self._decide([lot], False)['results'][0]['reason'])
+            self.assertTrue(self._exists(job))
+            said = self._decide([lot], False, everywhere=True)['results'][0]
+            self.assertTrue(said['done'], said)
+        self.assertFalse(self._exists(job))
+        self.assertTrue(Notification.objects.filter(recipient=self.reader).exists(), 'who had it is told')
+
+    def test_one_card_nobody_can_take_does_not_hold_back_the_others_of_its_batch(self):
+        voice, plain = self._two_shared_cards()
+        report = self._review()
+        self.assertEqual((1, 2), (report['waiting'], report['to_review']))
+        answer_any(self.reader, self._offer(), True)
+        for card in (voice, plain):
+            card.refresh_from_db()
+        self.assertEqual((self.leaver.pk, self.reader.pk), (voice.user_id, plain.user_id))
+
     def test_an_unknown_choice_never_erases(self):
         """A worker still on older code (or a plan written by newer code) must keep, not destroy."""
         self.leaver.is_active = False
@@ -882,6 +986,9 @@ class AnotherPersonReviewsTest(ClosingScene):
         self._review()
         self.assertEqual(0, closure_review.remind())
         later = timezone.now() + timedelta(days=400)
+        with mock.patch.object(closure_review, '_tell', side_effect=RuntimeError), self.assertLogs('wama.accounts.closure_review', 'ERROR'):
+            self.assertEqual(0, closure_review.remind(later))
+        self.assertFalse(closure.plan_of(self.leaver).get('recalled'), 'not told, so still to recall')
         self.assertEqual(1, closure_review.remind(later))
         Notification.objects.all().delete()
         self.assertEqual(0, closure_review.remind(later), 'a deleted notification does not call it back')
@@ -895,7 +1002,7 @@ class AnotherPersonReviewsTest(ClosingScene):
         set_managed_units(self.heir, ['CLT'])
         self.assertEqual([self.heir], closure_review.unit_responsibles(self.leaver))
 
-    def test_erasing_removes_a_binder_as_before_and_a_transfer_hands_it_over(self):
+    def test_a_transfer_hands_a_binder_over(self):
         own = self._binder()
         self.assertTrue(self._close(closure.TRANSFER, 'cl_heir')['deleted'])
         own.refresh_from_db()
@@ -979,7 +1086,7 @@ class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
         engine.eval('var window = this;' + source)
         said = engine.eval("""WamaAccountClosure.describe({total: 3, shared: 1, held: 0, projects: 2, files: 4, size_mb: 1.5,
             families: [{label: 'Converter', total: 3, shared: 1}], apps: 2,
-            personal: [{label: 'Discussions', total: 5, becomes: 'asked'}, {label: 'Classeurs', total: 4, held: 1, becomes: 'follows'},
+            personal: [{label: 'Discussions', total: 5, examined: 5, becomes: 'asked'}, {label: 'Classeurs', total: 4, held: 1, becomes: 'follows'},
                        {label: 'Souvenirs', total: 9, examined: 2, becomes: 'examined'}]})
             .map(function (line) { return line.text; }).join('\\n')""")
         for part in ('Converter : 3 (dont 1 partagé)', '1 élément est partagé', 'Discussions (5), Souvenirs (9, dont 2 à examiner) : examinés avec le reste',
@@ -1010,3 +1117,6 @@ class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
         for part in ('2 éléments', 'sans retour possible', '"danger":true', '• x', '• y'):
             self.assertIn(part, reject)
         self.assertIn('restent privés', engine.eval("WamaAccountReview.question(true, ['x', 'y'], []).text"))
+        for args, about, part in (("false, ['x'], []", 'shared', 'chez toutes les personnes'), ("true, ['x'], []", 'protected', 'votre accord')):
+            self.assertIn(part, engine.eval(f"WamaAccountReview.question({args}, {{{about}: '1'}}).text"))
+            self.assertNotIn(part, engine.eval(f"WamaAccountReview.question({args}, {{}}).text"))

@@ -41,6 +41,7 @@ def serve_media(request, path):
     from django.utils.http import http_date
     from django.views.static import was_modified_since
 
+    from wama.accounts.closure_review import readable_file
     from wama.common.utils.media_paths import OutsideMediaRoot, readable_by, resolve_media_file
     from wama.common.utils.ranged_response import ranged_file_response
 
@@ -51,7 +52,9 @@ def serve_media(request, path):
         found = os.path.isfile(full)
     except (OutsideMediaRoot, FileNotFoundError):
         found = False
-    readable = found and readable_by(media_judged_path(rel), user)
+    judged = media_judged_path(rel) if found else ''
+    # Qui examine ce que laisse un compte supprimé en lit les fichiers ici, sans pouvoir les désigner ailleurs.
+    readable = found and (readable_by(judged, user) or readable_file(user, judged))
     if not user.is_authenticated and not readable:
         # Il n'apprend pas si le fichier existe : absent ou fermé, la réponse est la même.
         return redirect_to_login(request.get_full_path())

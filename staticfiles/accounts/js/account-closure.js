@@ -35,7 +35,7 @@
             return rows.map(function (p) {
                 return p.label + ' (' + [p.total, p.shared ? 'dont ' + plural(p.shared, 'partagé', 'partagés') : '',
                     p.held ? 'dont ' + plural(p.held, 'protégé', 'protégés') : '',
-                    p.examined ? 'dont ' + p.examined + ' à examiner' : ''].filter(Boolean).join(', ') + ')';
+                    p.examined === undefined || p.examined === p.total ? '' : (p.examined ? 'dont ' + p.examined : 'aucun') + ' à examiner'].filter(Boolean).join(', ') + ')';
             }).join(', ');
         }
         var personal = data.personal || [];

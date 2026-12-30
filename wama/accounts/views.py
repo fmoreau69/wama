@@ -1417,11 +1417,12 @@ def account_review(request, user_id):
 @login_required
 @require_POST
 def account_review_decide(request, user_id):
-    """POST `keys` (répété), `keep` (1|0), `scope` — garder ou rejeter des éléments d'une revue (`closure_review.decide`)."""
+    """POST `keys` (répété), `keep` (1|0), `scope`, `everywhere` (1 : chez ceux qui l'ont aussi) — garder ou rejeter des éléments d'une revue (`closure_review.decide`)."""
     from .closure_review import ReviewRefused, decide
     try:
         return JsonResponse({'ok': True, **decide(request.user, user_id, request.POST.getlist('keys'),
-                                                  request.POST.get('keep') == '1', request.POST.get('scope') or '')})
+                                                  request.POST.get('keep') == '1', request.POST.get('scope') or '',
+                                                  request.POST.get('everywhere') == '1')})
     except ReviewRefused as refusal:
         return JsonResponse({'ok': False, 'reason': str(refusal)})
 

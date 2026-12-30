@@ -67,6 +67,14 @@ def readable_row(user, pk):
         return found
 
 
+def exportable(user, pk) -> bool:
+    """`user` en tire-t-il un fichier : la sienne, ou une qu'on lui partage ?"""
+    try:
+        return bool(_row(user, pk))
+    except DiscussionRefused:
+        return False
+
+
 def writable(user) -> set:
     """Les numéros des discussions où `user` ÉCRIT — celles du menu de son chat, décidées par le
     magasin (`conversation_store.discussions_of`) et jamais redécidées ici."""
@@ -214,10 +222,10 @@ def _turn_sections(turn, speaker: str) -> list:
 
 def export_parts(user, pk) -> tuple:
     """`(titre, en-tête, sections)` d'une discussion ENTIÈRE qu'on voit — la sienne ou une partagée
-    (`readable_row`, la règle de lecture) : tous ses messages, du premier au dernier, sans la borne
+    (`_row` : celle qu'on examine se lit, elle ne se copie pas) : tous ses messages, du premier au dernier, sans la borne
     d'affichage de `transcript`."""
     from django.utils import timezone
-    row = readable_row(user, pk)
+    row = _row(user, pk)
     shown = as_dict(row, user)
     turns = list(row.turns.order_by('created_at', 'pk'))
     meta = [('Discussion', f"{shown['ref']} — née {row.get_surface_display()}"),

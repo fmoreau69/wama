@@ -576,13 +576,7 @@ def readable_by(rel_path, user) -> bool:
     from wama.accounts.permissions import is_admin_tier
     return (in_user_home(rel, user_id) or is_admin_tier(user) or is_system_asset_file(rel)
             or _is_shared_asset_file(rel, user) or _is_shared_item_file(rel, user)
-            or _is_demo_file(rel) or _is_reviewed_file(rel, user))
-
-
-def _is_reviewed_file(rel, user) -> bool:
-    """Le fichier d'un élément que laisse un compte supprimé, pour qui l'examine (2026-12-30)."""
-    from wama.accounts.closure_review import readable_file
-    return readable_file(user, rel)
+            or _is_demo_file(rel))
 
 
 def _is_demo_file(rel) -> bool:
