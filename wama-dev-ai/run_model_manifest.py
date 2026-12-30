@@ -60,6 +60,7 @@ from role_utils import (  # noqa: E402
     add_llm_arguments, call_llm, card_languages, enforce_adapter_parent,
     enforce_backbone_from_siblings, enforce_category_facts,
     enforce_component_facts, enforce_engine_facts, enforce_engine_read_anatomy,
+    enforce_established_composition,
     enforce_identity,
     enforce_language_facts, enforce_modality_facts, enforce_owned_elsewhere,
     enforce_resolution_facts, enforce_task_facts, enforce_vendor_engine, extract_json,
@@ -300,6 +301,9 @@ def enforce_facts(manifest, args, provenance, full_sources) -> list:
         # Moteur VENDORISÉ cité par les sources (2026-10-01, YuE2) : APRÈS le retrait d'un
         # moteur non prouvé, pour que le fait remplace la conjecture.
         enforce_vendor_engine(manifest, repo_id, full_sources, concerns)
+        # Ce que le catalogue déclare déjà l'emporte sur tout ce qui précède, comme à « Valider ».
+        if args.catalog:
+            enforce_established_composition(manifest, row.composition, concerns)
         # L'anatomie d'un modèle SIMPLE, APRÈS le moteur (le format retenu peut en dépendre).
         enforce_component_facts(manifest, repo_id, concerns)
         # Le PARENT d'un adaptateur (2026-10-03, SheetSage2) : APRÈS l'anatomie, qu'il complète.

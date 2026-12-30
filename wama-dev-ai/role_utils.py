@@ -337,6 +337,33 @@ def _engine_from_format(manifest, by_ext, concerns):
             return
 
 
+def enforce_established_composition(manifest, established, concerns):
+    """La composition DÉJÀ déclarée au catalogue est un fait : « Valider » comble les vides, il ne remplace
+    rien (`proposals._superposed`).
+
+    Vécu le 2026-12-30 (Nemotron 3.5 ASR, moteur `transformers` validé) : le rôle a proposé `nemo`, dont
+    l'anatomie posée désignait le `.nemo` ; superposée, elle donnait un moteur `transformers` qui lit un
+    `.nemo`. Une anatomie écrite pour un autre moteur tombe donc avec lui, et celle du moteur établi se
+    pose ensuite (`enforce_component_facts`)."""
+    established = established or {}
+    engine = (established.get('runtime') or {}).get('engine')
+    if not engine:
+        return manifest
+    composition = manifest.setdefault('body', {}).get('composition') or {}
+    manifest['body']['composition'] = composition
+    proposed = (composition.get('runtime') or {}).get('engine')
+    if proposed != engine:
+        for part in ('components', 'excluded'):
+            composition.pop(part, None)
+        concerns.append(f"engine {proposed!r} → {engine!r} (fait mécanique) : le catalogue déclare déjà ce "
+                        f"moteur, que « Valider » ne remplace pas")
+    composition['runtime'] = {**(composition.get('runtime') or {}), **established['runtime']}
+    for part in ('components', 'excluded'):
+        if established.get(part):
+            composition[part] = copy.deepcopy(established[part])
+    return manifest
+
+
 def enforce_component_facts(manifest, repo_id, concerns, lister=repo_files):
     """Pose l'ANATOMIE d'un modèle SIMPLE quand le manifeste n'en déclare aucune.
 

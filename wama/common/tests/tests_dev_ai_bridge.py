@@ -452,6 +452,46 @@ class SimpleModelAnatomyTest(SimpleTestCase):
         self.assertIsNone(self._anatomy(files, engine='transformers')[0], '`.gguf` is not set aside')
         self.assertIsNone(self._anatomy(files, engine='transformers', excluded=['*'])[0])
 
+    #: Real files and real catalogue row of Nemotron 3.5 ASR (2026-12-30).
+    NEMOTRON_FILES = ['config.json', 'model.safetensors', 'nemotron-3.5-asr-streaming-0.6b.nemo',
+                      'nemotron-3.5-asr-streaming-0.6b.q8_0.gguf']
+    NEMOTRON_ROW = {'runtime': {'engine': 'transformers'},
+                    'excluded': [{'pattern': NEMOTRON_FILES[2], 'reason': 'NeMo format'},
+                                 {'pattern': NEMOTRON_FILES[3], 'reason': 'GGUF quantization'}]}
+
+    def test_the_anatomy_is_written_for_the_engine_the_catalogue_already_has(self):
+        """« Validate » fills what is empty and replaces nothing: a role that changed its mind (`nemo`)
+        proposed the `.nemo` file for a model whose validated engine is `transformers`."""
+        def played(composition, established):
+            manifest, concerns = {'body': {'composition': composition}}, []
+            self.role_utils.enforce_established_composition(manifest, established, concerns)
+            self.role_utils.enforce_component_facts(manifest, 'org/repo', concerns,
+                                                    lister=lambda _hf: list(self.NEMOTRON_FILES))
+            return manifest['body']['composition'], concerns
+        for proposed in ({'runtime': {'engine': 'nemo'}}, {},
+                         {'runtime': {'engine': 'nemo'},
+                          'components': [{'role': 'model', 'pattern': self.NEMOTRON_FILES[2]}],
+                          'excluded': [{'pattern': 'model.safetensors', 'reason': 'other engine'}]}):
+            with self.subTest(proposed=proposed):
+                composition, concerns = played(proposed, self.NEMOTRON_ROW)
+                self.assertEqual('transformers', composition['runtime']['engine'])
+                self.assertEqual(['model.safetensors'], [c['pattern'] for c in composition['components']])
+                self.assertEqual(self.NEMOTRON_ROW['excluded'], composition['excluded'])
+                self.assertIn('Valider', concerns[0])
+        # Nothing declared yet: the role's own engine and its anatomy stay.
+        composition, _ = played({'runtime': {'engine': 'nemo'}}, {})
+        self.assertEqual(('nemo', self.NEMOTRON_FILES[2]),
+                         (composition['runtime']['engine'], composition['components'][0]['pattern']))
+        # Same engine: what the role adds is kept.
+        own = [{'role': 'model', 'pattern': 'model.safetensors'}, {'role': 'x', 'pattern': 'config.json'}]
+        composition, concerns = played({'runtime': {'engine': 'transformers'}, 'components': list(own)}, self.NEMOTRON_ROW)
+        self.assertEqual((own, []), (composition['components'], concerns))
+
+    def test_the_catalogue_role_applies_it_before_the_anatomy(self):
+        source = (DEV_AI / 'run_model_manifest.py').read_text(encoding='utf-8')
+        self.assertLess(source.index('enforce_established_composition(manifest'),
+                        source.index('enforce_component_facts(manifest'))
+
     def test_a_declared_anatomy_is_left_alone(self):
         declared = [{'role': 'acoustic_model', 'pattern': 'a.safetensors'}]
         components, concerns = self._anatomy(['a.safetensors', 'b.safetensors'], components=declared)
