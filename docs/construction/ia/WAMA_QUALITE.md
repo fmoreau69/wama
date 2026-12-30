@@ -1988,8 +1988,19 @@ moyen `text_v2` :
   (0,448) ; à silence égal, 6 s (0,459) et 8 s (0,443) aussi. Entre 10 et 30 s avec silence : non mesuré.
 - **Un modèle neuf se mesure à plusieurs longueurs avant d'être jugé** : aucun réglage ne vaut pour tous, et une
   valeur recopiée d'un modèle voisin a trompé deux fois (LinTO le 01/10, Parakeet ici).
-- ⏳ Les notes de Parakeet et de LinTO d'avant ce jour (82,6 et 42,8 % sur les réunions) sont prises à l'ancienne
-  longueur : à rejouer avant de les lire, et le tirage « auto » les lit encore.
+- 🔄 Les notes de Parakeet et de LinTO d'avant ce jour (82,6 et 42,8 % sur les réunions) étaient prises à l'ancienne
+  longueur, et le tirage « auto » les lisait. **Rejouées le 2026-12-30**, mêmes cards, moyenne des WER `text_v2` :
+
+  | moteur | corpus | cards | avant | après | mieux / moins bien |
+  |---|---|---|---|---|---|
+  | Parakeet v3 | SUMM-RE, 4 réunions | 4 | 86,9 % | **43,9 %** | 4 / 0 |
+  | Parakeet v3 | FLEURS-CS, phrases lues | 15 | 8,5 % | **8,0 %** | 10 / 4 |
+  | LinTO | SUMM-RE, 4 réunions | 4 | 50,3 % | **48,5 %** | 3 / 1 |
+  | LinTO | FLEURS-CS, phrases lues | 15 | 51,6 % | 51,6 % | 0 / 0 |
+
+  La perte de Parakeet sur les phrases lues, crainte plus bas (« coupé à 10 s »), n'est donc pas générale.
+  ⏳ Restent quinze cards débruitées (4 de Parakeet, 11 de LinTO) : elles attendent la relance de WAMA, leur débruitage ayant
+  écouté l'original au lieu du son nivelé (`process_pipeline.steps_to_run`, `222cc6812`).
 
 **2026-12-30 — Pourquoi 28 % d'erreur sur un texte qui se lit bien** (question de Fabien : « je vois un texte quasiment
 parfaitement retranscrit et tu me présentes des taux autour de 30 % »). Chaque erreur comptée, rangée par cause ; points de
@@ -2006,6 +2017,11 @@ WER `text_v2`, 3 réunions SUMM-RE (13 584 mots) et 3 entretiens CFPP (34 034 mo
 | WER affiché | 25,3 | 28,4 | 29,0 | 36,1 |
 | **parole claire** : la ligne en gras, rapportée aux seuls mots de cette parole | **8,6 %** | **11,7 %** | **16,3 %** | **17,4 %** |
 
+- **Chiffres en service depuis** (`error_nature` `speech_v3`, 3 réunions, verbatim / cohérence / parole claire) : VibeVoice-ASR-HF
+  26,6 / 23,2 / 12,0 ; Whisper 28,9 / 23,9 / 13,4 ; Qwen3-ASR 1.7B 31,0 / 27,1 / 15,6 ; Parakeet v3 36,1 / 32,6 / 20,9 ;
+  Canary 1B v2 36,4 / 32,5 / 21,4 ; LinTO 42,1 / 39,6 / 27,6 ; Cohere 2.0 25,3 / 21,0 / 10,0 ; Whisper sur les entretiens
+  29,0 / 24,3 / 18,7. La « parole claire » y est PLUS HAUTE que dans la ligne en gras ci-dessus, prise par un script
+  d'essai : le recouvrement s'y lit mot par mot, et les accords y comptent. Ce sont ces chiffres-ci qui font foi.
 - Le calcul est juste, c'est ce qu'il COMPTE qui trompe : le verbatim compte un « mh » comme un nom propre, et un tiers des
   mots de ces réunions (33 %) sont dits pendant qu'un autre parle. Le taux « cohérence » n'en retire qu'une petite part (24,1 %).
 - **Témoin** : 149 phrases françaises lues (cues françaises des 15 audios FLEURS-CS, chacune seule, 3 969 mots) : Fluid 4,4 %,
@@ -2472,6 +2488,8 @@ schémas explicatifs ») ; garde `wama/common/tests/tests_app_about.ReportSchema
    page (le tableau et ses deux taux ; une mise à jour en tête : VibeVoice-ASR-HF, 26,6 % en moyenne, passe
    devant Whisper, 28,8 %) et sa date ; la graine le relance après elle. Il choisit la PREMIÈRE card aux réglages
    d'origine par moteur et par réunion, et retombe sur les chiffres publiés en octobre (28,8 / 30,8 / 37,0 %).
+   Depuis le 2026-12-30 : TROIS taux (« parole claire » en plus), et Parakeet v3 dans le tableau (35,1 % en moyenne, contre
+   83 à 91 % en octobre), dit en tête de page.
    ⏳ Les graphiques et les classements de la page restent ceux d'octobre.
 1. **Agrégat d'une CAMPAGNE** (plusieurs lots) : moyenne par enregistrement, par corpus × modèle ×
    configuration, et décomposition omis / mal reconnus / ajoutés (`detail` des mesures). N'existe
@@ -6034,7 +6052,7 @@ débruitage, génération de texte (une seule note de code).
    | Fluid Speech Pro | 7,2 % | 38,7 % |
    | Whisper | 7,2 % | 38,8 % |
    | Qwen3-ASR 1.7B | 7,4 % | 39,7 % |
-   | Parakeet | 8,5 % | 86,9 % (avant ses passages de 10 s, à rejouer) |
+   | Parakeet (rejoué le 2026-12-30, passages de 10 s) | 8,0 % | 43,9 % |
    | Canary 1B v2 | 8,6 % | 44,9 % |
    | Qwen3-ASR 0.6B | 9,5 % | 41,2 % |
    | VibeVoice-ASR-HF | 11,6 % | 62,8 % |

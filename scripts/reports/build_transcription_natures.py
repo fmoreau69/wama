@@ -32,9 +32,11 @@ from shell_page import date_fr, esc, nb, num  # noqa: E402
 OUT = HERE.parents[1] / 'wama/templates/includes/wama_rapport_transcription.html'
 #: Les trois réunions du rapport (la quatrième du corpus, 008a, en est écartée depuis octobre).
 MEETINGS = ('007a_ECRH', '012c_EBPZ', '013c_EAPD')
-#: Les trois moteurs du rapport, et celui qui les a dépassés depuis (mesuré le 2026-12-15).
+PARAKEET = 'transcriber:parakeet-tdt-0.6b-v3'
+#: Les trois moteurs du rapport, celui qui les a dépassés depuis (mesuré le 2026-12-15), et celui que WAMA
+#: découpait mal (`WAMA_QUALITE §9bis`, « Longueur des passages et silence », rejoué le 2026-12-30).
 ENGINES = ('transcriber:whisper', 'transcriber:qwen3-asr-1.7b', 'transcriber:canary-1b-v2',
-           'huggingface:microsoft/VibeVoice-ASR-HF')
+           'huggingface:microsoft/VibeVoice-ASR-HF', PARAKEET)
 #: Les réglages d'origine : le son tel quel, aucun pré-traitement.
 DEFAULTS = {'preprocess_audio': False, 'level_speech': False, 'vad_mode': 'auto', 'language_mode': 'auto'}
 
@@ -120,6 +122,9 @@ if best is not whisper:
              f'{num(100 * whisper["mean"])} %. Les classements et les graphiques de cette page datent d\'octobre et ne '
              'le comptent pas encore. Nouveau aussi : <a href="#pourquoi-environ-28--derreur">la nature des erreurs</a>, '
              'et deux autres taux, « cohérence » et « parole claire ».</p>')
+    intro += (f'<p><strong>Parakeet était mal réglé par WAMA, pas mauvais.</strong> Il recevait des passages trop longs et '
+              f'basculait en anglais. Avec des passages plus courts, il passe à {num(100 * found[PARAKEET]["mean"])} % en '
+              'moyenne sur ces mêmes réunions ; le « 83 à 91 % » de cette page date d\'avant ce réglage.</p>')
 
 page = OUT.read_text(encoding='utf-8')
 
