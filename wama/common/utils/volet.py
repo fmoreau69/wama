@@ -219,25 +219,34 @@ def direct_bricks() -> list:
     return [key for key in DIRECT_BRICKS if key in BRICKS and key in centre]
 
 
-def centre_kinds(page: str) -> tuple:
+def centre_kinds(page: str, user=None) -> tuple:
     """Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
     des briques (2026-12-30) : les briques de la file pour une app du catalogue ; pour une page du
     menu, ce qu'elle déclare (`app_registry.register_account_page(centre=…)`) ; rien pour une autre.
-    Lu de la clé seule, sans requête : la page, sa palette et l'assistant disent la même chose."""
+    Lu de la clé seule, sans requête : la page, sa palette et l'assistant disent la même chose. `user` : sans les
+    briques que la page réserve à d'autres comptes (`centre_access`), jugées comme l'ouverture d'une page."""
+    from django.urls import reverse
+
+    from wama.accounts.permissions import can_open_page
     from wama.common.app_registry import APP_CATALOG, account_page_of
     if page in APP_CATALOG:
         return QUEUE_BRICKS
-    return (account_page_of(view_of(page)) or {}).get('centre') or ()
+    entry = account_page_of(view_of(page)) or {}
+    kinds, reserved = entry.get('centre') or (), entry.get('centre_access') or {}
+    if user is None or not reserved:
+        return kinds
+    path = reverse(entry['url_name'])
+    return tuple(k for k in kinds if k not in reserved or can_open_page(user, reserved[k], path))
 
 
-def centre_slots(page: str) -> tuple:
+def centre_slots(page: str, user=None) -> tuple:
     """Les emplacements du centre de la page `page`, un par brique qu'il contient (`centre_kinds`) : un
     jeu par domaine quand l'app en a plusieurs (onglets de l'imager, de l'enhancer —
     `<kind>-<domaine>`), sinon un seul. Toute la largeur de la grille, l'une sous l'autre."""
     from wama.common.surfaces import BRICKS, GRID_COLUMNS, brick_height
     from wama.common.utils.app_modes import get_domains, has_domain_tabs
     domains = get_domains(page) if page and has_domain_tabs(page) else [{}]
-    kinds, heights = centre_kinds(page), dict(CENTRE_BRICKS)
+    kinds, heights = centre_kinds(page, user), dict(CENTRE_BRICKS)
     out, y = [], 0
     for domain in domains:
         key = domain.get('id', '')
@@ -290,11 +299,12 @@ class _PanelDeclaration:
     gestures: tuple = ()
 
 
-def declaration(page: str) -> _PanelDeclaration:
+def declaration(page: str, user=None) -> _PanelDeclaration:
     """Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
     celles du volet gauche. Ce qu'une page d'app laisse faire de ses briques est la clé `arranging` de
     l'app (`APP_CATALOG`) ; toute autre page laisse tout faire. La clé `card_layout.CARD_PAGE` désigne les
-    CARDS des files : leurs parts, dans la composition que la brique « Card » déclare."""
+    CARDS des files : leurs parts, dans la composition que la brique « Card » déclare. `user` : la page telle que CE
+    compte la voit (`centre_kinds`) ; sa disposition, lue ou écrite, ne dit donc rien d'une brique qu'il n'a pas."""
     from wama.common.app_registry import APP_CATALOG
     from wama.common.utils.card_layout import CARD_GESTURES, CARD_PAGE
     if page == CARD_PAGE:
@@ -304,7 +314,7 @@ def declaration(page: str) -> _PanelDeclaration:
             tuple(PanelSlot(key, '', i * 8, 8, x=0, w=GRID_COLUMNS, zone='grid', kind=key, brick=key,
                             title=BRICKS[key].name) for i, key in enumerate(card.contains)),
             nests={card.contains[0]: card.composition}, gestures=CARD_GESTURES)
-    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page) + left_slots(),
+    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page, user) + left_slots(),
                              (APP_CATALOG.get(page) or {}).get('arranging') or 'all')
 
 #: Le nom du réglage utilisateur (`UserAppSetting`, sous la clé de la page) qui garde la disposition.
@@ -416,7 +426,7 @@ def layout_of(user, key: str, read: tuple | None = None) -> dict:
     from wama.common.surfaces import clean_layout
     if not key:
         return declared_layout_of(None)
-    declared = declaration(key)
+    declared = declaration(key, user)
     if not lets_arrange(declared, 'resize'):
         return default_layout(key, declared)
     stored, choice = read or read_layout_settings(user, key, LAYOUT_SETTING, key)
@@ -672,7 +682,7 @@ def layout_config(request) -> dict | None:
     key = page_key(request)
     if user is None or not user.is_authenticated or not key:
         return None
-    layout, declared = layout_of(user, key), declaration(key)
+    layout, declared = layout_of(user, key), declaration(key, user)
     return {'page': key, 'url': reverse('common:panel_layout', args=[key]),
             'palette_url': reverse('common:brick_palette', args=[key]),
             'propose': {'url': reverse('common:page_layout_propose'), 'page': key},
@@ -854,7 +864,7 @@ def page_bricks(page: str, user=None) -> dict | None:
     else:
         keys = [slot.brick for slot in home['declaration'].slots if home['declaration'].nests]     # une card
         if not keys:
-            keys = list(centre_kinds(page))
+            keys = list(centre_kinds(page, user))
             keys += [slot.brick for slot in PANEL_SLOTS + left_slots() if slot.brick]
             keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', page_identity(home)['label']
@@ -1559,7 +1569,7 @@ def layout_home(page: str, user=None) -> dict | None:
     page = page if page == CARD_PAGE else page_named(page)
     if not page:
         return None
-    declared = declaration(page)
+    declared = declaration(page, user)
     if declared.nests:                              # les cards : un geste part de ce que l'écran montre
         read = lambda: starting_layout(user)                                         # noqa: E731
     else:

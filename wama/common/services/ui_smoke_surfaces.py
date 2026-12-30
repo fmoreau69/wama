@@ -5249,13 +5249,17 @@ def _side_edge_gestures(page, verdict):
     page.evaluate(_SECTIONS_SETTLED_JS)
     _avatar_here(page)
     page.evaluate(_AT_REST_JS)
-    now, said = look(), lay()['said']['panel']
+    now, there = look(), lay()
+    said = there['said']['panel']
+    # Une section SEULE à l'écran (le journal, sans card choisie) fait toute la bande : rien n'est côte à côte, la
+    # disposition dite est la même avant et après.
+    alone = len([k for k in there['panel'] if k in there['hand']]) == 1 and was_said == said
     # La bande, dans son ordre. Une section que la page ne montre que d'un côté (« Infos », le décompte de la
     # file, selon ce que le compte y a) n'en dit rien.
     rows = [text.partition('columns(')[2].partition(')')[0].split(',') for text in (was_said, said)]
     both = [[k for k in row if k in rows[0] and k in rows[1]] for row in rows]
     verdict(early == [was_edges['edges']['left'], was_edges['edges']['right']] and now['at']['right'] == was_edges['at']['right']
-            and now['at']['left'] == was_edges['at']['left'] and both[0] == both[1] and any(both[0]) and not now['over'],
+            and now['at']['left'] == was_edges['at']['left'] and both[0] == both[1] and (any(both[0]) or alone) and not now['over'],
             f"rechargée, la page s'ouvre avec ses volets à leur bord ({early}, {now['at']['left']}, {now['at']['right']},"
             f" {was_said} → {said})")
     page.click('.wama-layout-banner [data-page-layout="reset"]')
@@ -6027,13 +6031,17 @@ def _absent_panel_kept(page, url, uid, app, stored, verdict):
     page.goto(url, wait_until='load', timeout=45000)
     page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
     page.evaluate(_AT_REST_JS)
-    first, second = page.evaluate(_PAGE_LAYOUT_JS)['left'][:2]
-    _page_drag(page, first, second, 'after')
+    shown = page.evaluate(_PAGE_LAYOUT_JS)
+    first, second = shown['left'][:2]
+    # Sous une brique logée (« Mes fichiers ») commence le titre de la suivante : son bord, pas au-delà.
+    housed = _in_a_nest(shown['said']['left'], second)
+    _page_drag(page, first, second, 'end' if housed else 'after')
     page.wait_for_timeout(900)                       # la garde part 300 ms après le geste
-    now, kept = page.evaluate(_PAGE_LAYOUT_JS)['left'], (stored(app) or {}).get('slots') or {}
+    now, kept = page.evaluate(_PAGE_LAYOUT_JS), (stored(app) or {}).get('slots') or {}
     order = sorted((k for k in kept if k in places), key=lambda k: kept[k]['y'])
-    verdict(now[:2] == [second, first] and order == list(places) and all(kept[k]['zone'] == 'panel' for k in order),
-            f"sans volet droit, un geste du gauche garde les places du droit ({now} ; {order})")
+    moved = f'{second},{first}' in now['said']['left'] if housed else now['left'][:2] == [second, first]
+    verdict(moved and order == list(places) and all(kept[k]['zone'] == 'panel' for k in order),
+            f"sans volet droit, un geste du gauche garde les places du droit ({now['said']['left']} ; {order})")
 
 
 def check_page_layout(app: str, url_path: str, page_hook=None):
@@ -6127,7 +6135,6 @@ _CATALOGUE_JS = """() => {
     return {order, cut, tall: Math.max(0, ...order.map(k => at[k].h)),
             left: wrap ? [...wrap.children].filter(e => seen(e) && !e.matches('.wama-centre-grid')).map(e => e.id || e.className || e.tagName) : [],
             tiles: grid ? [...grid.querySelectorAll('.wama-cat-card')].filter(seen).length : 0,
-            inspects: !!(grid && grid.dataset.wamaInspecte), active: document.querySelectorAll('.wama-cat-active').length,
             height: grid ? grid.offsetHeight : 0}; }"""
 
 
@@ -6149,7 +6156,7 @@ def check_catalog_layout(page_hook=None, only=None):
     if granted is None:
         raise SkipScenario('compte de test administrateur absent')
     user, tier, session = granted
-    verdicts, errors = [], []
+    verdicts, errors, unplayed = [], [], []
     settled = ('() => !!(window.WamaLayout && window.WamaLayout.page())')
     try:
         with _undisposed(user.pk, [key for _p, key, _u in pages]) as stored, sync_playwright() as p:
@@ -6165,7 +6172,7 @@ def check_catalog_layout(page_hook=None, only=None):
                         page_hook(page)
                     verdict = lambda ok, text, k=entry['key']: verdicts.append((bool(ok), f'{k} : {text}'))    # noqa: E731
                     try:
-                        _catalogue_gestures(page, BASE_URL.rstrip('/') + path, entry, lambda: stored(key), settled, verdict)
+                        _catalogue_gestures(page, BASE_URL.rstrip('/') + path, entry, lambda: stored(key), settled, verdict, unplayed)
                     except Exception as error:
                         verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
                     page.close()
@@ -6177,15 +6184,29 @@ def check_catalog_layout(page_hook=None, only=None):
     verdicts.append((not shown, f'aucune erreur JS ({shown[:3]})'))
     failed = [text for ok, text in verdicts if not ok]
     return (not failed and len(pages) > 0), (f"{len(pages)} catalogue(s), {len(verdicts) - len(failed)}/{len(verdicts)} constats"
+                                             + (f" ; non joués : {', '.join(unplayed)}" if unplayed else '')
                                              + (f" — ÉCHECS : {failed}" if failed else ''))
 
 
-def _catalogue_gestures(page, url, entry, stored, settled, verdict):
+def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     """Une page de catalogue, de son ouverture à « Par défaut » (`check_catalog_layout`)."""
     page.goto(url, wait_until='load', timeout=45000)
     plain = page.evaluate("() => [!!document.querySelector('.wama-centre-grid'),"
                           " [...document.querySelectorAll('.wama-cat-wrap [data-wama-brick]')].map(e => e.dataset.wamaBrick)]")
     verdict(plain == [False, list(entry['centre'])], f"jamais disposée, elle est telle qu'avant ({plain})")
+    # Un inspecteur se branche par l'attribut de la grille ou par le script de la page (les sources) : le clic le dit.
+    tile = page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4:visible')
+
+    def chosen():
+        tile.first.click()
+        page.wait_for_timeout(300)
+        return page.locator('.wama-cat-active').count() == 1
+
+    declared = page.locator('[data-wama-brick="catalog_grid"][data-wama-inspecte]').count()
+    scripted = page.evaluate("() => [...document.scripts].some(s => s.textContent.includes('WamaInspector.init('))")
+    inspects = bool(tile.count() and (declared or scripted)) and chosen()
+    if (declared or scripted) and tile.count():
+        verdict(inspects, 'un clic choisit une tuile, avant de ranger la page')
     page.click('#wamaLayoutToggle')
     page.wait_for_function(settled, timeout=30000)
     page.evaluate(_SECTIONS_SETTLED_JS)
@@ -6222,10 +6243,12 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict):
         again = page.evaluate(_CATALOGUE_JS)
         verdict(none['tiles'] == 0 and again['tiles'] == back['tiles'] and not again['cut'],
                 f"le filtre filtre encore : {back['tiles']} → {none['tiles']} → {again['tiles']} tuiles ({again['cut']})")
-    if back['inspects'] and back['tiles']:
-        page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4').first.click()
-        page.wait_for_timeout(300)
-        verdict(page.evaluate(_CATALOGUE_JS)['active'] == 1, 'un clic choisit une tuile')
+    else:
+        unplayed.append(f"{entry['key']} : filtre")
+    if inspects:
+        verdict(chosen(), 'rangée, un clic choisit encore une tuile')
+    else:
+        unplayed.append(f"{entry['key']} : inspecteur")
     if page.evaluate('() => window.WamaLayout.page().frozen()'):
         page.click('#wamaLayoutToggle')
     page.click('.wama-layout-banner [data-page-layout="reset"]')
@@ -7634,7 +7657,7 @@ def register_surface_scenarios():
                      "dehors, chacune entière ; déplacée, elle se garde au rechargement ; le filtre, l'inspecteur "
                      "et « Par défaut » y marchent encore"),
         run=lambda ctx: check_catalog_layout(),
-        timeout_s=420, vram_gb=0.0,
+        timeout_s=700, vram_gb=0.0,
     )
     played = {'catalog_grid' in row[0]['centre'] or row[0]['centre']: row for row in reversed(_arranged_pages())
               if row[0]['access'] != 'admin'}

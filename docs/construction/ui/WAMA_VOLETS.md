@@ -4619,8 +4619,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
        ci-dessous) ; ⏳ plusieurs grilles, un tableau : l'étape ③.
 
   **Le filtre est déjà une brique** : `_filter_bar.html` n'est qu'une façade de `_toolbar.html`, inscrite sous `toolbar` et
-  décrite comme « celle des registres et des catalogues ». Il ne lui manque que la marque dans son enveloppe `registre`.
-  Quatre catalogues n'ont pas ce filtre : classeurs, entrées, formats, fonctions (celle-ci a sa recherche à elle). Donc
+  décrite comme « celle des registres et des catalogues ». Sa marque est dans la pièce depuis l'étape ②.
+  Quatre catalogues n'ont pas ce filtre : classeurs, entrées, formats de médias, fonctions (celle-ci a sa recherche à elle). Donc
   DEUX briques à inscrire : l'en-tête et la grille. ✅ **Inscrites le 2026-12-30** : `catalog_header` et `catalog_grid`.
   La pièce commune de la grille est `common/_catalog_grid.html` : les attributs de son conteneur, posés DANS la balise que
   la page ouvre (un `include` n'enveloppe pas de contenu).
@@ -4628,11 +4628,13 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   ✅ **Étape ② (2026-12-30) : dix-sept catalogues se rangent.** Ce que la brique mère « Zone centrale » contient sur ces
   pages, dans l'ordre de chacune (`volet.CATALOG_BRICKS`, ou `CATALOG_INTRO_FIRST` quand la présentation vient d'abord) :
   l'en-tête `catalog_header`, les compteurs `catalog_stats`, la présentation `catalog_intro`, le filtre `toolbar`, la grille
-  `catalog_grid` ; et, là où la page en a une : le formulaire d'ajout `catalog_addition` (serveurs MCP, un administrateur
-  seulement) et le réglage `brick_opacity` (agencements).
+  `catalog_grid` ; et, là où la page en a une : le formulaire d'ajout `catalog_addition` (sources et serveurs MCP, un
+  administrateur seulement : `centre_access` de l'entrée du menu ; la page se lit pour LE compte,
+  `declaration(page, user)`, et l'assistant n'en dit ni n'en range rien aux autres) et le réglage `brick_opacity` (agencements).
     - **Une pièce commune par partie, et la marque dans la pièce** : `_catalog_stats.html`, `_catalog_intro.html`,
       `_catalog_addition.html`, à côté de l'en-tête et de la grille ; toute page du catalogue écrit sa grille par la pièce,
-      portée ou non (`test_the_grid_of_a_catalogue_is_written_once`).
+      portée ou non (`test_the_grid_of_a_catalogue_is_written_once`). ⏳ Les en-têtes, compteurs et présentations des pages
+      de l'étape ③ restent écrits à la main (`datasets.html`, `shares.html`…).
     - **La marque suit la déclaration** (`_brick_mark.html`) : une pièce ne se marque que si l'entrée du menu dit que la page
       contient cette brique (`page_contains`, `context_processors.volet_defaut`). Porter une page = lui écrire `centre=`, et
       c'est tout ; une page qui ne le dit pas garde le rendu d'avant, et une pièce montée ailleurs (le réglage d'opacité au
@@ -4643,8 +4645,8 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - **Le plafond d'une disposition est passé de 1 600 à 16 000 rangées** (`surfaces.MAX_LAYOUT_ROWS`) : mesurée, la page
       des outils fait 31 700 px (42 700 en liste), au-delà des 18 400 px permis ; la disposition y était refusée en entier.
     - **Au navigateur** : `common.catalog_layout` mesure les dix-sept (une brique par partie, chacune entière, gardée au
-      rechargement, le filtre et l'inspecteur dedans, « Par défaut ») ; les gestes complets se jouent sur un catalogue et
-      sur une page de chaque autre composition (`common.<entrée>.layout`).
+      rechargement, le filtre et l'inspecteur dedans quand la page en a — il nomme ce qu'il n'a pas joué —, « Par défaut ») ;
+      les gestes complets se jouent sur UN catalogue et sur les autres sortes de centre (`common.<entrée>.layout`).
     - Appris : au bout d'une colonne, on insère au-delà de la dernière brique, pas sur son bord (décision du 2026-12-22) —
       un volet de deux briques l'a montré, le scénario visait le bord ; et deux scénarios qui prêtent le niveau
       administrateur au même compte se le retirent.

@@ -72,7 +72,8 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
 .wama-cat-chip { font-size: .68rem; padding: 1px 7px; border-radius: 10px;
                  background: rgba(var(--wama-overlay-rgb), .06); color: var(--wama-cat-chip); }
 
-.wama-cat-empty { color: var(--wama-cat-meta); padding: 30px; text-align: center; }
+/* Dans la grille des tuiles, la ligne « rien à montrer » en prend toute la largeur. */
+.wama-cat-empty { color: var(--wama-cat-meta); padding: 30px; text-align: center; grid-column: 1 / -1; }
 
 .wama-cat-actions { display: flex; align-items: center; gap: 8px; margin-top: auto;
                     padding-top: 6px; }

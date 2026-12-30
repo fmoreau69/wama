@@ -1850,13 +1850,56 @@ class CentreBricksTest(TestCase):
     def test_a_part_reserved_to_some_accounts_is_not_marked_for_the_others(self):
         """2026-12-30 — the form that adds an MCP server is there for an administrator only : the page of
         another account marks everything else it declares, and the common pieces mark nothing on a page that does
-        not declare them (the Profile carries the same opacity setting)."""
+        not declare them (the Profile carries the same opacity setting). What the assistant says and moves for an
+        account is what that account's page marks : it offered the form to all of them."""
         import re
 
         from django.contrib.auth import get_user_model
         from django.urls import reverse
-        from wama.common.app_registry import account_page_of
-        self.client.force_login(get_user_model().objects.create_user('volet_plain', password='x'))
+        from wama.common.app_registry import account_page_of, account_pages, register_account_page
+        from wama.common.utils.volet import (add_brick, arrange_brick, arrangement, centre_kinds, layout_home,
+                                             page_bricks, page_key_of, remove_brick)
+        plain = get_user_model().objects.create_user('volet_plain', password='x')
+        opened = {}
+        for account in (self.account, plain):
+            self.client.force_login(account)
+            for page in [p for p in account_pages() if p['centre']]:
+                key, shown = page_key_of(page['url_name']), []
+                with self.subTest(page=key, account=account.username):
+                    response = self.client.get(reverse(page['url_name']))
+                    if response.status_code != 200:             # a page this account may not open
+                        continue
+                    opened[account.username] = opened.get(account.username, 0) + 1
+                    text = response.content.decode()
+                    shown = [k for k in page['centre'] if f'data-wama-brick="{k}"' in text]
+                    self.assertEqual(list(centre_kinds(key, account)), shown)
+                    self.assertEqual(account == plain and bool(page['centre_access']), len(shown) < len(page['centre']))
+                    told = [b['key'] for b in page_bricks(key, account)['bricks']]
+                    self.assertEqual(shown, [k for k in page['centre'] if k in told])
+                    panels = [p['id'] for p in arrangement(key, account)['panels']]
+                    self.assertEqual(shown, [k for k in page['centre'] if k in panels])
+        self.assertGreaterEqual(min(opened[self.account.username], opened[plain.username]), 15)
+        self.assertIn('error', arrange_brick(plain, 'sources', 'move', 'catalog_addition', 'toolbar', side='bottom'))
+        self.assertNotIn('error', arrange_brick(plain, 'sources', 'move', 'toolbar', 'catalog_header', side='top'))
+        for gesture in (remove_brick, add_brick):
+            self.assertIn('error', gesture(plain, 'sources', 'catalog_addition'))
+        # A layout an administrator made, with the form in a titled group, read by the other account.
+        home = layout_home('sources', self.account)
+        made = arrange_brick(self.account, 'sources', 'nest', 'catalog_addition', 'toolbar', side='left')
+        self.assertIn('catalog_addition', made['arrangement']['centre'])
+        given = home['layout']()
+        self.assertTrue(given['nests'])
+        from wama.common.utils.user_settings import save_user_app_settings
+        save_user_app_settings(plain, home['app'], {home['setting']: given})
+        said = {**page_bricks('sources', plain), **arrangement('sources', plain)}
+        self.assertNotIn('catalog_addition', str(said))
+        self.assertIn('toolbar', said['arrangement']['centre'])
+        self.assertNotIn('error', arrange_brick(plain, 'sources', 'move', 'toolbar', 'catalog_header', side='top'))
+        for wrong in ({'toolbar': 'admin'}, {'catalog_grid': 'everyone'}):
+            with self.assertRaises(ValueError):
+                register_account_page('probe', section='mine', label='x', icon='x', access='account', url_name='x',
+                                      centre=('catalog_grid',), centre_access=wrong)
+        self.client.force_login(plain)
         found = lambda name: re.findall(r'data-wama-brick="(catalog_\w+|toolbar|brick_opacity)"',        # noqa: E731
                                         self.client.get(reverse(name)).content.decode())
         declared = account_page_of('common:sources_catalog')['centre']

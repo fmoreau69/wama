@@ -529,10 +529,11 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
   `common.panel_layout` 33/33, `common.centre_layout` 64/64, `common.page_controls` 43/43. ⚠ Ce dernier rougit de cinq gestes dans un worktree
   sans `media/` : « Mes fichiers » y est vide, donc sans flèche. Des fichiers témoins pour le compte de test suffisent.
 - **Vus en route, identiques sur le code d'avant, NON corrigés** :
-  - ⏳ `check_page_layout` ne se joue que sur les pages d'app ; joué sur « Mon RAG » (86/87) et le journal (74/75), il montre deux défauts :
+  - ✅ (soldé à l'étape ②, le 30/12 : deux visées du scénario, aucune faute des pages ; 87/87 et 75/75)
+    `check_page_layout` ne se joue que sur les pages d'app ; joué sur « Mon RAG » (86/87) et le journal (74/75), il montre deux défauts :
     imbriquer l'assistant sous « Détail de l'élément » n'est pas dit comme fait, et un volet épinglé n'est pas à son bord au rechargement.
     À régler avec l'étape ②, dont c'est le scénario ;
-  - ⏳ `tests_catalog_heading` : le titre « Outils de l'assistant » est comparé sans son apostrophe échappée (la garde, pas la page) ;
+  - ✅ (soldé à l'étape ②) `tests_catalog_heading` : le titre « Outils de l'assistant » est comparé sans son apostrophe échappée (la garde, pas la page) ;
   - ⏳ le scénario de la zone de temps (`check_preview_time_zone`) est en retard sur elle : il n'attend pas les boutons « avant » / « après »,
     et `TimeZoneScenarioTest` relève une forme de piste que le serveur ne rend plus à l'identique (`bars`, `shade_by`) ;
   - ⏳ `tests_domain_page` : des instruments de `ui_smoke.py` lisent les cards hors du volet montré.
@@ -621,3 +622,22 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - **Rouge d'une autre session** : `tests_sharing.BriqueDePartageTest.test_chaque_gabarit_de_card_porte_bien_ce_contrat`, antérieur à ce travail.
 - Contrôles : `check_docs` sans référence cassée ; 102 décisions en attente ; 90 manifestes périmés par des chantiers en cours d'autres
   sessions (modèles et apps ; aucun ne vient d'ici), non régénérés.
+
+## §PALIER — 2026-12-30 (après-midi), « PORTAGE DES PAGES EN BRIQUES UI, ÉTAPE ② » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 étape ③ : les catalogues à plusieurs parties (`WAMA_VOLETS §3-ter`, « CARTOGRAPHIE »)
+
+- **Dix-sept catalogues se rangent** : en-tête, compteurs, présentation, filtre, grille, chacun une brique ; et le formulaire d'ajout (sources,
+  serveurs MCP) ou le réglage d'opacité (agencements) là où la page en a un. La marque est dans la pièce commune et suit la déclaration du menu
+  (`centre=`) : porter une page de même forme = une ligne. Jamais disposée, une page garde son rendu d'avant.
+- **Une partie réservée à certains comptes se déclare** (`centre_access`) : l'assistant proposait le formulaire d'ajout à tous. La
+  déclaration se lit pour LE compte (`volet.declaration(page, user)`), donc lire, ranger, retirer et remettre disent la même chose.
+- **Relu à neuf deux fois** : la seconde relecture a montré que la première correction laissait des chemins ouverts (retirer, remettre). La correction
+  suivante, elle, n'a pas été relue à neuf ; une garde la tient sur toutes les pages déclarées, pour deux comptes.
+- **Preuves** : au navigateur, dix-sept catalogues verts (filtre et inspecteur dedans), « Mon RAG » 87/87, journal 75/75, contrôles de page
+  43/43 ; contre-épreuves toutes rouges.
+- **Vus en route, présents sans ce travail, NON corrigés** :
+  - ⏳ médiathèque, `media_library.layout` : la brique « classeurs », vide (89 px), prend une taille fausse quand on tire son bord avant d'avoir
+    disposé la page (même rouge sur WAMA en service) ;
+  - ⏳ rouges de tests : `tests_domain_page` (titre, instruments), `tests_process_eta` (describer, imager), `tests_surface_witness` (cinq),
+    `tests_page_cost.GroupedAccessDecisionTest` (trois), `tests_touch`, `tests_manifest_losses` (converter), `tests_codegen_lot`,
+    `tests_preview_navigation.TimeZoneScenarioTest` ;
+  - ⏳ `docs/dev/briques.md` et trois `decision:` citées sans être déclarées (`WAMA_COLLABORATION`, `ROADMAP`) : travail en cours d'autres sessions.

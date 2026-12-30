@@ -335,10 +335,12 @@ class CommonConfig(AppConfig):
                  tone='warning', access='public', surface='registries', order=80, centre=CATALOG_INTRO_FIRST)
             page('sources', section='wama', label='Sources', icon='fa-satellite-dish',
                  tone='danger', access='public', url_name='common:sources_catalog', order=90,
-                 centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'))
+                 centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'),
+                 centre_access={'catalog_addition': 'admin'})
             page('mcp_servers', section='wama', label='Serveurs MCP', icon='fa-plug',
                  tone='danger', access='public', url_name='common:mcp_servers', order=91,
                  centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'catalog_addition', 'toolbar', 'catalog_grid'),
+                 centre_access={'catalog_addition': 'admin'},
                  description="Les programmes externes que l'assistant pilote par MCP, et leurs outils")
         except Exception:
             import logging
