@@ -51,6 +51,10 @@ pypandoc==1.13
 weasyprint==69.0  # HTML → PDF fidèle (CSS + SVG inline) sans LaTeX/rsvg-convert (converter)
 playwright==1.61.0  # HTML → PDF via Chromium headless (CSS moderne + JS + responsive) ; route préférée, fallback weasyprint. Provisioning navigateur : voir start_wama_prod.sh (playwright install chromium)
 
+# Acquisition (monde Data, ROADMAP §32.8)
+pylsl==1.20.1  # écoute des flux LSL à l'adresse d'un PC ; porte sa liblsl
+pyxdf==1.18.0  # lecture des enregistrements LSL (.xdf)
+
 # ──────────────────────────────────────────────────────────────────────────────────────────
 # WAMA Lab — face_analyzer (FER / DeepFace / MediaPipe + TensorFlow)
 #

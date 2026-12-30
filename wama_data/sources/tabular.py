@@ -6,8 +6,8 @@ rien**. Deux formats sans rien de commun (SQLite indexé d'un côté, fichier pl
 que le contrat `SourceReader` tient et que `load()` fonctionne sans savoir qui a lu.
 
 Ce lecteur couvre la partie « fichier de données (.xlsx, .csv, .txt, etc.) » du périmètre visé.
-Restent à écrire : LSL `.xdf`, Rosbag `.ros`, dataframes `.dt` — chacun est un fichier de plus dans ce
-dossier, aucune modification du moteur (RTMaps `.rec` se lit depuis le 2026-08-24, `rtmaps.py`).
+Restent à écrire : Rosbag `.ros`, dataframes `.dt` — chacun est un fichier de plus dans ce
+dossier, aucune modification du moteur (RTMaps `.rec` : `rtmaps.py` ; LSL `.xdf` : `xdf.py`).
 """
 from __future__ import annotations
 

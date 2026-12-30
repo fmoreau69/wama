@@ -3381,7 +3381,15 @@ def check_app_folder_import(app: str, url_path: str):
             # ORM de nouveau accessible, garde pas encore passée : la fenêtre pour compter.
             if modele is not None:
                 try:
-                    crees = len(_born_since(modele, ids_avant))
+                    born = _born_since(modele, ids_avant)
+                    crees = len(born)
+                    # Une app dont plusieurs fichiers font d'office UNE card (`one_card`) : la card porte les deux.
+                    from wama.common.utils.gathered_files import one_card_default
+                    from wama.common.utils.port_fields import input_rows
+                    if (one_card_default(app) and crees == 1
+                            and len(input_rows(modele.objects.get(pk=min(born)))) == len(temoins)):
+                        return True, (f"{detail_a} ; {len(temoins)} fichiers posés sur #{etat['input_id']} → une seule card "
+                                      f"qui les porte tous, comme son domaine le déclare")
                 except Exception:
                     crees = None
     except SkipScenario:

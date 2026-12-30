@@ -38,6 +38,7 @@ from wama.common.services.translation_process import TRANSLATION_KEY, TRANSLATIO
 from wama.common.services.instruction_process import INSTRUCTION_KEY, INSTRUCTION_LABEL
 from wama.common.services.fusion_process import FUSION_KEY, FUSION_LABEL
 from wama.common.services.assembly_process import ASSEMBLY_KEY, ASSEMBLY_LABEL
+from wama.common.services.montage_process import MONTAGE_KEY, MONTAGE_LABEL
 
 #: Les process COMMUNS — un process dont la GLU est une BRIQUE (2026-10-29, à leur 2ᵉ occurrence,
 #: `ROUTE §S` ③ : la « Sortie » des apps de rendu, puis l'« OCR » du Translator — scans et images).
@@ -107,6 +108,15 @@ COMMON_PROCESSES = {
         'does': "les fichiers que la card a reçus réunis en UN, une piste nommée par source, sans réencoder, "
                 "dans le conteneur le plus simple qui les porte toutes",
         'renders': ('wama.common.services.assembly_process', 'assembly_step', ('output',)),
+    },
+    # Le « Montage » (2026-12-30, l'Editor) : les images et les vidéos d'une card se suivent en une vidéo.
+    MONTAGE_KEY: {
+        'label': MONTAGE_LABEL,
+        'spec': '',
+        'glue': "montage_process.montage_step(<sortie déclarée>)(item, ctx)",
+        'does': "les images et les vidéos de la card l'une après l'autre, mises au même cadre, avec le passage choisi, "
+                "en une vidéo ; ses réglages se lisent sur l'élément (`MONTAGE_PARAMS`)",
+        'renders': ('wama.common.services.montage_process', 'montage_step', ('output',)),
     },
     # La « Meilleure version » (2026-12-21, marche 7 palier 4) : l'étape commune de fusion des
     # VARIATIONS d'une card, qui tire la sous-fonction du type de son résultat (`register_fusion`).

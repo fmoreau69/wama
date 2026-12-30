@@ -191,7 +191,6 @@ class EveryImportedLibraryIsSeededTest(SimpleTestCase):
                         "mécanisme `console`) — mort",
         'locate_anything_worker': "script de WAMA (`scripts/`), chargé par le backend — pas une "
                                   "librairie",
-        'pylsl': "librairie du poste d'acquisition : `wama_data/relay_lsl.py` y est copié, le serveur ne l'importe pas",
         'relay': "module de WAMA (`wama_data/relay.py`), copié sur le poste à côté du branchement qui l'importe",
         'role_utils': "module de WAMA (`wama-dev-ai/`, dossier jamais importé par son nom), mis sur le chemin "
                       "par `tests_dev_ai_task_role`",

@@ -1,0 +1,54 @@
+{
+  "body": {
+    "app": "editor",
+    "binding": "app",
+    "category": "transform",
+    "cost": {},
+    "impl": "editor.tasks:edit_cut_task",
+    "inputs": [
+      {
+        "cardinality": "many",
+        "data_type": "video",
+        "description": "Les images et les vidéos, dans l'ordre du montage.",
+        "group": "travail",
+        "key": "work_file",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "editor.montage",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "video",
+        "description": "Le montage.",
+        "key": "montage",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "owner": "",
+    "params": [],
+    "projects": [],
+    "tags": [
+      "editing",
+      "media"
+    ],
+    "visibility": "public"
+  },
+  "description": "Met des images et des vidéos l’une après l’autre, au même cadre, avec un passage, en une vidéo.",
+  "key": "editor.montage",
+  "manifest_kind": "function",
+  "name": "Editor — monter",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "manifests/app_drafts/functions/editor.montage.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "media"
+}

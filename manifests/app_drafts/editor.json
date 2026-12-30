@@ -1,0 +1,467 @@
+{
+  "body": {
+    "identity": {
+      "category": "transform",
+      "color": "#2f9e8f",
+      "icon": "fas fa-film",
+      "input_extensions": [
+        ".mp4",
+        ".webm",
+        ".mkv",
+        ".avi",
+        ".mov",
+        ".flv",
+        ".mpg",
+        ".mpeg",
+        ".qt",
+        ".3gp",
+        ".wmv",
+        ".ts",
+        ".m4v",
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".bmp",
+        ".tif",
+        ".tiff"
+      ],
+      "url_name": "editor:index",
+      "verbose_name": "Editor"
+    },
+    "capabilities": {
+      "accepts_url": false,
+      "anti_race": true,
+      "batch_type": "pipe",
+      "during_preview": false,
+      "has_batch": true,
+      "has_url_import": false,
+      "has_youtube": false,
+      "inspector": true,
+      "layout": true,
+      "multi_format_download": null,
+      "settings_modal_item": true,
+      "streaming": false
+    },
+    "ports": {
+      "inputs": [
+        {
+          "id": "work_file",
+          "label": "Images et vidéos",
+          "group": "travail",
+          "multi": true,
+          "one_of": [],
+          "required": true,
+          "types": [
+            "video",
+            "image"
+          ],
+          "description": "Ce qui se monte, dans l'ordre où cela se montre : des vidéos et des photos, de toute taille."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "out",
+          "label": "Montage",
+          "types": [
+            "video",
+            "image"
+          ],
+          "description": "Une vidéo ; l'image elle-même, mise au cadre, quand la card n'en porte qu'une."
+        }
+      ]
+    },
+    "modes": {
+      "domains": [
+        {
+          "id": "image_video",
+          "label": "Image et vidéo",
+          "icon": "fa-film",
+          "accepts": [
+            "video",
+            "image"
+          ],
+          "inputs": [
+            "work_file"
+          ],
+          "one_card": true,
+          "keeps_files": [
+            "work_file"
+          ],
+          "modes": []
+        }
+      ]
+    },
+    "params": {
+      "primary": "PARAMS_JSON",
+      "schemas": {
+        "PARAMS_JSON": [
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "Le nom du montage : celui de sa card et de son fichier.",
+            "icon": "fa-tag",
+            "label": "Nom",
+            "name": "name",
+            "section": "settings",
+            "stales": [],
+            "type": "text",
+            "line_names": [
+              "nom"
+            ],
+            "remember": false
+          },
+          {
+            "chip": true,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "La taille du résultat. Automatique : celle du premier fichier.",
+            "icon": "fa-crop-simple",
+            "label": "Cadre",
+            "name": "frame",
+            "section": "settings",
+            "stales": [
+              "montage"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "",
+                "Automatique"
+              ],
+              [
+                "1920x1080",
+                "Paysage (1920 × 1080)"
+              ],
+              [
+                "1080x1920",
+                "Portrait (1080 × 1920)"
+              ],
+              [
+                "1080x1080",
+                "Carré (1080 × 1080)"
+              ],
+              [
+                "3840x2160",
+                "Paysage 4K (3840 × 2160)"
+              ]
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "contain",
+            "help": "Ce qui n'a pas la forme du cadre : entouré de noir, ou recadré pour le remplir.",
+            "icon": "fa-expand",
+            "label": "Mise au cadre",
+            "name": "fit",
+            "section": "settings",
+            "stales": [
+              "montage"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "contain",
+                "En entier, bords noirs"
+              ],
+              [
+                "cover",
+                "Remplir, bords coupés"
+              ]
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": 5,
+            "help": "Le temps que chaque photo reste à l’écran.",
+            "icon": "fa-image",
+            "label": "Durée d'une image (s)",
+            "name": "image_seconds",
+            "section": "settings",
+            "stales": [
+              "montage"
+            ],
+            "type": "number",
+            "min": 0.2,
+            "max": 120,
+            "step": 0.1
+          },
+          {
+            "chip": true,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "",
+            "help": "D'un plan au suivant.",
+            "icon": "fa-right-left",
+            "label": "Passage",
+            "name": "transition",
+            "section": "settings",
+            "stales": [
+              "montage"
+            ],
+            "type": "select",
+            "choices": [
+              [
+                "",
+                "Coupe franche"
+              ],
+              [
+                "fade",
+                "Fondu enchaîné"
+              ],
+              [
+                "black",
+                "Fondu au noir"
+              ],
+              [
+                "slide",
+                "Glissement"
+              ],
+              [
+                "wipe",
+                "Volet"
+              ]
+            ]
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": 1,
+            "help": "Jamais plus de la moitié du plan le plus court.",
+            "icon": "fa-stopwatch",
+            "label": "Durée du passage (s)",
+            "name": "transition_seconds",
+            "section": "settings",
+            "stales": [
+              "montage"
+            ],
+            "type": "number",
+            "min": 0.1,
+            "max": 10,
+            "step": 0.1,
+            "show_if": {
+              "field": "transition",
+              "in": [
+                "fade",
+                "black",
+                "slide",
+                "wipe"
+              ]
+            }
+          },
+          {
+            "chip": false,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": true,
+            "help": "Une photo, ou une vidéo muette, passe en silence.",
+            "icon": "fa-volume-high",
+            "label": "Garder le son des vidéos",
+            "name": "keep_sound",
+            "section": "settings",
+            "stales": [
+              "montage"
+            ],
+            "type": "toggle"
+          }
+        ]
+      }
+    },
+    "inspector": {
+      "detail_registered": true,
+      "detail_spec": {
+        "result_file": "output_file"
+      },
+      "preview_registered": true,
+      "preview": {
+        "file_field": "output_file",
+        "user_field": "user"
+      },
+      "port_table": {
+        "EditorCut": [
+          "work_file"
+        ]
+      }
+    },
+    "processing": {
+      "anti_race": true,
+      "backend_result": {
+        "field": "output_file",
+        "kind": "file"
+      },
+      "batch_link_model": "EditorBatchItem",
+      "endpoints": [
+        "about",
+        "batch_create",
+        "batch_delete",
+        "batch_download",
+        "batch_duplicate",
+        "batch_preview",
+        "batch_start",
+        "batch_template",
+        "batch_update",
+        "card_html",
+        "clear_all",
+        "consolidate",
+        "console",
+        "delete",
+        "download",
+        "download_all",
+        "duplicate",
+        "global_progress",
+        "help",
+        "index",
+        "merge",
+        "move_to_batch",
+        "progress",
+        "remove_from_batch",
+        "reorder",
+        "reorder_queue",
+        "start",
+        "start_all",
+        "start_process",
+        "stop",
+        "update_settings",
+        "upload"
+      ],
+      "extra_routes": [
+        {
+          "name": "update_settings",
+          "pattern": "settings/<int:pk>/",
+          "view": "views.update_settings"
+        },
+        {
+          "name": "start_process",
+          "pattern": "start/<int:pk>/<str:process>/",
+          "view": "views.start_process"
+        }
+      ],
+      "item_model": "EditorCut",
+      "model_spec": {
+        "batch": {
+          "link_batch_field": "batch",
+          "link_batch_related": "items",
+          "link_item_field": "cut",
+          "link_item_related": "batch_item",
+          "link_name": "EditorBatchItem",
+          "name": "EditorBatch",
+          "user_related_name": "editor_batches",
+          "verbose_name": "Lot de montages",
+          "verbose_name_plural": "Lots de montages"
+        },
+        "item": {
+          "name": "EditorCut",
+          "ordering": [
+            "-created_at"
+          ],
+          "params_fields": [
+            "name",
+            "frame",
+            "fit",
+            "image_seconds",
+            "transition",
+            "transition_seconds",
+            "keep_sound"
+          ],
+          "user_related_name": "editor_cuts",
+          "verbose_name": "Montage",
+          "verbose_name_plural": "Montages"
+        }
+      },
+      "processing_time": true,
+      "revisions": {},
+      "statuses": [
+        "PENDING",
+        "AWAITING_RESOURCES",
+        "RUNNING",
+        "SUCCESS",
+        "FAILURE"
+      ],
+      "tasks": [
+        {
+          "file": "tasks.py",
+          "function": "edit_cut_task",
+          "lifecycle": true,
+          "task_name": null
+        }
+      ]
+    },
+    "access": {
+      "min_tier": null,
+      "public": false,
+      "roles": []
+    },
+    "studio": {
+      "params_attr": "PARAMS_JSON",
+      "params_module": "wama.editor.params",
+      "runnable": true
+    },
+    "tool_api": {
+      "triad_spec": {
+        "model": "wama.editor.models.EditorCut",
+        "id_kwarg": "cut_id",
+        "empty_msg": "Aucun montage en attente.",
+        "status_order": "-created_at",
+        "status_fields": {
+          "id": "id",
+          "filename": "filename",
+          "status": "status",
+          "progress": "progress",
+          "error_message": {
+            "attr": "error_message",
+            "or_none": true
+          },
+          "output_url": {
+            "attr": "output_file",
+            "url": true,
+            "when": {
+              "status": "SUCCESS"
+            }
+          }
+        }
+      }
+    }
+  },
+  "description": "Monte des images et des vidéos : elles se suivent dans l'ordre de la card, mises au même cadre, avec les passages choisis, et deviennent une vidéo. Une image seule est mise au cadre et reste une image.",
+  "key": "editor",
+  "manifest_kind": "app",
+  "name": "Editor",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "ROADMAP.md §34",
+    "type": "authored"
+  },
+  "visibility": "private",
+  "world": "media"
+}

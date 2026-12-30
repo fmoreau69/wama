@@ -1,0 +1,46 @@
+{
+  "body": {
+    "layout": {},
+    "links": [],
+    "nodes": [
+      {
+        "app": null,
+        "function": "editor.montage",
+        "id": "montage",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "card_model": false,
+          "degree": "required",
+          "gpu": false,
+          "label": "Montage",
+          "outputs": [
+            "output_file"
+          ],
+          "share": 1,
+          "watched": [
+            "frame",
+            "fit",
+            "image_seconds",
+            "transition",
+            "transition_seconds",
+            "keep_sound"
+          ]
+        }
+      }
+    ]
+  },
+  "description": "Pipeline AUTORÉ (brouillon) de l'app Editor : un seul process, le montage.",
+  "key": "editor",
+  "manifest_kind": "pipeline",
+  "name": "Editor — monter",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "manifests/app_drafts/pipelines/editor.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "media"
+}
