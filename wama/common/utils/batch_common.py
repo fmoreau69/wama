@@ -811,6 +811,34 @@ def prefetch_batches(elements) -> None:
             prefetch_related_objects(group, *lookups)
 
 
+def _element_link(member_model, element_model) -> str:
+    """La relation d'une LIGNE de lot vers son élément (forme par liaison) : `many_to_one` ou
+    `one_to_one` non auto-créée qui vise exactement `element_model` ; '' sans elle."""
+    return next((f.name for f in member_model._meta.get_fields()
+                 if (getattr(f, 'many_to_one', False) or getattr(f, 'one_to_one', False))
+                 and not getattr(f, 'auto_created', False) and f.related_model is element_model), '')
+
+
+def prefetch_elements(lots, element_model, skip=()) -> None:
+    """Le jumeau EN MASSE de `batch_elements` : charge en une requête les éléments de `lots` (d'un même
+    modèle), que `batch_elements` lit ensuite dans leur cache. `skip` : les champs de l'élément que
+    l'appelant ne lit pas (un résultat volumineux), laissés en base — y toucher coûte une requête."""
+    from django.db.models import Prefetch, prefetch_related_objects
+    lots = list(lots or ())
+    manager = getattr(lots[0], 'items', None) if lots else None
+    if manager is None:
+        return
+    member_model = manager.model
+    if issubclass(member_model, element_model):
+        rows = member_model._default_manager.defer(*skip)
+    else:
+        link = _element_link(member_model, element_model)
+        if not link:
+            return
+        rows = member_model._default_manager.select_related(link).defer(*(f'{link}__{name}' for name in skip))
+    prefetch_related_objects(lots, Prefetch('items', queryset=rows))
+
+
 def link_row_of(element):
     """La LIGNE qui rattache `element` à son lot : la ligne de liaison (forme par liaison, qui
     porte ses propres champs — `output_filename` du synthesizer et du composer), l'élément
@@ -935,13 +963,8 @@ def batch_elements(lot, element_model):
     member_model = manager.model
     direct = issubclass(member_model, element_model)      # les membres SONT les éléments
     row_field = _order_field(member_model, direct)
-    # Forme par LIAISON : la relation (many_to_one ou one_to_one, non auto-créée) qui vise
-    # exactement le modèle d'élément.
-    element_field = None if direct else next(
-        (f.name for f in member_model._meta.get_fields()
-         if (getattr(f, 'many_to_one', False) or getattr(f, 'one_to_one', False))
-         and not getattr(f, 'auto_created', False) and f.related_model is element_model), None)
-    if not direct and element_field is None:
+    element_field = '' if direct else _element_link(member_model, element_model)
+    if not direct and not element_field:
         return []
     # Un lot PRÉCHARGÉ (`prefetch_related('items__<élément>')`, idiome des vues de liste et de
     # `build_batches_list`) se lit dans son cache : aucune requête de plus — sinon une liste de

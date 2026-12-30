@@ -549,6 +549,19 @@ class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
                                   owner_model='common.Binder', when_account_closes=said))
         self.addCleanup(REGISTRIES.pop, '_t_prov_no_fate', None)
 
+    def test_a_family_says_what_it_misses_and_decides_only_what_it_does_not_do(self):
+        """Read by the scene « Ce qui entre dans WAMA »: a gap and a decision are two different answers."""
+        carried = {'provenance': 'mixed', 'owner_model': 'common.UserFunction'}
+        for said, fields in (('missing', {'provenance': 'to_carry'}),
+                             ('own_levels', {**carried, 'share_modes': ('read',), 'own_levels': (('unit', 'x'),)}),
+                             ('own_levels', {'provenance': 'system', 'own_levels': (('unit', 'x'),)}),
+                             ('decided', {**carried, 'share_modes': ('read',), 'decided': (('share', 'x'),)}),
+                             ('decided', {**carried, 'protection': ('locked',), 'decided': (('protection', 'x'),)}),
+                             ('decided', {**carried, 'decided': (('colour', 'x'),)})):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, said):
+                register(Registry(key='_t_prov_answers', label='x', nature=DERIVED, source='s', **fields))
+        self.assertNotIn('_t_prov_answers', REGISTRIES)
+
     def test_a_carried_provenance_without_its_row_is_refused(self):
         with self.assertRaises(ValueError):
             register(Registry(key='_t_prov_no_row', label='x', nature=DERIVED, source='s',

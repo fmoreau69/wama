@@ -364,13 +364,15 @@ def _stopped_entry(surface: str, card) -> dict:
 def _lot_sets() -> List[EvaluationSet]:
     """Les lots du compte d'évaluation de chaque surface évaluable, avec leur configuration de
     référence : celle que le plus de modèles distincts ont passée."""
+    from django.db.models import JSONField, TextField
+
     from wama.common.models import (
         JOB_AWAITING_RESOURCES, JOB_FAILURE, JOB_PENDING, JOB_RUNNING, JOB_SUCCESS, ResultEvaluation,
         normalize_job_status,
     )
     from wama.common.services.result_evaluation import evaluable_surfaces, evaluation_spec
     from wama.common.utils.auto_model import is_auto, several_values
-    from wama.common.utils.batch_common import batch_elements, batch_of
+    from wama.common.utils.batch_common import batch_elements, batch_of, prefetch_batches, prefetch_elements
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.model_manager.models import AIModel
     from wama.model_manager.services.internal_quality import distinct_models
@@ -394,10 +396,18 @@ def _lot_sets() -> List[EvaluationSet]:
             measured[object_id].add(key)
         model_of = distinct_models(set().union(*measured.values()))
         lots: Dict[int, object] = {}
-        for card in element_model.objects.filter(pk__in=list(measured)):
+        # Le lot de chaque card, puis les cards de chaque lot, en deux lectures par surface et sans leurs
+        # résultats (2026-12-30) : lues une à une et entières, elles coûtaient 6,7 s à la page des mesures.
+        attached = ('batch',) if any(f.name == 'batch' for f in element_model._meta.concrete_fields) else ()
+        found = list(element_model.objects.filter(pk__in=list(measured)).only('pk', *attached))
+        prefetch_batches(found)
+        for card in found:
             lot = batch_of(card)
             if lot is not None:
                 lots.setdefault(lot.pk, lot)
+        prefetch_elements(lots.values(), element_model, skip=[
+            f.name for f in element_model._meta.concrete_fields
+            if isinstance(f, (JSONField, TextField)) and f.name not in (*spec.config_params, *model_fields)])
         for lot in lots.values():
             cards = list(batch_elements(lot, element_model))
             by_config: Dict[tuple, set] = defaultdict(set)

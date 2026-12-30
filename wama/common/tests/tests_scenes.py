@@ -15,7 +15,7 @@ from django.urls import reverse
 from wama.accounts.closure import element_models
 from wama.accounts.models import UserProfile
 from wama.common.models import Manifest, OrgUnit, Project, ProjectMembership, owner_field_of
-from wama.common.registries import CARRIED, LEAVES, OWNED, REGISTRIES, TO_CARRY, family_rows
+from wama.common.registries import CARRIED, OWNED, REGISTRIES, TO_CARRY, family_rows
 from wama.common.services import entry_scene
 from wama.common.services.access_requests import promotion_family
 from wama.common.services.sharing import instance_registries, instance_registry, offered_scopes
@@ -155,7 +155,7 @@ class EntrySceneTest(TestCase):
                 opened = self.open[registry.key]
                 self.assertEqual(registry.key in instance_registries(), 'person' in opened)
                 expected = ({s['valeur'] for s in offered_scopes(self.admin, family_rows(registry).model)} & scopes
-                            if registry.share_modes else set())
+                            if registry.share_modes else {level for level, _how in registry.own_levels} & scopes)
                 self.assertEqual(expected, opened & scopes)
                 model = family_rows(registry).model
                 kind = {'manifest_kind': registry.manifest_kind} if model is Manifest else {}
@@ -163,18 +163,52 @@ class EntrySceneTest(TestCase):
                 promoted = promotion_family(row) if owner_field_of(type(row)) == 'owner' else None
                 self.assertEqual(promoted is not None, 'system' in opened)
 
-    def test_what_a_registry_leaves_out_is_shown_as_missing(self):
+    def test_what_a_registry_leaves_out_is_missing_and_what_it_decided_is_said_apart(self):
         for registry in REGISTRIES.values():
             with self.subTest(registry=registry.key):
-                node = self.nodes[registry.key]
-                missing = {n for n in (
-                    'carry' if registry.provenance == TO_CARRY else '', '' if registry.url_name else 'page',
-                    'protection' if registry.provenance in CARRIED and not registry.protection else '',
-                    'share' if registry.provenance in CARRIED and not registry.share_modes
-                    and registry.when_account_closes != LEAVES else '') if n}
+                node, decided = self.nodes[registry.key], dict(registry.decided)
+                missing = [*registry.missing, *(n for n in (
+                    '' if registry.url_name else 'page',
+                    'protection' if registry.provenance in CARRIED and not (registry.protection or 'protection' in decided) else '',
+                    'share' if registry.provenance in CARRIED and not (registry.share_modes or 'share' in decided) else '') if n)]
                 self.assertEqual(len(missing), len(node['ring']))
                 self.assertEqual(bool(missing), node['cats']['gap'] == 'gap')
                 self.assertEqual(len(registry.protection), len(node['sats']))
+                self.assertEqual(list(decided.values()), self._told(node, 'Ce qui est décidé'))
+
+    @staticmethod
+    def _told(node, title):
+        return [i['text'] for s in node['detail']['sections'] if s['title'] == title for i in s['items']]
+
+    def test_a_level_still_to_build_is_closed_and_says_so(self):
+        planned = [(r.key, level, why) for r in REGISTRIES.values() for level, why in r.planned_levels]
+        self.assertTrue(planned, 'nothing planned: the test would measure nothing')
+        names = {key: name for key, name, _sub in entry_scene.LEVELS}
+        for key, level, why in planned:
+            with self.subTest(registry=key, level=level):
+                self.assertNotIn(level, self.open[key])
+                rows = next(s for s in self.nodes[key]['detail']['sections'] if s['title'] == 'Jusqu’où il va')['rows']
+                self.assertIn([names[level], why], rows)
+
+    def test_a_work_model_says_its_decision_and_whether_it_can_change_hands(self):
+        """A session of the Lab is not shared BY DECISION, an execution of the Studio is a gap: same absence, two answers."""
+        from wama.accounts.closure import movable
+        told = {}
+        for node in self.nodes.values():
+            for app in self._told(node, 'Où'):
+                told.setdefault(app, []).append(node)
+        from wama.common.app_registry import app_identity
+        for model in element_models():
+            if instance_registry(model) is not None or movable(model):
+                continue
+            with self.subTest(model=model._meta.label):
+                node = next(n for n in told[app_identity(model._meta.app_label)['label']] if not n['sats'])
+                gaps = ' '.join(self._told(node, 'Ce qui manque'))
+                why = getattr(model, 'UNSHARED_BY_DECISION', '')
+                self.assertEqual([why] if why else [], self._told(node, 'Ce qui est décidé'))
+                self.assertEqual(bool(why), 'Ne se partage pas' not in gaps)
+                self.assertIn('Ne passe pas à un autre compte', gaps)
+                self.assertNotIn('suit le choix', ' '.join(self._told(node, 'Si son compte est supprimé')).lower())
 
     def test_the_work_of_every_app_is_there_too(self):
         from wama.common.app_registry import app_identity

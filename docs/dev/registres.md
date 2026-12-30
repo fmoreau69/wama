@@ -170,7 +170,9 @@ Recharge les modules qui déclarent des `FunctionSpec`. Rend visibles les foncti
 - **Clé** : `data_readers` — Registre en mémoire, peuplé par import
 - **Source** : `wama_data/sources/` — un lecteur par format, inscrit à l'import
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/data/formats/`
 - **Doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §6.6, §9quinquies](../construction/mondes/WAMA_DATA_WORLD.md)
+- **Citable dans une doc** : `WAMA:FAIT(data_readers/<clé>/<champ>)`
 
 Recharge les lecteurs de sources. Ajouter un format d'import ou de connexion = déposer un lecteur, jamais éditer le moteur — l'Importer et le Connector partagent ce registre.
 
@@ -179,7 +181,9 @@ Recharge les lecteurs de sources. Ajouter un format d'import ou de connexion = d
 - **Clé** : `data_export_formats` — Registre en mémoire, peuplé par import
 - **Source** : `wama_data/core/export.py` — `register_format()`, plus les écrivains fournis par les adaptateurs
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/data/formats/`
 - **Doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §9ter.6 C, §9quinquies](../construction/mondes/WAMA_DATA_WORLD.md)
+- **Citable dans une doc** : `WAMA:FAIT(data_export_formats/<clé>/<champ>)`
 
 Formats que l'Exporter sait NOMMER, et parmi eux ceux qu'il sait ÉCRIRE — l'écart entre les deux est la dette, et elle est mesurée.
 
@@ -253,6 +257,7 @@ Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque aff
 - **Clé** : `measures` — Dérivé à chaque affichage — toujours à jour
 - **Source** : Les mesures rangées (`ResultEvaluation`) : lots d'évaluation du compte d'évaluation et bancs du model manager, chacun relié à la tâche des modèles qu'il a mesurés
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/measures/`
 - **Doc** : [docs/construction/ia/WAMA_QUALITE.md §10.13](../construction/ia/WAMA_QUALITE.md)
 - **Citable dans une doc** : `WAMA:FAIT(measures/<clé>/<champ>)`
 
@@ -293,6 +298,7 @@ Les mots-clés cliquables sous un champ-prompt (palette `WamaPromptChips`), gard
 - **Clé** : `pipeline_nodes` — Registre en mémoire, peuplé par import
 - **Source** : le module déclarant de chaque monde — le Studio (texte, médiathèque, jeu de données, sortie), `wama_data` (base connectée, export)…
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/pipeline-nodes/`
 - **Doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Kind de manifeste** : `pipeline`
 - **Citable dans une doc** : `WAMA:FAIT(pipeline_nodes/<clé>/<champ>)`
@@ -304,6 +310,7 @@ Les cards d'ENTRÉE et de SORTIE d'un pipeline (ni l'une ni l'autre n'est un pro
 - **Clé** : `tools` — Dérivé à chaque affichage — toujours à jour
 - **Source** : `tool_api.TOOL_REGISTRY` (l'effet que chaque outil déclare) et `APP_CATALOG` (l'origine de l'app qui le garde)
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/tools/`
 - **Doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Citable dans une doc** : `WAMA:FAIT(tools/<clé>/<champ>)`
 
@@ -325,6 +332,7 @@ Les chaînes de traitement de WAMA, tous mondes confondus : celles que les apps 
 - **Clé** : `tracks` — Dérivé à chaque affichage — toujours à jour
 - **Source** : Déclarations `register_tracks` des apps (`common/catalog/marks.py`), portées par la facette `inspector.tracks` de leur manifeste ; producteurs inscrits par les apps (`common/utils/media_marks.register_producer`)
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/common/tracks/`
 - **Doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Citable dans une doc** : `WAMA:FAIT(tracks/<clé>/<champ>)`
 
@@ -356,7 +364,9 @@ Comment la voix dit un terme : une orthographe à dire (tout moteur), ou des pho
 - **Clé** : `data_containers` — Registre en mémoire, peuplé par import
 - **Source** : `wama_data/containers/` — un schéma par format de sortie, inscrit à l'import
 - **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Page dans WAMA** : `/data/formats/`
 - **Doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §9quater.2 (D3), §9quinquies](../construction/mondes/WAMA_DATA_WORLD.md)
+- **Citable dans une doc** : `WAMA:FAIT(data_containers/<clé>/<champ>)`
 
 Conteneurs que WAMA Data sait ÉCRIRE : `.wdat` natif et `.trip` pour la compatibilité BIND. Un moteur, N schémas — ajouter un format = déposer un module, jamais éditer le moteur (G1).
 

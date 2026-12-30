@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**101** décision(s) en attente.
+**105** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -85,6 +85,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-plan-de-sol-et-passe-profondeur` — Fabien : que cette passe garde le plan en service quand la bascule est cochée
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
 - **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
+  - `decision:renoter-les-audios-bilingues` — rejouer les notes FLEURS-CS prises avec l'ancien bloc ? 249 cards d'évaluation (« auto » ou « plusieurs », moteurs locaux hors VibeVoice et…
   - `decision:tout-accepter-les-variantes` — « Tout accepter » abîme le texte voté : le bouton (brick-text-proposals.js, all) applique aussi les mots des autres versions, contre la…
   - `decision:transcriber-vue-comparee` — deux listes de segments côte à côte, chacune choisit sa source (idée de Fabien, 2026-12-29 : la brique EXISTANTE de la page d'édition,…
 - **[Profils, permissions, rétention](../exploitation/PROFILES_PERMISSIONS.md)**
@@ -94,6 +95,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
 - **[Collaboration — partage et notifications](../exploitation/WAMA_COLLABORATION.md)**
   - `decision:partage-cle-uuid` — Ajout du 2026-10-31 — un élément à clé UUID ne se partage pas (constat, décision à prendre). Les routes communes d'un ÉLÉMENT acceptent…
   - `decision:retirer-un-modele-a-son-auteur` — Modèles (AIModel, owner facultatif) : à trancher par Fabien — « retirer » le modèle d'un auteur, est-ce retirer la LIGNE du catalogue ou…
+  - `decision:revue-compte-discussions-souvenirs` — Trois choix faits par défaut, à confirmer par Fabien : les discussions ne passent à l'examinateur que si la case est cochée ; les souvenirs…
   - `decision:responsables-lus-annuaire` — Proposé : responsables lus d'abord dans l'annuaire (le responsable SUPANN de l'unité), un responsable suppléant
   - `decision:export-projet-complet` — Faut-il un export « projet complet » (le manifeste PLUS ses cards et fichiers, en archive) ? C'est un autre geste, celui de l'export d'app…
   - `decision:co-edition-simultanee` — décision d'infrastructure, plus tard : WAMA tourne en WSGI synchrone (gunicorn), sans WebSocket (wama/settings.py:496 évite même le nom «…
@@ -128,6 +130,8 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:writer-envoyer-une-card` — D4 — Envoyer une CARD, pas un fichier : l'app a besoin du contexte de la card (réglages, modèle, résultats, provenance — to_dict()), pas…
   - `decision:marquage-des-contenus-generes` — calendrier et exemptions du règlement européen sur l'IA (art. 50 : marquage des contenus synthétiques, mention des hypertrucages) ;…
   - `decision:licence-web-de-la-police` — TT Norms reste nommée, servie seulement par un poste qui l'a (Fabien se renseigne sur une licence web)
+  - `decision:verrou-themes-agencements` — Un thème et un agencement de page prennent-ils le verrou, comme une consigne ou un pipeline ?
+  - `decision:partage-executions-studio` — Une exécution du Studio se partage-t-elle, ou seul son pipeline ?
   - `decision:vitrine-instance-ou-site` — La présentation est-elle une page de l'instance (l'accueil des visiteurs, enrichi) ou une partie du site séparé de §30.3, qui n'expose pas…
   - `decision:vitrine-ouvrir-une-app` — « Ouvrir » une app depuis sa card : son onglet Direct (il faut un compte), ou l'app PUBLIÉE à sa propre adresse (WAMA_VOLETS §3-ter, dont…
   - `decision:recorder-derive-d-horloge` — une horloge de poste qui dérive est aujourd'hui MESURÉE, dite au ▶, et corrigée à la demande (Studio, « Recaler un flux par ses impulsions…
@@ -590,7 +594,7 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   `AccessKindTests` et `PreregisterTests` (un compte et une règle laissés dans la base de test), `OneFileOneOwnerTest`, `tests_tool_api_coverage` ×4,
   `CurseurDeQualiteTest` (la jumelle locale `reader_01` a soldé son écart : à retirer de `SLIDER_GAPS`).
 
-## §PALIER — 2026-12-29 (nuit), « CE QUE LAISSE UN COMPTE SUPPRIMÉ, ET CE QUI ENTRE DANS WAMA » — 🔄 livré, pas encore joué en service — 🔚 après la relance : jouer `accounts.closure.ui` et `common.scene.entries.ui`
+## §PALIER — 2026-12-29 (nuit), « CE QUE LAISSE UN COMPTE SUPPRIMÉ, ET CE QUI ENTRE DANS WAMA » — ✅ relancé et joué en service le 2026-12-30 (`accounts.closure.ui`, `common.scene.entries.ui`)
 
 - **Supprimer un compte propose d'abord de faire EXAMINER** ce qui n'était pas partagé : un administrateur ou un responsable de son
   unité le reçoit dans un classeur et décide. Discussions seulement si on le demande, souvenirs jamais, apps du bac à sable à un autre
@@ -604,3 +608,28 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
 - Rouges vus en route, identiques sans ces lignes : `tests_volet` ×3 (volet des langues, touche écrite dans `brick-segment-list.js`,
   page sans section), `tests_account_pages` (« Formats de données » absent du menu), `tests_doc_plans` (`docs/dev/registres.md` sans la
   page `/data/formats/`), `tests_tool_api_coverage` ×4.
+
+## §PALIER — 2026-12-30 (nuit), « CE QUI MANQUE VRAIMENT DANS CE QUI ENTRE DANS WAMA ; UNE PAGE PAR REGISTRE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web) — 🔚 session neuve : choisir dans la liste du `ROADMAP §29`, « Relevé du 2026-12-30 »
+
+- **Joués en service** le 30/12 à 00:03 : `common.scene.entries.ui` et `accounts.closure.ui`, verts.
+- **La liste des manques annoncée le 29 était en partie fausse** (Fabien : *« tu n'as pas confronté la doc au code »*) : les apps du bac à
+  sable ont leurs auteurs, les pipelines du Studio se partagent, un modèle ne se protège pas par décision. Chaque ligne a été rouverte
+  dans le code, puis relue à neuf ; treize manques réels, six décisions, quatre questions et deux points à mesurer sont au `ROADMAP §29`. Les lignes périmées
+  de quatre docs sont corrigées sur place.
+- **Le schéma 3D ne confond plus** un manque, une décision et un niveau prévu : les registres les déclarent (`missing`, `decided`,
+  `planned_levels`), un registre à porter qui ne dit pas ce qui lui manque est refusé.
+- **Quatre registres ont leur page** : nœuds de pipeline, outils de l'assistant, pistes de marques, mesures internes — une vue, un gabarit
+  (`common/services/registry_pages.py`). L'assistant donne l'adresse de la page de chaque registre (`list_registries`).
+- **Les mesures internes se lisent en 1,4 s au lieu de 7,2** (130 requêtes au lieu de 1 321, contenu identique à l'octet) : la page les relit
+  à chaque affichage.
+- **Preuves** : un millier de tests du périmètre, seize contre-épreuves rouges, les quatre pages exercées dans un navigateur (filtres, tri, volet). Une
+  relecture à neuf : cinq écarts, corrigés ; ces corrections-là ne sont pas relues à neuf.
+- **Restes de la session, hors de cette liste** :
+  - ⏳ trois choix de la revue d'un compte supprimé à confirmer (`decision:revue-compte-discussions-souvenirs`) ;
+  - ⏳ les outils de l'assistant réservés aux administrateurs se refusent à l'appel, mais restent annoncés à tous (assistant, MCP, API, page) :
+    `accessible_tools` ne filtre que par app, aucun outil ne déclare son niveau ;
+  - ⏳ `run_nightly_tests` ne garde que le DERNIER `--id` quand on en donne plusieurs, sans le dire ;
+  - ⏳ doute non prouvé : d'anciens fils d'un salon partagé, écrits avant la marque « partagé », pourraient se lire comme privés ;
+  - 🔚 le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`) attend toujours sa session.
+- **Rouge d'avant, rejoué identique sur l'arbre principal** : `tests_ui_bricks_page.PageBrickTest` (`queue_front` trouvé dans un
+  commentaire). Deux tests d'`EveryCreatorTakesAnAddressTest` ne rougissent que dans un arbre sans apps du bac à sable.

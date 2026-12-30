@@ -1022,6 +1022,7 @@ def languages_view(request):
         ],
         'sort_options': [('name:asc', TRIS['name']), ('models:desc', 'Le plus de modèles'),
                          ('pairs:desc', 'Le plus de paires notées'), ('code:asc', 'Code')],
+        'volet': volet(medias=False, actions=False),
     })
 
 
@@ -1207,6 +1208,14 @@ def ui_bricks_view(request):
         # Détail au clic dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
         'volet': volet(medias=False, actions=False),
     })
+
+
+def registry_entries_view(request, key):
+    """La page d'un registre dont les éléments n'ont ni geste ni vignette (`services/registry_pages.PAGES`, 2026-12-30) :
+    mesures internes, nœuds de pipeline, outils de l'assistant, pistes de marques."""
+    from .services.registry_pages import page_context
+    return render(request, 'common/registry_entries.html',
+                  {**page_context(key, request.user), 'volet': volet(medias=False, actions=False)})
 
 
 def external_sources_view(request, kind=''):

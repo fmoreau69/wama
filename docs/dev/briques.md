@@ -3403,7 +3403,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (251) :
+- **API publique** (252) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3556,6 +3556,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `set_item_result_file(user, app: str, port: str='reference_result', pk: int=0, batch_id: int=0, path: str='', remove: bool=False) -> dict` — Put a file on a RESULT port of one of the user's items — the card menu's « Résultat de
   - `batch_progress(user, family: str, batch_id) -> dict | None` — Où en est UN LOT de `user` lancé depuis l'assistant — le bloc de lot de l'échange
   - `get_batch_state(user, app: str, batch_id: int) -> dict` — State of a batch: its overall status, the counts (success, running, pending, failure) and
+  - `rename_batch(user, app: str, batch_id: int, label: str='') -> dict` — Name one of the user's batches — the title of its card in the queue. An empty label removes the
   - `get_batch_result(user, app: str, batch_id: int) -> dict` — The results of a whole batch: its state and the address of the ZIP of its outputs — the
   - `list_app_access(user) -> dict` — Sandbox apps and who may use them: the ones you open to developers (creator or
   - `request_app_access(user, app: str, reason: str='') -> dict` — Ask to use and test a sandbox app you did not create (developers only). Its creator and the
@@ -6415,13 +6416,14 @@ Vide un compte par les gestes d'un élément, jamais par la cascade de la base :
 
 - **Domicile** : `wama/accounts/closure.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : SUPPRIMER UN COMPTE, avec des choix — ce qu'il contient ne part plus d'un seul coup (2026-12-29).
-- **API publique** (17) :
+- **API publique** (18) :
   - `class ClosureRefused(ValueError)` — La suppression d'un compte ne se fait pas : le motif, pour l'administrateur.
   - `class Entry(NamedTuple)` — Ce qui part d'un bloc : un lot, une card seule, un asset — ou une ligne de catalogue (`row`).
   - `element_models() -> list` — Chaque modèle dont une ligne est un ÉLÉMENT de travail à son `user` : les sources du journal (cards de
   - `catalogue_rows(account) -> list` — Les lignes de catalogue dont il est l'AUTEUR (familles « système et auteurs » : skills, thèmes, modèles…), et
   - `personal_rows(account, plan: dict) -> list` — Les éléments « à leur auteur » qui passent à la personne désignée (`Registry.when_account_closes`) ; [] quand le
   - `entries(account, plan: dict) -> list` — Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue, et ce
+  - `movable(model) -> bool` — Un élément d'un modèle que le transfert connaît : il porte une portée (`ScopedVisibility`). Les fichiers
   - `home_of(account_id) -> Path`
   - `inventory(account, admin=None) -> dict` — Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant. `admin` :
   - `plan_of(account) -> dict` — Ce qui a été choisi pour un compte en cours de suppression ; {} pour tout autre.
@@ -6752,7 +6754,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (251) :
+- **API publique** (252) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6905,6 +6907,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `set_item_result_file(user, app: str, port: str='reference_result', pk: int=0, batch_id: int=0, path: str='', remove: bool=False) -> dict` — Put a file on a RESULT port of one of the user's items — the card menu's « Résultat de
   - `batch_progress(user, family: str, batch_id) -> dict | None` — Où en est UN LOT de `user` lancé depuis l'assistant — le bloc de lot de l'échange
   - `get_batch_state(user, app: str, batch_id: int) -> dict` — State of a batch: its overall status, the counts (success, running, pending, failure) and
+  - `rename_batch(user, app: str, batch_id: int, label: str='') -> dict` — Name one of the user's batches — the title of its card in the queue. An empty label removes the
   - `get_batch_result(user, app: str, batch_id: int) -> dict` — The results of a whole batch: its state and the address of the ZIP of its outputs — the
   - `list_app_access(user) -> dict` — Sandbox apps and who may use them: the ones you open to developers (creator or
   - `request_app_access(user, app: str, reason: str='') -> dict` — Ask to use and test a sandbox app you did not create (developers only). Its creator and the

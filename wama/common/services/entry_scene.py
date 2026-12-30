@@ -5,7 +5,8 @@ intégrer WAMA […] en précisant leurs registres et leur sécurisation […] p
 partagé de ce qui ne le peut pas »*. Une montagne tronquée : au pied, ce qu'un compte apporte, privé ; un étage par
 niveau (une personne, un projet, une unité, tous) ; sur le plateau, le système. Chaque FAMILLE d'éléments est une
 étoile, et un chemin monte de la sienne : une perle pleine là où elle peut aller, creuse là où elle ne va pas. Ce que
-WAMA seul déclare naît sur le plateau. Un point orange autour d'une étoile est un manque.
+WAMA seul déclare naît sur le plateau. Un point orange autour d'une étoile est un manque ; ce qu'une famille ne fait
+pas par DÉCISION se dit à part, avec la décision (`Registry.decided`).
 
 RIEN N'EST ÉCRIT ICI D'UNE FAMILLE : la provenance, les modes, les portées, la protection, l'ajout et le sort à la
 suppression d'un compte sont ceux de son registre (`registries.Registry`) ; les éléments de travail (cards, sessions,
@@ -43,37 +44,38 @@ def _promotable(model) -> bool:
 
 
 def _registry_family(registry) -> dict:
-    from wama.common.registries import (CARRIED, FOLLOWS, LEAVES, MIXED, PROVENANCES, TO_CARRY, WHEN_ACCOUNT_CLOSES,
-                                        _count, family_rows)
+    from wama.common.registries import (CARRIED, FOLLOWS, MIXED, PROVENANCES, TO_CARRY, WHEN_ACCOUNT_CLOSES, _count,
+                                        family_rows)
     carried = registry.provenance in CARRIED
     model = family_rows(registry).model if carried else None
-    gaps = []
-    if registry.provenance == TO_CARRY:
-        gaps.append("Ce qu'un compte y apporte n'a pas encore de propriétaire en base : ni « Partager… », ni protection.")
-    if carried and not registry.share_modes and registry.when_account_closes != LEAVES:
-        gaps.append("Ne se partage pas : son registre ne déclare aucun mode de partage.")
-    if carried and not registry.protection:
+    decided, own = dict(registry.decided), {level: True for level, _how in registry.own_levels}
+    gaps = list(registry.missing)
+    if carried and not registry.share_modes and 'share' not in decided:
+        gaps.append("Ne se partage pas : aucun geste ne le propose.")
+    if carried and not registry.protection and 'protection' not in decided:
         gaps.append("Ne se protège pas : ni verrou, ni « données sensibles ».")
     if not registry.url_name:
         gaps.append("N'a pas de page.")
     return {'key': registry.key, 'name': registry.label, 'provenance': registry.provenance,
             'whose': PROVENANCES[registry.provenance], 'text': registry.description, 'size': _count(registry),
-            'modes': registry.share_modes, 'protection': registry.protection, 'gaps': gaps,
-            'reach': _reach(registry.share_modes, registry.share_scopes, _promotable(model)) if carried else
-            {level: True for level, _how in registry.own_levels} or {PRIVATE: True} if registry.provenance == TO_CARRY else {},
+            'modes': registry.share_modes, 'protection': registry.protection, 'gaps': gaps, 'decided': tuple(decided.values()),
+            'reach': {**_reach(registry.share_modes, registry.share_scopes, _promotable(model)), **own} if carried else
+            own or {PRIVATE: True} if registry.provenance == TO_CARRY else {},
+            'planned': dict(registry.planned_levels),
             'said': {**dict(registry.own_levels), **({ScopedVisibility.VIS_UNIT: "l'unité principale du compte"}
                                                      if registry.share_main_unit_only else {})},
             'offered': registry.provenance == MIXED and bool(registry.share_modes),
             'accept': registry.share_needs_acceptance, 'adds': registry.adds, 'url_name': registry.url_name,
             'manifest': registry.manifest_kind, 'source': registry.source,
-            'closing': WHEN_ACCOUNT_CLOSES[registry.when_account_closes or FOLLOWS] if carried else ''}
+            'closing': WHEN_ACCOUNT_CLOSES[registry.when_account_closes or FOLLOWS]
+            if carried or registry.when_account_closes else ''}
 
 
 def _work_families(user) -> list:
     """Les éléments de TRAVAIL : une étoile par monde et par façon de se partager, ses apps au volet — sans celles du bac à
     sable que `user` n'ouvre pas : leur nom même ne se dit pas (`accounts/app_access`)."""
     from wama.accounts.app_access import sandbox_decision, sandbox_facts
-    from wama.accounts.closure import element_models
+    from wama.accounts.closure import element_models, movable
     from wama.common.app_registry import WORLD_SECTIONS, app_identity, app_world
     from wama.common.registries import FOLLOWS, WHEN_ACCOUNT_CLOSES
     from wama.common.services.protection import offered_levels
@@ -87,24 +89,30 @@ def _work_families(user) -> list:
         if sandbox_decision(user, model._meta.app_label, *facts) is False:
             continue
         world = app_world(model._meta.app_label) or 'media'
-        grouped.setdefault((world, model in cards, offered_levels(model)), []).append(model)
+        # `UNSHARED_BY_DECISION` : le modèle dit pourquoi il ne se partage pas, quand c'est voulu.
+        grouped.setdefault((world, model in cards, offered_levels(model), movable(model),
+                            getattr(model, 'UNSHARED_BY_DECISION', '')), []).append(model)
     found = []
-    for (world, shared, protection), models in grouped.items():
+    for (world, shared, protection, moves, decided), models in grouped.items():
         of_world = WORLD_SECTIONS.get(world, {}).get('label', world)
         apps = sorted({app_identity(m._meta.app_label)['label'] for m in models})
         name = (f"Cards et lots · {of_world}" if len(apps) > 1 else apps[0]) if shared else f"Travail · {', '.join(apps)}"
-        gaps = [] if shared else ["Ne se partage pas : aucune file ne le montre à quelqu'un d'autre."]
+        gaps = [] if shared or decided else ["Ne se partage pas : aucune file ne le montre à quelqu'un d'autre."]
         if not protection:
             gaps.append("Ne se protège pas : ni verrou, ni « données sensibles ».")
+        if not moves:
+            gaps.append("Ne passe pas à un autre compte : à la suppression du sien, elle s'efface ou elle le retient.")
         modes = tuple(m['key'] for m in SHARE_MODES) if shared else ()
-        found.append({'key': f"work-{world}-{'cards' if shared else models[0]._meta.model_name}",
+        found.append({'key': f"work-{world}-{'cards' if shared else models[0]._meta.label_lower.replace('.', '-')}",
                       'name': name, 'provenance': WORK,
-                      'whose': "À son auteur — ce qu'un compte dépose et ce que WAMA en fait", 'size': len(models),
+                      'whose': "À son auteur — ce qu'un compte dépose et ce que WAMA en fait",
+                      'size': sum(m._default_manager.count() for m in models),
                       'text': "Un élément de travail : une entrée, ses réglages, ses résultats.", 'apps': apps,
                       'modes': modes, 'protection': protection, 'gaps': gaps, 'reach': _reach(modes, (), False),
-                      'said': {}, 'offered': shared, 'person': any(hasattr(m, 'share_consent_subject') for m in models),
+                      'decided': (decided,) if decided else (), 'planned': {}, 'said': {}, 'offered': shared, 'person': any(hasattr(m, 'share_consent_subject') for m in models),
                       'accept': False, 'adds': (), 'url_name': '', 'manifest': '', 'source': '',
-                      'closing': WHEN_ACCOUNT_CLOSES[FOLLOWS]})
+                      'closing': WHEN_ACCOUNT_CLOSES[FOLLOWS] if moves else
+                      "s'efface si l'on choisit de tout effacer ; sinon elle retient le compte jusqu'à ce qu'on l'efface"})
     return found
 
 
@@ -113,9 +121,10 @@ def _projects() -> dict:
     from wama.common.models import Project
     from wama.common.services.protection import offered_levels
     return {'key': 'projects', 'name': 'Projets', 'provenance': WORK, 'size': Project.objects.count(),
-            'whose': "À son responsable — ses membres y ont chacun un rôle",
+            'whose': "À qui l'a créé — ses membres y ont chacun un rôle",
             'text': "Un projet réunit des personnes, d'une unité ou de plusieurs ; ce qui lui est partagé l'est à ses membres.",
             'modes': (), 'said': {PERSON: 'comme membre, avec un rôle'}, 'offered': False, 'protection': offered_levels(Project), 'gaps': [],
+            'decided': (), 'planned': {},
             'reach': {PRIVATE: True, PERSON: True}, 'accept': False, 'adds': (), 'url_name': 'common:projects',
             'manifest': 'project', 'source': '', 'closing': 'reste à ses membres ; un administrateur en propose la propriété'}
 
@@ -150,13 +159,13 @@ def _detail(family, user) -> dict:
 
     def said(key, on):
         if not on:
-            return 'non'
+            return family['planned'].get(key, 'non')
         if key in family['said']:
             return family['said'][key]
         if key == PERSON:
             return modes + (' — la personne accepte d’abord' if family['accept'] else '')
         return "après la vérification d'un administrateur" if key == SYSTEM_LEVEL else 'oui'
-    levels = ([['Système', 'déclaré par WAMA, ne se partage pas : tout le monde le reçoit']] if system_only else
+    levels = ([['Système', 'déclaré par WAMA, sans auteur : rien à partager']] if system_only else
               [[name, said(key, family['reach'].get(key))] for key, name, _sub in LEVELS])
     enters = [{'text': ADDITIONS[key].label} for key in family['adds'] if key in ADDITIONS]
     if family['manifest']:
@@ -165,12 +174,14 @@ def _detail(family, user) -> dict:
         enters.append({'text': 'Lu de', 'note': family['source'].replace('`', '')})
     sections = [
         {'title': 'Ce qui manque', 'type': 'list', 'items': [{'text': gap} for gap in family['gaps']]}] if family['gaps'] else []
+    if family['decided']:
+        sections.append({'title': 'Ce qui est décidé', 'type': 'list', 'items': [{'text': why} for why in family['decided']]})
     sections += [
         {'title': 'Jusqu’où il va', 'type': 'kv', 'rows': levels},
         {'title': 'Sécurisation', 'type': 'list',
          'items': [{'text': LABELS[level], 'note': MEANS[level]} for level in family['protection']]
          + ([{'text': "L'accord de la personne", 'note': "exigé quand l'élément porte sa voix ou son visage"}] if family.get('person') else []),
-         'empty': 'Rien à protéger : aucun compte n’y met de données.' if system_only else 'Ne se protège pas.'}]
+         'empty': 'Rien à protéger : il ne porte la donnée d’aucun compte.' if system_only else 'Ne se protège pas.'}]
     if family.get('apps'):
         sections.append({'title': 'Où', 'type': 'list', 'items': [{'text': app} for app in family['apps']]})
     if enters:
@@ -225,10 +236,10 @@ def entry_scene(user=None) -> dict:
         'colorings': {
             'origin': {'palette': {p: f'--wc-origin-{p}' for p in [*order, 'system', 'aggregate']},
                        'legend': [["Travail d'un compte", WORK], ['À son auteur', 'owned'], ['Système et auteurs', 'mixed'],
-                                  ['Sans auteur en base', 'to_carry'], ['Système seul', 'system'],
+                                  ['Auteurs prévus, à construire', 'to_carry'], ['Système seul', 'system'],
                                   ["Lu d'autres registres", 'aggregate']]},
             'gap': {'palette': {'gap': '--wc-gap', 'none': '--wc-ok', 'system': '--wc-origin-system'},
-                    'legend': [['À compléter ou à décider', 'gap'], ['Rien ne manque', 'none'], ['Système seul', 'system']]},
+                    'legend': [['Quelque chose manque', 'gap'], ['Rien ne manque', 'none'], ['Système seul', 'system']]},
             'security': {'palette': {'sensitive': '--wc-security-sensitive', 'locked': '--wc-security-locked',
                                      'open': '--wc-gap', 'system': '--wc-origin-system'},
                          'legend': [['Verrou et données sensibles', 'sensitive'], ['Verrou seul', 'locked'],
@@ -264,7 +275,8 @@ def register_scene():
                      {'label': 'Se marque « Données sensibles »', 'color': '--wc-security-sensitive'}],
             'links_title': 'Chemins', 'links': [{'label': 'Perle pleine : ce niveau lui est ouvert', 'color': '--wc-share'},
                                                 {'label': 'Perle creuse : il ne lui est pas ouvert', 'color': '--wc-ink-mute'}],
-            'notes': ["Tout est lu des registres : ce qu'un registre ne déclare pas se voit ici."],
+            'notes': ["Tout est lu de ce que WAMA déclare : ses registres, ses cards, ses projets.",
+                      "Un manque n'est pas une règle : ce que WAMA ne permet pas par décision se lit au volet, avec la décision."],
         },
         layout={'home': 64, 'centre': 2.2 * STOREY, 'near': 34, 'rise': 21},
     ))

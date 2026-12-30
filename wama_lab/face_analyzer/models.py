@@ -66,6 +66,8 @@ def result_upload_path(instance, filename):
 
 class AnalysisSession(models.Model):
     """A face analysis session (real-time or video processing)."""
+    #: Lu par la scène « Ce qui entre dans WAMA » (`common/services/entry_scene`).
+    UNSHARED_BY_DECISION = "Une session du Lab se partagera une fois portée en card (WAMA_COLLABORATION §4.7, décision 3)."
 
     class AnalysisMode(models.TextChoices):
         REALTIME = 'realtime', 'Real-time (Webcam)'

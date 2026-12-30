@@ -4981,7 +4981,9 @@ MECHANISMS = (
                        'wama/common/static/common/js/wama-owned-gestures.js',
                        'wama/common/templates/common/_owned_row_gestures.html',
                        'wama/common/static/common/js/wama-catalog-refresh.js',
-                       'wama/common/templatetags/wama_catalog.py')),
+                       'wama/common/templatetags/wama_catalog.py',
+                       'wama/common/services/registry_pages.py',
+                       'wama/common/templates/common/registry_entries.html')),
     Mechanism('data_types', 'Taxonomie des types de donnée',
               "Vocabulaire commun des sources et des fonctions : sous-typage + compatibilité de "
               "ports. `segments` y est LE type « portion de temps bornée » (situation, état, section)",

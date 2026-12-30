@@ -110,7 +110,7 @@ def extract_function(key: str) -> Optional[dict]:
 # ouverte le 2026-08-11. Les fonctions `pure`/`app` vivent dans le catalogue CODE
 # (FUNCTION_CATALOG) : leur write-back = code-gen, refusé ici. Traçabilité : tag
 # `_manifest-gen` posé à la création — il BORNE ce que `un_write_back_function` a le droit
-# de supprimer (une fonction créée par un utilisateur dans l'UI n'est JAMAIS retirée).
+# de supprimer (une fonction créée à la main, dans l'administration, n'est JAMAIS retirée).
 _TAG_GEN = '_manifest-gen'
 _CHAMPS_FONCTION = ('category', 'tags', 'projects', 'inputs', 'outputs', 'params', 'impl')
 
@@ -181,7 +181,7 @@ def write_back_function(manifest: dict, *, apply: bool = False) -> dict:
 
 def un_write_back_function(manifest: dict, *, apply: bool = False) -> dict:
     """Retire la `UserFunction` projetée — UNIQUEMENT si elle porte le tag `_manifest-gen`
-    (réversibilité bornée à ce que la projection a créé, jamais une fonction autorée en UI)."""
+    (réversibilité bornée à ce que la projection a créé, jamais une fonction créée à la main)."""
     from wama.common.models import UserFunction
 
     key = manifest.get('key') or ''

@@ -177,7 +177,7 @@ def entries(account, plan: dict) -> list:
     return found + [Entry(row, type(row), is_row=True) for row in catalogue_rows(account) + personal_rows(account, plan)]
 
 
-def _movable(model) -> bool:
+def movable(model) -> bool:
     """Un élément d'un modèle que le transfert connaît : il porte une portée (`ScopedVisibility`). Les fichiers
     d'une session du Lab vivent dans des lignes que le transfert ne suit pas."""
     from wama.common.models import Manifest, ScopedVisibility
@@ -200,7 +200,7 @@ def _tally(label: str, rows: list) -> dict:
     from wama.common.services.sharing import consent_subject
     shared = {(type(o), o.pk) for o in _shared_among(rows)}
     held = {(type(o), o.pk) for o, _level in protected_elements(rows)} - shared
-    held |= {(type(o), o.pk) for o in rows if consent_subject(o) or not _movable(type(o))}
+    held |= {(type(o), o.pk) for o in rows if consent_subject(o) or not movable(type(o))}
     return {'label': label, 'total': len(rows), 'shared': len(shared), 'held': len(held)}
 
 
@@ -385,7 +385,7 @@ def _why(entry: Entry, exc=None) -> str:
     from wama.common.services.protection import protected_elements
     from wama.common.services.sharing import consent_subject
     objects = entry.objects()
-    if not _movable(entry.model):
+    if not movable(entry.model):
         return 'unmovable'
     if str(exc) in (NO_HEIR, ALREADY_THEIRS):
         return 'nobody' if str(exc) == NO_HEIR else 'twin'
@@ -425,7 +425,7 @@ def _transfer(account, entry: Entry, heir) -> str:
     """Le transfert d'UNE entrée : `GIVEN`, ou la raison qui la retient."""
     from wama.common.services.card_transfer import _shared_among, take_over, transfer_card, transfer_lot
     from wama.common.services.sharing import RefusDePartage
-    if not _movable(entry.model):
+    if not movable(entry.model):
         return 'unmovable'
     if heir is None:
         return 'recipient'

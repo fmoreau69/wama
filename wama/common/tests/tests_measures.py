@@ -666,6 +666,31 @@ class LotEntryTest(TestCase):
                     case['model'].objects.filter(pk=case['cards'][1].pk).update(status='FAILURE')
                     self.assertEqual(30.0, self._set_of(case)[0].entry_seconds)
 
+    def test_reading_the_sets_does_not_cost_a_query_per_card(self):
+        """The page of the registry reads them at each display (2026-12-30: 1 321 queries for 537 cards)."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from wama.common.utils.batch_common import attach_to_batch
+        from wama.common.utils.batch_views import element_declaration
+
+        def cost():
+            with CaptureQueriesContext(connection, ) as seen:
+                measures._lot_sets()
+            return len(seen)
+        before = cost()
+        for case in self.cases:
+            for row in range(2, 8):
+                card = case['model'].objects.create(user=self.user, **{case['field']: case['keys'][0]})
+                case['model'].objects.filter(pk=card.pk).update(
+                    **{f.name: 'SUCCESS' for f in case['model']._meta.fields if f.name == 'status'})
+                attach_to_batch(card, case['lot'], row, **element_declaration(case['model'])['link'])
+                ResultEvaluation.objects.create(
+                    user=self.user, app=case['surface'], object_type=case['model'].__name__, object_id=card.pk,
+                    metric='wer', model_key=case['keys'][0], value=0.3, direction='lower', protocol='text_v2',
+                    reference_name='meeting', detail={'errors': 3, 'reference_length': 10})
+        self.assertEqual(before, cost())
+
     def test_a_lot_of_a_single_model_is_not_a_target(self):
         for case in self.cases:
             with self.subTest(surface=case['surface']):

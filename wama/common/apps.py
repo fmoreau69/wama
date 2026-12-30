@@ -313,6 +313,15 @@ class CommonConfig(AppConfig):
                              "qui les proposent, et les paires de traduction notées.")
             page('ui_bricks', section='wama', label='Briques UI', icon='fa-puzzle-piece',
                  tone='info', access='public', url_name='common:ui_bricks_catalog', order=75)
+            # Les registres dont la page est commune (`services/registry_pages`, 2026-12-30).
+            page('pipeline_nodes', section='wama', label='Nœuds de pipeline', icon='fa-circle-nodes',
+                 tone='primary', access='public', url_name='common:pipeline_nodes_catalog', order=76)
+            page('tools', section='wama', label="Outils de l'assistant", icon='fa-screwdriver-wrench',
+                 tone='warning', access='public', url_name='common:tools_catalog', order=77)
+            page('tracks', section='wama', label='Pistes de marques', icon='fa-timeline',
+                 tone='info', access='public', url_name='common:tracks_catalog', order=78)
+            page('measures', section='wama', label='Mesures internes', icon='fa-gauge-high',
+                 tone='success', access='public', url_name='common:measures_catalog', order=79)
             # Les Registres : une SURFACE (outil gardé, 2026-10-13), dont la page est aussi le
             # hub de cette section. Sa vue n'a pas de décorateur : le middleware la ferme au
             # visiteur et la garde par la politique `registries`.

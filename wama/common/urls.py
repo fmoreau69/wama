@@ -176,6 +176,11 @@ urlpatterns = [
     path('datasets/', views.datasets_view, name='datasets_catalog'),
     path('datasets/manage/', views.datasets_manage, name='datasets_manage'),
     path('ui-bricks/', views.ui_bricks_view, name='ui_bricks_catalog'),
+    # Une vue pour les registres sans geste ni vignette (`services/registry_pages.PAGES`).
+    path('measures/', views.registry_entries_view, {'key': 'measures'}, name='measures_catalog'),
+    path('pipeline-nodes/', views.registry_entries_view, {'key': 'pipeline_nodes'}, name='pipeline_nodes_catalog'),
+    path('tools/', views.registry_entries_view, {'key': 'tools'}, name='tools_catalog'),
+    path('tracks/', views.registry_entries_view, {'key': 'tracks'}, name='tracks_catalog'),
 
     path('licenses/', views.licenses_catalog_view, name='licenses_catalog'),
     path('licences/', RedirectView.as_view(pattern_name='common:licenses_catalog', permanent=True)),

@@ -5221,8 +5221,8 @@ lignes WAMA sont, elles, lues dans le code. **Rien n'est décidé ; rien n'est i
      (`studio/urls.py`), `manifests/pipelines/` = corpus EXPORTÉ du code, systèmes seuls
      (`manifest_export.py:42-47`, `:65-67`). ⚠ Mais le PARTAGE arrive : depuis l'étape 4 de
      `§29` (même jour, `f2060880`), `StudioPipeline` hérite de `ScopedVisibility`
-     (`studio/models.py:29`) — le geste « Partager » d'un pipeline reste à poser
-     (`WAMA_COLLABORATION.md`, marche 4) ;
+     (`studio/models.py:29`) — ~~le geste « Partager » d'un pipeline reste à poser
+     (`WAMA_COLLABORATION.md`, marche 4)~~ ✅ posé le 2026-12-09 (`9a4005f4d`, page « Pipelines ») ;
    - ⚠ **et un nœud que la palette ne connaissait pas disparaissait EN SILENCE à l'ouverture**
      (constat du matin) : `addNode` rendait `null`, `loadGraph` sautait le nœud et ses liens. La
      palette filtre par accès à l'app et exécutabilité, une fonction suivant l'app qui la porte :
@@ -10869,7 +10869,8 @@ listes déroulantes.
    connaît que les éléments de FILE (`PreviewRegistry`, cible cherchée par `user=`), et un élément de
    CATALOGUE (propriétaire `owner`, `owner_model` du registre) n'y a pas d'entrée. C'est le même
    manque que le « Partager » d'un pipeline (`§29`) : à combler une fois pour les deux, au point
-   d'entrée commun, et la vue du thème s'y ralliera.
+   d'entrée commun, et la vue du thème s'y ralliera. ✅ *Comblé (2026-12-07 pour les thèmes, 2026-12-09 pour les
+   pipelines) : les deux passent par la modale commune (`WAMA_COLLABORATION §4.8`).*
    **Les BANDES du thème UGE, le 2026-10-20** (Fabien : *« Pour le thème UGE, peux-tu t'inspirer
    du site web aussi pour l'améliorer : https://www.univ-gustave-eiffel.fr/. Je le trouve un peu
    fade (fond blanc) »*). *Relevé sur le site* (navigateur, couleurs CALCULÉES des zones) : des
@@ -10936,7 +10937,9 @@ vocabulaire**. On n'ajoute pas un troisième axe.
 *(Repères recalés le 2026-10-31 ; le tableau reste la photo du 2026-10-18. Depuis, par les étapes
 ci-dessous : `AIModel` hérite de `ScopedVisibility` (`model_manager/models.py:664`) et `model`,
 `function`, `skill` se décident par la provenance — `KIND_DECISION`, `accounts/permissions.py:135-145`
-—, `library` restant « S3 ».)*
+—, `library` restant « S3 ». Recalé le 2026-12-30 : les manifestes se filtrent depuis l'étape 2, les pipelines du Studio
+se partagent depuis le 2026-12-09, `select_model()` connaît le compte. L'état présent se lit dans la scène « Ce qui entre
+dans WAMA » ; ce qui manque vraiment : le relevé du 2026-12-30, en fin de section.)*
 
 **Le modèle proposé :**
 1. **Tout élément du catalogue a une provenance.** Soit il est **système** : sans propriétaire,
@@ -11184,8 +11187,8 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
      `studio/tests/tests_declared_pipelines` porte désormais un profil (le point d'accès décide). **Quinze
      contre-épreuves, toutes rouges** (neuf brèches en mémoire, six mutations par édition).
    - **Ce que l'étape ne fait PAS** :
-     - Aucun geste « Partager » pour un pipeline : la nature n'est pas déclarée au geste commun
-       (`WAMA_COLLABORATION` marche 3).
+     - ~~Aucun geste « Partager » pour un pipeline : la nature n'est pas déclarée au geste commun
+       (`WAMA_COLLABORATION` marche 3).~~ ✅ Posé le 2026-12-09 (`9a4005f4d`).
      - ~~Un nœud que la palette ne connaît pas disparaît en silence à l'ouverture d'un pipeline
        (relevé par une autre session, `ROADMAP §16.11` piste 4). L'étape le rend plus probable,
        puisqu'un pipeline pourra être partagé : à corriger AVANT le geste « Partager ».~~
@@ -11656,6 +11659,53 @@ proprement et en profondeur. »*
   le geste de retrait, et **le modèle privé d'un compte supprimé serait devenu système** — l'inverse
   de la règle. La mesure (les clés, leur nombre, les deux qui changent la nature d'une ligne) vit en
   `WAMA_COLLABORATION §4.8`, son domicile ; elle ne se recopie pas ici.
+
+### Relevé du 2026-12-30 — ce qui manque, ce qui est décidé, ce qui reste à trancher
+
+> Fabien, devant la liste des manques annoncée la veille par la scène « Ce qui entre dans WAMA » : *« j'ai l'impression que tu
+> n'as pas confronté la doc au code »*. C'était vrai : elle disait les apps sans auteur et les pipelines non partagés. Chaque
+> ligne ci-dessous a été ouverte dans le code. La scène les lit des registres (`Registry.missing`, `decided`) : un manque
+> comblé s'y efface en retirant sa déclaration.
+
+**Ce qui est FAIT et qu'on croyait manquer** : une app du bac à sable a ses auteurs (`wama/sandbox_apps.json`, « À propos »,
+constellation), s'ouvre à un développeur nommé et change de mains quand un compte est supprimé ; un pipeline du Studio se
+partage et se verrouille ; thèmes et agencements se partagent.
+
+**Ce qui MANQUE** (rien n'est construit) :
+1. ⏳ **Partager un modèle IA** : la ligne sait porter un niveau, aucun geste ne le propose (`WAMA_COLLABORATION §4.8`).
+2. ⏳ **Promouvoir une app du bac à sable** : les cinq morceaux de l'étape 5 ci-dessus ; rien ne trace non plus qu'une app réelle
+   vient du bac à sable.
+3. ⏳ **Protéger une session du Lab ou une exécution du Studio** : ni verrou, ni « données sensibles ». Les sessions du Lab
+   portent des données de recherche : le plus pressé des manques de protection.
+4. ⏳ **Passer ces deux familles à un autre compte** (`closure.movable`) : à la suppression du leur, elles s'effacent si l'on choisit de
+   tout effacer ; examinées ou transférées, elles retiennent le compte.
+5. ⏳ **Un écran pour créer une fonction** : l'administration de Django ou un manifeste, rien d'autre.
+6. ⏳ **Qui a apporté une librairie** : sa ligne ne le garde pas ; qui a ajouté un serveur MCP est gardé (`McpServer.added_by`) mais ne
+   se voit nulle part.
+7. ⏳ **Un lieu pour la brique d'interface d'un compte** (étape 5).
+8. ⏳ **Partager un profil de réglages** (conversion, analyse) : le porteur commun est décrit au `§22.5`.
+9. ⏳ **Un souvenir partagé absent de « Mes partages »** (reste de D3, ci-dessus).
+10. ⏳ **La pastille de provenance sur chaque card du catalogue, et la facette « mes / système / partagés »** (étape 6).
+11. ⏳ **La validation par niveau** (projet, unité) **et le cycle des variantes** : décidés, pas construits.
+12. ⏳ **Le projet comme niveau de partage complet** (`WAMA_COLLABORATION §4.9`, D1 à D3, décidés le 2026-12-17) : un élément à
+    plusieurs projets et à son unité à la fois, la collaboration donnée à un projet, les sous-projets. Aujourd'hui un élément n'a
+    qu'UNE portée, et un projet reçoit en lecture seule.
+13. ⏳ **Le nom de l'auteur après une promotion** : une ligne promue garde son identifiant (`source.proposed_by`), que la suppression du
+    compte n'efface pas ; un compte neuf du même identifiant en serait crédité dans la constellation (`accounts/constellation.py:242-246`).
+    Les apps du bac à sable y échappent déjà (`sandbox.replace_contributor`).
+
+**Ce qui est DÉCIDÉ, et n'est donc pas un manque** : un modèle, une librairie, une app ne se protègent pas (`§16.4bis`) ; une
+session du Lab se partagera une fois portée en card (`WAMA_COLLABORATION §4.7`) ; un souvenir n'est porté à une unité ou à tous
+que par un administrateur ; un pipeline ou une fonction d'un compte ne devient jamais système ; le bac à sable est aux
+développeurs ; à une unité, on partage en lecture.
+
+**Ce qui attend Fabien** :
+- ⏳ `decision:verrou-themes-agencements` Un thème et un agencement de page prennent-ils le verrou, comme une consigne ou un pipeline ?
+- ⏳ `decision:partage-executions-studio` Une exécution du Studio se partage-t-elle, ou seul son pipeline ?
+- et `decision:retirer-un-modele-a-son-auteur`, `decision:partage-cle-uuid` (`WAMA_COLLABORATION`).
+
+**Pas établi, à mesurer** : celui qui reçoit un pipeline dont un nœud désigne un fichier de l'auteur peut-il le lancer ; où se lit
+le demandeur d'un backend proposé.
 
 ## 30. NOTATION COMPLÈTE DES MODÈLES, puis PUBLICATION des évaluations — site web de WAMA (ouvert le 2026-11-12, demande de Fabien) 💡
 

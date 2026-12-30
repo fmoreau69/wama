@@ -8592,11 +8592,12 @@ def list_registries(user) -> dict:
 
     Returns:
         {"registries": [{"key","label","total","nature","description","refreshable",
-        "author_gestures"}], "count"} — `author_gestures` : its entries are shared, removed or made
-        system by `manage_registry_entry`.
+        "author_gestures","page"}], "count"} — `author_gestures` : its entries are shared, removed or
+        made system by `manage_registry_entry` ; `page` : the address of its page, if it has one.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
+    from django.urls import reverse
     from wama.common.registries import REGISTRIES, overview
 
     lignes = []
@@ -8609,6 +8610,7 @@ def list_registries(user) -> dict:
             'description': r.get('description'),
             'refreshable': bool(r.get('refreshable')),
             'author_gestures': bool(getattr(REGISTRIES.get(r.get('key')), 'gestures', '')),
+            'page': reverse(r['url_name']) if r.get('url_name') else '',
         })
     return {'registries': lignes, 'count': len(lignes)}
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from django.conf import settings
 from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
+from django.utils.html import escape
 
 from ..registries import (CELERY, DERIVED, EXECUTION_BY_NATURE, MEASURE, NATURES, PROCESS,
                          REDECLARATION, REGISTRIES, Registry, RefreshResult, _cache, _version_key,
@@ -607,6 +608,79 @@ class NormeUrlsTest(TestCase):
                     self.assertContains(
                         rep, 'wama-cat-header',
                         msg_prefix="en-tête commun absent (_catalog_header.html)")
+
+    def _account(self, name, tier=''):
+        from django.contrib.auth import get_user_model
+
+        from wama.accounts.permissions import set_account_tier
+        account = get_user_model().objects.create_user(name, password='x')
+        if tier:
+            set_account_tier(account, tier)
+        return get_user_model().objects.get(pk=account.pk)
+
+    def test_every_registry_has_a_page_and_the_shared_one_shows_all_its_entries(self):
+        """A registry nobody can open is a list WAMA keeps to itself (2026-12-30: four of them)."""
+        from ..services.registry_pages import PAGES
+        self.assertEqual([], sorted(r.key for r in REGISTRIES.values() if not r.url_name))
+        admin = self._account('entries_admin', 'admin')
+        self.client.force_login(admin)
+        for key, page in PAGES.items():
+            with self.subTest(registry=key):
+                shown = self.client.get(reverse(REGISTRIES[key].url_name))
+                rows = shown.context['rows']
+                self.assertEqual(set(REGISTRIES[key].entries()), {row['id'] for row in rows})
+                keys = {facet for facet, *_ in page.facets}
+                for row in rows:
+                    self.assertTrue(row['name'] and row['text'] and row['badges'], row['id'])
+                    self.assertEqual(keys, set(row['facets']), row['id'])
+                    self.assertContains(shown, f'data-id="{escape(row["id"])}"')
+
+    def test_the_shared_page_names_only_what_the_account_may_know(self):
+        from unittest import mock
+
+        from wama.model_manager.models import AIModel
+
+        from ..app_registry import APP_CATALOG
+        from ..services import registry_pages as pages
+        plain, admin = self._account('entries_plain'), self._account('entries_chief', 'admin')
+
+        def seen(key, user):
+            return {row['id'] for row in pages.page_context(key, user)['rows']}
+        app = next(key.partition('.')[0] for key in seen('tracks', admin) if key.partition('.')[0] in APP_CATALOG)
+        with mock.patch('wama.accounts.app_access.sandbox_owners', return_value={app: ('someone',)}):
+            for key in ('tracks', 'tools'):
+                hidden = seen(key, admin) - seen(key, plain)
+                self.assertTrue(any(app in entry for entry in hidden), key)
+        outside = {'mcp_x_y': {'effect': 'write', 'family': 'x', 'origin': 'external'}}
+        with mock.patch('wama.common.registries_builtin._external_tools', return_value=outside):
+            self.assertIn('mcp_x_y', seen('tools', admin))
+            self.assertNotIn('mcp_x_y', seen('tools', plain))
+        AIModel.objects.create(model_key='t:mine', name='Hidden one', model_type='llm', source='t', owner=admin,
+                               visibility='private')
+        measured = mock.Mock(key='bench:x', runner='bench', tasks=frozenset({'ocr'}), models={'t:mine'}, label='banc x',
+                             replayable=False, reason='not a bench (/srv/secret/reference.json)')
+        with mock.patch('wama.common.catalog.measures.evaluation_sets', return_value=[measured]), \
+                mock.patch('wama.common.catalog.measures.missing_cells', return_value=[]):
+            self.assertIn('Hidden one', str(pages.page_context('measures', admin)))
+            self.assertNotIn('Hidden one', str(pages.page_context('measures', plain)))
+            self.assertIn('/srv/secret', str(pages.page_context('measures', admin)))
+            self.assertNotIn('/srv/secret', str(pages.page_context('measures', plain)))
+
+    def test_every_gesture_and_kind_of_a_track_has_its_word(self):
+        from ..catalog import marks
+        from ..services import registry_pages as pages
+        self.assertLessEqual(set(marks.EDIT_DETAILS), set(pages.GESTURES))
+        self.assertEqual(set(marks.AXES), set(pages.TRACK_AXES))
+        declared = REGISTRIES['tracks'].entries().values()
+        self.assertLessEqual({g for t in declared for g in t['gestures']}, set(pages.GESTURES))
+        self.assertLessEqual({t['kind'] for t in declared}, set(pages.TRACK_KINDS))
+        self.assertLessEqual({t['rows'] for t in declared}, set(pages.TRACK_ROWS))
+
+    def test_the_assistant_is_told_the_page_of_each_registry(self):
+        from wama.tool_api import list_registries
+        told = {r['key']: r['page'] for r in list_registries(self._account('entries_asker', 'admin'))['registries']}
+        self.assertEqual({key: reverse(r.url_name) for key, r in REGISTRIES.items()},
+                         {key: told[key] for key in REGISTRIES})
 
     def test_les_anciens_chemins_francais_redirigent_en_permanent(self):
         # Le renommage ne casse aucun favori ni aucune citation des §REPRISE historiques.

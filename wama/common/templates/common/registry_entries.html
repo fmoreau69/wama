@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load wama_static %}
+{% load wama_catalog %}
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+{% block console_app_name %}common{% endblock %}
+
+{% comment %}
+  La page de TOUT registre dont les éléments n'ont ni geste ni vignette (2026-12-30) : ses lignes, ses
+  facettes et son introduction viennent de `common/services/registry_pages.py` (`PAGES`), rien n'est
+  écrit ici d'un registre. Charte des catalogues (`wama-catalog.css`), barre commune, détail au clic.
+{% endcomment %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static_v 'common/css/wama-inspector-autofill.css' %}">
+<style>
+  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les étiquettes d'une ligne. */
+  .re-code      { background: var(--wama-tone-slate); color: var(--wama-cat-path); font-family: monospace; }
+  .re-blue      { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
+  .re-green     { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
+  .re-ochre     { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
+  .re-purple    { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
+  .re-red       { background: var(--wama-tone-red); color: var(--wama-tone-red-text); }
+  .re-grey      { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
+  .re-chip      { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border-radius: 10px;
+                  background: rgba(var(--wama-overlay-rgb), .07); font-size: .78rem; overflow-wrap: anywhere; }
+  .re-chip small, .re-more { color: var(--wama-cat-quiet); margin-left: .3rem; font-size: .75rem; }
+  .re-line      { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
+  .re-line > b  { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
+  .wama-cat-card h4 { overflow-wrap: anywhere; }
+</style>
+{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de l'élément{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+
+  {% include 'common/_catalog_header.html' with registre=registre %}
+
+  <div class="wama-cat-stats">
+    <span class="wama-cat-stat"><b>{{ rows|length }}</b> {{ noun }}</span>
+  </div>
+
+  <div class="wama-cat-hero">
+    {% for paragraph in intro %}<p>{{ paragraph|safe }}</p>{% endfor %}
+  </div>
+
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' sort_options=sort_options sort_value='name:asc' placeholder=placeholder %}
+
+  <div class="wama-cat-grid" id="registryEntriesGrid" style="--cat-card-min: 320px;"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for r in rows %}
+    <div class="wama-cat-card" data-id="{{ r.id }}"{% for facet, value in r.data %} data-f-{{ facet }}="{{ value }}"{% endfor %}
+         data-s-name="{{ r.name }}"{% for sort, value in r.order %} data-s-{{ sort }}="{{ value }}"{% endfor %}
+         data-f-text="{{ r.index }}">
+      <h4>{% if r.icon %}<i class="{{ r.icon }} me-1"></i>{% endif %}{{ r.name }}
+        {% if r.code %}<span class="wama-cat-badge re-code">{{ r.code }}</span>{% endif %}
+        {% for text, tone in r.badges %}<span class="wama-cat-badge re-{{ tone }}">{{ text }}</span>{% endfor %}
+      </h4>
+      <div class="wama-cat-desc">{{ r.text }}</div>
+      {% for line in r.lines %}
+      <div class="re-line"><b>{{ line.title }}</b>
+        {% for text, note in line.chips %}<span class="re-chip">{{ text }}{% if note %}<small>{{ note }}</small>{% endif %}</span>{% endfor %}{% if line.more %}<span class="re-more">et {{ line.more }} autre{{ line.more|pluralize }}</span>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="wama-cat-meta">{{ r.meta }}</div>
+    </div>
+    {% empty %}
+    <p class="text-body-secondary">Rien à montrer.</p>
+    {% endfor %}
+  </div>
+
+</div>
+{% endblock %}

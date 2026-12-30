@@ -72,10 +72,13 @@ se lit, ce qu'elle devient si le compte est supprimé. Trois colorations : à qu
   promotion, les marques de la Protection, le reste des champs du registre. Un registre neuf y entre seul.
   Une famille à porter dit elle-même ses niveaux (`Registry.own_levels` : une app, du bac à sable au dépôt). Une app du bac à sable
   n'est nommée qu'à qui l'ouvre.
-- **Manques qu'elle montre le 2026-12-29** (à trancher, pas à combler d'office) : les modèles IA ne se partagent pas à un niveau et ne
-  se protègent pas ; thèmes et agencements ne se protègent pas ; applications, briques d'interface et librairies n'ont pas d'auteur en
-  base ; les exécutions du Studio et les sessions du Lab ne se partagent ni ne se protègent ; quatre registres du système n'ont pas de
-  page (mesures internes, nœuds de pipeline, outils de l'assistant, pistes de marques).
+- **Un manque n'est pas une décision** (2026-12-30, Fabien : *« tu n'as pas confronté la doc au code »*). La première version comptait
+  comme manque tout champ vide : les modèles « ne se protègent pas » alors que c'est décidé, les apps « sans auteur » alors que leurs
+  développeurs sont inscrits. Un registre dit désormais ce qui lui manque (`missing`), ce qu'il ne fait pas par décision (`decided`,
+  montré au volet avec sa référence) et le niveau qu'il atteindra (`planned_levels`, perle creuse). La liste vit au `ROADMAP §29`,
+  relevé du 2026-12-30.
+- **Tous les registres ont une page** depuis le 2026-12-30 : quatre d'entre eux (mesures internes, nœuds de pipeline, outils de
+  l'assistant, pistes de marques) partagent une vue et un gabarit, chacun déclarant ses lignes (`common/services/registry_pages.py`).
 - **Ce que le moteur y a gagné**, pour toute scène : des étages (`levels`), des chemins à perles (`climbs`), un nœud posé à sa place
   (`at`), un cœur placé (`core.at`), l'ouverture sur un nœud (`?focus=`), un nom montré de face seulement (`front_label`).
 

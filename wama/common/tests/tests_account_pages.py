@@ -136,11 +136,12 @@ class AccountMenuTest(TestCase):
         self.assertEqual('Mon espace', labels[0])
 
     def test_the_platform_section_keeps_its_pages(self):
-        """Quatorze depuis le 2026-12-25 : « Langues », le registre des langues (`4989579f0`)."""
+        """Une page par registre depuis le 2026-12-30 (`services/registry_pages`)."""
         menu = account_menu(self.admin)
         self.assertEqual(['Apps', 'Documentation', 'Librairies', 'Licences', 'Models', 'Backends',
-                          'Formats médias', 'Entrées des cards', 'Jeux de données', 'Langues', 'Briques UI', 'Registres',
-                          'Sources', 'Serveurs MCP'],
+                          'Formats médias', 'Formats de données', 'Entrées des cards', 'Jeux de données', 'Langues',
+                          'Briques UI', 'Nœuds de pipeline', "Outils de l'assistant", 'Pistes de marques',
+                          'Mesures internes', 'Registres', 'Sources', 'Serveurs MCP'],
                          [p['label'] for p in menu[2]['pages']])
 
     def test_the_bell_page_is_openable_but_not_in_the_menu(self):

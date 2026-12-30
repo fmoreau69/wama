@@ -250,19 +250,28 @@ class Registry:
     #: personne que sur son accord exprès, parce qu'elle pourra le lire ; `LEAVES`, il part avec le compte. EXIGÉ d'une
     #: famille à son auteur (`register`) : l'oublier la remettrait à quelqu'un. Vide ailleurs : `FOLLOWS`.
     when_account_closes: str = ''
-    #: Les niveaux qu'un élément d'une famille À PORTER atteint autrement que par « Partager… » — `((niveau de
-    #: `entry_scene.LEVELS`, comment), …)`, lu par la scène « Ce qui entre dans WAMA » (2026-12-29).
+    #: Les niveaux qu'un élément atteint autrement que par « Partager… » — `((niveau de `entry_scene.LEVELS`,
+    #: comment), …)`, lu par la scène « Ce qui entre dans WAMA » (2026-12-29). Une famille qui se partage n'en a pas.
     own_levels: Tuple[Tuple[str, str], ...] = ()
+    #: Ceux qu'il atteindra : `((niveau, ce qui reste à construire), …)`. La scène les montre fermés, et le dit.
+    planned_levels: Tuple[Tuple[str, str], ...] = ()
+    #: Ce qui MANQUE à la famille et qu'aucun autre champ ne dit. Exigé d'une famille à porter (2026-12-30) : une
+    #: phrase commune disait « pas de propriétaire » d'apps dont les développeurs sont inscrits.
+    missing: Tuple[str, ...] = ()
+    #: Ce qu'elle ne fait pas PAR DÉCISION : `(('share' | 'protection', la décision et son domicile), …)`. Un registre
+    #: muet a un manque ; celui qui déclare ici n'en a pas — la scène confondait les deux (Fabien, 2026-12-30).
+    decided: Tuple[Tuple[str, str], ...] = ()
     doc: str = ''
     description: str = ''
 
 
 #: Les valeurs de `Registry.when_account_closes`, et ce qu'on en dit.
-FOLLOWS, ASKED, LEAVES = 'follows', 'asked', 'leaves'
+FOLLOWS, ASKED, LEAVES, HANDED = 'follows', 'asked', 'leaves', 'handed'
 WHEN_ACCOUNT_CLOSES = {
     FOLLOWS: "suit le choix fait pour le compte : examiné, transféré ou supprimé",
     ASKED: "part avec le compte, sauf accord exprès de le faire lire",
     LEAVES: "part avec le compte",
+    HANDED: "passe à la personne désignée si elle est développeur ; sinon reste à ses autres développeurs, à défaut aux administrateurs",
 }
 
 
@@ -321,8 +330,14 @@ def register(r: Registry) -> Registry:
     if r.when_account_closes not in ('', *WHEN_ACCOUNT_CLOSES) or (r.provenance == OWNED and not r.when_account_closes):
         raise ValueError(f"'{r.key}' : `when_account_closes` ({', '.join(WHEN_ACCOUNT_CLOSES)}) se déclare pour une famille "
                          f"à son auteur — sans lui, la suppression d'un compte la remettrait à quelqu'un sans le dire")
-    if r.own_levels and r.provenance != TO_CARRY:
-        raise ValueError(f"'{r.key}' : `own_levels` vaut pour une famille à porter — les autres se partagent par la modale")
+    if r.own_levels and (r.share_modes or r.provenance not in (*CARRIED, TO_CARRY)):
+        raise ValueError(f"'{r.key}' : `own_levels` vaut pour une famille d'auteurs sans `share_modes` — les autres se partagent "
+                         f"par la modale")
+    if r.provenance == TO_CARRY and not r.missing:
+        raise ValueError(f"'{r.key}' : une famille à porter dit ce qui lui manque (`missing`)")
+    if not {what for what, _why in r.decided} <= {'share', 'protection'} or any(
+            {'share': r.share_modes, 'protection': r.protection}[what] for what, _why in r.decided):
+        raise ValueError(f"'{r.key}' : `decided` dit ce que la famille ne fait PAS (`share`, `protection`)")
     if r.protection and (r.provenance not in CARRIED or not set(r.protection) <= {'locked', 'sensitive'}):
         raise ValueError(f"'{r.key}' : `protection` (`locked`, `sensitive`) vaut pour une famille "
                          f"portée — c'est la ligne d'un auteur qui se protège")

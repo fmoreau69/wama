@@ -12,7 +12,7 @@ Relevé du 2026-08-22 avant écriture :
 """
 from __future__ import annotations
 
-from .registries import (AGGREGATE, ASKED, DERIVED, FOLLOWS, LEAVES, MEASURE, MIXED, OWNED, REDECLARATION, SCAN, SYSTEM,
+from .registries import (AGGREGATE, ASKED, DERIVED, FOLLOWS, HANDED, LEAVES, MEASURE, MIXED, OWNED, REDECLARATION, SCAN, SYSTEM,
                          TO_CARRY, Registry, RefreshResult, register)
 
 
@@ -42,6 +42,8 @@ register(Registry(
     # naît au geste d'installation et vit sur la ligne `AIModel` (ROADMAP §29, étape 3).
     provenance=MIXED, owner_model='model_manager.AIModel', owner_key='model_key',
     access_kind='model',
+    decided=(('protection', "Un modèle ne se protège pas : il ne porte la donnée de personne (décision du 2026-12-28, "
+                            "ROADMAP §16.4bis)."),),
     description="Réconcilie le catalogue avec ce qui est réellement présent sur le disque. "
                 "Une entrée dont les fichiers ont disparu est supprimée — d'où la réserve staff.",
 ))
@@ -81,9 +83,10 @@ register(Registry(
     periodic='nightly-tests',
     # Les jumelles ont un créateur (`created_by` de `sandbox.load_registry`, registre gitignoré), pas une portée
     # `ScopedVisibility` (ROADMAP §29, étape 5).
-    provenance=TO_CARRY, access_kind='app',
-    own_levels=(('private', "au bac à sable, à ses développeurs"), ('person', "un développeur à qui l'accès est ouvert"),
-                ('system', "promue au dépôt par un administrateur : tous ceux qui en ont le droit l'ouvrent")),
+    provenance=TO_CARRY, access_kind='app', when_account_closes=HANDED,
+    own_levels=(('private', "au bac à sable, à ses développeurs"), ('person', "un développeur à qui l'accès est ouvert")),
+    planned_levels=(('system', "pas encore : sa promotion au dépôt est décidée, elle reste à construire"),),
+    missing=("Une app du bac à sable ne se promeut pas encore : le geste est décidé, pas construit (ROADMAP §29, étape 5).",),
     doc='docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
     # ⚠ Cette description disait « 72 critères » : la grille en compte 89 (relevé du 2026-09-11).
     # Trouvé par la 1ʳᵉ doc dérivée (`docs/dev/registres.md`), qui la publie telle quelle — un
@@ -264,8 +267,8 @@ register(Registry(
     source="le module déclarant de chaque monde — le Studio (texte, médiathèque, jeu de données, "
            "sortie), `wama_data` (base connectée, export)…",
     refresh=_refresh_pipeline_nodes, count=lambda: len(_entries_pipeline_nodes()),
-    # Pas de page catalogue à soi (`url_name`) : la palette du Studio les montre.
-    entries=_entries_pipeline_nodes, manifest_kind='pipeline',
+    # Sa page (2026-12-30, `services/registry_pages`) ; la palette du Studio les pose.
+    entries=_entries_pipeline_nodes, manifest_kind='pipeline', url_name='common:pipeline_nodes_catalog',
     # Déclarés par le code des mondes : système (ROADMAP §29). Un nœud créé par un utilisateur
     # serait `to_carry`, au budget du test de provenance.
     provenance=SYSTEM,
@@ -289,8 +292,11 @@ def _entries_pipelines() -> dict:
 
 
 def _count_pipelines() -> int:
+    """Les pipelines déclarés en code et ceux que les comptes ont enregistrés au Studio."""
+    from django.apps import apps
+
     from .manifests.builtin.pipeline import registered_pipeline_keys
-    return len(registered_pipeline_keys())
+    return len(registered_pipeline_keys()) + apps.get_model('studio', 'StudioPipeline').objects.count()
 
 
 register(Registry(
@@ -580,6 +586,7 @@ register(Registry(
     # `Library` n'a aucun propriétaire ; « privée » voudra dire « non proposée », jamais
     # « isolée » — le venv est partagé (§29).
     provenance=TO_CARRY, access_kind='library',
+    missing=("Sa ligne ne garde pas qui l'a apportée.",),
     own_levels=(('system', "installée par la route, après la validation d'un administrateur"),),
     doc='docs/construction/exploitation/LICENSING.md',
     description="La page mesure l'installation réelle à CHAQUE affichage et compare au déclaré : "
@@ -734,7 +741,7 @@ register(Registry(
     source="Les mesures rangées (`ResultEvaluation`) : lots d'évaluation du compte d'évaluation et "
            "bancs du model manager, chacun relié à la tâche des modèles qu'il a mesurés",
     count=lambda: len(_entries_measures()), entries=_entries_measures,
-    provenance=SYSTEM,
+    provenance=SYSTEM, url_name='common:measures_catalog',
     doc='docs/construction/ia/WAMA_QUALITE.md §10.13',
     description="Ce que WAMA mesure elle-même, par tâche : chaque lot d'évaluation et chaque banc "
                 "déjà passés, et les modèles installés qui n'y sont pas encore. Un modèle installé "
@@ -798,6 +805,8 @@ register(Registry(
     # Les briques du code sont système ; une brique d'utilisateur (écrite dans sa jumelle) n'a
     # encore aucun lieu (§29, étape 5).
     provenance=TO_CARRY, own_levels=(('system', 'écrite dans le code de WAMA'),),
+    missing=("Un compte n'en apporte pas encore : une brique écrite dans une app du bac à sable n'a aucun lieu "
+             "(ROADMAP §29, étape 5).",),
     doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
     description="Les briques dont une page se COMPOSE — une surface d'édition (déplaçables, "
                 "redimensionnables) ou la page d'une app —, communes à tous les mondes. Déclarées "
@@ -931,6 +940,11 @@ register(Registry(
     provenance=OWNED, owner_model='common.MemoryItem', protection=('locked', 'sensitive'),
     # Un souvenir parle DE la personne ; chez une autre, son assistant le prendrait pour le sien.
     when_account_closes=LEAVES,
+    # Son auteur ne le partage pas seul (`store.approve`, décision du 2026-11-25).
+    own_levels=(('private', 'à son auteur seul'), ('unit', "porté par un administrateur, à sa validation"),
+                ('public', "porté par un administrateur, à sa validation")),
+    decided=(('share', "Son auteur ne le partage pas seul : un administrateur le porte à une unité ou à tous en le validant "
+                       "(décision du 2026-11-25, WAMA_MEMORY)."),),
     doc='docs/construction/ia/WAMA_MEMORY.md',
     description="Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque "
                 "affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` "
@@ -1139,7 +1153,7 @@ register(Registry(
     source="`tool_api.TOOL_REGISTRY` (l'effet que chaque outil déclare) et `APP_CATALOG` (l'origine "
            "de l'app qui le garde)",
     count=_count_tools, entries=_entries_tools,
-    permission='auth', provenance=SYSTEM,
+    permission='auth', provenance=SYSTEM, url_name='common:tools_catalog',
     doc='docs/construction/ia/WAMA_LLM.md',
     description="L'API de l'assistant — la même pour l'API REST, le serveur MCP et le Studio. Chaque "
                 "outil dit son effet (lecture, écriture, destruction) et son origine : transverse, "
@@ -1200,7 +1214,7 @@ register(Registry(
            "facette `inspector.tracks` de leur manifeste ; producteurs inscrits par les apps "
            "(`common/utils/media_marks.register_producer`)",
     count=lambda: len(_entries_tracks()), entries=_entries_tracks,
-    permission='auth', provenance=SYSTEM,
+    permission='auth', provenance=SYSTEM, url_name='common:tracks_catalog',
     doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7',
     description="Les événements et les segments qu'une card porte sur son axe (les phrases et les "
                 "mots d'une transcription, les fenêtres et les conflits d'une analyse), tous lus "
