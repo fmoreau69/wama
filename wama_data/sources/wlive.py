@@ -69,8 +69,8 @@ def read_again(times, line, base):
 
 
 def corrected(spec: StreamSpec, line, base) -> StreamSpec:
-    """Un flux dont le temps est relu ; celui de sa source reste, dans la colonne que `pulse_retime` emploie."""
-    own, rows, told = spec.times, spec.rows, "dérive de l'horloge corrigée, instants d'origine dans « source_time »"
+    """Un flux ramené à l'horloge d'un AUTRE poste ; les instants de sa source restent, dans la colonne que `pulse_retime` emploie."""
+    own, rows, told = spec.times, spec.rows, "ramené à l'horloge du poste de référence, instants d'origine dans « source_time »"
     return replace(spec, meta=replace(spec.meta, units={**spec.meta.units, SOURCE_TIME: 's'},
                                       comments=' ; '.join(filter(None, (spec.meta.comments, told)))),
                    times=read_again(own, line, base),
@@ -101,19 +101,13 @@ class LiveReader(SourceReader):
         wanted = {s.name for s in log.streams} if streams is None else set(streams)
         if missing := wanted - {s.name for s in log.streams}:
             raise ValueError(f"{', '.join(sorted(missing))} : aucun flux de ce nom dans ce journal")
-        start, line = starts_at(log) or 0.0, log.correction()
-        base = log.offset()[0] if line else 0.0
-        zero = read_again([start], line, base)[0] if line else start      # seul, un journal commence à zéro
-        found = []
+        start, found = starts_at(log) or 0.0, []        # seul, un journal commence à zéro ; ses instants sont les siens
         for stream in log.streams:
             if stream.name in wanted:
                 stamper = (timestampers or {}).get(stream.name)
                 if stamper:                          # la personne a dit comment dater ce flux : son choix, seul
                     stream.times = [stamper.timestamp(t, i, t) for i, t in enumerate(stream.times)]
-                if line and not stamper and len(stream.times) and not stream.other_clock:
-                    found.append(corrected(stream_spec(stream, -zero), line, base))
-                else:
-                    found.append(stream_spec(stream, offset_of(log, stream, -start, start) if len(stream.times) else -start))
+                found.append(stream_spec(stream, offset_of(log, stream, -start, start) if len(stream.times) else -start))
         return found
 
 

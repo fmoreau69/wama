@@ -911,86 +911,125 @@ class ClockTest(Workspace, SimpleTestCase):
         """The same clock, whose pace changes after four minutes."""
         return self._here(min(there, self.OWN + 240)) + max(0.0, there - self.OWN - 240)
 
-    def _take(self, *others, here=None, measured=range(0, 601, 10)):
-        clock = [{'clock': [self.OWN + s, (here or self._here)(self.OWN + s) + (0.0002 if s % 20 else -0.0002),
+    def _computer(self, name, here, own=None, measured=range(0, 601, 10)):
+        own = self.OWN if own is None else own
+        clock = [{'clock': [own + s, here(own + s) + (0.0002 if s % 20 else -0.0002),
                             0.0005 if s == 300 else 0.001]} for s in measured]       # the surest one, far from the start
-        samples = [[0, i, self.OWN + 1 + i, [float(i)]] for i in range(600)]
-        path = self._log('pc.wlive', SPEED, *clock, *samples)
-        source = {'path': str(path), 'rel': 'users/1/pc.wlive', 'name': 'simulateur', 'began': None, 'data': True}
+        samples = [[0, i, own + 1 + i, [float(i)]] for i in range(600)]
+        return {'path': str(self._log(f'{name}.wlive', SPEED, *clock, *samples)), 'rel': f'users/1/{name}.wlive', 'name': name,
+                'began': None, 'data': True}
+
+    def _take(self, *others, here=None, measured=range(0, 601, 10), beside=False):
+        """`beside` : a second computer, first on the card, whose clock keeps the pace of WAMA."""
+        first = [self._computer('conduite', lambda there: self.BEGAN + there - 9000.0, own=9000.0)] if beside else []
         said, target = [], self.folder / 'essai.wdat'
-        write_take([source, *others], target, said.append)
+        write_take([*first, self._computer('simulateur', here or self._here, measured=measured), *others], target, said.append)
         return target, said
 
     def _video(self, name, began):
         return {'path': str(self.folder / name), 'rel': f'users/1/{name}', 'name': name, 'began': began, 'data': False}
 
-    def _apart(self, target, here):
+    def _apart(self, target, here, stream='speed'):
         """The greatest distance to the truth : as written, then once `pulse_retime` has read the clock stream."""
         from .frames import frame_from_referential
         from .functions.temporal.pulses import pulse_retime
         found, origin = load(target), float(probe(target).attributes['take_origin'])
-        frame = frame_from_referential(found, 'speed')
+        frame = frame_from_referential(found, stream)
         truth = [here(self.OWN + 1 + i) - origin for i in range(600)]
         again = pulse_retime(frame, frame_from_referential(found, 'Horloge simulateur'))
         return [max(abs(a - b) for a, b in zip(f.df['time'], truth)) for f in (frame, again)]
 
-    def test_a_steady_drift_is_corrected_and_the_times_of_the_source_stay_in_their_column(self):
-        """Fabien, 2026-12-30 : corrected without asking. Asking again in the Studio must not correct twice."""
-        target, said = self._take()
-        written, again = self._apart(target, self._here)
+    def test_the_times_of_the_source_are_never_touched(self):
+        """Fabien, 2026-12-30 : « Il n'y a pas à modifier les timestamps d'entrée, sinon, on perd complètement la synchro ». One
+        computer dated everything : that its clock is not that of WAMA changes nothing, a film of the page beside it neither."""
+        own = [self.OWN + 1 + i for i in range(600)]
+        for others in ((), (self._video('face.webm', self.BEGAN + 400),)):
+            for here in (self._here, self._bent):
+                with self.subTest(film=bool(others), here=here.__name__):
+                    target, said = self._take(*others, here=here)
+                    kept = load(target)
+                    self.assertEqual(own, list(kept.get('speed')._times))
+                    self.assertNotIn('source_time', kept.get('speed').rows(0, 1)[0])
+                    self.assertEqual(1, len(said), said)       # the report : there is nothing to remark
+        alone = load(self.folder / 'simulateur.wlive')         # the copy of the computer, opened by itself
+        self.assertEqual((own, 0.0, 599.0), (list(alone.get('speed')._times), *alone.span()))
+
+    def test_a_film_is_placed_on_the_clock_of_the_data(self):
+        """Begun 400 s after the take by the time of WAMA, 0.4 s later by a computer that runs too fast : it sits beside what
+        was measured at that moment, and the data did not move to meet it."""
+        target, _said = self._take(self._video('face.webm', self.BEGAN + 400))
+        found, film = load(target), probe(target).media[0]['offset']
+        self.assertAlmostEqual(self.OWN + 400 * 1.001, film - found.offset('speed'), delta=0.002)
+
+    def test_two_computers_whose_clocks_part_are_brought_to_the_first(self):
+        """The only case where the sources did not date by one clock. Asking again in the Studio must not correct twice."""
+        target, said = self._take(beside=True)
+        found = load(target)
+        self.assertEqual([9001.0 + i for i in range(600)], list(found.get('speed')._times), 'the first is the reference')
+        written, again = self._apart(target, self._here, 'speed (simulateur)')
         self.assertLess(written, 0.001)
         self.assertLess(again, 0.001)
-        self.assertAlmostEqual(self._here(self.OWN + 1), float(probe(target).attributes['take_origin']), delta=0.001)
         self.assertEqual([self.OWN + 1 + i for i in range(600)],
-                         [row['source_time'] for row in load(target).get('speed').rows(0, 600)])
-        self.assertTrue(any('dérivé' in line and '; corrigé' in line for line in said), said)
+                         [row['source_time'] for row in found.get('speed (simulateur)').rows(0, 600)])
+        self.assertTrue(any('ramenées à « conduite »' in line for line in said), said)
         clock = json.loads(probe(target).attributes['clock:simulateur'])
         self.assertTrue(clock['corrected'] and len(clock['line']) == 2, clock)
-        self.assertIn('corrigé', probe(target).attributes['take_remarks'])
-        alone = load(self.folder / 'pc.wlive')               # the copy of the computer, opened by itself : the same place
-        self.assertAlmostEqual(0.0, alone.span()[0], places=6)
-        self.assertAlmostEqual(599 / 1.001, alone.span()[1], delta=0.001)
-        self.assertEqual(self.OWN + 1, alone.get('speed').rows(0, 1)[0]['source_time'])
+        self.assertIn('ramenées', probe(target).attributes['take_remarks'])
+
+    def test_two_computers_already_in_step_are_left_alone(self):
+        """Set to one time by the network, they part from WAMA together : nothing between them to correct."""
+        target, said = self._take(self._computer('casque', lambda there: self._here(there - 2000.0), own=self.OWN + 2000.0))
+        found = load(target)
+        self.assertEqual([self.OWN + 2001 + i for i in range(600)], list(found.get('speed (casque)')._times))
+        self.assertEqual(1, len(said), said)
+        gap = found.offset('speed (casque)') + self.OWN + 2001 - found.offset('speed') - self.OWN - 1
+        self.assertAlmostEqual(0.0, gap, delta=0.001)
+
+    def test_a_clock_put_right_is_never_the_reference(self):
+        target, _said = self._take(self._computer('casque', self._here),
+                                   here=lambda there: self.BEGAN + there - self.OWN - 60 * (there > self.OWN + 300))
+        self.assertEqual('casque', json.loads(probe(target).attributes['clock:casque'])['reference'])
 
     def test_an_unsteady_drift_is_left_as_measured_for_the_common_function(self):
         """The two columns of the clock stream ARE the matches `pulse_retime` reads : nothing to prepare."""
-        target, said = self._take(here=self._bent)
-        written, corrected = self._apart(target, self._bent)
+        target, said = self._take(here=self._bent, beside=True)
+        written, corrected = self._apart(target, self._bent, 'speed (simulateur)')
         self.assertGreater(written, 0.1)
         self.assertLess(corrected, 0.001)
-        self.assertEqual([self.OWN + 1 + i for i in range(600)], list(load(target).get('speed')._times))
+        self.assertEqual([self.OWN + 1 + i for i in range(600)], list(load(target).get('speed (simulateur)')._times))
         self.assertTrue(any('irrégulière' in line for line in said), said)
 
     def test_a_clock_put_right_while_the_network_was_down_is_never_taken_for_a_drift(self):
         """Met by the second review of 2026-12-30 : the measures of both ends lie on the line, and 0.1 s was wrongly "corrected"."""
         target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN - 0.1 * (there > self.OWN + 100),
-                                  measured=[*range(0, 61, 10), *range(3600, 3661, 10)])
-        self.assertEqual(self.OWN + 1, load(target).get('speed')._times[0])
-        self.assertTrue(any("écartée jusqu'à 100 ms" in line and 'non corrigé' in line for line in said), said)
-        _target, said = self._take(measured=[*range(0, 201, 10), *range(400, 601, 10)])
-        self.assertTrue(any('; corrigé' in line for line in said), 'a shorter silence hides nothing the measures would not show')
+                                  measured=[*range(0, 61, 10), *range(3600, 3661, 10)], beside=True)
+        self.assertEqual(self.OWN + 1, load(target).get('speed (simulateur)')._times[0])
+        self.assertTrue(any("écartée jusqu'à 100 ms" in line and 'tels quels' in line for line in said), said)
+        _target, said = self._take(measured=[*range(0, 201, 10), *range(400, 601, 10)], beside=True)
+        self.assertTrue(any('ramenées' in line for line in said), 'a shorter silence hides nothing the measures would not show')
         self.assertTrue(any('injoignable pendant 3 min' in line for line in said), said)
 
     def test_a_clock_that_goes_away_and_comes_back_is_said(self):
-        _target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN)
+        _target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN, beside=True)
         self.assertEqual(1, len(said), 'a clock that keeps its pace : nothing but the report')
-        _target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN + 0.4 * (200 < there - self.OWN < 400))
+        _target, said = self._take(here=lambda there: self.BEGAN + there - self.OWN + 0.4 * (200 < there - self.OWN < 400), beside=True)
         self.assertTrue(any("écartée jusqu'à 400 ms" in line for line in said), said)
 
     def test_too_few_measures_never_correct_anything(self):
-        target, said = self._take(measured=(0, 300, 600))
-        self.assertEqual(self.OWN + 1, load(target).get('speed')._times[0])
+        target, said = self._take(measured=(0, 300, 600), beside=True)
+        self.assertEqual(self.OWN + 1, load(target).get('speed (simulateur)')._times[0])
         self.assertTrue(any('trop peu mesurée' in line for line in said), said)
 
     def test_what_lies_far_outside_the_measures_is_said(self):
-        _target, said = self._take(measured=range(0, 301, 10))
+        _target, said = self._take(measured=range(0, 301, 10), beside=True)
         self.assertTrue(any('hors des mesures' in line for line in said), said)
 
     def test_a_video_is_linked_where_it_began_on_the_same_axis(self):
+        """The distance between two films is read on the clock of the data (0.1 % fast here), not on that of WAMA."""
         target, said = self._take(self._video('face.webm', self.BEGAN - 2.5), self._video('dos.webm', self.BEGAN + 4))
         media = {m['description']: m for m in probe(target).media}
-        self.assertEqual(('users/1/face.webm', 0.0, 6.5),
-                         (media['face.webm']['file'], media['face.webm']['offset'], media['dos.webm']['offset']))
+        self.assertEqual(('users/1/face.webm', 0.0), (media['face.webm']['file'], media['face.webm']['offset']))
+        self.assertAlmostEqual(6.5 * 1.001, media['dos.webm']['offset'], places=4)
         first = load(target)
         self.assertAlmostEqual(3.5, first.offset('speed') + first.get('speed')._times[0], delta=0.7)
         self.assertFalse(any('inconnu' in line for line in said), said)

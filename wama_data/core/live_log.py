@@ -16,7 +16,7 @@ remplit pas au fil d'un réseau. Le journal la précède, et la card le garde : 
     [0, 1287, 5321.402, [12.7]]                         flux, numéro d'ordre, instant, valeurs
 
 UN JOURNAL = UNE HORLOGE : celle qui date ses échantillons. Deux postes font deux journaux. Les instants gardés
-sont ceux de la source, jamais corrigés ICI ; l'écart avec WAMA est une DONNÉE à côté (`clock`), mesurée pendant toute
+sont ceux de la source, jamais corrigés ; l'écart avec WAMA est une DONNÉE à côté (`clock`), mesurée pendant toute
 la prise : c'est ce qui rend une dérive visible au lieu de la perdre. Une source qui ne date pas ses données est
 datée par le poste qui les reçoit, et le dit (`stamped: reception`).
 """
@@ -218,9 +218,9 @@ class LiveLog:
         longest = _longest_silence(self.clock)
         return longest if longest > _SILENT_S and not self.jump and not self.other_clock else 0.0
 
-    def correction(self) -> Optional[List[Tuple[float, float]]]:
-        """La droite qui corrige la dérive (`steady_line`), ou None quand il n'y a rien à corriger (dérive sous son
-        erreur) ou qu'on ne sait pas le faire juste (saut, dérive irrégulière)."""
+    def line(self) -> Optional[List[Tuple[float, float]]]:
+        """La droite (`steady_line`) entre l'horloge du poste et celle qui l'a mesurée, ou None quand elles avancent
+        ensemble (dérive sous son erreur) ou qu'on ne sait pas la tracer juste (saut, dérive irrégulière)."""
         drift = self.drift()
         if self.jump or not drift or abs(drift[0]) <= drift[1]:
             return None
