@@ -3572,7 +3572,7 @@ _DIRECT_STATE = """() => {
             direct: !!document.querySelector('#direct-tab.active'),
             cards: cards.map(c => c.closest('#direct-pane') ? 'direct' : (c.closest('#queue-pane') ? 'queue' : 'other')),
             seen: seen.map(c => c.getAttribute('data-wama-brick-domain') || ''),
-            domain: (document.querySelector('.tab-pane[data-domain].active') || {dataset: {}}).dataset.domain || '',
+            domain: ((document.querySelector('.tab-pane[data-domain].active') || document).dataset || {}).domain || '',
             same: cards.every(c => c.__wamaMark === 1),
             selected: Array.from((document.querySelector('.tab-pane[data-domain].active') || document).querySelectorAll('.wama-card'))
                 .filter(c => Array.from(c.classList).some(k => /selected/.test(k))).map(c => c.dataset.id)};

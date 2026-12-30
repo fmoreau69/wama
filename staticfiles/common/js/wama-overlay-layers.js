@@ -302,7 +302,7 @@
    *  `{el, paint, setKeys, setFamilies}`. */
   function bar(holder, keys, opts) {
     var el = page().createElement('span');
-    el.className = 'wama-overlay-display' + (opts && opts.inline ? ' is-inline' : '');
+    el.className = 'wama-overlay-display' + (opts && opts.inline ? ' is-inline' : ' wama-reveal');
     var shown = (keys || []).slice();
     var buttons = [];
     var families = [];

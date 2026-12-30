@@ -1126,7 +1126,7 @@ _ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('extract', 'label', 'mask', 'merge'
 #: La card que le serveur fictif dit NÉE d'une extraction (`media_marks.extract_segments`).
 _ZONE_EXTRACTED = 987654
 _ZONE_TRACKS = {
-    'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category',
+    'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category', 'shade_by': '',
                    'steps': [], 'status': 'ready', 'count': 3, 'start': 0.0, 'end': 6.0, 'main': True, 'bars': False,
                    'gestures': sorted(_ZONE_GESTURES), 'edits': 'derived', 'editable': True,
                    'marks': [{'start': 0.0, 'end': 2.0, 'label': 'intro'},
@@ -1134,11 +1134,11 @@ _ZONE_TRACKS = {
                              {'start': 4.0, 'end': 6.0, 'label': 'refrain'}]},
     # Des INSTANTS où un geste se pose (comme les images clés d'un réglage) : un repère se CHOISIT
     # d'un clic, bien qu'il n'ait aucune plage sur l'axe (2026-12-09).
-    'work.cues': {'label': 'Repères', 'kind': 'events', 'color_by': '', 'scale': '', 'steps': [],
+    'work.cues': {'label': 'Repères', 'kind': 'events', 'color_by': '', 'scale': '', 'shade_by': '', 'steps': [],
                   'status': 'ready', 'count': 2, 'start': 1.0, 'end': 5.0, 'main': False, 'bars': False,
                   'gestures': ['delete'], 'edits': 'derived', 'editable': True,
                   'marks': [{'time': 1.0}, {'time': 5.0}]},
-    'work.bars': {'label': 'Mesures', 'kind': 'segments', 'color_by': 'meter', 'scale': 'category',
+    'work.bars': {'label': 'Mesures', 'kind': 'segments', 'color_by': 'meter', 'scale': 'category', 'shade_by': '',
                   'steps': [], 'status': 'ready', 'count': 3, 'start': 0.5, 'end': 6.0, 'main': False,
                   'bars': True,
                   'marks': [{'start': 0.5, 'end': 2.5, 'number': 1, 'meter': '4/4', 'beats': 4},

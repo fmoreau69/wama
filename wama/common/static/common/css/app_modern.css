@@ -155,10 +155,9 @@ footer .container {
     margin-left: -18px;
     border-top: 2px solid var(--wama-border-strong);
     border-radius: 2px;
-    opacity: 0;
+    opacity: .5;
     transition: opacity .15s;
 }
-.modal-content:hover > .wama-modal-resize::after,
 .wama-modal-resize:hover::after { opacity: 1; }
 .modal-content.wama-modal-resized { max-height: none; overflow: hidden; }
 .modal-content.wama-modal-resized > .modal-body,

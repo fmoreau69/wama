@@ -18,7 +18,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
+from .ui_smoke import (BASE_URL, PAGE_ROOT_JS, console_text, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
                        _test_account_id, _test_session_key, _total_nettoye, accept_dialogs,
                        witness_sample)
 from .ui_smoke_matching import _cookie
@@ -49,7 +49,7 @@ _FAMILY_JS = """([source, lot, inner]) => {
 #: survit pas à un rechargement. Rend null quand l'entrée de la source est introuvable.
 _BORN_JS = """([source, derived]) => {
     window.__wamaSamePage = true;
-    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const scope = (document.querySelector('.tab-pane[data-domain].active') || document);
     const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
     const holder = card && card.closest('.batch-group, .wama-queue-entry');
     const lot = holder && (holder.dataset.batchId || holder.dataset.entryBatchId);
@@ -65,7 +65,7 @@ _BORN_JS = """([source, derived]) => {
 #: Après la pose : la même page ? le bloc à sa place du gabarit (à la suite de SA card, sous le même
 #: parent — le contrat de `wama-queue-depth.js::sourceOf`) ? son repli suivi ? une marque retenue ?
 _SET_JS = """([source, lot, key]) => {
-    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const scope = (document.querySelector('.tab-pane[data-domain].active') || document);
     const block = scope.querySelector('.wama-derived[data-derived-of="' + source + '"]');
     const before = block && block.previousElementSibling, fold = scope.querySelector('#batchItems' + lot);
     return {same: window.__wamaSamePage === true,
@@ -91,7 +91,7 @@ _UNKEEP_JS = """([key, was]) => { if (was === null) localStorage.removeItem(key)
 #: redemande, comme `WamaApp.fetchCard` la pose), ses lots retirés ; puis la réponse du suivi. Rend ce que
 #: l'enveloppe portait, à comparer à celle que la brique reprend du serveur. Null : pas une card seule.
 _BARE_JS = """([source, derived]) => {
-    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const scope = (document.querySelector('.tab-pane[data-domain].active') || document);
     const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
     const entry = card && card.closest('.batch-group, .wama-queue-entry');
     if (!entry || !entry.matches('.wama-queue-entry')) return null;
@@ -106,7 +106,7 @@ _BARE_JS = """([source, derived]) => {
     return had;
 }"""
 _ENTRY_JS = """([source, lot]) => {
-    const scope = document.querySelector('.tab-pane[data-domain].active') || document;
+    const scope = (document.querySelector('.tab-pane[data-domain].active') || document);
     const card = scope.querySelector('.wama-card[data-id="' + source + '"]:not(.is-batch)');
     const entry = card && card.closest('.batch-group, .wama-queue-entry');
     if (!entry) return null;
@@ -300,8 +300,7 @@ def _lineage_told(page, source_id, part_id) -> list:
             page.locator('.wama-cm-sous .wama-cm-item:has-text("Partie de ")').first.click(timeout=8000)
         page.wait_for_load_state('networkidle', timeout=30000)
         page.wait_for_timeout(1200)
-        chosen = page.evaluate("() => WamaQueueDnd.selectedCards((document.querySelector('.tab-pane[data-domain].active') "
-                               "|| document).querySelector('[data-wama-dnd]'))")
+        chosen = page.evaluate("() => WamaQueueDnd.selectedCards(" + PAGE_ROOT_JS + ".querySelector('[data-wama-dnd]'))")
         verdicts.append((str(source_id) in chosen, f'« Partie de » mène à la source, choisie ({chosen})'))
         return verdicts
     except Exception as exc:
@@ -411,8 +410,7 @@ def _entered(page, lot, stem, inner, piece, deep, deepest) -> list:
     layout(False)
     opener = page.locator(f'.batch-group[data-batch-id="{deep.pk}"] > .batch-group-header '
                           f'[data-bs-toggle="collapse"]').first
-    chosen = lambda: page.evaluate("() => WamaQueueDnd.selectedCards((document.querySelector('.tab-pane[data-domain].active') "
-                                   "|| document).querySelector('[data-wama-dnd]'))")
+    chosen = lambda: page.evaluate("() => WamaQueueDnd.selectedCards(" + PAGE_ROOT_JS + ".querySelector('[data-wama-dnd]'))")
     page.locator(f'.wama-card[data-id="{piece.pk}"]:not(.is-batch)').first.click(position={'x': 6, 'y': 6}, timeout=10000)
     picked_before = chosen()
     opener.click(timeout=10000)

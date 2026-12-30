@@ -671,7 +671,7 @@ def check_relinquish_shared_card():
     from wama.common.services.sharing import share_with_person
     from wama.converter.models import ConversionBatch, ConversionJob
 
-    from .ui_smoke import DEL_SEL, _in_plain_thread, accept_dialogs, open_session
+    from .ui_smoke import DEL_SEL, PAGE_ROOT_JS, _in_plain_thread, accept_dialogs, open_session
 
     owner, heir = get_test_user(), get_test_dev_user()
     if owner is None or heir is None or owner.pk == heir.pk:
@@ -708,7 +708,7 @@ def check_relinquish_shared_card():
                 page.wait_for_selector(f'.wama-card[data-id="{plain.pk}"]', state='attached',
                                        timeout=30000)
                 for card in (shared, plain):
-                    gone = (f"!document.querySelector('.wama-card[data-id=\"{card.pk}\"]')")
+                    gone = '!' + PAGE_ROOT_JS + f""".querySelector('.wama-card[data-id="{card.pk}"]')"""
                     page.locator(f'.wama-card[data-id="{card.pk}"] :is({DEL_SEL})').first.click(
                         timeout=15000)
                     page.wait_for_function(f'() => {gone}', timeout=30000)

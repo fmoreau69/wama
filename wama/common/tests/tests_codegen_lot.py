@@ -473,10 +473,13 @@ class CheminDeLotTest(SimpleTestCase):
         from wama.common.utils import batch_views
         from wama.common.manifests.codegen.views_gen import render_views
         from wama.common.manifests.ingest import extract
-        source = inspect.getsource(batch_views.make_batch_views)
-        code = '\n'.join(l for l in source.splitlines() if not l.lstrip().startswith('#'))
-        self.assertNotIn('b.delete()', code)
-        self.assertIn("__isnull': True}).delete()", code)
+        # (Depuis `discard_entry`, le geste de retrait d'une ENTRÉE de file porte cette purge.)
+        factory, gesture = ('\n'.join(l for l in inspect.getsource(f).splitlines() if not l.lstrip().startswith('#'))
+                            for f in (batch_views.make_batch_views, batch_views.discard_entry))
+        self.assertIn('discard_entry(b, work_model', factory)
+        for code in (factory, gesture):
+            self.assertNotRegex(code, r'\b(?:b|entry)\.delete\(\)')
+        self.assertIn('.filter(pk=entry.pk).delete()', gesture)
         for app in (SOURCE, SOURCE_LINK):
             with self.subTest(app=app):
                 src, raison = render_views(extract('app', app))

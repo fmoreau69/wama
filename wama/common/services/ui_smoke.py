@@ -4069,8 +4069,8 @@ _JS_EMPTY_SELECTS = """() => {
 }"""
 
 
-#: Les cards EN COURS de la page, par leur id.
-RUNNING_CARDS_JS = """() => [...document.querySelectorAll('.wama-card[data-id][data-status="RUNNING" i]')]
+#: Les cards EN COURS du volet montré, par leur id (deux domaines d'une page peuvent porter le même id).
+RUNNING_CARDS_JS = "() => [..." + PAGE_ROOT_JS + """.querySelectorAll('.wama-card[data-id][data-status="RUNNING" i]')]
     .map(c => c.dataset.id)"""
 
 
@@ -7793,7 +7793,7 @@ def _progressive_fill_adds_up(page, url: str):
         return state()
 
     def wait_filled():
-        page.wait_for_function("() => !document.querySelector('.wama-card-shell')", timeout=30000)
+        page.wait_for_function("() => !" + PAGE_ROOT_JS + ".querySelector('.wama-card-shell')", timeout=30000)
         return state()
 
     def first_shown(inside=''):

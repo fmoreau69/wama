@@ -2543,12 +2543,14 @@
         }
         /** Retailler le panneau de `id` de `px` pixels par son bord `side` (`s`, `e`, `w`) : ce que tire la
          *  poignée d'une page qui n'est pas encore en briques (`wama-edge-grip.js`), compté depuis la taille
-         *  que le panneau a une fois posé. */
+         *  que le panneau a une fois posé : celle que la GRILLE lui donne, jamais celle de l'élément, que la
+         *  grille anime encore quand la page vient de passer en briques (2026-12-30 : 240 px lus pour 115). */
         function resizeBy(id, side, px) {
             var key = keyOf(id), el = key && containerEl(key), node = el && el.gridstackNode;
             if (!node || !node.grid) return false;
-            if (side === 's') return api.resize(id, { h: Math.max(1, Math.round((el.offsetHeight + px) / CELL_HEIGHT)) });
-            return api.resize(id, { w: Math.max(1, Math.round((el.offsetWidth + px) / node.grid.cellWidth())), edge: side });
+            refit(frames[shownOfPanel(key)]);        // (posée à l'instant, elle peut n'avoir pas encore pris la hauteur de son contenu)
+            if (side === 's') return api.resize(id, { h: Math.max(1, node.h + Math.round(px / CELL_HEIGHT)) });
+            return api.resize(id, { w: Math.max(1, node.w + Math.round(px / node.grid.cellWidth())), edge: side });
         }
         /** Les VOLETS au bord et à la taille de la disposition (`WamaPanels`). */
         function showSidePanels() {

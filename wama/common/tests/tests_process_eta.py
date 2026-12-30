@@ -513,7 +513,9 @@ class EveryAppProcessNamesItsEtaTest(SimpleTestCase):
                         continue
                     self.assertIsInstance(spec.eta, str, 'a `module:attr` path, exported as is')
                     module = spec.eta.split(':', 1)[0]
-                    self.assertRegex(module, rf'^{app}\.(tasks|workers)$')
+                    # A step the COMMON runs for several apps (translation, instruction) names its
+                    # ETA where its glue learns it : the common module of the step.
+                    self.assertRegex(module, rf'^({app}\.(tasks|workers)|common\.services\.\w+_process)$')
                     self.assertTrue(callable(resolve_impl(spec.eta)))
 
     def test_a_pipeline_app_estimates_by_its_processes_not_by_a_view_triplet(self):

@@ -29,11 +29,12 @@
    Une action secondaire qui n'apparaît qu'au survol de son hôte : `.wama-reveal-host` sur l'hôte,
    `.wama-reveal` sur l'action. Le clavier la montre aussi (focus visible dans l'hôte : jusqu'ici
    on tabulait sur un bouton invisible), et au doigt elle est TOUJOURS visible. Une brique qui veut
-   un délai d'apparition pose `--wama-reveal-delay` sur l'hôte. Une règle `:hover` locale qui
+   un délai d'apparition pose `--wama-reveal-delay` sur l'hôte ; une action DISCRÈTE au repos plutôt
+   qu'absente pose `--wama-reveal-rest` (son opacité) sur elle-même. Une règle `:hover` locale qui
    révélerait un élément est refusée par `tests_touch` : c'est cette convention qu'on adopte.
    La transition est posée sans poids (`:where`) : une brique qui anime aussi son fond ou sa
    taille garde sa propre `transition`. */
-.wama-reveal { opacity: 0; }
+.wama-reveal { opacity: var(--wama-reveal-rest, 0); }
 :where(.wama-reveal) { transition: opacity .15s ease; }
 .wama-reveal-host:hover .wama-reveal,
 .wama-reveal-host:focus-visible .wama-reveal,

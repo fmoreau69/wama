@@ -338,7 +338,7 @@
   function attach(mediaEl, overlay) {
     if (!mediaEl || !overlay || !(overlay.url || overlay.doc) || mediaEl._wamaOverlay) return;
     var holder = document.createElement('span');
-    holder.className = 'wama-preview-overlay';
+    holder.className = 'wama-preview-overlay wama-reveal-host';
     holder.style.cssText = 'position:relative;display:inline-block;max-width:100%;line-height:0;';
     mediaEl.parentNode.insertBefore(holder, mediaEl);
     holder.appendChild(mediaEl);

@@ -191,7 +191,10 @@ class AnUninstalledModelLeavesTheAppsThatCitedItTest(TestCase):
 
     def _export(self, out):
         with mock.patch('wama.common.manifests.ingest.extract',
-                        side_effect=lambda kind, key: json.loads(json.dumps(self.extracted))):
+                        side_effect=lambda kind, key: json.loads(json.dumps(self.extracted))), \
+                mock.patch('wama.common.manifests.ingest.resolve_requires', return_value=([], [])):
+            # The references of a real app are not under test : the models it requires have no row
+            # in a test database, its libraries no package in a worktree (red since 2026-12-16).
             call_command('manifest_export', self.APP, kind='app', out=out, verbosity=0,
                          stdout=mock.MagicMock())
         return Path(out) / f'{self.APP}.json'

@@ -34,7 +34,7 @@ a été mesuré au portage par une sonde qui posait les colonnes en base.
 Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_states`) ; il en réutilise les briques et
 ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`SynchronousOnlyOperation`).
 """
-from .ui_smoke import (BASE_URL, _clic_de_deselection, _exiger_la_page, _garde_de_montage, _in_plain_thread,
+from .ui_smoke import (BASE_URL, PAGE_ROOT_JS, _clic_de_deselection, _exiger_la_page, _garde_de_montage, _in_plain_thread,
                        _monter_un_lot, _motif_skip, _test_session_key, _total_nettoye,
                        discoverable_apps, discoverable_pages)
 from .ui_smoke_matching import _cookie
@@ -123,7 +123,7 @@ def _same(shown, expected) -> bool:
 
 #: Clique la card `id`, son lot déplié ; faux si elle n'est pas là (ou pas encore chargée).
 JS_CLICK_CARD = """(id) => {
-    const card = document.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)');
+    const card = """ + PAGE_ROOT_JS + """.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)');
     if (!card) return false;
     const fold = card.closest('.batch-group .collapse');
     if (fold) fold.classList.add('show');
@@ -191,7 +191,7 @@ def _early_selection(page, url, card_id, gear, before):
 #: du volet qui attend sa liste ; rend {réglage: valeur}. Le témoin vaut souvent « auto », la première option :
 #: sans cela, un menu retombé dessus paraîtrait juste.
 JS_MARK_CARD = """(id) => {
-    const card = document.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)');
+    const card = """ + PAGE_ROOT_JS + """.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)');
     if (!card) return null;
     const gear = Array.from(card.querySelectorAll('.settings-btn, [data-action="settings"]')).find(b => !b.dataset.process);
     const out = {};
@@ -287,7 +287,7 @@ def _sent_to_card(page, card_id, gesture):
 
 #: Une autre card que `id`, visible, dans l'onglet à l'écran.
 JS_OTHER_CARD = """(id) => {
-    const root = document.querySelector('.tab-pane[data-domain].active') || document;
+    const root = (document.querySelector('.tab-pane[data-domain].active') || document);
     const other = Array.from(root.querySelectorAll('.wama-card[data-id]:not(.is-batch):not(.wama-card-shell)'))
         .find(c => c.dataset.id !== id && c.getBoundingClientRect().height > 4);
     return other ? other.dataset.id : '';
@@ -328,7 +328,7 @@ JS_GIVE_MENU = """(id) => {
     };
     const fetchCard = WamaApp.fetchCard;
     WamaApp.fetchCard = function () { return fetchCard.apply(this, arguments).then(give); };
-    return !!give(document.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)'));
+    return !!give(""" + PAGE_ROOT_JS + """.querySelector('.wama-card[data-id="' + id + '"]:not(.is-batch):not(.wama-card-shell)'));
 }"""
 #: Le menu témoin du volet : marqué avant que la card soit rendue à neuf, relu après.
 JS_MARK_MENU = "() => { document.querySelector('#wama-right-panel [data-temoin-menu]').dataset.avant = '1'; }"
@@ -339,7 +339,7 @@ JS_BATCH_FIELD = """() => {
     // Un champ de l'AUTRE domaine de la page peut porter le même nom, sans être montré (`JS_PANEL`).
     const fields = Array.from(panel.querySelectorAll('input[data-param]')).filter(f => ['range', 'number', 'checkbox'].includes(f.type)
         && !(f.closest('[data-domain-settings]') || {style: {}}).style.display);
-    for (const group of document.querySelectorAll('.batch-group[data-batch-id]')) {
+    for (const group of """ + PAGE_ROOT_JS + """.querySelectorAll('.batch-group[data-batch-id]')) {
         if (group.getBoundingClientRect().height < 4 || !group.querySelector('.batch-group-header')) continue;
         const shared = WamaInspector.sharedGearValues(group, fields.map(f => f.dataset.param));
         const field = fields.find(f => shared[f.dataset.param]);
@@ -355,7 +355,7 @@ JS_BATCH_AFTER = """(at) => {
         .find(f => !(f.closest('[data-domain-settings]') || {style: {}}).style.display);
     if (field.type === 'checkbox') field.checked = !field.checked;
     else field.value = field.value === field.min ? field.max : field.min;
-    document.querySelector('.batch-group[data-batch-id="' + at.batch + '"] .batch-group-header').click();
+    """ + PAGE_ROOT_JS + """.querySelector('.batch-group[data-batch-id="' + at.batch + '"] .batch-group-header').click();
 }"""
 
 

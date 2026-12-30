@@ -782,16 +782,16 @@
 
 /* ── Ce qu'une SURCOUCHE de détections affiche (2026-11-28) — boîtes, libellés, confiance : trois
    bascules posées sur l'aperçu (les COUCHES déclarées depuis le 2026-12-19, `WamaOverlayLayers.bar`), en haut au centre (les coins
-   portent les badges de Comparer, le bas les contrôles d'une vidéo). Discrètes au repos. */
+   portent les badges de Comparer, le bas les contrôles d'une vidéo). Discrètes au repos, entières au
+   survol, au clavier et au doigt : la convention `.wama-reveal`. */
 .wama-overlay-display { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 2;
                         display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; line-height: 1;
-                        background: rgba(var(--wama-shadow-rgb), .55); opacity: .45; transition: opacity .15s; }
+                        background: rgba(var(--wama-shadow-rgb), .55); --wama-reveal-rest: .45; }
 /* Dans COMPARER, le centre est la place de la LIGNE : sa poignée prenait le clic du bouton du milieu
    (mesuré le 2026-12-09, `elementFromPoint` → la poignée). Les bascules dessinent sur la RÉFÉRENCE,
    qui se voit à droite de la ligne : en bas à droite (le haut porte les badges ; les contrôles de la
    vidéo sont dans sa bande, sous l'image, depuis le 2026-11-16). */
 .wama-compare .wama-overlay-display { top: auto; bottom: 4px; left: auto; right: 4px; transform: none; }
-.wama-preview-overlay:hover .wama-overlay-display,
 .wama-overlay-display:focus-within { opacity: 1; }
 .wama-overlay-display button { border: 0; background: transparent; color: var(--wama-text-on-accent);
                                font-size: .7rem; line-height: 1; padding: 3px 5px; border-radius: 4px; cursor: pointer; }

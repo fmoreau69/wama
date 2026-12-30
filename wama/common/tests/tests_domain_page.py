@@ -371,7 +371,7 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
         shown pane (`ui_smoke.PAGE_ROOT_JS`, `_page_scope`)."""
         from wama.common.services import ui_smoke
         whole_page = re.compile(
-            r"document\.querySelector(?:All)?\(['\"](?:\.wama-card(?!-menu)|\[data-id\]|"
+            r"document\.querySelector(?:All)?\(['\"](?:\.wama-card(?!-menu|-organiser)|\[data-id\]|"
             r"\.batch-group\[data-batch-id|\[data-wama-dnd\]|\[data-wama-nic\]|\[data-wama-depot|"
             r"button\[title\$=\"URL\"\]|\.wama-port-pane|"
             r"input\[type=file\]\[webkitdirectory\])"
