@@ -5962,7 +5962,7 @@ débruitage, génération de texte (une seule note de code).
    l'agrandissement, le débruitage et le code.
 7. ⏳ Une card RÉUSSIE sans aucune mesure tient encore la place de son modèle sans être dite (aucun cas en base) ; le rapport d'une
    nuit complétée garde dans `planned.minutes` la durée du premier plan (aucun lecteur).
-8. 🔄 Cohere Transcribe 2.0, installé sans moteur : la route est menée depuis le 2026-12-28. Elle proposait onze librairies dans un
+8. ✅ **Cohere Transcribe 2.0 : route menée du 2026-12-28 au 2026-12-30, servi et mesuré** (ses décisions ouvertes sont plus bas). Elle proposait onze librairies dans un
    environnement neuf, « transformers_2 » : à NE PAS valider. Mesuré le 2026-12-29 (`INFRA_WSL_VS_WINDOWS`) : l'environnement
    existant « transformers » les porte, sept librairies suffisent, tout s'y importe. ⏳ Restent une vraie transcription de
    VibeVoice-ASR-HF avec ces versions (le seul modèle qui y tourne), la nouvelle proposition par la route, puis manifeste, backend et essai.

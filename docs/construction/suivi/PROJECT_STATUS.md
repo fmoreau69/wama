@@ -150,7 +150,7 @@ Un renvoi « `PROJECT_STATUS §PALIER 2026-09-19` » se lit dans le mois de sa d
 numérotée (« `PROJECT_STATUS §21.3.6` »), en juin ou juillet 2026 : `grep -n "^## 21" docs/construction/suivi/journal/*.md`.
 
 <!-- WAMA:FAITS(journal) — généré par « python manage.py doc_facts », ne pas éditer -->
-- [décembre 2026](journal/2026-12.md) — 72 blocs
+- [décembre 2026](journal/2026-12.md) — 80 blocs
 - [novembre 2026](journal/2026-11.md) — 161 blocs
 - [octobre 2026](journal/2026-10.md) — 229 blocs
 - [septembre 2026](journal/2026-09.md) — 131 blocs
@@ -158,156 +158,6 @@ numérotée (« `PROJECT_STATUS §21.3.6` »), en juin ou juillet 2026 : `grep -
 - [juillet 2026](journal/2026-07.md) — 49 blocs, dont les sections numérotées §0 à §42
 - [juin 2026](journal/2026-06.md) — 6 blocs, dont les sections numérotées §14 à §19
 <!-- /WAMA:FAITS(journal) -->
-
-## §PALIER — 2026-12-28 (nuit), « MODE MODIFICATION, ÉTAPE 1 : CHACUN SA VERSION » — ✅ commité (`74d4b90d4`), non poussé, à relancer (web + workers, migration `common/0087`, choix seuls) — ✅ gestes joués en service le 2026-12-28, étape 2 faite le même jour
-
-**Fait** : la personne qui a reçu une card en « Modification » obtient SA version au premier réglage qu'elle change ;
-l'originale n'est jamais touchée. Règles, table des classeurs, effacement et limites : `WAMA_COLLABORATION §3bis.4`.
-- **Question de Fabien (card partagée à une personne ET rangée dans un classeur partagé avec elle et d'autres)** : le droit
-  direct n'est jamais abaissé, chacun a le plus large des siens, le classeur retiré ne reprend que ce qu'il a donné ; un
-  classeur se partage aussi en « Modification » ; une version n'entre pas d'elle-même dans un classeur que la personne partage.
-- **Preuves** : périmètre en neuf parts sur l'arbre fusionné ; 52 contre-épreuves rouges ; `common.own_version_cycle` 13/13,
-  `received_card_duplicate` 6/6, `received_child_alone` 6/6 sur serveur jetable. Quatre relectures à neuf ; la correction de la
-  quatrième (« Sortie » d'une version, `output_process.own_sources`) n'a PAS été relue à neuf, ses tests seuls la tiennent.
-- **Pas joués en service** : `own_version_cycle`, `received_card_visible`, `received_child_alone`, `collaboration_cycle`,
-  `binders`, `person_share_cycle` (les trois derniers rougissent sur le serveur jetable AVEC et SANS ce travail).
-- **Rouges antérieurs, établis sur HEAD nu (`b9bce8580`)** : `tests_output_formats…test_the_denoiser_is_drawn_by_its_task…` ;
-  `tests_task_skeleton_contract…test_no_glue_composes_its_output_place_by_hand` (avatarizer, `_restore_face`) ; `tests_volet`
-  (3) ; `tests_codegen_lot` (instance périmée) ; `tests_tool_api_coverage` (4) ; `avatarizer…SilentAutoTest` ;
-  `synthesizer…BarkIsInstalledByTheRouteTest` ; `composer…TheWriteButtonLivesOnTheFieldTest` (401 au lieu de 403).
-- **Restent** : étape 2 (suivre l'originale ; se détacher quand le partage est retiré ou l'originale supprimée) ; étape 3
-  (consulter et comparer les versions entre tous les participants, en reprendre une). ✅ *étape 2 faite le même jour ; le lot n° 563, rien à faire (Fabien).*
-
-## §CLÔTURE — 2026-12-28 (après-midi), « ÉVALUATIONS ET NUIT ENCHAÎNÉE : DEUX RELECTURES À NEUF » — ✅ commité (`eec6fb7e3`, `f9e29853a`, `3763780df`, `182ad72fd`, `8977cc29d`, `506ec6f77`), non poussé — 🔴 relancer WAMA (beat ET workers) avant la nuit — 🔚 lire la première nuit enchaînée
-
-- 🔴 **Le planning en service est ARRÊTÉ depuis 14:27:48** (défaut de `eec6fb7e3`, corrigé par `8977cc29d`, observé dans `logs/celery-beat.log`) : sans relance,
-  ni sauvegarde, ni purge, ni tests, ni action programmée. Relancé avant 01:30, la nuit suit son cours ; après, l'enchaînement part aussitôt.
-- ✅ **Nuit** (`WAMA_VERIFICATION §12.14`) : sauvegardes → relance des incomplètes → purge → tests ; la purge exige la preuve que médias et base sont
-  sauvegardés dans son passage, sinon elle est reportée à la nuit suivante et le dit (décisions de Fabien du jour).
-- ✅ **Mesures** (`WAMA_QUALITE §10.14`) : une mesure s'arrête à l'échéance, reprend la nuit suivante, garde son rang parmi les tests dus, se nomme dans la file.
-- 📏 **Traduction** : 12 modèles au rapport, dont 7 sur les 28 paires ; Albert terminé. Restent quatre modèles locaux, une paire chacun, posés par les nuits :
-  qwen4, qwen3.8, Gemma 4 31B QAT, Muse-Glimmer. Autres mesures dues : quatre lectures de pages, sept bancs du code, un lot du Transcriber.
-- **Preuves** : 22 contre-épreuves rouges sur ces trois derniers commits. ⚠ `506ec6f77` n'est pas relu à neuf (ses gardes seules le tiennent).
-- **Rouges connus, laissés** : `tests_tool_api_coverage` (2 : budget des routes sans outil 95 contre 94) ; `tests_limits.LimitsPageTest` (4) et
-  `tests_media_tests_hygiene` (4), par le compte `wama_nightly_test` resté dans la base de TEST le 27/12 — Fabien : à la session qui l'a créé.
-- ⏳ À lire après la première nuit : heures des étapes (`[chain]`), mesures placées. ⏳ Restes à leur ligne : témoin de vie de `beat`, calendrier de la purge
-  reportée (`§12.14`) ; `decision:mesures-taches-sans-ensemble`, cases périmées, supervision des mesures (`§10.14`).
-- 🔴 Héritage : migration 0039 de `model_manager` non commitée (Fabien : on ne commite pas les migrations) ; `imager_01` à régénérer.
-
-## §PALIER — 2026-12-28 (après-midi), « MODE MODIFICATION, ÉTAPE 2 : CE QU'ON N'A PAS CHANGÉ SUIT L'ORIGINALE » — ✅ commité (`e3659707d`), relancé, joué en service 19/19 — migration `common/0088` appliquée à la main le jour même : « relancer » depuis WAMA ne joue PAS les migrations (seuls `start_wama_prod.sh` et `start_wama_dev.sh` le font)
-
-**Fait** : la version d'une personne reçoit ce que l'originale a de neuf — réglages, entrées, pistes, étapes ajoutées,
-résultat —, sauf ce que la personne a changé chez elle. Partage retiré ou originale supprimée : elle reste, seule.
-Brique `common/services/fork_follow.py` ; règles et limites : `WAMA_COLLABORATION §3bis.4`.
-- **Étape 1 jouée en service** : `received_card_visible` 7/7, `received_child_alone` 6/6, `collaboration_cycle` 17/17, `binders`
-  24/24, `person_share_cycle` 23/23. `own_version_cycle` rougissait par le scénario lui-même (base lue sous Playwright) : corrigé.
-- **La ⚙ et le volet n'envoient plus que ce qu'on y a CHANGÉ**, dans toutes les apps (`WamaParams.touched`) : une page ouverte
-  depuis un moment remettait les anciennes valeurs, au nom de la personne.
-- **Preuves** : `common.own_version_cycle` 19/19 sur serveur jetable (contre-épreuve `neutralize='follow'` rouge) ; `<app>.settings` et `<app>.setting_history` rejoués sur sept apps : deux rouges, rouges aussi sans ce travail (`converter.settings`, 49 montré 50 ; `composer.setting_history`, étape « plan » restée périmée) ;
-  49 contre-épreuves rouges ; périmètre large en cinq parts. Trois relectures à neuf ; les corrections de la troisième (texte
-  d'un prompt « le mien », menu retombé sur une autre valeur, ordre des verrous d'un renommage) tenues par leurs tests seuls.
-- **Cinq rouges de `tests_cap_from_js` étaient les miens** (`5d13814b9`), dits antérieurs à tort : réparés.
-- **Rouges antérieurs, établis sur le commit nu `3763780df`** : `tests_auto_model` (6), `tests_process_governance` (4),
-  `test_no_glue_composes_its_output_place_by_hand`, `tests_media_tests_hygiene.LesTemoins…` (4), `tests_surfaces.TrackLanesTest…`,
-  manifestes imager et converter (`tests_process_pipeline`), `tests_tool_api_coverage` (4), `tests_volet` (3),
-  `tests_sharing…chaque_gabarit_de_card…`, `composer…TheWriteButtonLivesOnTheFieldTest…`.
-- **Lot n° 563 de l'Anonymizer** : rien à faire (Fabien, 2026-12-28).
-- **Idée de Fabien, consignée, pas commencée** : la PROTECTION d'un élément (« Données sensibles », « Verrouillée ») —
-  `ROADMAP §16.4bis`, trois questions pour lui.
-
-## §PALIER — 2026-12-28 (fin d'après-midi), « LA CARTE OCCUPÉE N'EST PLUS UN ÉCHEC, LE PLANNING MUET SE VOIT » — ✅ commité (`c1773ec2c`, `cc5d3c77c`, `bf1e0d199`), non poussé — 🔴 relancer WAMA (web, TOUS les workers, beat) — 🔚 lire la première nuit enchaînée
-
-- ✅ **Carte graphique** (`WAMA_QUALITE §10.14`, `ROADMAP` gouverneur cas (b)) : chaque process GPU rend sa mémoire vide ; avant d'attendre, les modèles
-  inutilisés partent un par un, jamais la voix gardée chaude ni un modèle en service ; « ne tient pas » se confirme dans la durée ; une mémoire épuisée derrière
-  d'autres modèles relance une fois.
-- ✅ **Mesures** : le délai de 7 jours ne vaut plus que pour un échec du MODÈLE. Empêchée par la machine, une mesure est due aussitôt, attend la carte, et
-  passe après les personnes, dans la file comme derrière une card qui attend sa place. Relevé en lecture seule : 16 de VibeVoice-ASR-HF, 4 de Fluid Speech, 1 de LinTO.
-- ✅ **Planning** (`WAMA_VERIFICATION §12.14`) : `beat` muet dix minutes est dit arrêté et relancé ; une purge reportée se lit à sa nuit au calendrier.
-- ✅ Trouvé en route, antérieur : un environnement ajouté deux fois en cinq secondes s'écrivait deux fois (`bf1e0d199`).
-- ⚠ Change aussi pour une card ordinaire : un refus dû à d'AUTRES modèles attend cinq minutes avant d'être dit, et devient passager (repris dans un lot).
-- **Preuves** : deux relectures à neuf (un bloquant, sept corrections) ; contre-épreuves toutes rouges. ⚠ Les corrections de la SECONDE relecture (le tour cédé) ne sont pas relues à neuf.
-- ⏳ À voir en service après la relance : les mesures repartent au palier bas ; `logs/beat_sent` avance ; la carte se libère devant une card qui attend.
-- ⏳ Limite écrite : la place libérée juste après l'essai d'une card qui attend peut aller à une mesure ; la card passe alors après elle.
-
-## §PALIER — 2026-12-28 (soir), « BRIQUES UI : MES CLASSEURS, PUIS MES FICHIERS » — ✅ commité, non poussé — 🔴 relancer WAMA (web, workers, Discord, MCP) — 🔚 les deux décisions ci-dessous, puis le portage des pages (session neuve, `WAMA_VOLETS §3-ter`)
-
-**Fait** (domicile : `WAMA_VOLETS §3-ter`, « MES CLASSEURS, PUIS MES FICHIERS ») :
-- L'explorateur porte deux briques mères : « Mes classeurs », puis « Mes fichiers », une COMPOSITION de quatre briques, « Temporaires »,
-  « Dossiers connectés », « Applications » et « Médiathèque » (neuve). Chacune se replie, se sort et se déplace comme toute brique.
-- « + » : le dépôt en fenêtre (Temporaires), la card d'import de la médiathèque en fenêtre (Médiathèque, un fichier déposé dessus aussi), la demande
-  d'accès (Applications, absent quand rien n'est à demander), une app neuve au bac à sable (développeurs ; le menu « Applications » a le même).
-- La recherche lit aussi la médiathèque ; un fichier s'y glisse sur une app. L'icône des applications est celle de la brique, dans le menu aussi.
-- Assistant : `list_user_files` lit la médiathèque ; la création au bac à sable passe par `dev_sandbox`.
-- **Preuves** : dix contre-épreuves rouges ; scénarios `common.access_windows` (neuf) 10/10, `binders` 24/24, `page_controls` 43/43, `centre_layout` 64/64,
-  `panel_layout` 33/33, `surface_layout` 26/26, `surface_palette` 25/25, `tree_send_to_menus` 12/12, `describer.layout` 86/86.
-- **Défaut trouvé par le geste joué, corrigé** : le titre de « Mes fichiers », un bouton, ne se tirait pas.
-- **Relu à neuf, corrigé avant la mise en service** : lecture hors de `media/` par un administrateur, noms de l'arbre insérés en HTML, et cinq défauts
-  d'usage de la médiathèque dans l'arbre. ⚠ Cette seconde passe n'est pas relue à neuf : ses gardes et leurs contre-épreuves la tiennent.
-- ⏳ Antérieur, vu en route : le Composer déborde de l'écran sur tablette et téléphone (`common.layout.screens`, 28 pages sur 29).
-- ⚠ Une disposition gardée AVANT garde ses briques séparées (trois, deux comptes) : « Disposition par défaut » les réunit.
-- ✅ `decision:menu-faire-entrer` et `decision:place-des-projets` : acceptées et construites le 2026-12-29 (palier de ce jour).
-- **Rouges d'autres sessions, laissés** : `tests_check_templates` (`shares.html:103`), `tests_surfaces` (`…says_its_key…`, `…the_page_fills…`, `…read_from_the_code…`,
-  `TrackLanesTest…`), `tests_volet.test_une_page_sans_section…`, budget des routes sans outil (95 contre 94).
-
-## PALIER 2026-12-28 (soir) — le Recorder, et « Une seule card » dans toute app
-
-- **Le Recorder** (`ROADMAP §32.8`, quatre questions fermées par Fabien) : une prise de plusieurs caméras, écrans et
-  micros est UNE card de la file ; ▶ en fait UN fichier média sans réencodage (`services/assembly_process.py`). Rien
-  n'attend la fin pour être à l'abri : un morceau par seconde, gardé sur le poste et envoyé dans l'ordre
-  (`services/live_takes.py`, `wama-live-take.js`) ; page fermée, la prise se reprend. Toute app l'offre en déclarant
-  `live_sources`. App née au bac à sable depuis `manifests/app_drafts/recorder.json`, sans glu écrite à la main.
-- **« Une seule card / une card par fichier »** (`WAMA_QUALITE`, décidé le 2026-12-08) : l'interrupteur du Reader est devenu
-  commun (`common/utils/gathered_files.py`), montré quand les fichiers déposés vont ensemble, lu du port déclaré.
-- **Générateur** : une card qui garde tous ses fichiers (`keeps_files`) n'a plus de colonne `input_file`, ses fichiers
-  vont à la table commune. Rendu des dix apps identique avant et après.
-- **Menu, accueil, `/apps/`** : une section par monde hors Médias, ses apps puis ses pages (`get_app_groups`).
-- **Défaut trouvé et corrigé** : le Composer perdait en silence tous les fichiers sauf le premier d'un dépôt réuni sur
-  une card ; garde commune `test_no_app_reads_its_work_files_beside_the_common_gate`.
-- **Rouges antérieurs, sans mes changements aussi** : route `visitor_chat` sans outil (95 ≠ 94, `tests_tool_api_coverage`
-  ×2) ; `composer.tests_vocals` (401 ≠ 403 pour un visiteur) ; `tests_codegen_lot.…stale_instance` ; `tests_volet` ×3 ;
-  `tests_account_tier.…django_flag` (`draw_snapshot.py:265`) ; `tests_surfaces.TrackLanesTest` (gestes `earlier`/`later`).
-- ⏳ Registre des appareils avec sa page ; lecteur LSL `.xdf` et liaison RTMaps ; sortie `.wdat` quand une piste de données
-  entre dans la prise ; dossier distant des enregistrements. (`.wdat` et page des formats : faits le 29/12, `75e337fe5`.)
-- 🔴 Relancer WAMA (gunicorn, workers), puis juger `recorder_01` et le promouvoir.
-
-## §PALIER — 2026-12-28 (soir), « MODE MODIFICATION, ÉTAPE 3 : CONSULTER, COMPARER, REPRENDRE » — ✅ commité (`9d88aa4e6`), relancé, joué en service le 2026-12-29 (26/26 et 23/23)
-
-**Fait** : au volet d'une card partagée en « Modification », « Versions des autres » : on les regarde, on les compare à la sienne ;
-le propriétaire en reprend une. Brique `common/services/fork_review.py` ; règles et limites : `WAMA_COLLABORATION §3bis.4`.
-- **Les quatre limites de l'étape 2 sont levées** : page ouverte tenue à jour sans rechargement, prompt à deux états envoyé
-  seulement s'il est touché, option d'une app générée défaite seule, une seule version suivie dans la requête (les autres par tâche).
-- **PROTECTION d'un élément** : les trois questions sont décidées (`ROADMAP §16.4bis`) ; rien n'est construit.
-- **Preuves** : `common.own_version_cycle` 26/26 sur serveur jetable (rouge sous ses quatre neutralisations), `common.collaboration_cycle` 17/17 ; contre-épreuves rouges, sauf trois où un second contrôle tient la même règle ; périmètre large en
-  cinq parts, aucun rouge nouveau. **Trois relectures à neuf**, trois bloquants corrigés : après une reprise, le résultat suivant
-  de l'originale aurait effacé le fichier de la personne ; un changement pas encore descendu passait pour reçu, et la reprise
-  suivante aurait défait celui du propriétaire ; la limite de versions effaçait des fichiers avant que le geste soit enregistré.
-  La troisième, sans bloquant : une coupe de l'originale se posait sur le fichier que la personne avait mis à la place (étape 2).
-- ⚠ « Relancer » depuis WAMA ne joue PAS les migrations : une migration commitée se joue par `start_wama_prod.sh` ou à la main.
-- **Rouges antérieurs** : ceux du palier « étape 2 », mêmes noms. Au navigateur, antérieurs aussi : `converter.settings` (qualité 50
-  montrée 49), `composer.setting_history` (« plan » reste périmée), `common.card_menu_versions` et `imager.prompt_enrich_trigger` (404 en console).
-
-## §CLÔTURE — 2026-12-28 (nuit), « LES MESURES REPARTENT, LA ROUTE DE COHERE JUSQU'À VALIDER » — ✅ commité (`fdd397d18`, `c5423925a`, `3ea7d2883`, `f9f86eb0d`, `0df6ba68b`, `5d1287201`), non poussé à 23:35 — 🔴 relancer WAMA (web, workers, beat, services d'environnement) — 🔚 Valider les onze librairies de Cohere, puis laisser la route continuer
-
-- ✅ **Mesures** (`WAMA_QUALITE §10.14`, points 6 à 10) : ce que la machine a empêché se reprend aussi le jour ; 15 VibeVoice sur 16 réussies ;
-  à 23:27, 529 réussies, 25 en échec, rien en file. « Mesurer » rejoue désormais une mesure en échec. Une durée à 0 n'est plus « court ».
-- ✅ **Carte graphique** : un modèle chargé à moitié se rend vraiment et la tâche attend sa place, une fois ; la card dit l'attente, pas une erreur.
-- 🔄 **Cohere Transcribe 2.0** (`INFRA_WSL_VS_WINDOWS`) : son moteur demande transformers 5.27.1, que le principal ne peut pas porter. L'assistant a mené la
-  route et déposé ONZE librairies pour l'environnement neuf « transformers_2 », chacune avec son rôle, sans erreur. Valider est humain ; ensuite :
-  installation, manifeste, backend, essai, Transcriber.
-- ✅ `decision:notes-sans-decoupage` (refaites le 29/12) · ⏳ `decision:mesures-taches-sans-ensemble` (Fabien : « je verrai plus tard »).
-- ⏳ Après la relance : « Mesurer » sur Fluid Speech pro (4), LinTO (1) et VibeVoice-ASR-HF (1), les six en échec dont la cause est corrigée.
-- ⏳ Écarts relevés, non corrigés, à leur domicile : `WAMA_QUALITE §10.14` points 5, 8, 9, 10 ; `INFRA_WSL_VS_WINDOWS` (une librairie déclarée à part n'est
-  plus suivie dans le principal, `Library.targets`).
-- ⏳ `manifests/apps/transcriber.json` ne porte pas `duration_field` : son export est refusé pour dix pertes d'un autre chantier. Jumelles `transcriber_01`
-  et `imager_01` à régénérer. Migration `model_manager/0039` non commitée (décision de Fabien).
-- **Assistant** (qwen-3.8-27b), vu à l'épreuve : il annonce avant l'accord, et promet de revenir quand une tâche finit alors que rien ne le rappelle
-  (`decision:assistant-suite-d-une-tache`). Mes deux fils d'épreuve sont effacés. Un échec du rôle « librarian » de 21:30 en supervision est de mon fait.
-- **Preuves** : tests du périmètre 433 joués, 1 rouge ; gardes transverses 301, 2 rouges ; Transcriber 228, 3 rouges ; seize contre-épreuves rouges ;
-  `check_docs` 0 cassée sur 5632. Deux relectures à neuf. ⚠ `5d1287201`, qui corrige la seconde, n'est pas relu à neuf.
-- **Rouges laissés, à d'autres** : `test_the_imports_without_a_distribution_are_the_declared_ones` et `test_every_role_calling_a_model_applies_the_gpu_guard`
-  (`4aa907361`, 26/12) ; `test_the_page_measure_is_the_budget_s_measure` et `test_the_budget_of_routes_without_tool_is_exact` (94 routes mesurées, budget 95 à
-  baisser) ; `test_a_timed_import_schedules_nothing` et `test_an_anchored_import_queues_nothing_the_alignment_waits_for_the_launch` (suivi des
-  versions, `9d88aa4e6`) ; `test_real_runs_are_replayed_once_and_test_accounts_never` (compte resté dans la base de test, au compte qui l'a créé).
 
 ## §PALIER — 2026-12-29, « WAMA SE CONNECTE À UNE MÉDIATHÈQUE : ESSAI SUR VIRTUALIB » — ✅ commité, non poussé — 🔴 relancer WAMA (web), puis poser l'adresse sur « Sources externes »
 
@@ -705,3 +555,33 @@ le Composer. Domicile : `ROADMAP §32.8` (relais, synchronisation) et `§34.2 bi
 - Preuves : page de correction au navigateur, 15 groupes de gestes sur 15 ; Parakeet rejoué par le chemin réel avec ses valeurs
   déclarées. ⏳ Deux tests rouges ANTÉRIEURS : `tests_volet` (une touche écrite à la main dans `wama-timeline.js`) et
   `tests_manifest_losses` (la citation d'un modèle désinstallé).
+
+## §CLÔTURE — 2026-12-30 (09:27), « COHERE ÉPROUVÉ, 249 TRANSCRIPTIONS RENOTÉES, UNE ATTENTE N'EST PLUS UN ÉCHEC » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web, workers) ET le service « transformers » — 🔚 refaire les cards de Parakeet et LinTO, avec l'accord de Fabien
+
+- ✅ Cohere Transcribe 2.0 mesuré sur ses 19 enregistrements, sans échec : au niveau des meilleurs sur les audios de plusieurs langues (7,7 %),
+  premier sur les réunions (35,6 %) ; faible quand passe une langue qu'il n'a pas (russe). Tableau : `WAMA_QUALITE §10.14` point 8.
+- ✅ Les 249 transcriptions bilingues refaites entre 0 h 05 et 8 h 42, aucun échec : six moteurs sur neuf divisent leur erreur par 3 à 7.
+  Tableau et trois exceptions : `TRANSCRIBER_CORRECTION §5quater`.
+- ✅ `2dd1057c2`, `3012729b5`, `67ebb88ab` : attentes du squelette dans toutes les apps, langues et modes d'écriture, pause des tests de nuit,
+  reprise des mesures quand un moteur vient d'être servi. Trois relectures à neuf ; les corrections de la troisième (dans `67ebb88ab`) n'ont pas
+  été relues à neuf. ⚠ Le service « transformers » garde le squelette d'avant : non relancé, une card du Transcriber y échouerait (`named`).
+- ⚠ Cette session a mis les tests de nuit en pause de 4 h 58 à 5 h 58 en réalignant sa copie de travail ; corrigé (`nightly_plan._commit_moment`).
+- ⏳ Décisions : `decision:cohere-borne-de-duree`, `decision:duree-max-d-une-ecoute-decoupee`, `decision:mesures-taches-sans-ensemble`,
+  `decision:assistant-suite-d-une-tache`.
+- 🔚 Après la relance, avec accord (écritures en base) : refaire les 38 cards de Parakeet et LinTO (mesurées avant `d8ed94658`) ; réparer les vitesses
+  apprises (`ModelRuntimeStat`), faussées par la campagne jouée sur l'ancien code ; compléter la langue des cards dont le moteur ne la dit pas.
+- ⏳ Autres restes de cette session : `sample=False` de VibeVoice à mesurer sur huit enregistrements ; `f91e6b2ec`, `5321c9401`, `031607785` non relus
+  à neuf ; jumelles `transcriber_01`, `describer_01`, `composer_01`, `imager_01` à régénérer (session des jumelles).
+- Nuit du 30/12 (rapport de 9 h 15, 72 résultats, 53 bons) : 19 rouges. À cette session, corrigés : `wama.composer` (porte des voix, 403), la durée
+  écrite à la main de `common/vectors/service_client.py`. `wama.transcriber` (`test_real_runs_are_replayed_once…`) : vert rejoué ce matin, cause non
+  établie. À d'autres sessions, causes lues :
+  - `wama.accounts` : les 7 mêmes que le 29/12 ; `wama.synthesizer` : `test_the_panel_saver_reads_generated_fields_too` (la phrase cherchée a quitté
+    `WamaInspector`), `test_the_declared_names_are_the_ones_the_libraries_read` (cause non lue) ; `converter.object3d` : résultat pas dessiné dans la card ;
+  - durées écrites à la main : `nightly_plan.py` (`8b7904fed`), `assistant_engine`, `calendar`, `dev_tools`, `pending_actions`, `wama-app-base.js`,
+    `wama-live-sources.js` ; boucles `setInterval` : `wama-live-sources.js`, `wama-processes.js` ;
+  - `corpus.system_manifest` lit la base dans un test qui n'en a pas (`4541a4671`) ; `fidelity` sans `stales` ; `negative_prompt` en double (imager) ;
+    `backends.html` sans conteneur inspecté ; `_cards.html` et `_one_card_switch.html` sans partage ; commentaire de gabarit `shares.html:103` (`b46ed5168`) ;
+  - corpus de manifestes (90) et six blocs `doc_facts` périmés ; 262 avis de sécurité neufs ; médias 31 absents, 11 égarés ; une attribution
+    (`148a57628`) sur la seule branche distante `claude/nifty-darwin-qfkqog`, dont la suppression revient à Fabien.
+- Contrôles attendus : `check_docs` 0 cassée, 0 périmée ; `check_redundancy` 269, aucune dans les fichiers de la session ; 223 tests verts sur l'arbre
+  principal (Transcriber : pipeline, évaluation, langues ; commun : glu, nuit, mesures).
