@@ -86,7 +86,8 @@ def _sources(suffixes):
     for base in ('wama', 'wama_lab', 'wama_data'):
         for path in (ROOT / base).rglob('*'):
             rel = path.relative_to(ROOT).as_posix()
-            if path.suffix in suffixes and 'vendors' not in path.parts and not TWIN.match(rel):
+            # Ni une librairie d'interface (`vendors`), ni le code tiers d'un moteur (`vendor`, hors dépôt).
+            if path.suffix in suffixes and not {'vendors', 'vendor'} & set(path.parts) and not TWIN.match(rel):
                 yield rel, path.read_text(encoding='utf-8', errors='replace')
 
 

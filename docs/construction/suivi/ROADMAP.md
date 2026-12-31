@@ -7377,11 +7377,11 @@ comparés à leur vraie surface ; écart moyen en % de la diagonale, moyenne des
 
 | projet | ce qu'il apporte ici | licence lue | verdict |
 |---|---|---|---|
-| **TRELLIS.2** (Microsoft) | une photo → maillage et matières (couleur, rugosité, métal, opacité) ; pose aussi des matières sur un maillage EXISTANT | MIT, code et poids | **premier à essayer.** 24 Go annoncés ; un portage tiers mesure 10 Go en 1024 sur RTX 4090, en 5 min. Six extensions à compiler |
-| **Pixal3D** (Tencent ARC, SIGGRAPH 2026) | même socle, chaque pixel de la photo reporté dans le volume : plus FIDÈLE à la photo ; plusieurs photos si leurs caméras sont connues | MIT, code et poids | **second, dans le même environnement** ; mode économe, `sdpa` au lieu de flash-attn |
+| **TRELLIS.2** (Microsoft) | une photo → maillage et matières (couleur, rugosité, métal, opacité) ; pose aussi des matières sur un maillage EXISTANT | MIT, code et poids | ✅ **installé le 2026-12-30.** 24 Go annoncés ; un portage tiers mesure 10 Go en 1024 sur RTX 4090, en 5 min. Six extensions à compiler |
+| **Pixal3D** (Tencent ARC, SIGGRAPH 2026) | même socle, chaque pixel de la photo reporté dans le volume : plus FIDÈLE à la photo ; plusieurs photos si leurs caméras sont connues | MIT, code et poids | ✅ **installé le 2026-12-30, le meilleur des trois** ; mode économe, `sdpa` au lieu de flash-attn |
 | **Asset Harvester** (NVIDIA) | une à quatre vues d'un véhicule prises en roulant → objet complet ; fait pour la simulation de conduite | Apache 2.0 ; poids NVIDIA Open Model | **marche ③, véhicules du cam_analyzer** — mais des GAUSSIENNES, pas un maillage. 16 Go selon le dépôt, 30 selon la fiche |
-| **MapAnything** | photos ou vidéo → lieu en 3D, à l'échelle métrique | Apache 2.0 pour les seuls poids `-apache` (les autres : non commercial) | marche ⑥ ; préféré à VGGT-Ω (recherche non commerciale) |
-| **UniRig** | squelette et poids de peau d'un maillage quelconque, animaux compris | MIT, code et poids | remplacé par **SkinTokens**, son successeur (détail plus bas) |
+| **MapAnything** | photos ou vidéo → lieu en 3D, à l'échelle métrique | Apache 2.0 pour les seuls poids `-apache` (les autres : non commercial) | ✅ **installé le 2026-12-30** ; marche ⑥ ; préféré à VGGT-Ω (recherche non commerciale) |
+| **UniRig** | squelette et poids de peau d'un maillage quelconque, animaux compris | MIT, code et poids | remplacé par **SkinTokens**, son successeur, ✅ installé le 2026-12-30 |
 | **AniGen** | une photo → objet déjà muni de son squelette | MIT ; poids : non lue | Animator, à comparer à TRELLIS.2 + UniRig ; 18 Go |
 | **Infinigen** | plantes, animaux, objets fabriqués par RÈGLES dans Blender | BSD-3 | **générateurs paramétriques** : le seul trouvé qui couvre les animaux sans SMAL |
 | **AutoRemesher** | refait un maillage propre et léger, sans IA | MIT, actif | inutile pour l'instant : le Blender en place sait le faire (détail plus bas) |
@@ -7391,22 +7391,49 @@ comparés à leur vraie surface ; écart moyen en % de la diagonale, moyenne des
 | **3DRealCar** | 2 500 voitures scannées, dimensions réelles | contradictoire : Apache 2.0 ou CC BY | un banc de DIMENSIONS, pas une banque d'objets |
 
 **Intégrables aujourd'hui ?** (question de Fabien, 2026-12-30 ; exigences lues aux fichiers, aucun installé ni essayé) — aucun des trois ne se branche d'un clic :
-· **Maillage plus propre** : le plus proche. QuadriFlow, déjà dans le Blender de WAMA, essayé sur VICTOR en 512 : 326 346 triangles → 11 249 faces à quatre côtés, 19 s, après avoir gardé
+· **Maillage plus propre** (✅ fait le jour même) : le plus proche. QuadriFlow, déjà dans le Blender de WAMA, essayé sur VICTOR en 512 : 326 346 triangles → 11 249 faces à quatre côtés, 19 s, après avoir gardé
   le plus gros morceau et retiré les arêtes nulles. Il reste à l'écrire dans `program_scripts/blender_prepare.py` (qui ne sait que réduire) et à reporter les couleurs, perdues dans l'essai.
   AutoRemesher se publie en AppImage, que la route des programmes ne prend pas (`library.py`, `ARCHIVE_SUFFIXES`).
-· **MapAnything**, poids `facebook/map-anything-apache` : libres, 4,9 Go, Python ≥ 3.10, rien à compiler. Deux points à régler : `opencv` figé en 4.10 (4.13 chez nous), et le code de DINOv2 tiré par
+· **MapAnything** (✅ fait le jour même), poids `facebook/map-anything-apache` : libres, 4,9 Go, Python ≥ 3.10, rien à compiler. Deux points à régler : `opencv` figé en 4.10 (4.13 chez nous), et le code de DINOv2 tiré par
   `torch.hub` au chargement, à figer. Manquent chez WAMA la tâche « lieu en 3D », son contrat, et une app qui l'emploie (marche ⑥).
-· **UniRig** : Python 3.11, `numpy` 1.26, `transformers` 4.51, `bpy` 4.2, `spconv` sans paquet pour notre CUDA — un environnement de plus. **SkinTokens** (mêmes auteurs, MIT code et poids) accepte
+· **UniRig** (remplacé par SkinTokens, ✅ fait le jour même) : Python 3.11, `numpy` 1.26, `transformers` 4.51, `bpy` 4.2, `spconv` sans paquet pour notre CUDA — un environnement de plus. **SkinTokens** (mêmes auteurs, MIT code et poids) accepte
   nos versions ; 14 Go de mémoire vidéo ; il faut remplacer `flash-attn` par `sdpa` et confier la lecture et l'écriture à notre Blender. Manquent la tâche « squelette » et son contrat.
-⏳ `decision:maillage-propre-quadriflow` l'ajouter à « Mettre en état » (recommandé, indépendant des deux autres) ?
+✅ Décidé et fait le 2026-12-30 (ex-question « maillage-propre-quadriflow », Fabien : *« on ajoutera ce qu'il manque de ton tableau »*) — les trois sont dans WAMA, détail au bloc « Ajoutés par la route » plus bas.
+
+**Ajoutés par la route le 2026-12-30** (Fabien : *« commencer par ajouter les modèles intéressants, puis […] ce qu'il manque de ton tableau »*) — tous dans
+l'environnement principal ; licences au `LICENSING §3`, correctifs au `patches/README.md` :
+
+| moteur | où il sert | mesuré sur la carte de WAMA |
+|---|---|---|
+| **TRELLIS.2**, **Pixal3D** | tâche `image-to-3d` : Modeler et Studio, finesse propre à chacun | TRELLIS.2 : 82 s par objet, 14 Go de carte ; Pixal3D : 117 s, 18 Go ; TripoSR : 3 à 5 s, 6 Go |
+| **SkinTokens** (tâche neuve `rigging`) | Studio, « Donner un squelette » | personnage : 52 os, doigts compris ; renard : 22 ; 2,1 Go de carte |
+| **MapAnything** (tâche neuve `place-reconstruction`) | Studio, « Photos → lieu 3D » : photos ensemble, ou un film | 60 images d'une pièce : 24 s et 16,2 Go, plus deux minutes de chargement |
+| **QuadriFlow** (le Blender en place, aucun modèle) | Converter, « Refaire le maillage » | VICTOR : 299 000 triangles et 20 Mo → 22 912 et 2 Mo, volume fermé, couleurs gardées |
+
+· **Le banc** (`bench --task image-to-3d`) : un objet connu, déformé pour n'exister nulle part ailleurs, est photographié, refait par le modèle, et les deux se comparent vus de tout
+  autour (LPIPS, plus bas = plus ressemblant). Première passe, cinq objets et dix photos : Pixal3D 0,130, TRELLIS.2 0,134, TripoSR 0,143. **Trop peu pour les départager** : le
+  sélecteur les dit de même qualité et « auto » tire le moins coûteux, TripoSR. À l'œil, sur VICTOR, Pixal3D est nettement devant. ⏳ Seconde passe, quinze objets et trente
+  photos (`object_shape_gltf_v2`, liste arrêtée avant de mesurer, les cinq premiers compris) : TripoSR 0,156 ; TRELLIS.2 et Pixal3D arrêtés deux fois par manque de mémoire
+  vive de la machine, repris dans la nuit du 30 au 31. Leur verdict décide de ce que tire « auto » ; la règle du sélecteur n'est pas touchée.
+· **TripoSR sortait trop PÂLE depuis le début** : ses couleurs d'écran s'écrivaient dans le GLB comme de la lumière. Corrigé ; sa note passe de 0,177 à 0,143 (mêmes dix photos). Une part
+  de l'effet « plutôt moche » de VICTOR venait de là : les objets déjà faits le restent, à refaire.
+· **MapAnything, l'échelle n'est pas un relevé** : sur une pièce filmée dont le parcours réel est connu (TUM RGB-D, `freiburg1_room`), le lieu sort 15 à 30 % trop grand, d'aplomb à
+  moins de 5°. 12 et 16 images ne suffisent pas ; 24 placent l'appareil à 42 cm près, 60 à 24 cm, 80 à 140 pas mieux. Prendre l'image la plus NETTE de chaque intervalle dégrade
+  tout (73 cm à 60) : l'espacement régulier compte plus que la netteté. Une seule pièce mesurée ; aucune rue encore.
+· **Mémoire vive** : le code de TRELLIS.2 recopiait ses poids à chaque étape. Pixal3D plafonne à 16,8 Go au lieu de 27. Et tout process qui décharge un modèle rend désormais sa
+  mémoire vive, pas seulement la carte (`release_cached_vram`) : 14,4 Go encore pris avant, 3,2 après.
+· **Un port de fonction qui prend plusieurs fichiers les reçoit ENSEMBLE** (`cardinality='many'`) : un nœud « Fichier(s) de travail » y faisait tourner le pipeline une fois par photo.
+· Limites : `nvdiffrast` pose les textures de TRELLIS.2 et de Pixal3D, usage NON COMMERCIAL ; les deux exigent une photo détourée ; la face cachée reste inventée.
+· **Direct3D-V3** (affiner un maillage existant) : ⏳ pas ajouté. Il attend `flash-attn`, deux extensions à compiler et une `diffusers` plus récente que la nôtre, pour affiner des
+  objets que Pixal3D sort déjà fidèles. ⏳ `decision:direct3d-v3-affinage` l'essayer quand même, ou attendre un objet que Pixal3D rate (recommandé) ?
 
 **Écartés, avec leur raison** : **Hunyuan3D 2.1** — sa licence ne s'applique PAS dans l'Union européenne (écrit en tête), quoi qu'en disent plusieurs guides ;
 SAM 3D Objects — 32 Go au minimum, des gaussiennes par défaut ; Particulate (pièces articulées) — aucune licence ; PhysX-Anything — non commercial ;
 AnchorGen (véhicules vus du bord de route, notre cas) — ni code ni poids à ce jour, à SURVEILLER.
-**Ce que les pages d'accueil ne disent pas** : TRELLIS.2 et Pixal3D chargent **DINOv3** (formulaire Meta au nom d'une personne, accord donné à la main ; ⏳ demandé par Fabien, en attente chez Meta au 2026-12-30) et **RMBG-2.0**
+**Ce que les pages d'accueil ne disent pas** : TRELLIS.2 et Pixal3D chargent **DINOv3** (formulaire Meta au nom d'une personne, accord donné à la main ; ✅ accordé à Fabien le 2026-12-30) et **RMBG-2.0**
 (détourage, non commercial) ; le second se remplace par notre détourage. `nvdiffrast` est réservé à la recherche. Les poids d'**UniForge3D** ne sont pas MIT.
-**Direct3D-V3** : avec NOTRE maillage en entrée, il se passe de VecShape et de Qwen, donc de sa partie non commerciale.
-**Ordre d'essai proposé**, sur VICTOR et deux autres photos : TRELLIS.2, Pixal3D, puis Direct3D-V3 pour affiner le meilleur des deux. Le reste attend sa marche.
+**Direct3D-V3** (✅ lu, pas ajouté : question au bloc « Ajoutés par la route ») : avec NOTRE maillage en entrée, il se passe de VecShape et de Qwen, donc de sa partie non commerciale.
+**Ordre d'essai proposé** (✅ les deux premiers joués le 2026-12-30), sur VICTOR et deux autres photos : TRELLIS.2, Pixal3D, puis Direct3D-V3 pour affiner le meilleur des deux. Le reste attend sa marche.
 Non couvert par cette recherche : capture de vêtements, cheveux réalistes, eau et végétation animées, évaluation automatique d'un objet 3D.
 
 **Ordre accepté** (Fabien, 2026-12-27, « on ajustera ») — chaque marche sert seule : ① ✅ le socle (attributs mesurés, mise en état, conversions 3D) ; ② les

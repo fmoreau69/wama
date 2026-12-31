@@ -406,13 +406,17 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
 
 ### Mise en état d'un objet 3D
 
-Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège, le pose au sol, lui joint une forme de collision et l'écrit au format demandé, en un passage du Blender de WAMA ; rend ce qui a été MESURÉ (taille, faces, volume fermé). Refuse avant d'ouvrir Blender un glTF qui désigne d'autres fichiers et un objet sans surface. 1ᵉʳ consommateur : le Converter (2026-12-27)
+Lit un objet 3D, le ramène au mètre, bouche ses trous, l'allège ou en refait un maillage propre (QuadriFlow, l'aspect reporté), le pose au sol, lui joint une forme de collision et l'écrit au format demandé, en un passage du Blender de WAMA ; rend ce qui a été MESURÉ (taille, faces, volume fermé). Refuse avant d'ouvrir Blender un glTF qui désigne d'autres fichiers et un objet sans surface. 1ᵉʳ consommateur : le Converter (2026-12-27)
 
 - **Domicile** : `wama/common/utils/object3d.py` · **doc** : [docs/construction/suivi/ROADMAP.md §17ter.1](../construction/suivi/ROADMAP.md)
 - **Module** : La MISE EN ÉTAT d'un objet 3D — un geste commun et déterministe (`ROADMAP §17ter.1`, le socle).
-- **API publique** (3) :
+- **API publique** (7) :
   - `class Object3dError(ValueError)` — L'objet ne peut pas être mis en état ; le message se montre tel quel.
   - `prepare_object(input_path, output_path, output_format: str='', *, unit: str='', max_faces: int=0, ground: bool=False, close: bool=False, collision: bool=False,…` — Met `input_path` en état et l'écrit dans `output_path`. Une archive (`ARCHIVE`) est lue avec les images
+  - `outer_surface(input_path, output_path, timeout: int=300) -> int` — Écrit dans `output_path` (.npy) les points de la surface d'un GLB qui se VOIT du dehors, centrée, hauteur en Z.
+  - `outer_views(input_path, output_path, matrix, timeout: int=300) -> int` — Écrit dans `output_path` (.npy) les photos d'un GLB vu de tout autour (N × côté × côté × RVB), l'objet centré puis
+  - `read_shape(input_path, timeout: int=300) -> dict` — La surface d'un GLB sans squelette : `{vertices, faces}` (mètres, hauteur en Z), l'ordre des sommets étant celui
+  - `write_skeleton(input_path, output_path, *, joints, parents, names, bones, weights, timeout: int=300) -> int` — Pose un squelette sur un GLB et l'écrit dans `output_path`, le reste de l'objet inchangé. Rend le nombre d'os.
   - `said_of(facts: dict) -> str` — Ce que la mise en état a fait, en une phrase pour la console de l'élément.
 
 ### Modèle installé par la route au moment du besoin
@@ -2889,7 +2893,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (37) :
+- **API publique** (38) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None, caches: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_caches() -> dict` — Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`).
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
@@ -2911,6 +2915,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `instruction_fields(model) -> dict` — `{port: champ}` des CONSIGNES que le modèle d'élément garde en base : les ports de rôle
   - `holds_table_input(element) -> bool` — Une ligne de la table commune des entrées porte-t-elle un FICHIER pour cette card ? UNE
   - `card_inputs(element) -> list` — Ce que la card a REÇU, port par port : `[(port, valeur)]` — un fichier par rang pour un port
+  - `ranked_files(element) -> list` — `[(port, rang, fichier)]` de ce que la card a reçu, dans son ordre — le RANG est celui de sa ligne
   - `store_port_inputs(element, port: str, received) -> int` — Range sur `element` (déjà créé) ce qu'il a REÇU sur `port` — des `ReceivedInput`
   - `store_received_ports(request, user, element, app_name: str, ports=None) -> str` — Range sur `element` (déjà créé) ce que la requête de dépôt a reçu sur chacun des ports que
   - `store_by_nature(element, ports, received) -> str` — UNE entrée que plusieurs ports se disputent (l'avatar : photo OU objet 3D) : `received`
@@ -3194,7 +3199,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
 
 - **Domicile** : `wama/common/services/backend_proposals.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : BACKENDS PROPOSÉS par le rôle `backend` (marche B2) — contrôles, résolution simulée, smoke, puis le geste « Valider » qui ÉCRIT le module dans `wama/common/backends/`.
-- **API publique** (43) :
+- **API publique** (44) :
   - `backends_dir() -> Path`
   - `outputs_dir() -> Path`
   - `contract_for_task(task: str) -> tuple` — (module, classe) du contrat qu'un backend écrit pour `task` doit implémenter.
@@ -3217,6 +3222,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
   - `off_scale_progress(progress) -> list` — Les valeurs qu'un rappel de progression a reçues et qui ne sont PAS un pourcentage (0-100) —
   - `failure_text(error, module: str='', code: str='') -> str` — Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
   - `smoke_speech_clip()` — `(SystemAsset de parole, chemin de sa référence | None)` de l'extrait du smoke, ou
+  - `half_precision_refusal(backend, code: str, extract: Path, language) -> str` — Ce que l'essai reproche à un moteur qui charge ses poids en DEMI-précision sur la carte sans y ramener ses
   - `garbled_segments(text: str, segments, language) -> str` — Ce que l'essai reproche au texte des SEGMENTS, ou '' : c'est lui que lisent la page de correction, les
   - `transcribed_long(backend, clip_path, reference, language, folder: Path) -> str` — Ce que l'essai reproche à la transcription d'un extrait LONG, ou '' : la SUITE y est-elle ? Cohere
   - `bounded_memory(budget_gb: float)` — Borne l'espace d'adresses du processus à ce qu'il tient + `budget_gb` le temps du bloc, puis
@@ -4809,9 +4815,10 @@ Les images et les vidéos d'une card deviennent UNE vidéo, dans son ordre : mê
 
 - **Domicile** : `wama/common/services/montage_process.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Le process « Montage » d'une card — commun à toute app dont la card reçoit plusieurs images et vidéos à montrer l'une après l'autre (2026-12-30, l'Editor d'abord ; `ROADMAP §34`) : elles deviennent UNE vidéo, dans l'ordre de la card.
-- **API publique** (4) :
+- **API publique** (5) :
   - `frame_of(chosen: str, first: tuple, still: bool) -> tuple` — Le cadre `(largeur, hauteur)` : celui qui est choisi (« 1920x1080 »), sinon celui du premier plan — une photo est
-  - `passages(durations, wanted: float) -> list` — La durée de chaque passage d'un plan au suivant — pure : jamais plus de la moitié du plus court des deux, sinon deux
+  - `frames_in(seconds: float, rate: float) -> int` — Le nombre d'images d'une durée, une au moins — pure.
+  - `transition_frames(lengths, wanted: float, rate: float) -> list` — La durée, en images, de chaque transition d'un plan au suivant (`lengths` : celles des plans) — pure : jamais plus de la
   - `montage_graph(shots, frame: tuple, *, fit: str='contain', rate: float=_RATE, transition: str='', seconds: float=0.0, sound: bool=True) -> tuple` — Les arguments ffmpeg du montage, entrées comprises, et sa durée — pure. `shots` : `[{path, still, seconds, kept, sound}]`,
   - `montage_step(output: str='output_file')` — La GLU du process au contrat du squelette : les plans de la card en une vidéo (ou l'image seule, mise au cadre).
 
@@ -4861,10 +4868,11 @@ Une clé par poste, qui ne sait QU'ENVOYER (ni lire, ni lancer, ni effacer) et s
 
 - **Domicile** : `wama/common/services/sending_computers.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
 - **Module** : Les POSTES qui envoient des prises à WAMA (2026-12-30, `ROADMAP §32.8`) : leur clé, et où ils en sont.
-- **API publique** (7) :
+- **API publique** (8) :
   - `issue(user, name: str, software: str, here: bool=False)` — Un poste de plus. Rend `(ligne, clé)` ; la clé ne se relit plus ensuite.
   - `bearer_of(key: str)` — Le poste qui porte cette clé, ou None. Un compte fermé n'envoie plus rien.
   - `note(computer, said) -> dict` — Ce qu'un poste dit de lui. Rend `{stop}` : la personne a demandé la fin (WAMA qui écoute s'y plie ; un relais lancé
+  - `sent(computer, over: bool=False) -> None` — Une prise vient d'arriver de ce poste. RTMaps et un programme à soi ne disent pas leurs étapes (`note`) : leur envoi les dit
   - `described(computer) -> dict`
   - `computers_of(user) -> list`
   - `ask_stop(user, pk) -> bool`
@@ -5264,7 +5272,7 @@ Résolution centralisée du binaire et des conversions (échappatoire FFMPEG_BIN
   - `get_ffprobe_exe() -> str` — Chemin de ffprobe. On le prend de PRÉFÉRENCE à côté du ffmpeg retenu (même install
   - `test_pattern_video(path: str, *, size: str='64x48', rate: int=20, seconds: float=3, audio_codec: str=None, video_filter: str=None, faststart: bool=False) -> str` — Une vidéo RÉELLE de mire (`testsrc`) en H.264, écrite à `path` par l'ffmpeg que WAMA
   - `adapt_path_for_ffmpeg(path: str, ffmpeg_exe: str=None) -> str` — Adapte un chemin pour ffmpeg quand on utilise un ffmpeg WINDOWS (.exe) depuis WSL :
-  - `run_ffmpeg(arguments, timeout: float=600) -> None` — Joue ffmpeg sur ces arguments — chemins absolus adaptés au binaire trouvé, sortie écrasée. Lève
+  - `run_ffmpeg(arguments, timeout: float=600, *, progress=None, seconds: float=0) -> None` — Joue ffmpeg sur ces arguments — chemins absolus adaptés au binaire trouvé, sortie écrasée. Lève
 
 ### Accès scopé aux objets
 
@@ -6074,7 +6082,9 @@ DOMICILE UNIQUE de la règle « le nom se DÉRIVE des paramètres, il ne se sais
 
 - **Domicile** : `wama_data/core/naming.py` · **doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §9ter.6 B7, §9sexies.4](../construction/mondes/WAMA_DATA_WORLD.md)
 - **Module** : NOMS DÉRIVÉS — la seule brique qui décide comment une production se nomme.
-- **API publique** (6) :
+- **API publique** (8) :
+  - `free_name(wanted: str, taken: set, joint: str='_') -> str` — `wanted`, ou `wanted_2`, `wanted_3`… quand `taken` (qui reçoit le nom rendu) l'a déjà — sans égard à la casse, que
+  - `data_columns(wanted) -> list` — Les noms de colonnes d'un flux lu, dans l'ordre. Une mesure qui s'appelle « time » n'est pas l'axe : l'écrivain ne
   - `abbreviate(name: str) -> str` — Préfixe minuscule d'un nom de table — `debut_bloc` → `deb`.
   - `as_int(x: float) -> str` — `0` plutôt que `0.0`, `-2.5` conservé — un nom ne porte pas de décimale inutile.
   - `normalize(text: str) -> str` — Texte quelconque → fragment de nom : minuscules, alphanumérique, `_` unique, sans bords.

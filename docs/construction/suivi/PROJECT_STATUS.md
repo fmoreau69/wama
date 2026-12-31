@@ -119,7 +119,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:rendu-3d-vers-2d` — SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ? Le retour 3D→2D se décompose en DEUX étapes…
   - `decision:composer-3d` — une app pour composer une scène dans WAMA ? à rouvrir quand la marche ③ aura montré ce qu'on corrige à la main
   - `decision:virtualib-licences` — que permettent les contrats d'achat des objets, et qui peut les voir dans WAMA ? (Fabien les cherchera)
-  - `decision:maillage-propre-quadriflow` — l'ajouter à « Mettre en état » (recommandé, indépendant des deux autres) ?
+  - `decision:direct3d-v3-affinage` — l'essayer quand même, ou attendre un objet que Pixal3D rate (recommandé) ?
   - `decision:export-d-app` — Exporter une app hors de WAMA, à trancher : le périmètre du cœur (comptes, partage, assistant) ; le moment ; l'ordre des ajouts au…
   - `decision:librairies-pdf` — (a) la licence de pymupdf-layout 1.27 (garder, retirer, ou monter à PyMuPDF 2.x après lecture de sa licence) ; (b) monter PyMuPDF 1.27 →…
   - `decision:writer-moteur-de-diapositives` — D2 — Moteur de diapositives à vendoriser (reveal.js ou autre) — licence, hors-ligne
@@ -460,7 +460,7 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   (`INPUT_MODEL_MATCHING §7`). Vu à l'écran sur un serveur à part, compte de test : 0,70 affiché, réglé, rendu au modèle, grisé sous MakeHuman.
 - **UniRig, AutoRemesher, MapAnything** : aucun ne se branche d'un clic ; ce qui manque à chacun, et l'ordre conseillé, au même endroit.
   Une question y est posée à Fabien (refaire le maillage par le Blender en place).
-- La jumelle `modeler_01` a sa colonne facultative (migration `0004`, locale) ; TRELLIS.2, Pixal3D et Direct3D-V3 attendent l'accord de Meta sur DINOv3.
+- La jumelle `modeler_01` a sa colonne facultative (migration `0004`, locale) ; TRELLIS.2, Pixal3D et Direct3D-V3 attendaient l'accord de Meta sur DINOv3 (✅ reçu et les deux premiers installés le 2026-12-30).
 ## §PALIER — 2026-12-30 (nuit), « CE QUI MANQUE VRAIMENT DANS CE QUI ENTRE DANS WAMA ; UNE PAGE PAR REGISTRE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web) — 🔚 session neuve : choisir dans la liste du `ROADMAP §29`, « Relevé du 2026-12-30 »
 
 - **Joués en service** le 30/12 à 00:03 : `common.scene.entries.ui` et `accounts.closure.ui`, verts.
@@ -679,4 +679,16 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - **Preuves** : 1 099 tests du périmètre et 969 des gardes voisines ; onze contre-épreuves rouges ; au navigateur, sur un serveur isolé, 34 catalogues 285/285, volets 33/33,
   ajouts 22/22. Pas de relecture à neuf. ⏳ À rejouer après la relance : `media_library.thumbnails` (le serveur isolé n'avait pas les médias).
 - ⏳ **Rouge sur l'arbre, étranger à ce travail** : `tests_theme.HardCodedColourBudgetTest`, 43 couleurs de `common/backends/vendor/pixal3d/index.html`, fichier hors dépôt d'une
-  autre session.
+  autre session. ✅ Réglé le même soir par cette autre session : la garde ne lit plus le code tiers des moteurs.
+
+## §PALIER — 2026-12-30 (nuit), « MODELER : TRELLIS.2, PIXAL3D, SQUELETTE, LIEU, MAILLAGE PROPRE » — ✅ commité, non poussé, migration `converter.0023` jouée — 🔴 relancer WAMA (web + workers)
+
+- ✅ **Les modèles débloqués par DINOv3** : TRELLIS.2 et Pixal3D installés par la route, au Modeler et au Studio (`cef7a1200`).
+- ✅ **Les manques du tableau** : « Refaire un maillage propre » au Converter (`d1e8294ec`) ; « Donner un squelette » (SkinTokens) et « Photos → lieu 3D » (MapAnything) au Studio.
+- ✅ **Trouvés en route et corrigés** : couleurs trop pâles de TripoSR ; mémoire vive jamais rendue après un modèle déchargé, tous moteurs confondus (`9bc3384c8`) ; plusieurs photos
+  sur un même port de fonction (`3a065593e`) ; deux défauts de la route des librairies (`78aaf0390`).
+- **Preuves** : tests du périmètre et gardes transverses verts ; vingt-cinq contre-épreuves rouges ; Converter et Modeler au navigateur, sur un serveur isolé ; les deux fonctions du
+  Studio jouées par leur tâche entière, modèle tiré en « auto », sur une pièce filmée et un renard. Pas de relecture à neuf.
+- ⏳ Le banc à trente photos finit dans la nuit ; `decision:direct3d-v3-affinage`. Mesures et limites : `ROADMAP §17ter.1`, « Ajoutés par la route ».
+- ⏳ **Rouges sur l'arbre, étrangers à ce travail** : `tests_backend_contract_routing` (trois exemptions LaTeX devenues inutiles) ; les tests de `converter_01`, copie du 3 décembre des
+  tests du Converter, jamais régénérée.

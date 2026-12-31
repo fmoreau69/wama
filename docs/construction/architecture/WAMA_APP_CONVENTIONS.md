@@ -2828,7 +2828,7 @@ document.addEventListener('wama:fileimported', e => {
 | anonymizer | 3gp, avi, avif, bmp, docx, flv, gif, heic, heif, jpeg, jpg, m4v, mkv, mov, mp4, mpeg, mpg, pdf, png, qt, tif, tiff, ts, webm, webp, wmv |
 | avatarizer | aac, aif, aiff, avif, bmp, flac, gif, glb, heic, heif, jpeg, jpg, m4a, mp3, ogg, opus, png, tif, tiff, wav, webp, wma |
 | composer | aac, aif, aiff, csv, docx, flac, m4a, md, mp3, ogg, opus, pdf, txt, wav, wma |
-| converter | 3gp, 7z, aac, aif, aiff, avi, avif, azw, azw3, bmp, bz2, docx, epub, fb2, flac, flv, gif, gz, heic, heif, htm, html, jpeg, jpg, latex, m4a, m4v, markdown, md, mkv, mobi, mov, mp3, mp4, mpeg, mpg, odt, ogg, opus, pdf, png, qt, rar, rtf, tar, tbz2, tex, tgz, tif, tiff, ts, txt, txz, wav, webm, webp, wma, wmv, xz, zip |
+| converter | 3gp, 7z, aac, aif, aiff, avi, avif, azw, azw3, bmp, bz2, docx, epub, fb2, fbx, flac, flv, gif, glb, gltf, gz, heic, heif, htm, html, jpeg, jpg, latex, m4a, m4v, markdown, md, mkv, mobi, mov, mp3, mp4, mpeg, mpg, obj, odt, ogg, opus, pdf, ply, png, qt, rar, rtf, stl, tar, tbz2, tex, tgz, tif, tiff, ts, txt, txz, wav, webm, webp, wma, wmv, xz, zip |
 | describer | 3gp, aac, aif, aiff, avi, avif, bmp, csv, docx, flac, flv, gif, heic, heif, htm, html, jpeg, jpg, m4a, m4v, md, mkv, mov, mp3, mp4, mpeg, mpg, ogg, opus, pdf, png, qt, tif, tiff, ts, txt, wav, webm, webp, wma, wmv |
 | enhancer | 3gp, aac, aif, aiff, avi, avif, bmp, flac, flv, gif, heic, heif, jpeg, jpg, m4a, m4v, mkv, mov, mp3, mp4, mpeg, mpg, ogg, opus, png, qt, tif, tiff, ts, wav, webm, webp, wma, wmv |
 | imager | avif, bmp, csv, docx, gif, heic, heif, jpeg, jpg, md, pdf, png, tif, tiff, txt, webp |
