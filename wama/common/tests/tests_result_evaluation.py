@@ -344,6 +344,30 @@ class SpokenResultTest(_WitnessSurface):
                 'batch_info': {'evaluation': evaluation.batch_evaluation(SURFACE, items)}})
             self.assertEqual(shown, re.findall(r'data-fidelity="(\w+)"', line)[:2], line)
 
+    def test_the_foot_of_a_lot_concludes_on_the_rate_its_line_puts_first(self):
+        """The foot says the best engine folded, the line says them all unfolded: whichever rate the evaluation puts
+        first (three of them since 2026-12-30), both read the same figures."""
+        import re
+        from types import SimpleNamespace
+        from django.template.loader import render_to_string
+        from wama.common.services.batch_identity import foot_of
+        fronts = set()
+        for timed, fidelity in ((False, 'verbatim'), (False, 'coherence'), (True, 'verbatim')):
+            cards = [self._item(text, model=model) for text, model in (
+                ('le chat dort sur le tapis', 'sense'), ('euh le le chat dort sur le tapir', 'letter'))]
+            items = self._measured(items=cards, timed=timed)
+            for card in items:
+                card.fidelity = fidelity
+            measured = evaluation.batch_evaluation(SURFACE, items)
+            fronts.add(measured['front'])
+            line = render_to_string('common/_batch_evaluation_line.html', {'batch_info': {'evaluation': measured}})
+            foot = foot_of({'derived_of': 1, 'evaluation': measured, 'items': [SimpleNamespace(elem=c) for c in items]})
+            first = [float(said.replace(',', '.')) for said in re.findall(r'<strong data-fidelity[^>]*>([\d.,]+)', line)]
+            with self.subTest(timed=timed, fidelity=fidelity):
+                self.assertEqual(first, [foot['best']['percent'], *(o['percent'] for o in foot['others'])], line)
+                self.assertEqual(measured['front_label'], foot['rate'])
+        self.assertEqual({'verbatim', 'coherence', 'clear_speech'}, fronts, 'every rate has been put first once')
+
     def test_a_lot_with_one_element_that_has_no_coherence_shows_none(self):
         """A rate over part of the corpus would be read next to a WER over all of it."""
         from wama.common.models import ResultEvaluation

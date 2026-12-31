@@ -360,12 +360,12 @@ class FamilyOfACardTest(SimpleTestCase):
         many = foot_of(row(['part'] * (FOOT_NAMES + 2)))['details'][0]
         self.assertTrue(many.startswith('n0, n1') and many.endswith(' et 3 de plus'), many)
         # Its conclusion: the best engine by the measure in front, only when all are measured on the same references.
-        models = [{'model_label': m, 'primary_percent': p, 'coherence_percent': c} for m, p, c in
-                  (('A', 9.0, 3.0), ('B', 8.0, 4.0), ('C', 7.0, 5.0), ('D', 6.0, 6.0), ('E', 5.0, None))]
-        measured = {'models': models, 'front': 'coherence', 'comparable': True}
+        models = [{'model_label': m, 'primary_percent': p, 'shown': [{'fidelity': 'in_front', 'percent': f}]}
+                  for m, p, f in (('A', 9.0, 3.0), ('B', 8.0, 4.0), ('C', 7.0, 5.0), ('D', 6.0, 6.0))]
+        measured = {'models': models, 'front': 'in_front', 'front_label': 'In front', 'comparable': True}
         said = foot_of(row(['variation:a'], evaluation=measured))
-        self.assertEqual(({'label': 'A', 'percent': 3.0}, ['B', 'C'], 1),
-                         (said['best'], [o['label'] for o in said['others']], said['more']))
+        self.assertEqual(({'label': 'A', 'percent': 3.0}, ['B', 'C'], 1, 'In front'),
+                         (said['best'], [o['label'] for o in said['others']], said['more'], said['rate']))
         # A deactivated engine concludes nothing: as soon as one is set aside, the queue judges the ACTIVE cards
         # alone, for the foot and for the « Évaluation » line under it.
         from wama.common.utils import batch_common

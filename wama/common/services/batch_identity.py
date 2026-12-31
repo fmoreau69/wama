@@ -396,7 +396,7 @@ def foot_of(row) -> dict:
     """Ce que DIT le pied d'un lot rangé sous sa card source (`_batch_foot.html`, `CARD_DESIGN §11`, accord de
     Fabien du 2026-12-29), ou `{}` pour un lot qui n'est rangé sous aucune card : ce que sont ses cards
     (`one`, `many`, `noun` : variations, extraits, ou le nom que le modèle donne à ses parties), ce qui
-    y varie (`details`) ou — mesuré sur les mêmes références — sa conclusion (`best`, `others`, `more`), et
+    y varie (`details`) ou — mesuré sur les mêmes références — sa conclusion (`best`, `others`, `more`, au taux `rate`), et
     l'état de ses cards ACTIVES (`done` sur `active` : `count`, `ratio` ;
     `dots`, `running`, `failed`). Aucune requête : `row` porte ce que la file a lu
     (`batch_common.nest_derived_lots`, cards désactivées comprises : `inactive`)."""
@@ -428,10 +428,16 @@ def foot_of(row) -> dict:
            'ratio': f"{states.count('SUCCESS')}/{len(states)}" if states else '–',
            'dots': states if len(states) <= FOOT_DOTS else [batch_step_status(states)]}
     measured = row.get('evaluation') or {}
-    rate = 'coherence_percent' if measured.get('front') == 'coherence' else 'primary_percent'
-    ranked = [{'label': m['model_label'], 'percent': m[rate]} for m in measured.get('models') or ()
-              if m.get(rate) is not None]
+    # Le taux que l'évaluation met EN TÊTE (`batch_evaluation` : `front`, `shown`) — jamais choisi ici : le pied et
+    # la ligne « Évaluation » dépliée dessous disent le même chiffre.
+    ranked = []
+    for m in measured.get('models') or ():
+        told = next((r['percent'] for r in m.get('shown') or () if r['fidelity'] == measured.get('front')),
+                    m.get('primary_percent'))
+        if told is not None:
+            ranked.append({'label': m['model_label'], 'percent': told})
     if measured.get('comparable') and len(ranked) > 1:
         rest = ranked[1:]
-        out.update(best=ranked[0], others=rest[:FOOT_OTHERS], more=len(rest[FOOT_OTHERS:]))
+        out.update(best=ranked[0], others=rest[:FOOT_OTHERS], more=len(rest[FOOT_OTHERS:]),
+                   rate=measured.get('front_label') or measured.get('primary_label') or '')
     return out

@@ -14,7 +14,7 @@ cards, au rendu de la page.
     <span class="filename wama-foot-name" title="Lot #{{ batch_info.obj.id }}, créé le {{ batch_info.obj.created_at|date:'d/m/Y H:i' }}"><i class="fas fa-layer-group" aria-hidden="true"></i>
         <span data-batch-field="total_label" data-one="{{ foot.one }}" data-many="{{ foot.many }}">{{ batch_info.obj.total }} {{ foot.noun }}</span>
         <span class="text-truncate" data-batch-field="title">{{ batch_info.identity.title|default:'Batch' }}</span></span>
-    {% if foot.best %}<span class="wama-foot-best"><i class="fas fa-star" aria-hidden="true"></i>
+    {% if foot.best %}<span class="wama-foot-best" title="{{ foot.rate }}"><i class="fas fa-star" aria-hidden="true"></i>
         <strong>{{ foot.best.label }}, {{ foot.best.percent|floatformat:1 }} % d'erreurs</strong>
         <span class="wama-foot-said">{% for one in foot.others %}{% if not forloop.first %}, {% endif %}{{ one.label }} {{ one.percent|floatformat:1 }} %{% endfor %}{% if foot.more %} et {{ foot.more }} autre{{ foot.more|pluralize }}{% endif %}</span></span>{% endif %}
     <span class="wama-foot-said wama-foot-details" data-batch-field="details">{{ foot.details|join:' · ' }}</span>
