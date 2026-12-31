@@ -3266,7 +3266,7 @@ le passé.*
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
 - Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **249** — transverses : 170 · surfaces hors catalogue : 45 · apps de WAMA : 34
 - Outils décrits (`tool_descriptions()`, dérivé) : **249/249**
-- Arguments documentés (types/choix/bornes/défauts) : **892**
+- Arguments documentés (types/choix/bornes/défauts) : **893**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :
@@ -11069,7 +11069,8 @@ de mots et une piste d'oculométrie).
 > - *L'étage de sortie* : format + qualité ne suffisent pas (résolution, réglages propres à l'audio
 >   et à la vidéo) ; « garder la résolution d'origine » de l'Enhancer y appartient.
 > - *Synchronisation* de deux sons : brique commune ✅ décidé — par corrélation des courbes, et
->   peut-être par détection des pics (claps, applaudissements).
+>   peut-être par détection des pics (claps, applaudissements). 🔄 2026-12-31 : le calcul est écrit
+>   (`common/utils/sound_sync` ; la courbe des attaques, où un clap est un pic) ; ⏳ son emploi (`ROADMAP §34`).
 > - *Stabilisation vidéo*, et un RELEVÉ de ce qui doit entrer au registre des fonctions parmi les
 >   traitements communs (pour le Studio et l'assistant).
 > - *Un réglage automatique* (avec ou sans IA selon les cas), modifié à la main seulement s'il ne

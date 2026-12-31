@@ -182,7 +182,7 @@ def probe_duration_seconds(path):
 
 
 def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
-                  duration_s=None, mono: bool = True):
+                  duration_s=None, mono: bool = True, on_axis: bool = False):
     """
     Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
     via ffmpeg (seek en entrée `-ss` avant `-i` = rapide sur gros fichiers).
@@ -195,10 +195,13 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
     Args:
         start_s:     début de la fenêtre (s). duration_s: durée (s) ou None (jusqu'à la fin).
         mono:        True → 1-D mono ; False → (1, time).
+        on_axis:     True → l'échantillon 0 est l'instant `start_s` du MÉDIA : le son d'une vidéo qui commence après son
+                     image est précédé de son silence, comme dans la coupe (`media_cut.SILENT_START`) — ce que
+                     veut qui compare des INSTANTS (`sound_sync`, 2026-12-31).
     """
     import numpy as np
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
-    from wama.common.utils.media_cut import range_input
+    from wama.common.utils.media_cut import SILENT_START, range_input
     _ff = get_ffmpeg_exe()
     # La fenêtre s'ouvre comme une plage de la coupe (`media_cut.range_input`, revérification du
     # 2026-12-14) : un peu AVANT elle — ouverte pile à son début, un son compressé en perdait les
@@ -208,9 +211,11 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
     start = max(0.0, float(start_s or 0.0))
     opening, opened = range_input(adapt_path_for_ffmpeg(str(path), _ff), start, threads=0)
     cmd = [_ff, '-nostdin', *opening]
+    filters = [SILENT_START] if on_axis else []
     if start > opened:
-        cmd += ['-af', f'aresample={target_sr},atrim=start={start - opened:.6f},'
-                       'asetpts=PTS-STARTPTS']
+        filters += [f'aresample={target_sr}', f'atrim=start={start - opened:.6f}', 'asetpts=PTS-STARTPTS']
+    if filters:
+        cmd += ['-af', ','.join(filters)]
     if duration_s is not None:
         cmd += ['-t', f'{float(duration_s):.6f}']
     cmd += ['-f', 'f32le', '-ac', '1', '-ar', str(target_sr), '-']

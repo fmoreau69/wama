@@ -5505,6 +5505,23 @@ MECHANISMS = (
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),
+    Mechanism('sound_sync', 'Synchroniser deux sons',
+              "Où un enregistrement tombe dans un autre du même moment (une caméra et son son témoin, un "
+              "enregistreur à côté) : `match_sounds(référence, autre)` sur deux fichiers, sons ou vidéos "
+              "sonores (2026-12-31, décidé par Fabien le 2026-12-01). Des morceaux du plus court se cherchent "
+              "dans l'autre par la courbe de leurs ATTAQUES (la montée d'énergie par bande : ni le volume ni "
+              "le timbre d'un micro ne la changent, un clap y est un pic), puis de courtes fenêtres se calent "
+              "sur la forme d'onde. Rend l'écart, la DÉRIVE des deux horloges et les points mesurés dans la "
+              "forme d'`align_pulses` (`map_time`, `retime`, `speed_keys` la lisent telle quelle) — ou aucun "
+              "écart, avec la raison : pas de moment commun, un son qui se répète, trop court. N'applique "
+              "rien et ne modifie aucun instant (D10). Les fichiers se lisent sur l'axe de leur MÉDIA "
+              "(`decode_window(on_axis=True)` : un son de vidéo parti en retard garde son retard). Mesuré sur "
+              "des sons fabriqués, deux micros simulés : moins de 0,1 ms, ±120 millionièmes de dérive lus au "
+              "dixième ; sous un bruit aussi fort que le son, 30 ms, et `fine` le dit. ⏳ aucun "
+              "consommateur encore : l'écart à ranger sur l'EMPLOI du fichier (`WAMA_QUALITE` D-h), puis le "
+              "Montage et l'assemblage d'une prise ; un essai sur deux vrais appareils",
+              'wama/common/utils/sound_sync.py',
+              'docs/construction/suivi/ROADMAP.md'),
     Mechanism('setting_tracks', 'Réglages dans le temps (images clés)',
               "Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026-12-06, "
               "idée de Fabien du 2026-12-05). Une image clé porte une valeur à un instant du média "

@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**100** décision(s) en attente.
+**98** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -135,8 +135,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
   - `decision:editor-card-effet` — La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (ROUTE §10.7.6). Revue par Fabien le 2026-12-05 : toute card…
   - `decision:editor-librairies-effets` — Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle scout cherche, la route installe, licence vérifiée d'abord. Proposition…
-  - `decision:montage-reprise-externe` — L'ordre proposé convient-il : le fichier pour Resolve d'abord, Shotcut ensuite, le pilotage en dernier ? Et l'Editor s'arrête-t-il au…
-  - `decision:mixage-reprise-externe` — Même question pour le son : effets courants et placement dans le Composer, .dawproject vers openDAW pour le reste ?
 <!-- /WAMA:FAITS(decisions) -->
 
 ## Journal — où est passée une section
@@ -700,8 +698,17 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ✅ **Relus deux fois à neuf, corrigés** (`b0c186260`, `6c0bee9fc`) : le son reste avec son image dans l'Editor et dans la coupe commune à toutes les apps ; un poste
   n'est plus déplacé par le bruit d'un autre. Détail et ce qui reste à construire : `ROADMAP §34`. Le second commit de corrections n'a pas été relu à neuf.
 - ✅ **Étude** : reprendre un montage dans DaVinci Resolve, Shotcut ou Blender, un mixage dans openDAW (`ROADMAP §34.5`) ;
-  ⏳ `decision:montage-reprise-externe`, `decision:mixage-reprise-externe`. Rien d'essayé : Resolve n'est pas sur ce poste.
+  ✅ les deux questions (montage, mixage) tranchées par Fabien le jour même, Resolve installé depuis : palier suivant.
 - **Preuves** : tests du périmètre verts ; dix-neuf contre-épreuves rouges ; une vraie card à trois vidéos, la deuxième masquée, montée juste sur `editor_01` (régénéré).
 - ⏳ **Rouges sur l'arbre, étrangers à ce travail** : `EveryAppPipelineTest` (manifestes de l'Imager et du Converter en cours chez d'autres sessions),
   `EveryCreatorTakesAnAddressTest`. `tests_port_fields` laisse le compte `wama_nightly_test` dans la base de test gardée, ce qui fait rougir `tests_media_tests_hygiene` ensuite.
 - Le geste `batch_actions`, rouge le 30/12 sur l'Editor et le Recorder, venait du serveur d'essai (cache en mémoire, que le scénario ne partage pas) ; à rejouer en service.
+
+## §PALIER — 2026-12-31 (jour), « SYNCHRONISER DEUX SONS : LE CALCUL ; RESOLVE INSTALLÉ, SON PILOTAGE ESSAYÉ SANS ACTIVATION » — ✅ commité, non poussé, sans migration
+
+- ✅ **Après l'arrêt brutal du PC** : rien de perdu (commits, dépôt, fichiers, services vérifiés).
+- ✅ **Synchroniser deux sons** : décidé le 2026-12-01, jamais écrit jusqu'ici. Le calcul l'est (`common/utils/sound_sync`) ; aucune app ne l'emploie encore. Suite dans l'ordre :
+  `ROADMAP §34`, « Ce qui reste à construire ».
+- ✅ **Décidé** : l'ordre des reprises externes, montage et son (`ROADMAP §34.5`). ⏳ Plugins dans WAMA ou station audio pilotée depuis WAMA : à rediscuter après l'essai du pilotage.
+- 🔄 **Resolve** : son serveur MCP répond depuis WSL, sans relais, avant toute activation. 🔚 L'activation, puis un montage d'essai dans un projet VIDE (« Où en est l'essai », même section).
+- **Preuves** : onze tests, cinq contre-épreuves rouges. ⏳ Pas de relecture à neuf ; mesuré sur des sons fabriqués, pas sur deux vrais appareils.

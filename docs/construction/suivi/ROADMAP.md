@@ -12814,7 +12814,7 @@ trouvée : mesure locale).
 > (`common/services/montage_process.py`) : les images et les vidéos d'une card se suivent en une vidéo, au même cadre, avec une transition (fondu, noir,
 > glissement, volet), la durée d'une photo au choix, les coupes et l'ordre de la card suivis, le son des vidéos gardé. Une image seule est mise au
 > cadre et reste une image. ⏳ Ensuite, dans cet ordre : le process « Sortie » commun (format, qualité) ; **synchroniser deux sons** (avant
-> les effets, §34.1 ; oublié ici jusqu'au 2026-12-31) ; la reprise dans un logiciel de montage (§34.5) ; incrustation (*picture in picture*) et
+> les effets, §34.1 ; 🔄 le calcul est écrit depuis le 2026-12-31, rien ne l'emploie encore) ; la reprise dans un logiciel de montage (§34.5) ; incrustation (*picture in picture*) et
 > plusieurs lignes de temps ; effets et couleurs (§34.2) ; mode régie (`§32.8`) ; mode clip musical (`STUDIO_VISION`).
 >
 > 🔄 **Relu à neuf le 2026-12-30** (Fabien : *« Tu as bien relu toutes les consignations […] et réutilisé l'existant ? »* — non, pas toutes : `ROUTE
@@ -12822,9 +12822,14 @@ trouvée : mesure locale).
 > l'image (0) ; un son qui commence après l'image partait 1,5 s trop tôt (0), dans la coupe commune aussi (0,96 s, ramené à 20 ms) ; masquer un
 > passage ne rendait pas le montage « à refaire », et le deuxième fichier prenait la coupe du premier ; six plans fondus en 1920×1080 prenaient 2,4 Go
 > (0,9), et le nombre de plans permis suit le cadre (150 en 1920×1080, 37 en 4K). ⏳ Ce qui reste à construire :
-> - *synchroniser deux sons* (D-h : une caméra au son témoin et un enregistreur séparé). Décidé, PAS écrit : les resynchronisations qui
->   existent servent ailleurs (reprise ↔ original par la courbe de vitesse, Composer ; texte ↔ son, Transcriber ; sources d'une prise à leur
->   départ, Recorder). Le calcul d'écart entre deux sons existe dans un banc (`ui_smoke_audio_seek.heard_offset_ms`) : à remonter au commun ;
+> - 🔄 *synchroniser deux sons* (D-h : une caméra au son témoin et un enregistreur séparé). Fabien, 2026-12-31 : *« j'étais persuadé qu'on avait
+>   construit la fonction de resynchro automatique par comparaison de deux sons »*. Cherché dans les fonctions de WAMA Data, la mémoire et tout
+>   l'historique git : décidé le 2026-12-01, jamais écrit. Ce qui existait sert ailleurs : deux suites d'IMPULSIONS (`pulse_alignment`, WAMA Data),
+>   reprise ↔ original (Composer), texte ↔ son (Transcriber), sources d'une prise à leur départ (Recorder). ✅ **Le calcul, le même jour** :
+>   `common/utils/sound_sync.match_sounds` (deux fichiers → l'écart, la dérive des deux horloges, ou « on ne sait pas » et pourquoi). Mesuré sur des
+>   sons fabriqués seulement : moins de 0,1 ms, 30 ms sous un bruit aussi fort que le son. ⏳ Dans l'ordre : ranger l'écart sur l'emploi du fichier,
+>   ajustable à la main (D-h) ; l'employer dans le Montage et dans l'assemblage d'une prise ; l'offrir au catalogue des fonctions (le Studio rend
+>   en TEXTE ce qu'une fonction sur fichier produit de données : à compléter) et à l'assistant ; l'essayer sur deux vrais appareils ;
 > - *la transition vit à la JONCTION de deux plans* (`ROUTE §10.7.3 ③`) ; aujourd'hui une seule pour tout le montage, comme la durée des photos ;
 > - *des plans qui sont des CARDS* sous une card mère (`ROUTE §10.7.3 ①`), pour un film et pour le Movie Director ; une card à N fichiers (D-g)
 >   reste juste pour un montage simple, le passage de l'une à l'autre n'est pas écrit ;
@@ -12869,7 +12874,7 @@ trouvée : mesure locale).
 | transitions, fond vert, incrustation | filtres `xfade`, `chromakey` de ffmpeg | `STUDIO_VISION` |
 | sous-titres incrustés ou en piste | ffmpeg | §8 |
 | retoucher une vidéo par une consigne | LiveEdit et ses concurrents, à comparer | « LiveEdit — retouche VIDÉO par instruction » |
-| synchroniser deux sons | brique commune, par corrélation, l'écart rangé à côté de la coupe et ajustable à la main | `ROUTE` §10.7.6, `WAMA_QUALITE` D-h |
+| synchroniser deux sons | 🔄 le calcul : `common/utils/sound_sync` (2026-12-31) ; ⏳ l'écart rangé à côté de la coupe et ajustable à la main | `ROUTE` §10.7.6, `WAMA_QUALITE` D-h |
 
 Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
 pas par elle qu'on les reprendra.
@@ -12935,7 +12940,7 @@ pas par elle qu'on les reprendra.
 > permettre aussi d'installer le meilleur logiciel de montage open source avec MCP […] ça éviterait de reproduire un logiciel de montage complet
 > dans WAMA »* ; puis, pour l'audio : *« il y a ça https://github.com/vfalendysh/uDAW-public avec un bundle de plugins […] on pourrait chercher ce
 > qui existe comme meilleur logiciel de montage/mixage audio open source avec MCP »*. ⚠ Étude par lecture des dépôts et des docs : AUCUN aller-retour
-> n'a été essayé, et Resolve n'est pas installé sur le poste de WAMA.
+> n'a été essayé. Resolve Studio 21.2.2 est installé sur le poste de WAMA depuis le 2026-12-31, pas encore activé (« Où en est l'essai », plus bas).
 
 **Recommandation : WAMA fait le pré-montage et rend un PROJET ouvrable, pas seulement une vidéo.** Notre modèle (`ROUTE §10.7`) est déjà celui
 d'OpenTimelineIO : des plans à la suite, une coupe sur la source, une transition à la jonction. WAMA garde ce qu'aucun de ces logiciels ne fait
@@ -12956,7 +12961,8 @@ d'OpenTimelineIO : des plans à la suite, une coupe sur la source, une transitio
 - **Marche 2, le retour** : le logiciel rend la vidéo finie, déposée sur la card. Relire l'ordre et les coupes est possible ; l'étalonnage et les
   effets restent dans le logiciel.
 - **Marche 3, le pilotage** par l'assistant (« ouvre ce montage dans Resolve »), par le mécanisme MCP externe déjà écrit pour Blender. Le serveur de Resolve
-  n'écoute pas le réseau : il faut un petit relais sur le PC, comme pour LSL. En dernier : le fichier suffit à travailler.
+  n'écoute pas le réseau : il faut un petit relais sur le PC, comme pour LSL — sauf sur le PC de WAMA, qui le lance directement (essayé le
+  2026-12-31). En dernier pour la construction ; l'ESSAI du pilotage, lui, passe avant tout code (Fabien, même jour).
 - **Essai avant de coder** (deux coupes, un fondu, un ralenti, une photo, une musique, en 25 puis 29,97 images/s) : ouvrir dans Resolve et Shotcut, réexporter, comparer
   l'image au milieu du fondu — une transition peut s'afficher et ne rien faire au rendu.
 
@@ -12978,6 +12984,23 @@ les inventer. ⚠ Ses traductions françaises sont en GPL-3.0, à garder à part
 Lu à la source : notes de version de Resolve 21.1 (Blackmagic, « Native MCP server »), `github.com/mltframework/shotcut/pull/1941`, notes de Blender 5.3
 (séquenceur), `REUSE.toml` de Kdenlive, manuel « Connect an AI Agent » d'openDAW, `github.com/bitwig/dawproject`.
 
-⏳ `decision:montage-reprise-externe` L'ordre proposé convient-il : le fichier pour Resolve d'abord, Shotcut ensuite, le pilotage en dernier ? Et l'Editor
-s'arrête-t-il au pré-montage (coupes, ordre, transitions, incrustation simple, effets courants), sans étalonnage avancé ni montage fin ?
-⏳ `decision:mixage-reprise-externe` Même question pour le son : effets courants et placement dans le Composer, `.dawproject` vers openDAW pour le reste ?
+✅ Décidé par Fabien le 2026-12-31 (ex-question « montage-reprise-externe ») : *« Ok pour tes recommandations »* — le fichier pour Resolve d'abord,
+Shotcut ensuite, le pilotage en dernier ; l'Editor s'arrête au pré-montage (coupes, ordre, transitions, incrustation simple, effets courants).
+✅ Décidé par Fabien le 2026-12-31 (ex-question « mixage-reprise-externe ») : placement et effets courants dans le Composer, `.dawproject` vers openDAW
+pour le reste. Deux précisions du même message :
+- *« Il faut déjà tester les possibilités de contrôle par MCP avant de compléxifier WAMA »* : l'essai d'abord, le code ensuite, par étapes.
+- Les plugins : *« j'ai prévu un registre de plugins pour intégrer des plugins VST dans WAMA. Mais c'est à voir, si on construit dans WAMA et qu'on
+  contrôle ensuite le DAW pour le mixage depuis WAMA, ça peut être une solution qui évite d'installer les plugins dans WAMA. A rediscuter plus
+  tard »*. Rien à construire de l'un ni de l'autre avant cette discussion, qui attend l'essai du pilotage.
+
+**Où en est l'essai (2026-12-31), Resolve ni activé ni ouvert** :
+- `ResolveMCP.exe` se lance DEPUIS WSL et répond en 4,5 s (protocole 2024-11-05, 19 outils : état, lecture de l'API, exécution de script, vignettes,
+  description du montage). Sur le poste de WAMA, aucun relais : la liaison par COMMANDE de `common/services/mcp_external.py`, celle de Blender, suffit —
+  une source à déclarer dans `external_sources` et une ligne de `.env`. Pour le poste de Fabien, où il veut aussi l'employer : un relais.
+- L'API de script importe et exporte `.otio`, crée un montage, met en file un rendu ; `AutoSyncAudio` cale lui-même une vidéo sur un son (lu dans sa
+  documentation, pas essayé).
+- ⚠ `run_script_unsafe` donne tout le système à qui l'appelle : jamais offert sans l'accord de l'utilisateur (`mcp_ask_first`) ; `run_script` est borné par Resolve.
+- L'ACTIVATION est nécessaire pour ouvrir Resolve et le piloter (la version Studio l'exige), pas pour ce qui précède. Son module de licence (RLM) échoue en
+  -136, une erreur de dialogue HTTP ; il attend `HTTP_PROXY` sous la forme `adresse:port`, et Windows la porte avec `http://`. Cause PROBABLE, pas prouvée : à
+  essayer en ouvrant Resolve une fois avec cette forme, sans rien changer au système.
+- ⏳ Une fois activé : un projet VIDE, jamais un projet de Fabien ouvert ; y faire monter deux plans, un fondu et un son, puis relire l'export.
