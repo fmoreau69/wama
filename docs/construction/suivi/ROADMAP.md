@@ -1124,6 +1124,7 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    déchargé en mémoire vive pendant des heures arrêterait toutes les conversions), à revoir si une
    saturation vient d'elles. ⏳ La place selon l'empreinte MESURÉE d'un calcul ;
    relever la concurrence de la file `default` (`--autoscale=4,1`).
+   Inventaire de tout ce qui calcule hors des places, et ordre de travail (2026-12-31) : **§35**.
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de
    `BaseModelBackend` — **9 sous-classes directes** au 29/07 (imager `ImageGenerationBackend`,
@@ -7412,7 +7413,7 @@ l'environnement principal ; licences au `LICENSING §3`, correctifs au `patches/
 
 · **Le banc** (`bench --task image-to-3d`) : un objet connu, déformé pour n'exister nulle part ailleurs, est photographié, refait par le modèle, et les deux se comparent vus de tout
   autour (LPIPS, plus bas = plus ressemblant). Première passe, cinq objets et dix photos : Pixal3D 0,130, TRELLIS.2 0,134, TripoSR 0,143. **Trop peu pour les départager** : le
-  sélecteur les dit de même qualité et « auto » tire le moins coûteux, TripoSR. À l'œil, sur VICTOR, Pixal3D est nettement devant. ⏳ Seconde passe, quinze objets et trente
+  sélecteur les dit de même qualité et « auto » tire le moins coûteux, TripoSR. À l'œil, sur VICTOR, Pixal3D est nettement devant ; Fabien le dit aussi sur les cinq objets, face à TripoSR (31/12). ⏳ Seconde passe, quinze objets et trente
   photos (`object_shape_gltf_v2`, liste arrêtée avant de mesurer, les cinq premiers compris) : TripoSR 0,156 ; TRELLIS.2 et Pixal3D arrêtés deux fois par manque de mémoire
   vive, puis par la coupure du PC du 31 (`INFRA_WSL_VS_WINDOWS`, « 2026-12-31 ») : TRELLIS.2 en est à 8 objets sur 30, gardés, Pixal3D à 0. À reprendre carte libre. Leur verdict décide de ce que tire « auto » ; la règle du sélecteur n'est pas touchée.
 · **TripoSR sortait trop PÂLE depuis le début** : ses couleurs d'écran s'écrivaient dans le GLB comme de la lumière. Corrigé ; sa note passe de 0,177 à 0,143 (mêmes dix photos). Une part
@@ -13018,3 +13019,64 @@ pour le reste. Deux précisions du même message :
   sans rien bouger si on lui donne l'image au lieu du son. Entre les deux sons d'essai (3,25 s d'écart vrai), il trouve 3,20 s et `sound_sync` 3,250.
 - ⏳ Pas essayé : 29,97 images/s, un `.otioz`, plusieurs pistes vidéo, une vraie prise, Shotcut, le pilotage par l'ASSISTANT de WAMA (l'essai a été mené par un script),
   le poste de Fabien (sa licence y a encore une activation).
+
+## 35. TENIR LA CHARGE — processeur, répartition navigateur / serveur, latence des pages (ouvert le 2026-12-31, demande de Fabien) ⏳
+
+> *« Il ne faut pas que WAMA devienne inutilisable par empilement des process utilisateurs + les tests nocturnes »* ; *« un chantier
+> d'optimisation pour la répartition pc utilisateur / serveur et des latences de chargement des pages »*. Relevé du 2026-12-31, rien de
+> lancé : une session neuve part d'ici. Le gouverneur a son domicile, « Gouvernance des ressources » (§5b) ; ce qui y est décidé n'est pas repris.
+
+### 35.1 Ce que le gouverneur tient, et ce qu'il ne tient pas
+
+| ce qui calcule sur le processeur | borné aujourd'hui ? |
+|---|---|
+| les 73 fonctions du catalogue (sur 221) qui déclarent `cpu_bound` | ✅ 14 places sur 16 cœurs, et la mémoire vive (`function_process.compute_place`, seul appelant de `cpu_place`) |
+| conversions, coupes, lecture audio par ffmpeg | ❌ jusqu'à 4 à la fois (`--autoscale=4,1`), chacune avec tous les cœurs (`-threads 0`) ; **décision du 25/12 : elles restent ainsi**, à revoir si une saturation vient d'elles |
+| les modèles IA joués ou déchargés sur le processeur, les services (voix, transformers…) | ❌ aucune place, aucun plafond de fils (`OMP_NUM_THREADS`, `set_num_threads` : zéro occurrence) |
+| les pages et ce qu'une requête web calcule | ❌ 4 processus de 4 fils : quatre calculs Python à la fois au plus, tout le reste attend |
+| la nuit et le travail de fond | 🔄 une plage réservée et la priorité basse dans la FILE ; mais la même priorité que les pages pour le SYSTÈME (`nice` : zéro occurrence) |
+| les tests, scripts et navigateurs des sessions de développement | ❌ hors de WAMA. Mesuré : charge de 17 à 28 pour 16 cœurs, une page du Composer rendue en 10,7 s au lieu de 1 à 2 |
+
+**L'équité entre utilisateurs n'existe pas** : premier arrivé, premier servi ; un lot de 50 éléments fait attendre tout le monde (« Gouvernance », point 2).
+
+### 35.2 Un gaspillage trouvé en mesurant
+
+**La synchronisation du catalogue tourne sans arrêt** : 120 passages et 5 h 37 de calcul le 30/12, 94 passages et 3 h 50 le 31 à 14 h, pour 12 prévus par jour.
+Toute commande ou tout script qui charge Django la déclenche (`model_manager/apps.py`, `_dispatch_startup_sync` ; verrou de 5 min) : `check_docs`, une mesure,
+un script de session. Le correctif du 11/10 n'écartait que les processus web recyclés. La règle existe déjà : `process_supervision.service_key` dit si le processus est un SERVICE.
+
+### 35.3 Les pages, mesurées
+
+| | mesure |
+|---|---|
+| calcul du serveur par page | 0,2 à 0,4 s de processeur, 70 à 110 requêtes SQL ; `/common/registries/` 3,1 s |
+| **le catalogue entier** (`/model-manager/api/models/db/`) | **16 s de processeur** et 2,8 Mo ; filtré `model_type=llm`, 1,7 Mo, demandé 96 fois au journal : un processus web sur quatre tenu pendant ce temps |
+| première visite du Composer | 187 requêtes, 12 Mo, dont 4,6 Mo d'avatar 3D, 2 Mo du moteur 3D ; Studio : 167 requêtes, 11,7 Mo |
+| visite suivante | 170 requêtes, 0,2 à 0,4 Mo : chaque fichier est redemandé pour s'entendre dire « inchangé » |
+| navigateur | 97 scripts, 3,7 à 5 s de calcul à chaque page (machine chargée) |
+| **compression** | **aucune**, ni gunicorn ni Apache (`mod_deflate`, `mod_expires`, `mod_http2` commentés) ; JS + CSS + pages : 8,6 Mo → 1,8 Mo compressés |
+| qui sert les fichiers fixes | gunicorn, pas Apache : 45 % des 37 957 requêtes du journal |
+| au repos | 9 requêtes par minute et par page ouverte ; un onglet caché se tait |
+
+### 35.4 Où se passent les calculs
+
+**Déjà dans le navigateur**, à raison : dessin (3D, graphes, partitions, canvas), lecture et mixage des pistes, lecture à l'envers, métronome, enregistrement et
+découpe de la parole au micro, suivi des mains, avatar parlant. **Reste au serveur** : les modèles (la qualité ne doit pas dépendre du poste, et un poste ordinaire
+ne porte pas les nôtres), les données partagées ou protégées, tout résultat gardé (reproductible, donc calculé au même endroit), les longs fichiers.
+**Ce qui gagnerait à passer au navigateur**, chaque fois avec le serveur en repli : réduire une image ou une photo AVANT de l'envoyer quand le
+modèle la réduit de toute façon ; la vignette d'un objet 3D ; la forme d'onde d'un son court ; trier, filtrer et paginer une liste déjà reçue.
+Le gain est réel pour le réseau et l'attente, faible pour les cœurs du serveur : ce ne sont pas ces calculs qui le saturent.
+
+### 35.5 Ordre de travail
+
+1. **Le gaspillage** (35.2) : la synchronisation de démarrage pour un service seulement ; garde dans `tests_sync_concurrency`.
+2. **Le catalogue entier** : ne rendre à un sélecteur que les champs qu'il lit ; trouver ce qui coûte 16 s ; puis `/common/registries/` (`/audit-lenteurs`).
+3. **Le transport** : compression et durée de garde des fichiers fixes, servis par le frontal et adressés par leur empreinte (`INFRA_WSL_VS_WINDOWS`, « prod », points 6 et 8) ; Apache est un geste d'administrateur.
+4. **Charger à la demande** l'avatar et le moteur 3D, qu'une page ne montre pas toujours ; regrouper les scripts communs.
+5. **La priorité du système** : pages d'abord, puis tâches demandées, puis fond et nuit (`nice` dans `wama_services.sh`), et un plafond de fils par processus. Le moins cher des garde-fous contre une page qui ne répond plus.
+6. **Les places CPU pour tout ce qui calcule** : ffmpeg, modèles sur processeur, requêtes lourdes sorties du web ; une place vaut un nombre de cœurs MESURÉ.
+7. **L'équité** : un tour par utilisateur dans les files, à concevoir avec la marche B2 de la « Gouvernance ».
+8. **Un essai de charge** : N utilisateurs simulés sur une copie, avant et après ; c'est lui qui dit combien un serveur en porte.
+9. **Les tests** : hors du serveur de production ; sur le PC de développement, les sessions prennent aussi une place.
+
+⏳ `decision:conversions-et-places-cpu` — les conversions doivent-elles prendre une place CPU comme les autres calculs, avec un nombre de cœurs plafonné (recommandé ici : la décision du 25/12 craignait la garde de la MÉMOIRE vive, qui peut rester hors de leur admission) ?

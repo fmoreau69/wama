@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**97** décision(s) en attente.
+**98** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -134,6 +134,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:editor-retouche-de-zone` — Retouche d'une zone : Editor, Imager ou Detector ? Le §17bis sépare ce qui FABRIQUE un support montré à des participants (modification…
   - `decision:editor-card-effet` — La card d'effet dans toutes les apps : la forme est proposée, pas tranchée (ROUTE §10.7.6). Revue par Fabien le 2026-12-05 : toute card…
   - `decision:editor-librairies-effets` — Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle scout cherche, la route installe, licence vérifiée d'abord. Proposition…
+  - `decision:conversions-et-places-cpu` — les conversions doivent-elles prendre une place CPU comme les autres calculs, avec un nombre de cœurs plafonné (recommandé ici : la…
 <!-- /WAMA:FAITS(decisions) -->
 
 ## Journal — où est passée une section
@@ -761,3 +762,14 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ✅ **Profils 2 et 3** : réglages de Fabien, gardés ; la question est refermée.
 - **Preuves** : bascules éteintes, calcul identique à celui d'avant (rejeu complet de la copie) ; trois relectures à neuf, la dernière sans écart bloquant (ses corrections n'ont
   pas été relues) ; contre-épreuves rouges. ⚠ Rien n'est écrit dans une session, rien n'a été vu à l'écran, la passe « Relief du sol » n'a pas été lancée en service.
+
+## §PALIER — 2026-12-31 (après-midi), « ESSAIS 3D VISIBLES, APERÇU 3D RÉPARÉ, ÉTAT DES LIEUX DE LA CHARGE » — ✅ commité, non poussé, sans migration ni relance — 🔚 session neuve sur la charge : `ROADMAP §35`
+
+- ✅ **Les essais 3D se voient** : projet « Essais 3D de Claude », tenu par le compte `wama_evaluation` ; vingt-six fichiers de sa médiathèque partagés à ses membres
+  (photo de départ, TripoSR, TRELLIS.2 et Pixal3D sur cinq objets, VICTOR par Pixal3D, un squelette, un lieu). Un essai à montrer s'y ajoute, puis se partage au projet :
+  tout partager AVANT d'ajouter un membre, sinon il reçoit un avis par fichier.
+- ✅ **Un objet 3D dont le TITRE finit par un point et un chiffre s'ouvre** (« Renard - TRELLIS.2 ») : `media-preview.js::_formatOf` lisait le format dans le titre
+  avant le fichier. Garde `QuickPreviewTest` ; geste navigateur `common.preview_object3d`, vert, rouge avec l'ancien script.
+- ✅ **Le crash du 31/12** : l'instrumentation tournait et n'a rien vu (`INFRA_WSL_VS_WINDOWS`, « 2026-12-31 ») ; 8 Go d'échange orphelin rendus à C:. HWiNFO est arrêté depuis.
+- ✅ **La charge, mesurée** (`ROADMAP §35`) : le gouverneur ne borne que les fonctions du catalogue ; la synchronisation des modèles tourne 120 fois par jour au lieu de 12 ;
+  aucune compression ; une adresse de catalogue à 16 s de processeur.
