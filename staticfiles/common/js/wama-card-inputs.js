@@ -59,10 +59,17 @@
         var view = lot.closest('.wama-batch-body').querySelector(VIEW);
         open(view, view.classList.contains('is-inputs') ? 'preview' : 'inputs');
     });
-    // En capture : les flèches d'un onglet changent d'onglet, elles ne parcourent pas la file.
-    document.addEventListener('keydown', function (e) {
+    // Les flèches d'un onglet changent d'onglet, elles ne parcourent pas la file : écoutées sur l'onglet lui-même, plus
+    // près du focus que le clavier commun (`wama-keys.js`). Une card se redessine : posé quand l'onglet prend le focus.
+    document.addEventListener('focusin', function (e) {
         var tab = e.target.closest && e.target.closest('[data-card-tab]');
-        if (!tab || ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) < 0) return;
+        if (!tab || tab.wamaKeysOn) return;
+        tab.wamaKeysOn = true;
+        tab.addEventListener('keydown', moveAlongTabs);
+    });
+    function moveAlongTabs(e) {
+        var tab = e.currentTarget;
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) < 0) return;
         e.preventDefault();
         e.stopPropagation();
         var tabs = Array.prototype.slice.call(tab.parentNode.children), at = tabs.indexOf(tab);
@@ -70,7 +77,7 @@
             : (at + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
         open(tab.closest(VIEW), tabs[next].dataset.cardTab);
         tabs[next].focus();
-    }, true);
+    }
 
     // ── Remplir l'onglet ───────────────────────────────────────────────────────────────────────
     function ask(host, pane) {

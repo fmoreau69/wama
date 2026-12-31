@@ -773,3 +773,14 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ✅ **Le crash du 31/12** : l'instrumentation tournait et n'a rien vu (`INFRA_WSL_VS_WINDOWS`, « 2026-12-31 ») ; 8 Go d'échange orphelin rendus à C:. HWiNFO est arrêté depuis.
 - ✅ **La charge, mesurée** (`ROADMAP §35`) : le gouverneur ne borne que les fonctions du catalogue ; la synchronisation des modèles tourne 120 fois par jour au lieu de 12 ;
   aucune compression ; une adresse de catalogue à 16 s de processeur.
+
+## §PALIER — 2026-12-31 (soir), « remplacer le fichier d'une card : la règle, pour toute app » — ✅ écrit, testé, joué — 🔴 relancer web + workers — 🔚 la piste ajoutée (Composer), puis les anciens lots
+
+- **La règle** (accord de Fabien) : remplacer la source périme les étapes, retire de la card les fichiers intermédiaires, détache la référence de l'ancien fichier en le
+  disant ; le résultat reste lisible. Rien n'est effacé. Une version gardée et la card d'avant duplication tiennent tous leurs fichiers.
+- **Versions** : aucune version n'est proposée par un remplacement. Si elles sont activées, le résultat présent est gardé d'abord, avec son fichier et sa référence ; le
+  reprendre rend les deux à la card.
+- **Preuves** : dix contre-épreuves rouges ; 3 077 tests, les rouges restants sont ceux d'avant, comparés par nom ; navigateur : `transcriber.card_inputs` 16/16,
+  `reader.card_inputs` 15/15, `common.card_menu_versions` 11/11, `transcriber.lot_on_source`, `composer.family_gestures`.
+- Au passage : les flèches des deux onglets d'une card s'écoutent sur l'onglet, plus sur toute la page (`PageKeyListenersTest` était rouge depuis la partie 2).
+- **Retour arrière** : `git revert` du commit de ce bloc et du précédent, puis relancer.
