@@ -1327,6 +1327,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1384,6 +1385,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1414,6 +1416,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1460,6 +1463,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1491,6 +1495,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "engine",
@@ -1554,6 +1559,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1585,6 +1591,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "engine",
@@ -1635,6 +1642,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1666,6 +1674,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "engine",
@@ -1729,6 +1738,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1760,6 +1770,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1839,6 +1850,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1865,6 +1877,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1924,6 +1937,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1963,6 +1977,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2045,6 +2060,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2079,6 +2095,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2134,6 +2151,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2165,6 +2183,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2211,6 +2230,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2246,6 +2266,7 @@
               "field": "media_type",
               "reason": "Le débruitage ne s’applique qu’aux images."
             },
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Débruitage",
@@ -2292,6 +2313,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2320,6 +2342,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2366,6 +2389,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2394,6 +2418,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "Résolution d'origine",
@@ -2440,6 +2465,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2468,6 +2494,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2590,6 +2617,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2616,6 +2644,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2675,6 +2704,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2838,7 +2868,8 @@
                 "output_format",
                 "output_quality"
               ],
-              "user_related_name": "audio_enhancements"
+              "user_related_name": "audio_enhancements",
+              "verbose_name": "Audio Enhancement"
             }
           },
           "params_schema": "AUDIO_PARAMS_JSON",
@@ -3217,6 +3248,7 @@
             "domain": "select — Le domaine qui reçoit le fichier ; vide : celui de sa nature. (choix : image_video | audio)",
             "engine": "select — Moteur (défaut : 'auto')",
             "mode": "select — Mode (choix : both | denoise | enhance) (n'agit que si engine ≠ \"auto\") (défaut : 'both')",
+            "one_card": "bool (défaut : False)",
             "output_format": "select — Image / Vidéo : Doit correspondre au type du média (image ou vidéo). — Image / Vidéo : original, jpg, png, webp, tiff, bmp, gif, avif, pdf, mp4, webm, avi, mov, mkv — Audio : original, mp3, wav, flac, ogg, m4a, aac, opus (défaut : 'original')",
             "output_keep_size": "toggle — Améliore la qualité sans agrandir : la sortie est ramenée aux dimensions du fichier d'entrée. (défaut : False)",
             "output_quality": "select — Image / Vidéo : Appliquée quand la sortie est réencodée : format choisi, ou résolution d'origine gardée. — Audio : Appliquée à la conversion vers le format choisi. (choix : web | balanced | max) (défaut : 'balanced')",
@@ -3236,11 +3268,13 @@
         },
         "start_enhancer": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "domain": "str",
             "enhancement_id": "int",
-            "process": "str"
+            "process": "str",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Enhancer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Enhancer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_enhancer",

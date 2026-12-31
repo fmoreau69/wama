@@ -58,6 +58,12 @@
             "bit_depth",
             "channels",
             "normalize",
+            "object_unit",
+            "object_max_faces",
+            "object_remake",
+            "object_ground",
+            "object_close",
+            "object_collision",
             "input_file",
             "ai_postprocess_requested"
           ]

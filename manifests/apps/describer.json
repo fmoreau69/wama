@@ -1031,8 +1031,12 @@
         "huggingface:kyutai/stt-1b-en_fr-trfs",
         "huggingface:linagora/linto_stt_fr_fastconformer_pc",
         "huggingface:microsoft/VibeVoice-ASR-HF",
+        "huggingface:moondream/parakeet-ultra",
+        "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
         "ollama:gemma4:12b",
         "ollama:gemma4:e4b",
+        "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+        "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
         "ollama:qwen4:latest",
@@ -1072,6 +1076,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1136,6 +1141,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1164,6 +1170,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1224,6 +1231,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1255,6 +1263,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1302,6 +1311,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1330,6 +1340,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1379,6 +1390,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1418,6 +1430,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1465,6 +1478,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1517,6 +1531,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1566,6 +1581,7 @@
             "options_cloud": "captioning",
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1598,6 +1614,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1662,6 +1679,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1691,6 +1709,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1746,6 +1765,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1775,6 +1795,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1830,6 +1851,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1859,6 +1881,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1908,6 +1931,7 @@
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -1944,6 +1968,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -2008,6 +2033,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2038,6 +2064,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -2093,6 +2120,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2123,6 +2151,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -2178,6 +2207,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2208,6 +2238,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2257,6 +2288,7 @@
             "options_cloud": true,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -2287,6 +2319,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2334,6 +2367,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2360,6 +2394,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2412,6 +2447,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2440,6 +2476,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2487,6 +2524,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2807,6 +2845,7 @@
             "llm_temperature": "temperature — Le hasard du modèle. À 0, même entrée, même résultat ; plus haut, le résultat varie d'un lancement à l'autre. Un modèle distant ne garantit pas toujours le même résultat, même à 0. [0–2.0]",
             "llm_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1]",
             "max_length": "range — Longueur maximale (caractères) de la description. [100–2000] (défaut : 500)",
+            "one_card": "bool (défaut : False)",
             "output_language": "select — Langue de sortie (choix : fr | en | auto) (défaut : 'fr')",
             "output_style": "select — Niveau de détail de la description générée. (choix : summary | detailed | scientific | bullet_points) (défaut : 'detailed')",
             "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si asr_model = \"auto\" ou llm_model = \"auto\" ou vision_model = \"auto\" ou translation_model = \"auto\") (défaut : 50)",
@@ -2827,10 +2866,12 @@
         },
         "start_describer": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "description_id": "int",
-            "process": "str"
+            "process": "str",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Describer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Describer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_describer",
@@ -2896,11 +2937,27 @@
       "kind": "model"
     },
     {
+      "key": "huggingface:moondream/parakeet-ultra",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
+      "kind": "model"
+    },
+    {
       "key": "ollama:gemma4:12b",
       "kind": "model"
     },
     {
       "key": "ollama:gemma4:e4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/google/gemma-4-31B-it-qat-q4_0-gguf:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:hf.co/unsloth/Muse-Glimmer-1.5-30B-GGUF:UD-Q5_K_M",
       "kind": "model"
     },
     {

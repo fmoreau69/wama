@@ -882,6 +882,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -932,6 +933,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": {
@@ -964,6 +966,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1011,6 +1014,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1042,6 +1046,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1150,6 +1155,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1178,6 +1184,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "voices",
               "field": "tts_model",
@@ -1231,6 +1238,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1259,6 +1267,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1306,6 +1315,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1334,6 +1344,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1381,6 +1392,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1409,6 +1421,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1454,6 +1467,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1482,6 +1496,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1527,6 +1542,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1555,6 +1571,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1617,6 +1634,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1645,6 +1663,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1698,6 +1717,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1726,6 +1746,7 @@
           {
             "advanced": true,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": [
               {
                 "capability": "params",
@@ -1779,6 +1800,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1807,6 +1829,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "tts_model",
@@ -1858,6 +1881,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1886,6 +1910,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": {
               "capability": "params",
               "field": "tts_model",
@@ -1937,6 +1962,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -1968,6 +1994,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2046,6 +2073,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2072,6 +2100,7 @@
           {
             "advanced": false,
             "applies_if": null,
+            "auto_combines": false,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2130,6 +2159,7 @@
             "options_cloud": false,
             "options_from": null,
             "options_group": "",
+            "options_install_first": false,
             "options_mode": null,
             "options_ports": false,
             "options_query": null,
@@ -2403,10 +2433,12 @@
         },
         "start_synthesizer": {
           "args": {
+            "confirm": "bool (défaut : False)",
             "process": "str",
-            "synthesis_id": "int"
+            "synthesis_id": "int",
+            "upstreams": "str"
           },
-          "description": "Lance le traitement Synthesizer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées."
+          "description": "Lance le traitement Synthesizer : l'item indiqué, ou tous ceux en attente si aucun id. Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes d'amont encore à jour sont reprises, pas rejouées. Une étape d'amont périmée et coûteuse n'est jamais rejouée sans accord : l'outil ne lance alors rien et rend la question à poser à l'utilisateur ; `upstreams` porte son choix — « replay » (la rejouer, le défaut) ou « keep » (reprendre ce qu'elle a déjà rendu)."
         }
       },
       "start": "start_synthesizer",

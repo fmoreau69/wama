@@ -1899,7 +1899,7 @@
             "section": "settings",
             "several": false,
             "show_if": null,
-            "stales": null,
+            "stales": [],
             "step": null,
             "stores_unchecked": false,
             "type": "select",
@@ -3670,6 +3670,7 @@
         }
       ],
       "ingest": {
+        "derive": "wama.transcriber.workers._ingested_audio",
         "duration_field": "duration_seconds",
         "mode": "audio",
         "source": "source_url",

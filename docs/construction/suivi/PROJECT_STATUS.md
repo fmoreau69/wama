@@ -800,3 +800,15 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
   corrections du second tour sont tenues par neuf contre-épreuves, pas relues à neuf. 44 contre-épreuves rouges. Tirages : 18 000 couples de gestes simultanés, rien de perdu.
 - Ce qui a été retiré d'un texte ne se dit qu'à qui peut le corriger ; un lecteur voit le texte du moment et ses auteurs.
 - Gestes : `common.shared_editing` (sept pages, deux comptes), `common.correction_conflict`. Aucune migration.
+
+## §PALIER — 2026-12-31 (soir), « LOTS D'ÉVALUATION DU TRANSCRIBER : Parakeet Ultra évalué, un fichier remplacé ne fausse plus une mesure » — ✅ écrit, testé, joué — 🔴 relancer web + workers
+
+- ✅ **Parakeet Ultra** : 19 enregistrements sur 19, le meilleur des moteurs sur les phrases lues (6,6 % d'erreurs), cinquième sur les réunions. Tableau et lecture :
+  `WAMA_QUALITE` ; route suivie : `PROSPECTION_PIPELINE`. ⏳ la longueur de ses passages est une question posée là-bas.
+- ✅ **Fichier remplacé** (suite de la règle posée par la session des cards, `CARD_DESIGN` « Remplacer la SOURCE ») : tant que la card n'a pas refait son résultat, il ne se
+  mesure plus contre la référence du fichier neuf, ne se compare plus et n'entre plus dans une fusion. « Refait » se lit des étapes (`AppPipeline.made_again`) : la mesure passe
+  avant l'enregistrement de la version, une card relancée n'aurait plus jamais été mesurée.
+- ✅ **Relevés en route, à nous** : « Fidélité » déclare qu'elle ne périme rien ; dix manifestes en retard régénérés, dont celui du Transcriber que l'export refusait (une
+  variable locale prise pour la tâche `transcribe`) ; trois gestes du volet touchaient sans rien changer depuis le 27/12, ils changent un vrai réglage.
+- **Preuves** : 366 tests sur la version posée, seuls rouges deux gardes déjà rouges avant (`tests_process_watched`, Imager et Composer) ; huit contre-épreuves rouges ;
+  navigateur : `panel_reflect` sur le Transcriber, le Reader et le Describer, les dix gestes de lot et de file du Transcriber et du Describer.

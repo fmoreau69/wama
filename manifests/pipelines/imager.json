@@ -32,6 +32,7 @@
             "model",
             "quality_intent",
             "negative_prompt",
+            "style",
             "translation_model",
             "prompt",
             "prompt_processed",
