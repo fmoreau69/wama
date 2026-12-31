@@ -707,6 +707,7 @@
             if (res.written && res.written in unanswered) {
                 state.saved = unanswered[res.written];
                 state.base = null;
+                state.token = res.written_token;
                 unanswered = {};
                 return send({ base_value: origin() }, finished);
             }

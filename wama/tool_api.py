@@ -7023,7 +7023,7 @@ def list_item_changes(user, app: str, pk: int) -> dict:
                                  'accepted': (c['accepted'] or {}).get('by'), 'can_put_back': c['whole'] and not c['accepted'],
                                  **({'goes_with': c['mates']} if c['mates'] else {})}
                                 for key, c in rows[:60]],
-                    'total': len(rows)})
+                    'total': len({min([key, *c['mates']]) for key, c in rows})})
     return {'app': app, 'id': pk, 'pages': out}
 
 

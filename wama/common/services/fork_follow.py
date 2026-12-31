@@ -406,7 +406,7 @@ def _told_to_others(card, me) -> None:
     for person in people:
         _tell_pages(card, person)
     if getattr(card, 'visibility', PRIVATE) != PRIVATE:
-        _tell_pages(card, SCOPED)
+        _tell_pages(card, SCOPED, me)
 
 
 #: Partagée à une unité, à un projet, à tous : personne n'est nommé. Ce qui a bougé se dit une fois pour toutes ces cards,
@@ -414,7 +414,7 @@ def _told_to_others(card, me) -> None:
 SCOPED, PRIVATE = 'scoped', 'private'
 
 
-def _tell_pages(version, person=None) -> None:
+def _tell_pages(version, person=None, by=None) -> None:
     """La card vient de recevoir quelque chose : les pages ouvertes de `person` — son propriétaire par défaut — la relisent. Ne lève jamais."""
     import time
 
@@ -425,7 +425,7 @@ def _tell_pages(version, person=None) -> None:
         with one_writer(key, what='cards qui ont suivi leur originale'):
             now, held = time.time(), cache.get(key) or {}
             held = {card: at for card, at in held.items() if now - at < MOVED_SECONDS}
-            named = (_surface(version), version.pk, *([version._meta.label] if person == SCOPED else []))
+            named = (_surface(version), version.pk, *([version._meta.label, by] if person == SCOPED else []))
             cache.set(key, {**held, named: now}, MOVED_SECONDS)
     except Exception:
         logger.warning('[versions] descente vers %s non dite aux pages', version.pk, exc_info=True)
@@ -447,17 +447,21 @@ def moved_since(user, moment) -> dict:
 
 
 def _seen_among(user, moved: list) -> set:
-    """Parmi ces cards partagées à une portée (`(surface, pk, modèle)`), celles d'un AUTRE que `user` voit."""
+    """Parmi ces cards partagées à une portée (`(surface, pk, modèle, qui a écrit)`), celles que `user` voit et qu'un
+    autre que lui a changées."""
     from django.apps import apps
 
-    from wama.common.models import owner_field_of
     from wama.common.utils.scoping import listable_by
     by_model, seen = {}, set()
-    for surface, pk, label in moved:
-        by_model.setdefault(label, {})[pk] = surface
+    for surface, pk, label, by in moved:
+        if by != user.pk:
+            by_model.setdefault(label, {})[pk] = surface
     for label, found in by_model.items():
-        model = apps.get_model(label)
-        rows = listable_by(model.objects.filter(pk__in=found), user).exclude(**{owner_field_of(model): user})
+        try:
+            model = apps.get_model(label)
+        except LookupError:                             # une app retirée depuis (une jumelle du bac à sable)
+            continue
+        rows = listable_by(model.objects.filter(pk__in=found), user)
         seen |= {(found[pk], pk) for pk in rows.values_list('pk', flat=True)}
     return seen
 

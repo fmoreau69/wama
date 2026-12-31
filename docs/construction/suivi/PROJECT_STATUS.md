@@ -804,7 +804,11 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
 - **Relu à neuf une troisième fois après la relance** : quinze écarts, corrigés le soir même. Les quatre qui comptaient : rouvrir un changement accepté puis « Remettre l'ancien »
   rendait un état de frappe ; une correction faite pendant que l'autre coupait ou réunissait des segments se perdait ou se doublait ; une réponse perdue doublait un ajout ; la
   question nommait qui était là, pas qui avait écrit. Aussi : ce qui va ensemble se tranche d'un bloc, l'enregistrement d'une longue transcription coûte dix fois moins,
-  les noms de champs d'une app sortis du commun, la file de ceux à qui la card vient d'une unité, d'un projet ou de tous. 🔴 relancer web + workers. Aucune migration.
+  les noms de champs d'une app sortis du commun, la file de ceux à qui la card vient d'une unité, d'un projet ou de tous.
+- **Cette correction relue à neuf à son tour** : aucun défaut de droits, sept écarts et cinq remarques, corrigés. « Remettre l'ancien » refuse un segment coupé ou réuni dont un
+  autre a retouché une borne ; déplacer la limite entre deux segments ne fait plus perdre les mots déplacés ; un segment d'un seul mot réuni reste reconnu ; la question ne nomme
+  plus ceux d'avant une relance ; seul sur sa page après une coupure, on n'est plus pris pour un autre. 210 000 réunions tirées au sort : aucun mot perdu, doublé ou rendu.
+  🔴 relancer web + workers. Aucune migration.
 
 ## §PALIER — 2026-12-31 (soir), « LOTS D'ÉVALUATION DU TRANSCRIBER : Parakeet Ultra évalué, un fichier remplacé ne fausse plus une mesure » — ✅ écrit, testé, joué — 🔴 relancer web + workers
 

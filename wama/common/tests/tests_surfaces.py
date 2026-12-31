@@ -507,7 +507,7 @@ class RegistryTest(SimpleTestCase):
         writing for someone else's, and what it had added stayed twice."""
         sent = self._saving('one', """
             if (sent.length === 1) throw new Error('cut');
-            if (body.unanswered) return answer(409, {conflict: true, written: body.unanswered[0]});
+            if (body.unanswered) return answer(409, {conflict: true, written: body.unanswered[0], written_token: 't2'});
             if (body.base !== 't3' && !('base_value' in body)) return answer(409, {conflict: true});
             return answer(200, {ok: true, value: body.value, token: 't3'});""", """
             var answered = window.WamaApp.csrfFetch;
@@ -519,7 +519,7 @@ class RegistryTest(SimpleTestCase):
             window.typed('one two'); return '0';""",
             "window.typed('one two three'); 0", "window.typed('four'); 0", 'window.told()')
         self.assertEqual([['one two', 't1', None, 0, False], ['one two three', 't1', None, 1, True],
-                          ['one two three', 't1', 'one two', 0, True], ['four', 't3', None, 0, True]], sent)
+                          ['one two three', 't2', 'one two', 0, True], ['four', 't3', None, 0, True]], sent)
 
     def test_what_is_typed_while_two_saves_are_joined_is_joined_too(self):
         sent = self._saving('one', """

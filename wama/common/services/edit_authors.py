@@ -160,7 +160,7 @@ def differences(before: str, after: str, kind: str = 'text') -> list:
 class Change:
     """Un passage continu d'un auteur : `size` ce qu'il mesure, `old` ce qu'il remplace (`[(texte, Change|None)]`),
     `members` les différences de l'historique qui l'ont fait (`(rang du geste, rang de la différence)`)."""
-    __slots__ = ('author', 'at', 'size', 'old', 'members', 'accepted', 'depth', 'id', 'mates')
+    __slots__ = ('author', 'at', 'size', 'old', 'members', 'accepted', 'depth', 'id', 'mates', 'buried')
 
     def __init__(self, author, at, size, old, members, accepted=None):
         self.depth = 1 + max((change.depth for _text, change in old if change is not None), default=0)
@@ -169,7 +169,7 @@ class Change:
         self.author, self.at, self.size, self.old = author, at, size, old
         self.members, self.accepted = members, accepted
         self.id = '{}.{}'.format(*members[0])       # et ce qu'il dit, une fois l'état connu (`_named`)
-        self.mates = ()                             # ceux qui vont avec lui (`_tie`)
+        self.mates, self.buried = (), False         # ceux qui vont avec lui, et si l'un d'eux est recouvert (`_tie`)
 
 
 def _alike(one, two) -> bool:
@@ -575,37 +575,70 @@ def _structural(part: str) -> bool:
     return '"' in bare and ('{' in bare or '}' in bare)
 
 
+def _nature(old: str, new: str, plain: str) -> str:
+    """`whole` : des éléments entiers partis, ou nés ; `cut` : un changement qui enjambe des éléments ; sinon `plain`."""
+    if not (_structural(old) or _structural(new)):
+        return plain
+    return 'whole' if not (old and new) and (old + new).count('{') == (old + new).count('}') else 'cut'
+
+
 def _tie(text: str, spans: list, found: list) -> None:
     """Les changements d'une donnée qui VONT ENSEMBLE (`Change.mates`) : écrits du même geste, sur le même élément, et dont
     l'un seul remis casserait l'élément — deux mesures (le début et la fin d'un segment, les côtés d'un cadre), ou un
-    élément né ou parti avec ce qu'il a pris au voisin (un segment coupé, deux réunis). Ils s'acceptent et se remettent
-    ensemble."""
-    starts, natures, by_gesture = [leaf[1] for leaf in found], {}, {}
+    élément né ou parti avec ce qu'il a pris au voisin (un segment coupé, deux réunis) — mais dix segments retirés d'un
+    même geste restent dix changements. Ils s'acceptent et se remettent
+    ensemble. `Change.buried` : l'un d'eux est passé sous l'écriture d'un autre, le tout ne se remet plus."""
+    starts, natures, buried, home = [leaf[1] for leaf in found], {}, {}, {}
+
+    def origin(place):                              # une coupe d'une coupe : ses morceaux viennent du même élément
+        while home.get(place, place) != place:
+            place = home[place] = home.get(home[place], home[place])
+        return place
+
+    def note(change, nature, places):
+        known = natures.setdefault(id(change), [change, nature, set()])
+        known[1] = next((one for one in ('cut', 'whole') if one in (nature, known[1])), nature)
+        known[2] |= places
     for start, end, change in spans:
         first, last = max(0, bisect.bisect_right(starts, start) - 1), max(0, bisect.bisect_right(starts, end) - 1)
         only = _leaf_at(found, starts, start, end) if found else None
-        cut = any(_structural(part) for part in (text[start:end], _text(change.old)))
-        if cut and not only:                        # d'un élément à l'autre : le voisin de chaque côté
+        nature = _nature(_text(change.old), text[start:end], 'measure' if only and not only[3] else 'words')
+        if nature in ('cut', 'whole') and not only:                        # d'un élément à l'autre : le voisin de chaque côté
             last = min(len(found) - 1, last + (last == first))
         places = {place for place in (_place(leaf[0]) for leaf in found[first:last + 1]) if place}
-        nature, held = natures.setdefault(id(change), ['', set()])
-        natures[id(change)] = ['cut' if cut or nature == 'cut' else 'measure' if only and not only[3] else nature or 'words',
-                               held | places]
+        if nature == 'cut' or nature == 'whole' and end > start:
+            near = origin(min(places, default=None))
+            home.update({origin(place): near for place in places})
+        plain = 'measure' if only and not only[3] else 'words'
+        note(change, nature, places)
+        under = list(change.old)
+        while under:                                # ce qu'il a recouvert, au même endroit
+            part, one = under.pop()
+            if one is not None and id(one) not in buried:
+                buried[id(one)] = (one, _nature(_text(one.old), part, plain), places)
+                under += one.old
+    visible = set(natures)
+    for one, nature, places in buried.values():
+        note(one, nature, places)
+    together, group = {}, {key: [key] for key in natures}
+    for key, (change, nature, places) in natures.items():
         for seq in {seq for seq, _rank in change.members}:
-            by_gesture.setdefault((seq, change.accepted is None), {})[id(change)] = change
-    groups = {}
-    for together in by_gesture.values():
-        held = list(together.values())
-        for n, one in enumerate(held):
-            (kind, places) = natures[id(one)]
-            for two in held[n + 1:]:
-                (other, there) = natures[id(two)]
-                if places & there and ('cut' in (kind, other) or kind == other == 'measure'):
-                    joined = {**groups.get(id(one), {id(one): one}), **groups.get(id(two), {id(two): two})}
-                    for key in joined:
-                        groups[key] = joined
-    for start, end, change in spans:
-        change.mates = tuple(one for key, one in groups.get(id(change), {}).items() if key != id(change))
+            for place in {origin(place) for place in places}:
+                together.setdefault((seq, change.accepted is None, place), []).append(key)
+    for keys in together.values():
+        found_here = {natures[key][1] for key in keys}
+        held = (keys if 'cut' in found_here or 'whole' in found_here and len(found_here) > 1
+                else [key for key in keys if natures[key][1] == 'measure'])
+        for key in held[1:]:
+            small, large = sorted((group[held[0]], group[key]), key=len)
+            if small is not large:
+                large += small
+                for one in small:
+                    group[one] = large
+    for key in visible:
+        change = natures[key][0]
+        change.mates = tuple(natures[one][0] for one in group[key] if one != key and one in visible)
+        change.buried = any(one not in visible for one in group[key]) or (key in buried and natures[key][1] in ('cut', 'whole'))
 
 
 def _named(text: str, spans: list) -> list:
@@ -615,12 +648,17 @@ def _named(text: str, spans: list) -> list:
     said = {}
     for start, end, change in spans:
         said.setdefault(id(change), (change, []))[1].append(text[start:end])
+    signed = {}
     for change, _parts in said.values():
+        if id(change) in signed:
+            continue
         group = sorted([change, *change.mates], key=lambda one: one.members[0])
         read = [part for one in group for part in (_text(one.old), *said[id(one)][1])]
         # Signé : ce qui a été retiré ne se devine pas depuis le nom.
         held = salted_hmac('edit-change', '\0'.join(read).encode('utf-8', 'surrogatepass')).hexdigest()
-        change.id = '{}.{}-{}'.format(*change.members[0], held[:8])
+        signed.update({id(one): held[:8] for one in group})
+    for change, _parts in said.values():
+        change.id = '{}.{}-{}'.format(*change.members[0], signed[id(change)])
     return spans
 
 
@@ -631,7 +669,7 @@ def _state(card, field: str, value) -> tuple:
 
     from wama.common.surface_views import _history_text
     text, kind = _history_text(value), 'text' if isinstance(value, str) else 'json'
-    key = f'wama:edit-replay:2:{card._meta.label}:{card.pk}:{field}'
+    key = f'wama:edit-replay:3:{card._meta.label}:{card.pk}:{field}'
     known = cache.get(key)
     rows = _rows(card, field, known['last']) if known else _rows(card, field)
     pieces = replay(text, rows, kind, known) if rows else []
@@ -716,7 +754,9 @@ def told(card, field: str, value, viewer, since=None, *, removed: bool = False) 
         old, new = _text(change.old), ''.join(text[a:b] for a, b in parts[change.id])
         if kind == 'json':
             leaf = single.get(change.id)
-            if leaf and not leaf[3]:
+            if leaf and not leaf[3] and _structural(old):      # un élément parti à côté d'une mesure
+                old, new = readable(old), ''
+            elif leaf and not leaf[3]:
                 old = _said_value(text[leaf[1]:start] + old + text[end:leaf[2]])
                 new = _said_value(text[leaf[1]:leaf[2]])
             else:
@@ -724,7 +764,7 @@ def told(card, field: str, value, viewer, since=None, *, removed: bool = False) 
         quiet = states.get(change.id) == {True} or (kind == 'json' and change.id not in placed and not old and not new)
         fresh = bool(since and change.at > since and not people[change.author]['me'])
         changes[change.id] = {'by': change.author, 'at': change.at.isoformat(timespec='seconds'), 'old': _short(old) if removed else '',
-                              'new': _short(new), 'whole': all(len(parts[one.id]) == 1 for one in (change, *change.mates)),
+                              'new': _short(new), 'whole': not change.buried and all(len(parts[one.id]) == 1 for one in (change, *change.mates)),
                               'mates': [one.id for one in change.mates],
                               'placed': change.id in placed, 'fresh': fresh, 'quiet': quiet,
                               'accepted': _accepted_said(change.accepted)}
@@ -787,7 +827,7 @@ def put_back(card, field: str, value, change_id: str):
         raise ValueError("Ce changement est accepté : rouvrez-le avant de remettre l'ancien.")
     group = (change, *change.mates)
     held = [(start, end, one) for start, end, one in spans if any(one is mate for mate in group)]
-    if len(held) > len(group):
+    if change.buried or len(held) > len(group):
         raise ValueError("Quelqu'un a écrit depuis à l'intérieur de ce passage : reprenez-le à la main, ou "
                          "revenez en arrière dans l'historique.")
     out, at, ranges = [], 0, []
@@ -815,26 +855,31 @@ def written_since(card, field: str, token: str, viewer) -> str:
     if not card_history.ready():
         return ''
     rows = list(card_history._rows(card).filter(target=card_history.edit_target(field)).order_by('-seq').values_list(
-        'user_id', 'place', 'state', 'gesture__token', 'gesture__by_assistant')[:REPLAY_STEP])
+        'user_id', 'place', 'state', 'gesture__token', 'gesture__by_assistant', 'gesture__patch__sha')[:REPLAY_STEP])
     known = next((n for n, row in enumerate(rows) if row[3] == token), None)
-    if known is None:                               # avant le premier geste ; un geste d'avant l'empreinte : le dernier, sûr
-        known = len(rows) if all(row[3] for row in rows) else 1
-    keys = list(dict.fromkeys(author_of(user_id, place, {'by_assistant': ai}) for user_id, place, state, _token, ai
-                              in reversed(rows[:known]) if state != CardGesture.UNDONE))
+    rows = [row for row in rows[:known] if row[2] != CardGesture.UNDONE]
+    if known is None:                               # parti d'avant le premier geste, ou de ce qu'un process a réécrit :
+        chained = 1                                 # les gestes qui se suivent jusque-là
+        while chained < len(rows) and (rows[chained][5] or [0, 1])[1] == (rows[chained - 1][5] or [2])[0]:
+            chained += 1                            # un geste d'avant l'empreinte : le dernier seul est sûr
+        rows = rows[:chained if all(row[3] for row in rows[:chained]) else 1]
+    keys = list(dict.fromkeys(author_of(user_id, place, {'by_assistant': ai}) for user_id, place, _state, _token, ai, _sha
+                              in reversed(rows)))
     people = _people(keys, viewer)
     names = [people[key]['name'] for key in keys if not people[key]['me']]
     return ', '.join(names) or ('une autre de vos pages' if keys else '')
 
 
-def already_written(card, field: str, user, saves) -> str:
+def already_written(card, field: str, user, saves) -> tuple:
     """Le dernier des enregistrements `saves` de `user` qui a été ÉCRIT sans que sa page l'apprenne (réponse perdue,
-    WAMA relancé), '' sinon : elle repart de lui, au lieu de le prendre pour l'écriture d'un autre."""
+    WAMA relancé), et l'empreinte de ce qu'il a laissé ; () sinon : elle repart de lui, au lieu de le prendre pour
+    l'écriture d'un autre."""
     from wama.common.models import CardGesture
     from wama.common.services import card_history
     if not card_history.ready():
-        return ''
+        return ()
     return (card_history._rows(card).filter(target=card_history.edit_target(field), user=user, gesture__save__in=saves)
-            .exclude(state=CardGesture.UNDONE).order_by('-seq').values_list('gesture__save', flat=True).first()) or ''
+            .exclude(state=CardGesture.UNDONE).order_by('-seq').values_list('gesture__save', 'gesture__token').first()) or ()
 
 
 # ── Suivre en direct ─────────────────────────────────────────────────────────────────────────────

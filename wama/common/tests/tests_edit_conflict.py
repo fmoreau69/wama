@@ -433,6 +433,7 @@ class SharedEditingTest(TestCase):
         self.assertEqual([1], [p['count'] for p in told['people']], 'one thing to read')
         (page,) = T.list_item_changes(self.owner, 'transcriber', self.card.pk)['pages']
         self.assertEqual({one, *others}, {page['changes'][0]['id'], *page['changes'][0]['goes_with']})
+        self.assertEqual(1, page['total'], 'as for each person')
         self.assertEqual(1, self._post(self.as_owner, 'authors/', action='accept', ids=[one]).json()['changed'])
         told = self._told(self.as_owner)
         self.assertTrue(all(c['accepted'] for c in told['changes'].values()))
@@ -445,6 +446,27 @@ class SharedEditingTest(TestCase):
         self.assertEqual([(s['text'], s['start_time'], s['end_time']) for s in self.start],
                          [(s['text'], s['start_time'], s['end_time']) for s in self.card.corrected_segments_json])
         self.assertEqual({}, self._told(self.as_owner)['changes'])
+
+    def test_an_act_someone_wrote_over_is_no_longer_put_back_in_part(self):
+        """Two segments joined, then the end moved by another : put back, the join gave two segments over one another."""
+        data = self._data(self.as_collab)
+        first, one, two = data['value']
+        joined = {**one, 'text': f"{one['text']} {two['text']}", 'end_time': two['end_time']}
+        self.assertEqual(200, self._post(self.as_collab, 'save/', value=[first, joined], base=data['token']).status_code)
+        data = self._data(self.as_owner)
+        data['value'][1]['end_time'] = 2.5
+        self.assertEqual(200, self._post(self.as_owner, 'save/', value=data['value'], base=data['token']).status_code)
+        changes = self._told(self.as_owner)['changes']
+        theirs = [key for key, c in changes.items() if c['by'] == f'u{self.collaborator.pk}']
+        (mine,) = set(changes) - set(theirs)
+        self.assertTrue(theirs)
+        self.assertEqual({False}, {changes[key]['whole'] for key in theirs})
+        for key in theirs:
+            refused = self._post(self.as_owner, 'authors/', action='put_back', id=key)
+            self.assertEqual(400, refused.status_code)
+            self.assertIn("a écrit depuis", refused.json()['error'])
+        self.assertEqual(200, self._post(self.as_owner, 'authors/', action='put_back', id=mine).status_code)
+        self.assertEqual({True}, {c['whole'] for c in self._told(self.as_owner)['changes'].values()})
 
     def test_a_long_history_reads_the_same_from_what_was_kept(self):
         from unittest import mock
@@ -481,7 +503,13 @@ class SharedEditingTest(TestCase):
         said = self._post(self.as_owner, 'save/', **late)
         self.assertEqual((409, 'page.1'), (said.status_code, said.json().get('written')))
         # Another person's name for a save says nothing of mine.
-        self.assertNotIn('written', self._post(self.as_collab, 'save/', **late).json())
+        stranger = self._post(self.as_collab, 'save/', **{**late, 'base_value': [], 'value': []})
+        self.assertNotIn('written', stranger.json())
+        # Started again from it, alone on the card : nobody is said to have written.
+        again = self._post(self.as_owner, 'save/', value=start['value'], base=said.json()['written_token'], base_value=start['value'])
+        self.assertEqual((200, None), (again.status_code, again.json().get('merged')))
+        self._write(self.as_owner, 2, 'merci', save='page.2')
+        self.assertNotIn('written', self._post(self.as_owner, 'save/', **{**late, 'unanswered': 3}).json(), 'not a list')
 
     def test_a_conflict_names_who_wrote_and_not_who_is_there(self):
         start = self._data(self.as_collab)
@@ -498,6 +526,17 @@ class SharedEditingTest(TestCase):
         self._write(self.as_collab, 0, 'bonsoir tout le monde')
         self.assertEqual('conflict_owner', self._post(self.as_collab, 'save/', **sent).json()['by'])
 
+    def test_a_conflict_after_a_relaunch_names_nobody_from_before_it(self):
+        self._write(self.as_owner, 1, 'on commence la séance')
+        rewritten = [{**one, 'text': f"{one['text']} encore"} for one in self.start]
+        type(self.card).objects.filter(pk=self.card.pk).update(corrected_segments_json=rewritten)     # a process, no gesture
+        start = self._data(self.as_collab)
+        writer = User.objects.create_user('conflict_admin', password='x', is_superuser=True)
+        from wama.common.services.edit_authors import written_since
+        self.card.refresh_from_db()
+        self._write(self.as_collab, 0, 'bonsoir tout le monde')
+        self.assertEqual('conflict_collab', written_since(self.card, 'corrected_segments_json', start['token'], writer))
+
     def test_ranges_the_app_wrote_otherwise_are_not_kept_with_the_gesture(self):
         from django.db import transaction
 
@@ -512,6 +551,8 @@ class SharedEditingTest(TestCase):
     def test_whoever_sees_the_card_by_its_scope_is_told_too(self):
         import time
 
+        from django.core.cache import cache
+
         from wama.common.services import fork_follow
         seeing, other = (User.objects.create_user(name, password='x') for name in ('authors_scope', 'authors_scope_none'))
         moment = time.time() - 1
@@ -521,8 +562,13 @@ class SharedEditingTest(TestCase):
         moved = lambda user: [c['pk'] for c in fork_follow.moved_since(user, moment)['cards']]
         self.assertEqual([self.card.pk], moved(seeing))
         self.assertEqual([], moved(self.owner), 'its own queue is told otherwise')
+        cache.delete(fork_follow._moved_key(fork_follow.SCOPED))
+        self.card.refresh_from_db()
+        fork_follow._told_to_others(self.card, other.pk)
+        self.assertEqual(([self.card.pk], []), (moved(seeing), moved(other)), 'not what one has just written oneself')
+        self.assertEqual(set(), fork_follow._seen_among(seeing, [('gone_01', 1, 'gone_01.Item', None)]), 'an app removed since')
         type(self.card).objects.filter(pk=self.card.pk).update(visibility='private')
-        self.assertEqual([], moved(other), 'only what they see when they ask')
+        self.assertEqual([], moved(seeing), 'only what they see when they ask')
 
     def test_what_moved_since_it_was_read_is_neither_accepted_nor_put_back(self):
         self._write(self.as_collab, 1, 'on commence la séance')
@@ -871,17 +917,90 @@ class WrittenStatesTest(SimpleTestCase):
         self.assertIn('fin : 12', asked['theirs'])
         self.assertIn('fin : 5', asked['mine'])
 
+    def test_the_edge_between_two_elements_moved_by_one_is_one_question(self):
+        """« Garder le mien » lost the words the other had moved to the element before : nobody had removed them."""
+        from wama.common.services.edit_merge import merge
+        words = {'text': 'texte', 'start': 'début', 'end': 'fin'}
+        line = lambda text, start, end, who='A': {'text': text, 'start': start, 'end': end, 'speaker': who}
+        base = [line('oui bien sur', 20, 26), line('on commence maintenant', 26, 36)]
+        slid = [line('oui bien sur on commence', 20, 29), line('maintenant', 29, 36)]
+        for mine in ([line('oui bien entendu', 20, 26), base[1]], [base[0], line('on commence maintenant', 26.5, 36)],
+                     [base[0], line('commence maintenant', 26, 36)]):
+            (asked,) = merge(base, mine, slid, words=words)['conflicts']
+            for choice, want in (('mine', mine), ('theirs', slid)):
+                self.assertEqual(want, merge(base, mine, slid, {asked['id']: choice}, words)['value'])
+        # The bounds alone, moved by both ; then a word one removes and the other moves.
+        for mine, theirs in (([base[0], line('on commence maintenant', 26.5, 36)], [line('oui bien sur', 20, 29), line('on commence maintenant', 29, 36)]),
+                             ([line('oui bien', 20, 26), base[1]], [line('oui bien', 20, 24), line('sur on commence maintenant', 24, 36)])):
+            (asked,) = merge(base, mine, theirs, words=words)['conflicts']
+            self.assertEqual(mine, merge(base, mine, theirs, {asked['id']: 'mine'}, words)['value'])
+        # What does not touch the edge is joined, and two speakers exchanged are not an edge.
+        self.assertEqual([{**slid[0], 'speaker': 'B'}, slid[1]],
+                         merge(base, [{**base[0], 'speaker': 'B'}, base[1]], slid, words=words)['value'])
+        named = [{**one, 'speaker': who} for one, who in zip(base, ('Anne Martin', 'Jean Petit'))]
+        crossed = [{**one, 'speaker': who} for one, who in zip(base, ('Jean Petit', 'Anne Martin'))]
+        (asked,) = merge(named, [line('oui bien entendu', 20, 26, 'Anne Martin'), named[1]],
+                         [{**crossed[0], 'text': 'oui bien vu'}, crossed[1]], words=words)['conflicts']
+        self.assertNotIn('commence', asked['old'], 'only what touches')
+
+    def test_an_element_of_one_word_joined_then_moved_is_still_the_same(self):
+        from wama.common.services.edit_merge import merge
+        line = lambda text, start, end: {'text': text, 'start': start, 'end': end, 'speaker': 'A'}
+        base, joined = [line('bonjour', 0, 6), line('oui', 10, 16)], [line('bonjour oui', 0, 15.75)]
+        for mine in ([base[0], line('oui merci', 10, 16)], [base[0]]):
+            (asked,) = merge(base, mine, joined)['conflicts']
+            self.assertIn('oui', asked['theirs'])
+            self.assertEqual(mine, merge(base, mine, joined, {asked['id']: 'mine'})['value'])
+
+    def test_ten_elements_removed_at_once_are_ten_changes_and_read_without_their_writing(self):
+        from unittest import mock
+
+        from wama.common.services import edit_authors as E
+        from wama.common.services.card_history import text_patch
+        from wama.common.surface_views import _history_text
+        line = lambda n, end=None: {'text': f'mot{n} fin{n}', 'start_time': n, 'end_time': end or n + 1, 'speaker_id': 'A'}
+        states = [[line(n) for n in range(21)], [line(n) for n in range(0, 21, 2)]]
+        states.append([states[1][0], line(1, 1.5), *states[1][1:]])                   # another one adds where one was removed
+        texts = [_history_text(one) for one in states]
+        rows = [(n + 1, n + 1, 'edit', 1, {'patch': text_patch(*texts[n:n + 2])}) for n in range(2)]
+        spans = E._spans(E.replay(texts[1], rows[:1], 'json'))
+        E._tie(texts[1], spans, list(E.leaves(texts[1])))
+        self.assertEqual((10, {()}), (len(spans), {change.mates for *_at, change in spans}))
+        found, spans = list(E.leaves(texts[2])), E._spans(E.replay(texts[2], rows, 'json'))
+        E._tie(texts[2], spans, found)
+        from datetime import datetime
+        for *_at, change in spans:
+            change.at = datetime(2026, 12, 31)
+        with mock.patch.object(E, '_state', return_value=(texts[2], 'json', E._named(texts[2], spans), found)), \
+                mock.patch.object(E, '_people', lambda keys, viewer: {k: {'key': k, 'name': k, 'me': False} for k in keys}):
+            changes = E.told(None, 'f', states[2], None, removed=True)['changes']
+        self.assertFalse([c for c in changes.values() if set('{}":') & set(c['old'] + c['new'])], 'words, never their writing')
+
+    def test_an_element_cut_twice_by_one_person_is_put_back_whole(self):
+        from wama.common.services import edit_authors as E
+        from wama.common.services.card_history import text_patch
+        from wama.common.surface_views import _history_text
+        line = lambda text, start, end: {'text': text, 'start_time': start, 'end_time': end, 'speaker_id': 'A'}
+        last = line('fin', 20, 26)
+        states = [[line('un deux trois quatre', 10, 16), last], [line('un deux trois', 10, 13), line('quatre', 13, 16), last],
+                  [line('un deux', 10, 11.5), line('trois', 11.5, 13), line('quatre', 13, 16), last]]
+        texts = [_history_text(one) for one in states]
+        rows = [(n + 1, 1, 'edit', 1, {'patch': text_patch(*texts[n:n + 2])}) for n in range(2)]
+        spans = E._spans(E.replay(texts[2], rows, 'json'))
+        E._tie(texts[2], spans, list(E.leaves(texts[2])))
+        self.assertEqual({len({id(one) for *_at, one in spans}) - 1}, {len(one.mates) for *_at, one in spans}, 'one decision')
+
     def test_a_choice_is_shown_in_full(self):
         from wama.common.services.edit_merge import merge
         long = ' '.join(f'mot{n}' for n in range(400))
         (asked,) = merge(None, long, 'autre')['conflicts']
         self.assertEqual(long, asked['mine'], 'one does not choose what one has not read')
 
-    def _acted(self, rnd, value, fresh):
+    def _acted(self, rnd, value, fresh, *more):
         """`(what someone makes of these segments, the words they took away)` ; every word is unique."""
         value = [dict(one) for one in value]
         i = rnd.randrange(len(value))
-        one, act = value[i], rnd.choice(('word', 'add', 'remove', 'cut', 'join', 'name', 'review'))
+        one, act = value[i], rnd.choice(('word', 'add', 'remove', 'cut', 'join', 'name', 'review', *more))
         words, gone = one['text'].split(), set()
         if act == 'word':
             k = rnd.randrange(len(words))
@@ -897,6 +1016,10 @@ class WrittenStatesTest(SimpleTestCase):
             value[i:i + 1] = [{**one, 'text': ' '.join(words[:k]), 'end_time': at}, {**one, 'text': ' '.join(words[k:]), 'start_time': at}]
         elif act == 'join' and i + 1 < len(value):
             value[i:i + 2] = [{**one, 'text': f"{one['text']} {value[i + 1]['text']}", 'end_time': value[i + 1]['end_time']}]
+        elif act == 'slide' and i + 1 < len(value) and len(words) > 1:          # the edge with the next one
+            one['text'], after, at = ' '.join(words[:-1]), value[i + 1], one['end_time'] - 0.5
+            one['end_time'] = after['start_time'] = at
+            after['text'] = f"{words[-1]} {after['text']}"
         elif act == 'name':
             one['speaker_id'] = 'C'
         elif act == 'review':
@@ -921,18 +1044,30 @@ class WrittenStatesTest(SimpleTestCase):
         fresh = lambda: f'w{next(count)}'
         said = lambda value: [word for one in value for word in one['text'].split()]
         joined = 0
-        for draw in range(400):
+        for draw in range(1500):
             base = self._segments(rnd, fresh)
-            (mine, dropped), (theirs, removed) = self._acted(rnd, base, fresh), self._acted(rnd, base, fresh)
+            sides = []
+            for _side in range(2):
+                value, gone = self._acted(rnd, base, fresh, 'slide', 'slide')
+                if draw % 2:                                # two acts in one save
+                    value, more = self._acted(rnd, value, fresh, 'slide', 'slide')
+                    gone |= more
+                sides.append((value, gone))
+            (mine, dropped), (theirs, removed) = sides
             with self.subTest(draw=draw):
                 got = merge(base, mine, theirs)
                 for choice in ('mine', 'theirs') if 'conflicts' in got else ():
                     self.assertTrue(all(one['mine'] != one['theirs'] for one in got['conflicts']), got)
-                    kept = merge(base, mine, theirs, {one['id']: choice for one in got['conflicts']})['value']
-                    self.assertEqual(len(said(kept)), len(set(said(kept))), 'said twice')
+                    chosen, then = {}, got
+                    while 'conflicts' in then and len(chosen) < 20:     # a choice that tears apart what moved together widens
+                        chosen.update({one['id']: choice for one in then['conflicts']})
+                        then = merge(base, mine, theirs, chosen)
+                    kept = said(then['value'])
+                    self.assertEqual(len(kept), len(set(kept)), 'said twice')
+                    self.assertLessEqual(set(said(base)) & set(said(mine)) & set(said(theirs)), set(kept), 'lost by nobody')
                 if 'value' in got:
                     joined += 1
-                    self.assertCountEqual({*said(base), *said(mine), *said(theirs)} - dropped - removed, said(got['value']))
+                    self.assertCountEqual(({*said(base), *said(mine), *said(theirs)} - dropped - removed), said(got['value']))
         self.assertGreater(joined, 200)
 
     def test_what_one_act_wrote_is_put_back_whole_and_accepting_changes_no_passage(self):

@@ -1002,10 +1002,11 @@ def surface_save(request, app: str, key: str, pk: int):
                                         _value_of(found, locked, field), field)
         if conflict:
             # Un enregistrement de cette page a pu être écrit sans qu'elle l'apprenne : elle repart de lui.
-            lost = [str(one) for one in payload.get('unanswered') or []][:50]
+            lost = payload.get('unanswered')
+            lost = [str(one) for one in lost][:50] if isinstance(lost, list) else []
             written = lost and edit_authors.already_written(locked, field, request.user, lost)
             if written:
-                return JsonResponse({**conflict, 'written': written}, status=409)
+                return JsonResponse({**conflict, 'written': written[0], 'written_token': written[1]}, status=409)
             # Les deux se réunissent, ce qui se touche se MONTRE.
             if 'base_value' not in payload:
                 return JsonResponse(conflict, status=409)

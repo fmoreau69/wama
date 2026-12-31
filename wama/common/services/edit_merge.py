@@ -9,6 +9,7 @@ personne choisit. Rien n'est jamais écrasé sans l'avoir dit. La même lecture 
 """
 from __future__ import annotations
 
+import bisect
 import difflib
 import hashlib
 import json
@@ -212,7 +213,15 @@ def _all_words(value) -> list:
     return [word for one in held for word in _all_words(one)]
 
 
-def _took_over(one, was, source, now) -> bool:
+def _said_words(value, words: dict) -> list:
+    """Les mots du TEXTE d'éléments, sans leurs étiquettes : un segment coupé porte deux fois son locuteur."""
+    if isinstance(value, list):
+        return [word for one in value for word in _said_words(one, words)]
+    return [word for key, held in value.items() if words.get(key) == WORDS['text'] for word in _all_words(held)] \
+        if isinstance(value, dict) else _all_words(value)
+
+
+def _took_over(one, was, source, now, words: dict) -> bool:
     """`one` (qui était `was`) a-t-il repris ce que `source`, devenu `now`, n'a plus — une de ses bornes, ou de ses
     mots ? Un segment coupé, deux segments réunis. `GONE` : pas là avant, plus là après."""
     if isinstance(one, dict) and isinstance(source, dict) and not (was is GONE and now is GONE):
@@ -222,21 +231,41 @@ def _took_over(one, was, source, now) -> bool:
             return True
     gained = Counter(_all_words(one)) - Counter(_all_words(was))
     lost = Counter(_all_words(source)) - Counter(_all_words(now))
-    return sum(gained.values()) > 1 and 2 * sum((gained & lost).values()) >= sum(gained.values())
+    return (sum(gained.values()) > 1 and 2 * sum((gained & lost).values()) >= sum(gained.values())
+            or _across(one, was, source, now, words))
 
 
-def _recut(before: list, after: list, pairs: list) -> list:
+def _across(one, was, source, now, words: dict) -> bool:
+    """Des mots du TEXTE de `source` sont-ils passés à `one` — un seul suffit —, ou ont-ils une borne neuve en commun ? Deux
+    locuteurs échangés, tous les temps décalés n'en sont pas."""
+    if not isinstance(one, dict) or not isinstance(source, dict):
+        return False
+    before, after = ({} if side is GONE else side for side in (was, now))
+    for key in one:
+        if words.get(key) != WORDS['text']:
+            continue
+        held, own, theirs, left = (Counter(_all_words(side.get(key))) for side in (one, before, source, after))
+        gained, lost = held - own, theirs - left
+        both = sum((gained & lost).values())
+        if both and (2 * both >= sum(gained.values()) or 2 * both >= sum(lost.values()) and (both > 1 or now is GONE)):
+            return True
+    moved = [{new[key] for key in old if _number(old[key]) and _number(new.get(key)) and old[key] != new[key]}
+             for old, new in ((before, one), (source, after))]
+    return len(moved[0]) == 1 and moved[0] == moved[1]
+
+
+def _recut(before: list, after: list, pairs: list, words: dict) -> list:
     """`[(a, b, c, d)]` : les éléments `[a, b)` d'avant sont devenus ENSEMBLE les éléments `[c, d)`."""
-    if len(pairs) == len(before) == len(after):
-        return []
     there, back = dict(pairs), {j: i for i, j in pairs}
-    blocks = []
+    took_over = _across if len(pairs) == len(before) == len(after) else _took_over
+    blocks, firsts = [], [i for i, _j in pairs]
     for i, source in enumerate(before):
-        low = max((j for k, j in pairs if k < i), default=0)
-        high = min((j for k, j in pairs if k > i), default=len(after) - 1)
+        met, past = bisect.bisect_left(firsts, i), bisect.bisect_right(firsts, i)
+        low = pairs[met - 1][1] if met else 0
+        high = pairs[past][1] if past < len(pairs) else len(after) - 1
         for j in range(low, high + 1):
-            if there.get(i) != j and _took_over(after[j], before[back[j]] if j in back else GONE,
-                                                source, after[there[i]] if i in there else GONE):
+            if there.get(i) != j and took_over(after[j], before[back[j]] if j in back else GONE,
+                                               source, after[there[i]] if i in there else GONE, words):
                 olds, news = [i, back.get(j, i)], [j, there.get(i, j)]
                 blocks.append([min(olds), max(olds) + 1, min(news), max(news) + 1])
     grown = True
@@ -256,7 +285,7 @@ def _recut(before: list, after: list, pairs: list) -> list:
     return [tuple(block) for block in blocks]
 
 
-def _aligned(base: list, side: list):
+def _aligned(base: list, side: list, words: dict):
     """Ce que `side` a fait de la liste `base` : `(ce que devient chaque élément, {rang: éléments ajoutés avant lui},
     {rang: (rang de fin, ce qu'ils sont devenus ensemble)})`."""
     became, added, recut = [GONE] * len(base), {}, {}
@@ -266,7 +295,7 @@ def _aligned(base: list, side: list):
         pairs = [(i, i) for i in range(i2 - i1)] if tag == 'equal' else _paired(before, after)
         if pairs is None:
             return None
-        blocks = _recut(before, after, pairs) if tag == 'replace' else []
+        blocks = _recut(before, after, pairs, words) if tag == 'replace' else []
         steps = blocks + [(i, i + 1, j, j + 1) for i, j in pairs if not any(a <= i < b for a, b, _c, _d in blocks)]
         met = 0
         for a, b, c, d in [*sorted(steps), (len(before), None, len(after), None)]:
@@ -359,7 +388,7 @@ def _bounds(base: dict, mine: dict, theirs: dict) -> dict:
 
 
 def _join_lists(base: list, mine: list, theirs: list, at: tuple, asks: _Asks):
-    ours, others = _aligned(base, mine), _aligned(base, theirs)
+    ours, others = _aligned(base, mine, asks.words), _aligned(base, theirs, asks.words)
     if ours is None or others is None:                      # une liste refaite (« Compacter ») : par l'écriture
         text, more = _by_writing(_written(base), _written(mine), _written(theirs), 'json', at, asks)
         try:
@@ -368,13 +397,39 @@ def _join_lists(base: list, mine: list, theirs: list, at: tuple, asks: _Asks):
             return _ask(base, mine, theirs, at, asks)
         asks.extend(more)
         return joined
+    asked = len(asks)
+    out = _walk(base, ours, others, at, asks)
+    if asks.choices and len(asks) == asked:                 # un choix a pu séparer ce qui avait bougé ensemble : le tout se redemande
+        astray = _astray(base, mine, theirs, out, asks.words)
+        if astray:
+            out = _walk(base, ours, others, at, asks, _around(base, (ours, others), astray, asks.words))
+    return out
+
+
+def _around(base: list, sides: tuple, astray: set, words: dict) -> tuple:
+    """La plus petite suite d'éléments de `base` où ces mots étaient, ou sont arrivés d'un côté ou de l'autre."""
+    met = [i for i, one in enumerate(base) if not astray.isdisjoint(_said_words(one, words))]
+    for became, added, recut in sides:
+        met += [i for i, one in enumerate(became) if not astray.isdisjoint(_said_words(one, words))]
+        met += [near for i, ones in added.items() if not astray.isdisjoint(_said_words(ones, words)) for near in (i - 1, i)]
+        met += [near for i, (end, ones) in recut.items() if not astray.isdisjoint(_said_words(ones, words)) for near in (i, end - 1)]
+    low, high = max(0, min(met)), min(len(base), max(met) + 1)
+    for _became, _added, recut in sides * 2:
+        for start, (end, _ones) in recut.items():
+            if start < high and low < end:
+                low, high = min(low, start), max(high, end)
+    return low, high
+
+
+def _walk(base: list, ours: tuple, others: tuple, at: tuple, asks: _Asks, whole: tuple = (-1, -1)) -> list:
+    """Les deux listes réunies, élément par élément ; `whole` : une suite tranchée d'un seul tenant."""
     out, i = [], 0
     while True:
         here, there = ours[1].get(i, []), others[1].get(i, [])
         out += there if _same(here, there) else there + here      # deux éléments ajoutés au même endroit : les deux
         if i == len(base):
             return out
-        end = i
+        end = whole[1] if i == whole[0] else i
         for k in range(i, len(base)):                       # ce que l'un ou l'autre a recoupé d'un seul tenant
             if k > i and k >= end:
                 break
@@ -412,6 +467,11 @@ def _join_recut(base: list, mine: list, theirs: list, at: tuple, asks: _Asks) ->
         return theirs
     if _same(theirs, base):
         return mine
+    if len(base) == len(mine) == len(theirs):                 # une frontière déplacée : élément par élément si rien ne se touche
+        apart = _Asks(None, asks.words)
+        joined = [_join(*sides, (*at, n), apart) for n, sides in enumerate(zip(base, mine, theirs))]
+        if not apart and not _astray(base, mine, theirs, joined, asks.words, False):
+            return joined
     if len(base) == 1 and isinstance(base[0], dict):
         for swapped, parts, other in ((False, mine, theirs), (True, theirs, mine)):
             if len(parts) > 1 and len(other) == 1 and all(isinstance(one, dict) for one in (*parts, *other)):
@@ -421,6 +481,15 @@ def _join_recut(base: list, mine: list, theirs: list, at: tuple, asks: _Asks) ->
                 mine, theirs = (other, parts) if swapped else (parts, other)
                 break
     return _ask(base, mine, theirs, at, asks)
+
+
+def _astray(base: list, mine: list, theirs: list, joined: list, words: dict, chosen: bool = True) -> set:
+    """Les mots que ces éléments réunis ont perdus alors que les deux les gardent, ou qu'ils portent en trop. `chosen` : un
+    choix a été fait, ce qu'il écarte n'est pas perdu, ce qu'il garde n'est pas de trop."""
+    was, ours, others, now = (Counter(_said_words(side, words)) for side in (base, mine, theirs, joined))
+    most = lambda w: max(ours[w], others[w]) if chosen or ours[w] == others[w] and now[w] == ours[w] else 0
+    return {w for w in {*was, *ours, *others}
+            if not min(ours[w], others[w]) <= now[w] <= max(most(w), ours[w] + others[w] - was[w])}
 
 
 def _spread(base: dict, parts: list, other: dict) -> tuple:
