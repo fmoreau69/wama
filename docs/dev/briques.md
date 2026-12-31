@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**320 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**321 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -4437,6 +4437,18 @@ Tri + filtrage communs de la file unifiée, préférence persistée et PARTAGÉE
   - `chosen_statuses(value) -> str` — Les statuts CONNUS de `value` (« running,failure »), ou 'all' : aucun, tous, ou rien de connu.
   - `defer_cards(entries, whole=WHOLE_CARDS)` — CHARGEMENT PROGRESSIF (2026-12-25) — dit quelles cards d'une longue file partent en COQUILLE :
   - `apply_queue_sort_filter(request, batches_list, *, name_of)` — Applique le tri + filtrage de file (persistés en session) et renvoie
+
+### Un ancien lot « même fichier » rangé en source et variations
+
+Liste les lots dont toutes les cards portent la même entrée, et transforme CELUI qu'on nomme : une card source naît à sa place, qui tient les valeurs essayées ; ses cards en deviennent les variations. Seulement si le lot est déjà ce plan, une card par combinaison ; réversible, rien n'est déplacé ni effacé (2026-12-31, `WAMA_QUALITE §10.12` marche 3).
+
+- **Domicile** : `wama/common/services/lot_alignment.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md §10.12](../construction/ia/WAMA_QUALITE.md)
+- **Module** : UN ANCIEN LOT « même fichier » DEVIENT UNE SOURCE ET SES VARIATIONS (décision (3) de Fabien du 2026-12-08, reprise le 2026-12-29 : « chacun après son accord » ; règle : `WAMA_QUALITE §10.12`, marche 3).
+- **API publique** (4) :
+  - `class NotAligned(ValueError)` — Ce lot ne se transforme pas (ou ne se rend pas) : la raison, dite à la personne.
+  - `judge(lot, model) -> dict | None` — Un lot dont toutes les cards portent la MÊME entrée et dont aucune ne vient d'une autre : `{lot, cards, why,
+  - `align(lot, model) -> dict` — Transforme `lot` — `{app, model, lot, source, cards}`, ce que `undo` relit. Lève `NotAligned`, sans rien écrire.
+  - `undo(done: dict) -> dict` — Rend le lot de `done` (ce que `align` a rendu) à sa forme d'avant : `{cards, source_removed}`. La source part si
 
 ### Vues de lot (fabrique commune)
 

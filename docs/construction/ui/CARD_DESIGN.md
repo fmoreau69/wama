@@ -1199,7 +1199,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     lot, l'amont et l'aval sur chaque card ; (2) les fichiers de la card ; (3) la piste ajoutée et sa refusion ; (4) la
     transformation des anciens lots « même fichier », chacun après son accord. ✅ (1) construit, gardé et joué dans un
     navigateur (`<app>.lot_on_source`, `<app>.family_gestures`) ; ✅ (2) construit, gardé et joué (`<app>.card_inputs`) ;
-    (3) et (4) ⏳.
+    ✅ (3) construite, gardée et jouée (`composer.stem_mixer`) ; ✅ (4) l'outil est écrit (`WAMA_QUALITE §10.12`, marche 3) :
+    2 lots sur 53 sont prêts, chacun attend l'accord de Fabien.
   - ✅ **(2) construit le 2026-12-31 — les fichiers d'une card, dans la card** :
     - *Onglets* : « Éléments d'entrée » et « Prévisualisation » partagent une place (`.wcv3-view`, `_card_preview.html`). Ce
       sont deux parts de la card (`surfaces.py`, `card_layout.CARD_TABS`) : un agencement peut les séparer, l'un sous l'autre ou
@@ -1380,13 +1381,13 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       séparée, le fichier d'un process, que la prochaine séparation réécrit : on la désactive et on AJOUTE une piste ;
       piste ajoutée, son fichier est à elle, donc remplaçable.
     - La card en attente ne change pas : N fichiers, N cards réunies en un lot, replié (déjà la règle, `wama-queue.js`).
-  - ✅ `decision:composer-piste-ajoutee` — décidé le 2026-12-29, livrable (3), 🔄 écrit le 2026-12-31 (`common/services/added_parts`,
-    `ProcessSpec.adds_parts` ; geste `composer.stem_mixer` écrit, pas joué) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
+  - ✅ `decision:composer-piste-ajoutee` — décidé le 2026-12-29, livrable (3), ✅ livré le 2026-12-31 (`common/services/added_parts`,
+    `ProcessSpec.adds_parts` ; geste `composer.stem_mixer` joué, 10/10) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
     = original − pistes séparées désactivées + pistes ajoutées actives, chacune à son niveau et à son départ. L'original
     reste la base (soustraction du 02/12 inchangée ; sans piste ajoutée, même résultat qu'aujourd'hui) ; c'est le cas
     « son » de la composition des calques décidée le 01/12 (`ROUTE §10.7.6`). Manque : un lien piste ajoutée → source
     (une card étrangère fait sortir le lot de sous sa source, `nest_derived_lots`) ; le départ et le niveau ;
-    `stem_files` qui ne lit que la séparation ; la même règle dans le mélange en direct. Les effets viennent après, et
+    `stem_files` qui ne lit que la séparation ; la même règle dans le mélange en direct (✅ tous les quatre). Les effets viennent après, et
     l'app de mixage se bâtirait sur ces mêmes briques.
 
   🧭 **Décisions de Fabien du 2026-12-23, après le concile** :

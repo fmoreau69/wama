@@ -812,3 +812,13 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
   variable locale prise pour la tâche `transcribe`) ; trois gestes du volet touchaient sans rien changer depuis le 27/12, ils changent un vrai réglage.
 - **Preuves** : 366 tests sur la version posée, seuls rouges deux gardes déjà rouges avant (`tests_process_watched`, Imager et Composer) ; huit contre-épreuves rouges ;
   navigateur : `panel_reflect` sur le Transcriber, le Reader et le Describer, les dix gestes de lot et de file du Transcriber et du Describer.
+
+## §PALIER — 2026-12-31 (soir), « PISTE AJOUTÉE À UN MORCEAU ; ANCIENS LOTS EN SOURCE ET VARIATIONS » — ✅ écrit, testé, joué — 🔴 relancer web + workers — 🔚 accord de Fabien, lot par lot
+
+- ✅ **Piste ajoutée** (Composer) : une card du lot, sous le morceau, son fichier remplaçable, son niveau et son départ réglables. Refusion = original − pistes séparées
+  désactivées + pistes ajoutées actives ; sans piste ajoutée, même résultat qu'avant. L'écoute en direct suit la même règle, l'assistant fait les mêmes gestes.
+- ✅ **Anciens lots « même fichier »** : `manage.py align_variation_lots` liste, et ne transforme que le lot nommé. Un lot est prêt quand ses cards sont exactement les
+  variations que sa source ferait naître : 2 sur 53 (Transcriber 442 et 443). Rien n'est transformé à ce jour.
+- **Preuves** : 3 380 tests, rouges d'avant comparés par nom (un de plus, le manifeste du Composer, régénéré à la suite) ; quinze contre-épreuves rouges ; navigateur :
+  `composer.stem_mixer` 10/10 (8/10 quand on neutralise les deux règles), `composer.family_gestures`, `transcriber.card_inputs` 16/16.
+- **Retour arrière** : `git revert` du commit concerné, puis relancer ; un lot transformé se rend par `--revert <compte rendu>`.

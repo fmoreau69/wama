@@ -12877,7 +12877,7 @@ trouvée : mesure locale).
 | transitions, fond vert, incrustation | filtres `xfade`, `chromakey` de ffmpeg | `STUDIO_VISION` |
 | sous-titres incrustés ou en piste | ffmpeg | §8 |
 | retoucher une vidéo par une consigne | LiveEdit et ses concurrents, à comparer | « LiveEdit — retouche VIDÉO par instruction » |
-| synchroniser deux sons | 🔄 le calcul : `common/utils/sound_sync` (2026-12-31) ; ⏳ l'écart rangé à côté de la coupe et ajustable à la main | `ROUTE` §10.7.6, `WAMA_QUALITE` D-h |
+| synchroniser deux sons | 🔄 le calcul : `common/utils/sound_sync` (2026-12-31) ; ✅ l'écart rangé à côté de la coupe et ajustable à la main (« Départ » d'une piste ajoutée, `port_fields.store_port_start`, 2026-12-31) | `ROUTE` §10.7.6, `WAMA_QUALITE` D-h |
 
 Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
 pas par elle qu'on les reprendra.
