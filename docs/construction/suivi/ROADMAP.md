@@ -11770,7 +11770,7 @@ développeurs, une app qui s'y trouve se partage avec tout compte (`WAMA_COLLABO
   dit ce que peut faire qui le reçoit. En lecture, on voit le RÉSULTAT ; en modification ou en collaboration, on peut aussi l'EXÉCUTER.
   Ce qui est commun, c'est l'entrée, le pipeline et la sortie ; le traitement, lui, se fait dans WAMA quel que soit le compte
   qui le lance. Construit (14).
-- et `decision:retirer-un-modele-a-son-auteur`, `decision:partage-cle-uuid` (`WAMA_COLLABORATION`).
+- et `decision:retirer-un-modele-a-son-auteur` (`WAMA_COLLABORATION`).
 
 **Pas établi, à mesurer** : celui qui reçoit un pipeline dont un nœud désigne un fichier de l'auteur peut-il le lancer ; où se lit
 le demandeur d'un backend proposé.
