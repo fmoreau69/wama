@@ -3748,7 +3748,8 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
 >     ✅ *(relevé du 2026-12-26 : livré le 23/12 (`56ea3d1db`), la classe est la famille du tirage.)*
 > L'Anonymizer (« auto » dans une liste, mesuré : le tirage commun ignore les classes demandées)
 >     est laissé tel quel sur décision de Fabien (« on y revient après ») ; la conversion des lots
->     d'évaluation existants dans la forme du plan (décision (3) du 2026-12-08) reste à faire.
+>     d'évaluation existants dans la forme du plan (décision (3) du 2026-12-08) : ✅ *2026-12-31*, un par un, sur accord
+>     (`align_variation_lots`, `72c4f1852`) ; les deux lots prêts sont transformés, les autres restent tels quels (§10.12, marche 3).
 >   - ⏳ La refusion des parties (`composes_derived`, le Composer) ramenée sous la même étape, sans
 >     rien casser.
 >   - ✅ **Le menu à plusieurs valeurs de la ⚙ — livrable 5, partie (1)** (2026-12-23 ; décision de
