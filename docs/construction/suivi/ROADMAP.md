@@ -12995,7 +12995,7 @@ pour le reste. Deux précisions du même message :
   contrôle ensuite le DAW pour le mixage depuis WAMA, ça peut être une solution qui évite d'installer les plugins dans WAMA. A rediscuter plus
   tard »*. Rien à construire de l'un ni de l'autre avant cette discussion, qui attend l'essai du pilotage.
 
-**Où en est l'essai (2026-12-31), Resolve ni activé ni ouvert** :
+**Où en est l'essai (2026-12-31)** — ✅ Resolve activé à 12:32 ; les premières lignes datent d'avant :
 - `ResolveMCP.exe` se lance DEPUIS WSL et répond en 4,5 s (protocole 2024-11-05, 19 outils : état, lecture de l'API, exécution de script, vignettes,
   description du montage). Sur le poste de WAMA, aucun relais : la liaison par COMMANDE de `common/services/mcp_external.py`, celle de Blender, suffit —
   une source à déclarer dans `external_sources` et une ligne de `.env`. Pour le poste de Fabien, où il veut aussi l'employer : un relais.
@@ -13007,4 +13007,14 @@ pour le reste. Deux précisions du même message :
   essayer en ouvrant Resolve une fois avec cette forme, sans rien changer au système.
   Mesuré le même jour, sans clé : le serveur de licence répond en HTTP PAR le proxy, et la connexion HTTP directe est coupée — ce n'est donc pas le proxy qui
   refuse, c'est le module qui ne passe pas par lui. L'essai de 03:38 a échoué au même code ; on ne sait pas encore sous quelle forme il a été lancé.
-- ⏳ Une fois activé : un projet VIDE, jamais un projet de Fabien ouvert ; y faire monter deux plans, un fondu et un son, puis relire l'export.
+- ✅ **Le pilotage marche** (projet d'essai « WAMA essai MCP », médias fabriqués, `run_script` seul, jamais `run_script_unsafe`) : projet créé, trois médias
+  importés, deux plans coupés, un fondu, rendu MP4 et export `.otio`, en une dizaine de secondes. Le montage se relit par `describe_timeline`.
+- ✅ **Le fichier marche, sans librairie ni métadonnée de Resolve** : un `.otio` écrit à la main (JSON : deux coupes, un fondu, une photo, un ralenti à 50 %, un son
+  calé) s'ouvre avec tous ses éléments à leur place et se rend juste — image du milieu du fondu regardée, son du rendu mesuré. Forme acceptée : `Clip.2`,
+  `media_references`, `Transition.1` / `SMPTE_Dissolve`, `LinearTimeWarp.1`, `global_start_time`, chemin Windows en `target_url`. L'intérêt
+  d'`opentimelineio` est donc à rediscuter avant de l'installer.
+- ⚠ Pièges relevés : `ImportMedia` veut une liste de CHEMINS (la forme `{'FilePath': …}` de sa documentation rend None) ; une ligne de temps se place à l'IMAGE
+  près, un son compris (5,25 s demandées, 5,24 rendues à 25 images/s) — un calage plus fin demande un son déjà taillé par WAMA ; `AutoAlignClips` répond « réussi »
+  sans rien bouger si on lui donne l'image au lieu du son. Entre les deux sons d'essai (3,25 s d'écart vrai), il trouve 3,20 s et `sound_sync` 3,250.
+- ⏳ Pas essayé : 29,97 images/s, un `.otioz`, plusieurs pistes vidéo, une vraie prise, Shotcut, le pilotage par l'ASSISTANT de WAMA (l'essai a été mené par un script),
+  le poste de Fabien (sa licence y a encore une activation).

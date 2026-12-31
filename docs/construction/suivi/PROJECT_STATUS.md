@@ -713,7 +713,8 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ✅ **Synchroniser deux sons** : décidé le 2026-12-01, jamais écrit jusqu'ici. Le calcul l'est (`common/utils/sound_sync`) ; aucune app ne l'emploie encore. Suite dans l'ordre :
   `ROADMAP §34`, « Ce qui reste à construire ».
 - ✅ **Décidé** : l'ordre des reprises externes, montage et son (`ROADMAP §34.5`). ⏳ Plugins dans WAMA ou station audio pilotée depuis WAMA : à rediscuter après l'essai du pilotage.
-- 🔄 **Resolve** : son serveur MCP répond depuis WSL, sans relais, avant toute activation. 🔚 L'activation, puis un montage d'essai dans un projet VIDE (« Où en est l'essai », même section).
+- ✅ **Resolve**, activé le jour même : piloté depuis WSL sans relais (montage, fondu, rendu), et un fichier `.otio` écrit comme WAMA l'écrirait s'ouvre et se rend juste
+  (« Où en est l'essai », même section). 🔚 Écrire la marche 1, le fichier, au Montage de l'Editor.
 - **Preuves** : onze tests, cinq contre-épreuves rouges. ⏳ Pas de relecture à neuf ; mesuré sur des sons fabriqués, pas sur deux vrais appareils.
   autre session.
 ## §PALIER — 2026-12-31 (nuit), « UN PARTAGE OUVRE CE QUE DIT SON MODE, UNE APP SE PUBLIE » — ✅ commité, 2 migrations additives (`accounts/0051`, `common/0091`)
