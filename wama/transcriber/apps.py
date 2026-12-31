@@ -177,6 +177,10 @@ class TranscriberConfig(AppConfig):
             spoken=True,
         ))
 
+        # La durée des passages de chaque moteur, mesurée modèle par modèle (2026-12-31).
+        from .pass_length import register as register_pass_length
+        register_pass_length()
+
         # Détail inspecteur (schéma canonique INSPECTOR_DETAIL_FIELDS.md).
         # SPEC déclarative ENTIÈRE (A3a, portage 2026-10-03) : l'adapter code ne faisait que
         # nommer des champs et relibeller quatre réglages à la main (« Diarisation », « Résumé »,

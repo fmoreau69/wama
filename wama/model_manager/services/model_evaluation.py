@@ -33,7 +33,7 @@ from collections import defaultdict
 from typing import Dict, List, Optional
 
 from wama.common.catalog.measures import (
-    LOTS, EvaluationSet, _evaluation_user, eligible, entry_task, evaluation_sets, field_for_task,
+    LOTS, EvaluationSet, _evaluation_user, awaited_tuning, eligible, entry_task, evaluation_sets, field_for_task,
     missing_cells, model_task, noted_by_scale,
 )
 
@@ -260,7 +260,7 @@ def queued_work(now=None) -> list:
     from django.utils.dateparse import parse_datetime
     from wama.common.services.nightly_plan import Work
     from wama.model_manager.models import AIModel
-    from wama.model_manager.services.bench import STOPS_AT_DEADLINE
+    from wama.model_manager.services.bench import stops_at_deadline
     sets = {s.key: s for s in evaluation_sets()}
     cells = [c for c in missing_cells(sets=list(sets.values()))
              if c['replayable'] and not c['pending']]
@@ -279,7 +279,7 @@ def queued_work(now=None) -> list:
         seconds = eval_set.entry_seconds
         units.append(Work(work_id(cell['model'], eval_set.key),
                           None if seconds is None else seconds / 60.0, min(since, today),
-                          resumable=eval_set.protocol in STOPS_AT_DEADLINE, last=bool(eval_set.night_only)))
+                          resumable=stops_at_deadline(eval_set.protocol), last=bool(eval_set.night_only)))
     return units
 
 
@@ -326,6 +326,11 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
                             'reason': (f"échec du {entry['at'][:10]} : {entry['error']}"
                                        if entry.get('error')
                                        else f"entrée posée le {entry['at'][:10]}, en attente")})
+            continue
+        awaited = awaited_tuning(model, s, sets)
+        if awaited:
+            skipped.append({'set': s.key, 'label': s.label, 'pending': True,
+                            'reason': f'attend le {awaited}'})
             continue
         if dry_run:
             entered.append({'set': s.key, 'label': s.label, 'dry_run': True})
@@ -495,13 +500,15 @@ def bench_queue_entry(protocol, benchmark, model_key, *_, entry: str = '', deadl
     from django.core.cache import cache
     from django.utils.dateparse import parse_datetime
     from wama.model_manager.models import AIModel, ModelTask
-    from wama.model_manager.services.bench import STOPS_AT_DEADLINE
+    from wama.model_manager.services.bench import stops_at_deadline
     from wama.model_manager.services.code_bench import CODE_FIX_TASK
+    from wama.model_manager.services.engine_tuning import tunings
     durations = cache.get_or_set('model_manager:entry_durations', lambda: dict(entry_durations()),
                                  DURATIONS_CACHE_S)
     seconds = durations.get(entry)
     name = (AIModel.objects.filter(model_key=model_key).values_list('name', flat=True).first()
             or model_key)
-    task = {**dict(ModelTask.choices), CODE_FIX_TASK: 'correction de code'}.get(protocol, protocol)
+    task = {**dict(ModelTask.choices), CODE_FIX_TASK: 'correction de code',
+            **{key: tuning.label.lower() for key, tuning in tunings().items()}}.get(protocol, protocol)
     return (f'Mesure de {name} : {task} ({benchmark})', statistics.median(seconds) if seconds else None,
-            parse_datetime(deadline) if deadline and protocol in STOPS_AT_DEADLINE else None)
+            parse_datetime(deadline) if deadline and stops_at_deadline(protocol) else None)

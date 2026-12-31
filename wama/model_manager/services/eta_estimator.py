@@ -528,6 +528,45 @@ def switch_seconds(model_key: str, unit: str = 'item',
     return float(load or 0.0), float(unload or 0.0)
 
 
+def shift_speed(model_key: str, delta: float, unit: str, floor: float = 0.0) -> bool:
+    """Déplace la vitesse apprise de `model_key` de `delta` secondes par unité (un réglage du moteur a
+    changé, `engine_tuning`), jamais sous `floor` ; ses échantillons et son chargement restent. La droite
+    se déplace comme si chaque passage avait duré `delta × taille` de plus. Faux : rien d'appris dans cette
+    unité, rien à déplacer."""
+    from django.db import transaction
+    from wama.model_manager.models import ModelRuntimeStat
+    with transaction.atomic():
+        stat = ModelRuntimeStat.objects.select_for_update().filter(
+            model_key=model_key, hardware_fingerprint=compute_place(model_key), unit=unit, samples__gte=1).first()
+        if stat is None:
+            return False
+        delta = max(delta, min(floor - stat.per_unit_ema_seconds, 0.0))
+        stat.per_unit_ema_seconds += delta
+        if stat.size_ema is not None:
+            stat.seconds_ema += delta * stat.size_ema
+            stat.size_seconds_ema += delta * stat.size_sq_ema
+        stat.save()
+    return True
+
+
+def relearn_speed(model_key: str, measures, unit: str) -> int:
+    """RÉAPPREND la vitesse de `model_key` de zéro, sur `measures` (`[(taille, secondes de travail), …]`,
+    dans l'ordre), par la règle d'apprentissage de tous (`_learn`) : ce qui était appris décrivait autre
+    chose — un moteur entendu phrase par phrase. Son chargement et son déchargement, eux, restent. Rend le nombre de mesures ; aucune ne change rien."""
+    from django.db import transaction
+    from wama.model_manager.models import ModelRuntimeStat
+    measures = [(size, seconds) for size, seconds in measures if size and seconds]
+    if not measures:
+        return 0
+    with transaction.atomic():
+        ModelRuntimeStat.objects.filter(model_key=model_key, hardware_fingerprint=compute_place(model_key)) \
+            .update(samples=0, per_unit_ema_seconds=0.0, size_ema=None, seconds_ema=None,
+                    size_sq_ema=None, size_seconds_ema=None)
+        for size, seconds in measures:
+            _learn(model_key, size, unit, seconds, None)
+    return len(measures)
+
+
 def relearn_lines_from_runs(apply: bool = False) -> dict:
     """Amorce la droite (`_line`) des clés de PROCESS qui n'en ont pas encore, depuis les lignes
     d'exécution gardées (`ProcessRun` : durée mesurée + taille `eta_size_s`), dans l'ordre où elles

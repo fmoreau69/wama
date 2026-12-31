@@ -16,6 +16,7 @@ from wama.common.utils.task_skeleton import WAITS, ServiceNotReady
 
 # Import backend system
 try:
+    from wama.common.backends.speech_to_text_base import served_passage
     from .backends import get_backend, get_available_backends, TranscriptionResult
     BACKENDS_AVAILABLE = True
 except ImportError:
@@ -287,15 +288,14 @@ def _completed(result, audio_path: str, duration: float, kwargs: dict):
     return result
 
 
-def _longest_pass(backend, kwargs: dict):
-    """La durée (s) du plus long passage que `backend` reçoit d'un bloc ; None = l'audio entier. Sa borne
-    déclarée (`max_audio_seconds`), et au plus une phrase (`spoken_language.MIXED_PASS_SECONDS`) quand
+def _longest_pass(backend, kwargs: dict, cap):
+    """La durée (s) du plus long passage que `backend` reçoit d'un bloc ; None = l'audio entier. `cap`, la
+    durée que WAMA lui sert (`served_passage` : mesurée, sinon déclarée), et au plus une phrase (`spoken_language.MIXED_PASS_SECONDS`) quand
     l'audio mêle les langues (`multilingual`, 2026-12-29) : c'est ce qui tient « chaque passage est transcrit
     dans la sienne » pour un moteur qui ne lit pas cette option. Deux gardent leur bloc : celui qui
     reconnaît lui-même les locuteurs (il les numéroterait à neuf à chaque phrase ; VibeVoice suit seul les
     langues, 0,07) et un fournisseur distant (chaque passage est un appel, compté à son quota)."""
     from wama.common.utils.spoken_language import MIXED_PASS_SECONDS
-    cap = getattr(backend, 'max_audio_seconds', None)
     if (not kwargs.get('multilingual') or getattr(backend, 'supports_diarization', False)
             or _is_remote(backend)):
         return cap
@@ -303,7 +303,7 @@ def _longest_pass(backend, kwargs: dict):
 
 
 def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs: dict,
-                              kept=None):
+                              kept=None, passage=None):
     """
     Transcrit l'audio. Si sa durée dépasse la capacité du moteur (`max_audio_seconds`,
     ex. VibeVoice ~55 min) — ou une phrase, quand l'audio mêle les langues (`_longest_pass`) —, le
@@ -314,19 +314,21 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
     est transcrite à part, comme un morceau (`_transcribe_kept`), ses temps recollés sur l'axe de
     la SOURCE : la transcription reste datée sous l'aperçu, rien de masqué n'est entendu.
 
+    `passage` : `(durée, silence)` imposés, à la place de ceux que WAMA sert au moteur
+    (`served_passage`) — les ESSAIS du réglage mesuré (`pass_length`), personne d'autre.
+
     Limite connue : coupes sans recouvrement, dans la pause la plus calme (`_split_audio_chunks`) → un mot
     à la frontière peut être imparfait ; et la diarisation est indépendante par morceau
     (les identifiants de locuteurs ne sont pas réconciliés d'un morceau à l'autre).
     """
     if kept:
         return _transcribe_kept(backend, audio_path, kwargs, kept)
-    cap = _longest_pass(backend, kwargs)
+    served, silence = passage or served_passage(backend)
+    cap = _longest_pass(backend, kwargs, served)
     if cap and not duration:
         # Durée INCONNUE n'est pas « court » (2026-12-28) : 26 min passées d'un bloc à un moteur de 30 s.
         from wama.common.utils.audio_decode import probe_duration_seconds
         duration = probe_duration_seconds(audio_path)
-
-    silence = float(getattr(backend, 'passage_silence_seconds', 0.0) or 0.0)
 
     def heard(path, kw, seconds=0.0, around=0.0):
         result = backend.transcribe(audio_path=path, **kw)
@@ -343,7 +345,7 @@ def _transcribe_maybe_chunked(backend, audio_path: str, duration: float, kwargs:
         passes = [((lambda path: lambda kw: heard(path, kw, around=silence))(cpath), offset, 1.0)
                   for cpath, offset in _split_audio_chunks(audio_path, cap, str(tmp), silence)]
         result = _transcribe_passes(kwargs, passes)
-        result.by_sentence = cap != getattr(backend, 'max_audio_seconds', None)
+        result.by_sentence = cap != served
         return result
 
 
@@ -649,7 +651,7 @@ def language_plan(audio_path: str, backend, *, mode: str = 'auto', duration: flo
     écoute). `say(texte, level=)` : la console de l'appelant."""
     from wama.common.utils.spoken_language import MODEL_KEY, languages_heard, probe_languages
     say = say or (lambda text, level=None: None)
-    cap = getattr(backend, 'max_audio_seconds', None)
+    cap, _silence = served_passage(backend)
     in_passes = isinstance(cap, (int, float)) and cap > 0
     if (mode == 'multi' or mode == 'single') and not in_passes:
         return mode, None, None
@@ -1326,8 +1328,6 @@ def _keep_best_version(t, fused, members, ctx):
 
 # La meilleure version : l'étape COMMUNE de fusion, déclinée par ce que le Transcriber garde.
 from wama.common.services.fusion_process import FUSION_KEY, fusion_step  # noqa: E402
-
-#: La glu de chaque process du pipeline (`function_specs.PIPELINE`).
 from wama.common.services.translation_process import TRANSLATION_KEY, translate_step  # noqa: E402
 
 
@@ -1342,6 +1342,8 @@ def _translate_step(t, ctx):
     _save_output_files(t, t.used_backend)
     return line
 
+
+#: La glu de chaque process du pipeline (`function_specs.PIPELINE`).
 PROCESSES = {'level': _level_step, 'denoise': _denoise_step, 'transcribe': _transcribe_step,
              'import': _import_step, 'align': _align_step, 'diarize': _diarize_step,
              FUSION_KEY: fusion_step(_keep_best_version),

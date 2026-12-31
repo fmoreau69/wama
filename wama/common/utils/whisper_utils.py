@@ -55,10 +55,11 @@ def _heard(backend, audio_path: str, kwargs: dict, language, duration: float, ke
     """L'écoute par la règle du transcriber, reprise telle quelle : le plan des langues quand une tâche
     écoute (`ctx`) sans langue donnée, le découpage — au-delà de ce que le moteur accepte, ou phrase par
     phrase quand l'audio mêle les langues — et la coupe de la card."""
+    from wama.common.backends.speech_to_text_base import served_passage
     from wama.transcriber.workers import (_transcribe_maybe_chunked, language_options,
                                           language_plan)
     planned = not language and ctx is not None
-    if not duration and (planned or getattr(backend, 'max_audio_seconds', None)):
+    if not duration and (planned or served_passage(backend)[0]):
         from wama.common.utils.audio_decode import probe_duration_seconds
         duration = probe_duration_seconds(audio_path)
     if planned:

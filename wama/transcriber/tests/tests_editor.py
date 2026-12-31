@@ -691,6 +691,42 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual(len(wave), sum(lengths), 'every sample lands in exactly one piece')
         self.assertTrue(all(n <= 30 * rate for n in lengths), lengths)
 
+    def test_the_measured_pass_length_is_served_first(self):
+        """2026-12-31 (Fabien : « un mécanisme universel et uniforme pour le déterminer automatiquement ») : the
+        length and the silence WAMA measured for a model cut its audio, wherever a cut is decided ; an engine
+        without a measure keeps what it declares, and a trial imposes its own."""
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import numpy as np
+        import soundfile as sf
+        from wama.common.backends.speech_to_text_base import TranscriptionResult, served_passage
+        from wama.transcriber import workers
+
+        def cut(path, measured=None, passage=None):
+            heard = []
+
+            def transcribe(audio_path, **kwargs):
+                heard.append(round(sf.info(audio_path).duration, 1))
+                return TranscriptionResult(True, 'x', language='fr', segments=[])
+            backend = SimpleNamespace(transcribe=transcribe, max_audio_seconds=10, catalogue_key='test:engine')
+            with mock.patch('wama.model_manager.services.engine_tuning.tuned', return_value=measured):
+                result = workers._transcribe_maybe_chunked(backend, path, 40.0, {}, passage=passage)
+                self.assertFalse(getattr(result, 'by_sentence', False), 'its own pace is learned')
+                return heard, served_passage(backend)
+        with tempfile.TemporaryDirectory() as folder:
+            path = f'{folder}/forty.wav'
+            sf.write(path, np.zeros(40 * 8000, dtype='float32'), 8000)
+            declared, served = cut(path)
+            self.assertEqual((10, 0.0), served)
+            self.assertGreaterEqual(len(declared), 4)
+            measured, served = cut(path, measured=(30.0, 0.25))
+            self.assertEqual((30.0, 0.25), served)
+            self.assertEqual(2, len(measured))
+            self.assertAlmostEqual(40.0 + 2 * 0.5, sum(measured), delta=0.11)
+            self.assertEqual([40.0], cut(path, measured=(30.0, 0.25), passage=(300.0, 0.0))[0])
+
     def test_an_engine_that_needs_silence_around_its_passes_gets_it_and_the_times_stay_right(self):
         """2026-12-30 (Fabien : « il ne faudrait pas que WAMA dégrade la qualité des modèles ») : Parakeet loses
         the words glued to a cut. What an engine DECLARES (`passage_silence_seconds`) surrounds each of its

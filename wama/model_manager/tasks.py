@@ -290,6 +290,11 @@ def replay_bench_task(self, protocol: str, benchmark: str, model_key: str, limit
         # calcul (`inference_s`, réponses reprises comprises), pas sa dernière nuit.
         note_entry(model_key, entry, seconds=max(
             time.monotonic() - started, sum(float(m.get('inference_s') or 0) for m in measures)))
+    # Le moteur réglé (ou son réglage en échec, dit), ses lots d'évaluation ne l'attendent plus.
+    from .services.engine_tuning import tunings
+    if entry and protocol in tunings() and not any(m.get('unfinished') for m in measures):
+        from .services.model_evaluation import queue_enrollment
+        queue_enrollment([model_key])
     return [{'model': m.get('model'), 'error': m.get('error'),
              'unfinished': m.get('unfinished') or 0} for m in measures]
 

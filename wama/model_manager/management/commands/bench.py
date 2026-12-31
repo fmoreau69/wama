@@ -71,7 +71,7 @@ from collections import Counter
 from django.core.management.base import BaseCommand, CommandError
 
 from wama.model_manager.services.bench import (
-    ACCOUNT_BOUND, CANDIDATES, GROUND_TRUTH, RECORDING, SAMPLING, SWEEPING, available_tasks,
+    ACCOUNT_BOUND, CANDIDATES, GROUND_TRUTH, SAMPLING, SWEEPING, available_tasks, records,
     models_for_task, run_bench,
 )
 from wama.model_manager.services.code_bench import CODE_FIX_TASK
@@ -155,7 +155,7 @@ class Command(BaseCommand):
             protocol_options['runs'] = options['runs']
         elif task != 'captioning':
             protocol_options['conf'] = options['conf']
-        if task in RECORDING:
+        if records(task):
             protocol_options['record'] = options['record']
         if task in SAMPLING:
             protocol_options['limit'] = options['limit']

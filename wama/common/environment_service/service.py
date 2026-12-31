@@ -36,7 +36,8 @@ setup_django()
 
 from fastapi import FastAPI  # noqa: E402
 
-from wama.common.services.environment_runner import GLUE_JOB, glue_handler  # noqa: E402
+from wama.common.services.environment_runner import (CALL_JOB, GLUE_JOB,  # noqa: E402
+                                                      call_handler, glue_handler)
 from wama.common.services.service_jobs import JobBoard  # noqa: E402
 from wama.common.utils.service_supervision import (environment_service,  # noqa: E402
                                                    process_environment)
@@ -47,7 +48,7 @@ ENVIRONMENT = process_environment()
 SERVICE = environment_service(ENVIRONMENT) if ENVIRONMENT else ''
 
 app = FastAPI(title="WAMA Environment Service", version="1.0")
-board = JobBoard({GLUE_JOB: glue_handler})
+board = JobBoard({GLUE_JOB: glue_handler, CALL_JOB: call_handler})
 #: `misplaced` quand il n'est le service d'aucun environnement déclaré (la surveillance le lit comme un
 #: service qui répond : l'erreur est dans son journal).
 state = ServiceState(SERVICE or 'environment_service',

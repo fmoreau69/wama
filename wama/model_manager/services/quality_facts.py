@@ -343,6 +343,21 @@ def _removal(m, ctx):
              f"{proposed['reason']}", [])]
 
 
+def _tuned(m, ctx):
+    """Les réglages que WAMA a mesurés pour ce moteur — et les essais qui l'ont décidé."""
+    from .engine_tuning import _call, rate_of, settled, tunings
+    rows = []
+    for tuning in tunings().values():
+        record = settled(m, tuning)
+        if record:
+            tried = [t for t in record['trials'] if t['items'] and not t.get('error')]
+            kept = next(t for t in tried if (t['value'], t['option']) == (record['value'], record['option']))
+            rows.append((f"{_call(tuning.told, record['value'], record['option'])} — "
+                         f"{100 * rate_of(kept):.1f} % d'erreur sur {len(kept['items'])} extraits, "
+                         f"{len(tried)} réglages essayés le {str(record['at'])[:10]}".replace('.', ',', 1), []))
+    return rows
+
+
 #: LA DÉCLARATION de la fiche : `(clé, libellé, lecture)`, dans l'ordre de la cascade du tirage
 #: (`model_selector._quality_ladder` : mesure WAMA, indice unifié, banc tiers, rang centile, a
 #: priori), puis le coût appris et la proposition de retrait. Une ligne de plus se déclare ICI ; les
@@ -360,6 +375,7 @@ QUALITY_FACTS: tuple = (
     ('scale', 'Échelle', _scale),
     ('prior', 'Indice a priori', _prior),
     ('reserve', 'Réserve', _reserve),
+    ('tuning', 'Réglage mesuré', _tuned),
     ('speed', 'Vitesse apprise', _speed),
     ('failures', 'Échecs', _failures),
     ('availability', 'Disponibilité', _availability),

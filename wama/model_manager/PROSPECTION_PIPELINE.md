@@ -8596,4 +8596,7 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   Nemotron, `WAMA_QUALITE §9bis`, « Longueur des passages et silence »), erreurs verbatim moyennes : 30 s avec 0,25 s de silence
   (déclarées) 31,8 %, 30 s sans silence 31,4 %, 10 s 32,1 % avec ou sans, **60 s et 120 s 30,6 %** (Nemotron, mêmes extraits :
   39,2 %). Le rôle a repris la borne de Photon, 30 s ; 60 s fait un point de mieux en moyenne sur ces extraits.
-  ⏳ `decision:parakeet-ultra-passages-60s` : refaire proposer le moteur avec 60 s, donc un « Valider » de plus, ou garder 30 s.
+  ✅ Close le 2026-12-31, sans nouvelle proposition ni « Valider » : la borne écrite par le rôle n'est plus qu'un POINT DE DÉPART,
+  WAMA mesure la sienne pour chaque moteur (`model_manager/services/engine_tuning.py`, demande de Fabien : « un mécanisme
+  universel et uniforme pour le déterminer automatiquement »). Pour Ultra : 60 s sans silence. Règle et chiffres :
+  `WAMA_QUALITE §9bis`, « La longueur des passages se mesure toute seule ».

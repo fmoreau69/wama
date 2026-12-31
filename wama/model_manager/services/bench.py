@@ -2057,6 +2057,33 @@ PROTOCOLS: dict[str, Callable] = {
     ModelTask.IMAGE_TO_3D.value: bench_object_shape,
 }
 
+
+
+def _with_tunings(table: dict, value) -> dict:
+    """`table`, et une entrée par réglage de moteur déclaré (`engine_tuning.tunings`) : lue à l'appel, les
+    apps déclarent les leurs au démarrage, après l'import de ce module."""
+    from .engine_tuning import tunings
+    return {**table, **{key: value(tuning) for key, tuning in tunings().items()}}
+
+
+def protocols() -> dict:
+    """Les protocoles du banc, réglages de moteur compris."""
+    from .engine_tuning import tuning_protocol
+    return _with_tunings(PROTOCOLS, tuning_protocol)
+
+
+def protocol_candidates() -> dict:
+    """`CANDIDATES`, réglages de moteur compris."""
+    from .engine_tuning import tunable_models
+    return _with_tunings(CANDIDATES, lambda tuning: lambda sample: tunable_models(tuning, sample))
+
+
+def stops_at_deadline(protocol: str) -> bool:
+    """Ce protocole s'arrête-t-il à une échéance pour reprendre ensuite (`STOPS_AT_DEADLINE`) ?"""
+    from .engine_tuning import tunings
+    return protocol in STOPS_AT_DEADLINE or protocol in tunings()
+
+
 #: Protocoles dont les candidats ne se lisent pas par `models_for_task(tache)`.
 CANDIDATES = {'detect-recall': recall_candidates, 'detect-boxes': boxes_candidates,
               'detect-speed': boxes_candidates, 'depth-order': depth_order_candidates,
@@ -2083,7 +2110,7 @@ ENTRY_CANDIDATES = {
 def protocol_task(protocol: str) -> str:
     """La tâche de modèle que mesure le protocole `protocol`, '' quand il n'en nomme pas une (une
     détection par classe, un ordre de profondeur : leurs ensembles gardent la tâche de leurs modèles)."""
-    task = MODEL_TASK_OF.get(protocol, protocol)
+    task = _with_tunings(MODEL_TASK_OF, lambda tuning: tuning.task).get(protocol, protocol)
     return task if task in ModelTask.values else ''
 
 #: Protocoles qui savent RANGER leur mesure (`--record`) et échantillonner (`--limit`).
@@ -2099,6 +2126,14 @@ SAMPLING = ('detect-boxes', 'detect-speed', ModelTask.UPSCALE.value, ModelTask.D
 GROUND_TRUTH = ('detect-recall', 'detect-boxes', ModelTask.UPSCALE.value, ModelTask.DENOISE.value,
                 'depth-order', 'depth-metric', ModelTask.OCR.value, ModelTask.TRANSLATION.value,
                 CODE_FIX_TASK, ModelTask.IMAGE_TO_3D.value)
+
+
+def records(protocol: str) -> bool:
+    """Ce protocole sait-il ranger sa mesure (`RECORDING`, ou un réglage de moteur) ?"""
+    from .engine_tuning import tunings
+    return protocol in RECORDING or protocol in tunings()
+
+
 #: Protocoles qui savent BALAYER les seuils (`--sweep`, `SWEEP_THRESHOLDS`).
 SWEEPING = ('detect-recall', 'detect-boxes')
 #: Protocoles qui peuvent mesurer un modèle DISTANT : la clé et le profil de confidentialité d'un
@@ -2180,13 +2215,13 @@ def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
     (`STOPS_AT_DEADLINE`). `remeasure` : le choix explicite de mesurer un modèle déjà mesuré chez un
     autre fournisseur (`run_bench`)."""
     options = {'remeasure': True} if remeasure else {}
-    if deadline is not None and protocol in STOPS_AT_DEADLINE:
+    if deadline is not None and stops_at_deadline(protocol):
         options['deadline'] = deadline
     # Sans seuil rangé, celui de la fonction du banc (son défaut, le même que la commande `bench`).
     if threshold is not None and protocol not in (ModelTask.TEXT_GENERATION.value,
                                                   ModelTask.CAPTIONING.value):
         options['conf'] = threshold
-    if protocol in RECORDING:
+    if records(protocol):
         options['record'] = True
     if protocol in SAMPLING:
         options['limit'] = limit
@@ -2214,7 +2249,7 @@ def translation_pairs_in_common(benchmark: str) -> list:
 
 def available_tasks() -> list:
     """Taches pour lesquelles un protocole existe — les autres restent a ecrire."""
-    return sorted(PROTOCOLS)
+    return sorted(protocols())
 
 
 #: Les bancs qui mesurent un modèle DISTANT (`ACCOUNT_BOUND`) : où et sous quel protocole ils rangent sa note.
@@ -2273,12 +2308,14 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasur
     Une mesure RANGÉE (`record`) d'un modèle que ce banc a déjà mesuré chez un autre fournisseur est
     refusée, et la ligne le dit (`measured_on`) ; sa vitesse, elle, s'apprend si on ne la sait pas (`_clock`) — sauf `remeasure`, le choix explicite (Fabien, 2026-12-27).
     """
-    protocol = PROTOCOLS.get(task)
+    from .engine_tuning import tunings
+    protocol = protocols().get(task)
     if protocol is None:
         raise ValueError(
             f"Aucun protocole pour la tache '{task}'. Disponibles : {', '.join(available_tasks())}")
 
-    candidates = CANDIDATES[task](sample) if task in CANDIDATES else models_for_task(task)
+    drawn = protocol_candidates()
+    candidates = drawn[task](sample) if task in drawn else models_for_task(task)
     measures = []
     if models:
         wanted = {m.strip() for m in models}
@@ -2287,8 +2324,9 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, remeasur
         # servi par un fournisseur. Sans `--models`, le banc reste celui des spécialistes : il ne
         # lance pas en silence chaque modèle de conversation qui voit.
         known = {m.model_key for m in candidates}
-        candidates = candidates + [m for m in runnable_for_task(MODEL_TASK_OF.get(task, task),
-                                                                secondary=True)
+        # Un réglage de moteur dit lui-même qui se mesure : un modèle nommé n'y entre pas d'office.
+        candidates = candidates + [m for m in ([] if task in tunings() else runnable_for_task(
+                                       MODEL_TASK_OF.get(task, task), secondary=True))
                                    if m.model_key not in known]
         candidates = [m for m in candidates if m.name in wanted or m.model_key in wanted]
         # Un modèle NOMMÉ que la tâche n'a pas pour candidat se dit (2026-12-06 : deux modèles de

@@ -101,6 +101,10 @@ class EvaluationSet:
     #: `global_queue.typical_seconds` appliquée au lot — même entrée, autres modèles). C'est la durée
     #: qu'une entrée due déclare au planificateur de la nuit (`model_evaluation.queued_work`).
     entry_seconds: Optional[float] = None
+    #: Banc qui RÈGLE le moteur au lieu de le noter (`engine_tuning`, 2026-12-31) : `models` y sont les
+    #: modèles réglés, et leurs lots attendent ce passage (`awaited_tuning`) — une note prise avant
+    #: décrirait un moteur que WAMA ne servira plus.
+    tuning: bool = False
 
     @property
     def replayable(self) -> bool:
@@ -466,9 +470,52 @@ def _lot_sets() -> List[EvaluationSet]:
     return sets
 
 
+def _tuning_sets() -> List[EvaluationSet]:
+    """Un ensemble par réglage de moteur que WAMA mesure (`engine_tuning.register_tuning`) : y entre tout
+    modèle installé dont ce réglage ne se déduit pas ; en est sorti celui dont le relevé vaut encore."""
+    from wama.model_manager.services.engine_tuning import (settled, tunable_models, tuning_reference,
+                                                           tunings)
+    from wama.model_manager.services.model_evaluation import entry_durations
+    sets = []
+    for key, tuning in sorted(tunings().items()):
+        path, reason = tuning_reference(tuning)
+        rows = []
+        if not reason:
+            try:
+                rows = tunable_models(tuning, path)
+            except Exception as e:
+                reason = f"candidats illisibles : {type(e).__name__}: {e}"
+        set_key = f'{BENCH}:{key}:{tuning.benchmark}'
+        seconds = entry_durations().get(set_key)
+        sets.append(EvaluationSet(
+            key=set_key, runner=BENCH, tasks=frozenset({tuning.task}),
+            models={m.model_key for m in rows if settled(m, tuning)},
+            label=f'réglage « {tuning.label} » — {tuning.benchmark}', protocol=key,
+            benchmark=tuning.benchmark, object_type=key, recorded=tuning.benchmark, reason=reason,
+            candidates=frozenset(m.model_key for m in rows), tuning=True,
+            entry_seconds=statistics.median(seconds) if seconds else None))
+    return sets
+
+
+def awaited_tuning(model, eval_set: EvaluationSet, sets) -> str:
+    """Le réglage que `model` attend avant d'entrer dans le lot `eval_set`, '' s'il n'en attend pas : celui
+    d'un moteur de cette tâche, dû et rejouable. Un réglage en échec n'attend plus rien : le modèle se
+    mesure à ce que son backend déclare."""
+    if eval_set.runner != LOTS:
+        return ''
+    from wama.model_manager.services.model_evaluation import entry_of, held_by_the_machine
+    for s in sets:
+        if (s.tuning and s.replayable and s.tasks & eval_set.tasks
+                and model.model_key in (s.candidates or ()) and model.model_key not in s.models):
+            entry = entry_of(model, s)
+            if not entry.get('error') or held_by_the_machine(entry):
+                return s.label
+    return ''
+
+
 def evaluation_sets() -> List[EvaluationSet]:
-    """Tous les ensembles déjà mesurés, lots et bancs."""
-    return _lot_sets() + _bench_sets()
+    """Tous les ensembles déjà mesurés, lots et bancs, et les réglages de moteur à mesurer."""
+    return _lot_sets() + _bench_sets() + _tuning_sets()
 
 
 # ── les cases manquantes ──────────────────────────────────────────────────────────────────────
@@ -547,10 +594,11 @@ def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None
             if no_engine is None:
                 no_engine = backend_missing(m) or ''
             entry = recent_entry(m, s)
+            awaited = awaited_tuning(m, s, sets)
             cells.append({'model': m.model_key, 'set': s.key, 'label': s.label,
                           'task': entry_task(m, s), 'no_engine': no_engine,
-                          'replayable': s.replayable and not no_engine, 'reason': s.reason or no_engine,
-                          'pending': entry is not None, 'failed': (entry or {}).get('error', '')})
+                          'replayable': s.replayable and not no_engine, 'reason': s.reason or no_engine or awaited,
+                          'pending': entry is not None or bool(awaited), 'failed': (entry or {}).get('error', '')})
     return cells
 
 
@@ -570,6 +618,8 @@ def coverage() -> dict:
     for s in sets:
         for task in s.tasks:
             row(task)['sets'] += 1
+        if s.tuning:                      # un moteur réglé n'est pas un modèle noté
+            continue
         # Sous la tâche par laquelle le modèle y est entré (`entry_task`) : un modèle de conversation
         # mesuré au banc de traduction compte pour la traduction (2026-12-24).
         for key in s.models:

@@ -697,10 +697,9 @@ ENGINE_SETTING_FLAGS = ("supports_duration",)
 MODEL_FLAGS = ("supports_clean_mode",)
 
 
-def declared_model_capabilities(cls, model_key: str = "") -> Dict[str, Any]:
-    """Les capacités qu'un moteur déclare pour UN de ses modèles (`SUPPORTED_MODELS[…]
-    ['capabilities']`), désigné par sa clé de catalogue — `{}` sinon. L'entrée se reconnaît comme
-    la résolution la reconnaît : la clé entière (`model_key` de l'entrée) ou son dernier segment
+def declared_model(cls, model_key: str = "") -> Dict[str, Any]:
+    """L'entrée `SUPPORTED_MODELS` d'UN modèle sur la classe de son moteur, désigné par sa clé de
+    catalogue — `{}` sinon. Elle se reconnaît comme la résolution la reconnaît : la clé entière (`model_key` de l'entrée) ou son dernier segment
     (`model_keys.backend_model_id`, la règle de `backend_for_model`)."""
     supported = getattr(cls, "SUPPORTED_MODELS", None)
     if not model_key or not isinstance(supported, dict):
@@ -711,8 +710,14 @@ def declared_model_capabilities(cls, model_key: str = "") -> Dict[str, Any]:
         if not isinstance(spec, dict):
             continue
         if model_key in (spec.get("model_key"), key) or key == short:
-            return dict(spec.get("capabilities") or {})
+            return dict(spec)
     return {}
+
+
+def declared_model_capabilities(cls, model_key: str = "") -> Dict[str, Any]:
+    """Les capacités qu'un moteur déclare pour UN de ses modèles (`SUPPORTED_MODELS[…]
+    ['capabilities']`), `{}` sans elles."""
+    return dict(declared_model(cls, model_key).get("capabilities") or {})
 
 
 def apply_engine_flags(caps: Dict[str, Any], cls, model_key: str = "") -> Dict[str, Any]:

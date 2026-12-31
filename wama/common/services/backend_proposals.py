@@ -491,7 +491,9 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
     if contract[1] == 'SpeechToTextBackend' and (whole := unbounded_generation(tree, cls)):
         errors.append(f"donne tout l'enregistrement à generate() d'un coup (ligne {whole}) sans borner sa durée : même "
                       "découpé par la librairie, le lot grossit la mémoire avec la durée — déclarer "
-                      "max_audio_seconds (la durée où sa mémoire est mesurée, 300 à défaut), le worker découpe au-delà et recolle les temps")
+                      "max_audio_seconds (la durée où sa mémoire est mesurée, 300 à défaut) : le worker découpe au-delà "
+                      "et recolle les temps, et WAMA mesure ensuite de lui-même la durée qui convient à ce "
+                      "modèle (`engine_tuning`)")
     elif contract[1] == 'SpeechToTextBackend' and not has_duration_bound(cls):
         warnings.append("max_audio_seconds = None (aucune borne) : un enregistrement de plusieurs heures passe d'un "
                         "seul tenant — juste si les morceaux se calculent l'un après l'autre, sinon la "

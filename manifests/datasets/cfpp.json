@@ -28,6 +28,7 @@
     "tasks": ["transcription"],
     "subjects": ["speech"],
     "personal_data": "identifiable",
+    "benchmarks": ["speech_passages_v1"],
     "usage": {"sound": "field", "speakers": "few", "overlap": "some", "fidelity": "verbatim"},
     "axes": [{"key": "recording", "role": "observation", "label": "Interview (one recording, all speakers)"}],
     "signals": [

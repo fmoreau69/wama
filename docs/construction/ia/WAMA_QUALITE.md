@@ -1440,7 +1440,8 @@ mesure (indice interne, M7) ──▶ écart constaté (régression N vs N+1, mo
   un LLM peut **rédiger** la variante, il ne l'installe pas ;
 - une variante de **paramètre numérique** (seuil, pas, guidance) peut s'auto-ajuster **dans des
   bornes déclarées** par le schéma de paramètres, sur A/B objectif répété, avec journal — c'est le
-  seul cas où l'autonomie est envisageable, et en dernier (`§16.7-4`) ;
+  seul cas où l'autonomie est envisageable, et en dernier (`§16.7-4`). ✅ Premier cas le 2026-12-31, sur un réglage de
+  MOTEUR : la longueur des passages (`engine_tuning`, §9bis) ;
 - le **contenu RAG** ne s'auto-alimente jamais : l'entrée est un geste (`WAMA_MEMORY.md §7ter`).
 
 ### 4.3 La voie complémentaire : réentraînement / finetuning, hors WAMA, depuis WAMA
@@ -1621,7 +1622,7 @@ catégorie est un réglage à part) ; où la catégorie vit sur la card.
 | **Q2** | **persistance des sorties du banc** : une table (`BenchRun` : tâche, jeu, modèle, version, sortie sérialisée ou chemin, mesures) ou des fichiers seuls | ③ ④ ⑧ | une table — c'est ce que confrontent ④ et ce que lit ⑧ ; les fichiers lourds (images, audio) en médiathèque, la ligne pointe. ✅ **Tranché pour les MESURES (Fabien, 2026-09-23)** : table COMMUNE `ResultEvaluation` (une ligne par élément et métrique, le résultat COURANT — la sortie, elle, reste dans l'élément de l'app). La persistance des sorties d'un banc HORS des apps (③) reste ouverte |
 | **Q3** | **l'indice interne entre-t-il dans le TRI**, ou reste-t-il en lecture (phase 1) | ⑨ | lecture d'abord, tri quand une tâche a ≥ N passes sur le même jeu (N à fixer) — même règle que le rang centile. 🔄 **Appliquée à UN cas le 2026-10-10, à confirmer** : le choix des détecteurs d'une classe par l'anonymizer (lot entier mesuré sur la même référence, une passe) — sans elle, le curseur « Équilibré » retenait un YOLO plaques au rappel mesuré de 13 % devant EgoBlur (59,5 %). Revenir en arrière = retirer le terme ~~`_mesure`~~ `measured` (`measured_miss_rates`, `model_coverage.py:193`, `:315-320` — relocalisé le 2026-10-31 ; remplacé le 2026-12-23 par `measured_recalls`, l'étage interne de la cascade, `REMOVAL_LEDGER R319`) de `couvrir_classes`. ✅ **TRANCHÉ par Fabien le 2026-10-14 : « étage 3 générique »** — la mesure interne entre dans le tri de TOUTES les sélections (`model_selector._internal_values`, en tête de l'échelle), avec la règle de population (même échelle, même jeu de références, ≥ 2 modèles) et une seule échelle comparable par lot. Le cas de l'anonymizer (`couvrir_classes`) reste le sien. Le « N passes » n'a pas été fixé : une passe complète sur un jeu figé suffit (le jeu EST la population). Déclencheur : le curseur de l'enhancer, inerte faute de toute note de qualité au catalogue |
 | **Q4** | ⏳ `decision:qualite-vote-humain` **M8 (vote A/B humain)** : geste ajouté, contraire au principe de `§16.7` — l'admettre pour les tâches subjectives seulement ? | M8, génératifs | admettre, **opt-in**, cantonné aux tâches sans vérité (image, musique, voix), jamais dans le flux normal. ⏳ *Forme proposée le 2026-11-12* : des étoiles (1 à 5, continues) lues comme des duels d'une même personne sur une même demande, échelle à part, écart significatif exigé (M8) — reportée par Fabien après le travail en cours |
-| **Q5** | ⏳ `decision:qualite-auto-amelioration` **gouvernance de l'auto-amélioration** : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ? | ⑪ | oui à la séparation ; l'auto-ajustement borné vient **en dernier**, après que M3/M9 aient prouvé la stabilité de la mesure |
+| **Q5** | **gouvernance de l'auto-amélioration** : humain toujours pour les consignes ; auto-ajustement borné pour les paramètres numériques ? | ⑪ | oui à la séparation. ✅ **Tranché pour les paramètres numériques (Fabien, 2026-12-31)** : *« il faudrait idéalement trouver un mécanisme universel et uniforme pour le déterminer automatiquement, sans avoir à le faire à la main »* — un réglage chiffré d'un moteur s'ajuste seul, dans des bornes déclarées, sur un banc fixe et seulement si le gain est sûr (`engine_tuning`, premier réglage : la longueur des passages, §9bis). Une consigne (skill, rôle, contrat) reste validée par un humain, comme proposé |
 | **Q6** | **porte d'entrée des corpus externes** (audio + transcription tierce + correction manuelle de Fabien) : médiathèque ? commande d'import ? formats acceptés (SRT, VTT, TXT, DOCX ?) | ⑤, calibration de tout juge | ✅ **Tranché (Fabien, 2026-09-23)** : les jeux vivent comme n'importe quel média d'app ; la porte est la CARD — ses ports du RÉSULTAT `reference_result` (comparer la sortie) et `work_result` (reprendre un résultat fait ailleurs), `INPUT_MODEL_MATCHING §6.7` ; l'appariement audio ↔ texte EST la card (plus de convention de nom) ; formats SRT, VTT, TXT, MD, DOCX, PDF, exports Sonal compris (`TRANSCRIBER_CORRECTION §10`) |
 | **Q7** | **où tourne la nocturne comparative** | ② | R760xa ; l'hôte de dev ne joue plus aucun banc GPU. ⚠ **Précision de Fabien (2026-09-30)** : *« aujourd'hui la machine est stable »* — l'instabilité de l'hôte est résolue (`INFRA_WSL_VS_WINDOWS`), la condition « machine stable » de P4 ne bloque plus sur l'hôte actuel |
 | **Q8** | **domicile de l'indice interne** : `benchmark_meta` source `internal` (vérifier ce que `synchronize` fait d'une source inconnue) ou champ dédié | ⑧ | `benchmark_meta`, après vérification ; un champ de plus serait une 3ᵉ échelle de plus à ne pas mélanger. ✅ **Vérifié (2026-09-23)** : `synchronize` REMPLACE `benchmark_meta` des modèles appariés — `benchmark_meta` n'est PAS un domicile sûr sans le modifier. En phase lecture, aucun domicile : la note est calculée à la lecture (`internal_quality`). La question renaît avec Q3. ✅ **Close avec Q3 (2026-10-14)** : le tri LIT la note calculée, rien n'est écrit — aucun domicile n'est nécessaire |
@@ -2003,6 +2004,42 @@ moyen `text_v2` :
   La perte de Parakeet sur les phrases lues, crainte plus bas (« coupé à 10 s »), n'est donc pas générale.
   ⚠ *Corrigé dans la nuit du 2026-12-30 au 31 : ce tableau disait « 4 réunions » (86,9 → 43,9 % et 50,3 → 48,5 %). Il comptait `008a`,
   écartée de toute moyenne parce que sa référence a perdu la parole d'une personne (chaque moteur y fait environ 70 %).*
+- ✅ **2026-12-31 — La longueur des passages se mesure toute seule** (Fabien : *« il faudrait idéalement trouver un mécanisme universel
+  et uniforme pour le déterminer automatiquement, sans avoir à le faire à la main »*). `model_manager/services/engine_tuning.py` mène,
+  pour un réglage chiffré qu'une app déclare ; le Transcriber déclare le sien dans `transcriber/pass_length.py`.
+  - **Peut-on s'en passer ?** En partie. Se déduit : un moteur qui fait lui-même ses fenêtres (Whisper, FrWhisper), un moteur qui
+    reconnaît les locuteurs (il les numéroterait à neuf à chaque passage), un modèle distant. Le reste, non : Parakeet v3 et Parakeet
+    Ultra publient la même configuration, au bit près, et l'un veut 10 s, l'autre 60.
+  - **Sur quoi ?** Six extraits de cinq minutes au plus (banc `speech_passages_v1`) : trois réunions, trois entretiens de terrain, coupés entre
+    deux phrases. Le chemin est celui d'une card (même porte, même découpage).
+  - **Quelles valeurs ?** 10, 30, 60, 120, 300 s, avec ou sans 0,25 s de silence, jamais toutes : on part de la valeur déclarée, on
+    avance tant que l'erreur baisse, et un essai qui perd sur ses trois premiers extraits s'arrête.
+  - **Quand change-t-on ?** Seulement si l'autre valeur est SÛREMENT meilleure (intervalle apparié à 95 %) ; à égalité, la plus courte
+    des gagnantes. La mémoire que le passage prend en plus est réservée avec lui.
+  - **Quand cela tourne-t-il ?** À l'installation, avant les lots d'évaluation du modèle ; la nuit pour ceux déjà là ; derrière les
+    personnes, et repris là où il s'est arrêté. Un moteur dont la valeur change voit ses cards d'évaluation rejouées et sa vitesse
+    apprise déplacée de l'écart mesuré.
+
+  | moteur | déclaré | essais (erreur sur les extraits lus) | servi | durée |
+  |---|---|---|---|---|
+  | Parakeet Ultra | 30 s + 0,25 | 30,8 % ; 60 s + 0,25 : 29,8 ; 120 s : 29,8 ; 300 s : 314 (il boucle) ; 60 s : 29,8 | **60 s, sans silence** | 6 min |
+  | Cohere 2.0 | 30 min | 300 s : 25,8 % ; 120 s : 25,1 ; 60 s : 25,8 ; 120 s + 0,25 : 25,1 | **120 s** | 5 min |
+  | Fluid Speech Pro | 10 min | 300 s : 30,1 % ; 120 s : 30,8 ; 300 s + 0,25 : 30,0 | **300 s** (le plus long mesuré) | 3 min |
+  | Nemotron 3.5 | 300 s | 38,5 % ; 120 s : 38,7 ; 300 s + 0,25 : 38,3 | 300 s | 4 min |
+  | LinTO | 10 s | 39,0 % ; 30 s : arrêté ; 10 s + 0,25 : 41,6 | 10 s | 3 min |
+  | Parakeet v3 | 10 s + 0,25 | 34,1 % ; 30 s : arrêté ; 10 s : arrêté | 10 s + 0,25 | 2 min |
+  | Canary 1B v2 | 30 s | 32,8 % ; 60 s : arrêté ; 10 s : arrêté ; 30 s + 0,25 : 34,5 | 30 s | 14 min |
+  | Qwen3-ASR 0.6B | 30 s | 33,7 % ; 60 s : arrêté ; 10 s : 32,8 (pas sûr) ; 30 s + 0,25 : arrêté | 30 s | 18 min |
+  | Qwen3-ASR 1.7B | 30 s | 30,9 % ; 60 s : 31,7 ; 10 s : 31,7 ; 30 s + 0,25 : 30,9 | 30 s | 31 min |
+  | Kyutai 1B | 300 s | mesure en cours | 300 s | — |
+  Un essai arrêté n'a lu que trois extraits : son taux ne se compare pas aux autres. Les durées sont celles d'une carte partagée avec
+  d'autres calculs ; sur les neuf premiers, elles suivent la lenteur du moteur. Le relevé complet de chaque modèle vit sur sa ligne
+  du catalogue (`extra_info['tuning']`) et se lit sur sa fiche.
+- ✅ **Vitesses apprises réparées** (2026-12-31, accord de Fabien) : un moteur entendu phrase par phrase, sur les audios qui mêlent les langues, y
+  avait appris jusqu'à cinq fois sa vraie durée. Réapprises de ses passages réels à une seule langue, en secondes par seconde d'audio :
+  VibeVoice 2,42 → 0,51 ; LinTO 0,35 → 0,16 ; Fluid 0,50 → 0,03 ; Cohere 0,14 → 0,06 ; Parakeet v3 0,14 → 0,08 ; Qwen 0.6B 0,26 → 0,21.
+  Canary (0,22 → 0,10) et Qwen 1.7B (0,26 → 0,19) n'avaient aucun passage de ce genre : ils prennent celle de leurs essais, un peu
+  courte, que leurs prochaines cards corrigeront. Aucun des 300 tirages de parole ne change (`draw_snapshot`, avant et après).
 - ✅ **Débruiter ou remettre au même niveau avant de transcrire n'apporte rien ici** (quinze cards rejouées le 2026-12-30, le
   traitement entendu pour de vrai cette fois : `222cc6812`) — mêmes enregistrements, même moteur, moyenne des WER `text_v2` :
 
@@ -6110,10 +6147,9 @@ débruitage, génération de texte (une seule note de code).
    ✅ Rejoué après la correction : 5,3 % au lieu de 50,8 sur l'audio bilingue ; mode propre servi (6 hésitations au lieu de 43 sur `012c`),
    et le verbatim revient mot pour mot ensuite. Relecture à neuf du 2026-12-30, ce qui valait pour tous est corrigé au commun : langue et
    temps qu'un moteur ne dit pas, espaces en chinois et japonais, mémoire du service d'un environnement (une card relancée avec un autre
-   modèle y gardait l'ANCIEN, `environment_runner.glue_handler`, `glue.forget`). ⏳ `decision:cohere-borne-de-duree` — relancer le rôle
-   `backend` de Cohere, à revalider, pour des blocs de 5 min au lieu de 30 ? La garde de la carte lui réserve 4 Go (mesurés au chargement) ;
-   un bloc de 26 min en prend 9,2 : carte presque pleine, il peut manquer de mémoire en route. Le contrat des moteurs, qui conseillait
-   30 min, dit désormais la durée où la mémoire a été mesurée. ⏳ Sans effet aujourd'hui, au manifeste : le motif `*.safetensors`
+   modèle y gardait l'ANCIEN, `environment_runner.glue_handler`, `glue.forget`). ✅ Sa borne de durée, close le 2026-12-31 sans relancer
+   son rôle : WAMA la MESURE (§9bis, « La longueur des passages se mesure toute seule »). Il en ressort 2 min au lieu de 30, et la mémoire
+   qu'un passage prend en plus du chargement est réservée avec lui (un bloc de 26 min prenait 9,2 Go, 4 seulement étaient réservés). ⏳ Sans effet aujourd'hui, au manifeste : le motif `*.safetensors`
    désigne d'abord `fp8_scales.safetensors`. ⏳ Le contrôle d'un backend proposé ne suit pas une méthode qui délègue sa lecture
    (`declared_unread`), ni un modèle rangé dans un dictionnaire (`_reload_refusal`).
    ⏳ Trois restes propres à son moteur, lus et jamais vus en service, à reprendre si son rôle est relancé : torchaudio, dont son

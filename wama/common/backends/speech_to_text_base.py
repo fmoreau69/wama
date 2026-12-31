@@ -200,11 +200,15 @@ class SpeechToTextBackend(BaseModelBackend):
     # avec la durée : déclarer alors la durée pour laquelle `recommended_vram_gb` a été mesuré, 300 à défaut —
     # la garde de la carte ne réserve pas davantage. Le worker découpe au-delà et recolle les temps (mesuré le
     # 2026-12-29, Cohere Transcribe : 5,2 Go pour 5 min, 9,2 pour 26 ; rien ne reste d'un passage à l'autre).
+    # ⚠ C'est le POINT DE DÉPART, pas la valeur servie : la durée qui rend le mieux ne se déduit pas (deux modèles
+    # à la configuration identique préfèrent 10 et 60 s), WAMA la MESURE pour chaque modèle à son installation
+    # (`model_manager/services/engine_tuning.py`, 2026-12-31) et la sert à sa place (`served_passage`). Ne pas la
+    # régler à la main ici.
     max_audio_seconds: Optional[float] = None
 
     #: Silence (s) que le découpage commun pose autour de CHAQUE passage de ce moteur ; 0 = aucun. Certains
-    #: modèles perdent les mots collés au bord d'une coupe, d'autres non : la valeur se MESURE par modèle
-    #: (`WAMA_QUALITE §9bis`, 2026-12-30 : Parakeet y gagne 5 points d'erreur, LinTO en perd 2, Fluid
+    #: modèles perdent les mots collés au bord d'une coupe, d'autres non : la valeur se MESURE par modèle,
+    #: avec la durée des passages (`WAMA_QUALITE §9bis`, 2026-12-30 : Parakeet y gagne 5 points d'erreur, LinTO en perd 2, Fluid
     #: Speech n'y est pas sensible). Les temps rendus sont ceux de l'audio, silence déduit.
     passage_silence_seconds: float = 0.0
 
@@ -298,3 +302,31 @@ class SpeechToTextBackend(BaseModelBackend):
             'min_vram_gb': self.min_vram_gb,
             'recommended_vram_gb': self.recommended_vram_gb,
         }
+
+
+#: Le réglage mesuré de la durée des passages (`engine_tuning.Tuning.key`).
+PASS_LENGTH = 'pass-length'
+
+
+def declared_passage(backend, model_key: str = '') -> tuple:
+    """`(durée max d'un passage ou None, silence autour)` que DÉCLARE `backend` (classe ou instance) — pour
+    `model_key`, l'entrée de `SUPPORTED_MODELS` d'un moteur qui en sert plusieurs passe devant sa classe."""
+    from wama.common.utils.model_capabilities import declared_model
+    spec = declared_model(backend if isinstance(backend, type) else type(backend), model_key)
+    seconds = spec.get('max_audio_seconds', getattr(backend, 'max_audio_seconds', None))
+    silence = spec.get('passage_silence_seconds', getattr(backend, 'passage_silence_seconds', 0.0))
+    return seconds, float(silence or 0.0)
+
+
+def served_passage(backend) -> tuple:
+    """`(durée max d'un passage ou None, silence autour)` que WAMA SERT à `backend` : la valeur mesurée pour
+    son modèle (`engine_tuning.tuned`), sinon ce qu'il déclare. Le seul lecteur de ces deux réglages au
+    moment de transcrire."""
+    key = getattr(backend, 'catalogue_key', '')
+    if isinstance(key, str) and key:
+        from wama.model_manager.services.engine_tuning import tuned
+        measured = tuned(key, PASS_LENGTH)
+        if measured is not None:
+            return measured
+    return (getattr(backend, 'max_audio_seconds', None),
+            float(getattr(backend, 'passage_silence_seconds', 0.0) or 0.0))

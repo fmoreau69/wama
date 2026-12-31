@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**321 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**322 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -140,7 +140,7 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
 
 - **Domicile** : `wama/model_manager/services/eta_estimator.py` · **doc** : [docs/construction/suivi/journal/2026-07.md §10](../construction/suivi/journal/2026-07.md)
 - **Module** : Estimateur d'ETA WAMA — *seeding* auto-apprenant et hardware-aware. ================================================================================
-- **API publique** (15) :
+- **API publique** (17) :
   - `hardware_fingerprint() -> str` — Identifiant court du matériel de calcul (GPU + VRAM en Go décimaux) ; 'cpu' à défaut.
   - `compute_place(model_key: str) -> str` — OÙ tourne le calcul mesuré sous cette clé — la valeur sous laquelle l'ETA le range
   - `is_warm(model_key: str) -> bool` — Le modèle derrière cette clé est-il CHAUD — aucun chargement à payer avant de calculer ?
@@ -155,6 +155,8 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
   - `record_load(model_key: str, seconds: Optional[float]) -> None` — Un chargement RÉEL de `model_key` qui a pris `seconds` — ignoré sous `COLD_LOAD_FLOOR_S`.
   - `record_unload(model_key: str, seconds: Optional[float]) -> None` — Un déchargement de `model_key` qui a pris `seconds` (rendre la mémoire, vider le cache).
   - `switch_seconds(model_key: str, unit: str='item', measured_only: bool=False) -> Tuple[float, float]` — (chargement, déchargement) de `model_key`, en secondes — ce que coûte de l'amener, puis de le
+  - `shift_speed(model_key: str, delta: float, unit: str, floor: float=0.0) -> bool` — Déplace la vitesse apprise de `model_key` de `delta` secondes par unité (un réglage du moteur a
+  - `relearn_speed(model_key: str, measures, unit: str) -> int` — RÉAPPREND la vitesse de `model_key` de zéro, sur `measures` (`[(taille, secondes de travail), …]`,
   - `relearn_lines_from_runs(apply: bool=False) -> dict` — Amorce la droite (`_line`) des clés de PROCESS qui n'en ont pas encore, depuis les lignes
 
 ### Gardes de process
@@ -685,7 +687,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (43) :
+- **API publique** (47) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -722,7 +724,11 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `translation_item_space(reference_name: str, judge: str) -> str` — L'espace d'items que la note de traduction DÉCLARE (`internal_quality.ITEM_SPACE_KEY`) : le
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
+  - `protocols() -> dict` — Les protocoles du banc, réglages de moteur compris.
+  - `protocol_candidates() -> dict` — `CANDIDATES`, réglages de moteur compris.
+  - `stops_at_deadline(protocol: str) -> bool` — Ce protocole s'arrête-t-il à une échéance pour reprendre ensuite (`STOPS_AT_DEADLINE`) ?
   - `protocol_task(protocol: str) -> str` — La tâche de modèle que mesure le protocole `protocol`, '' quand il n'en nomme pas une (une
+  - `records(protocol: str) -> bool` — Ce protocole sait-il ranger sa mesure (`RECORDING`, ou un réglage de moteur) ?
   - `recorded_protocol(entry, object_type: str)` — Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
   - `replay_options(protocol: str, reference: str, details: list) -> tuple` — `(échantillon, seuil, refus)` pour rejouer `protocol` sur `reference` COMME les mesures déjà
   - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None, deadline=None, remeasure: bool=False) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
@@ -936,13 +942,15 @@ Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`mod
 
 - **Domicile** : `wama/common/services/environment_runner.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : L'EXÉCUTEUR multi-venv (marche 7) : la glu d'un process dont le modèle s'exécute dans un AUTRE environnement s'exécute dans le service de cet environnement.
-- **API publique** (7) :
+- **API publique** (9) :
   - `class IsolatedElsewhere(RuntimeError)` — Le modèle s'exécute dans un autre environnement : son backend ne s'instancie pas ici.
   - `model_environments(row, entries=None, environments=None, executor=None) -> list` — Les environnements d'exécution (`service_supervision.executing_environments`, la référence
   - `environment_models(environment: str, environments=None) -> list` — `[(ligne de catalogue, classe de backend)]` des modèles qui s'exécutent dans `environment` —
   - `awaited_environment(row, entries=None) -> str` — L'environnement qu'ATTEND le modèle de `row` ('' : aucun) — un environnement secondaire qui a
   - `model_environment(model_key: str) -> str` — L'environnement AUTRE où s'exécute le modèle `model_key` — le premier de `model_environments`
+  - `run_call(environment: str, function, args, *, model_key: str='')` — `function(*args)` dans le service de `environment` : une fonction de module, des arguments et un
   - `run_glue(environment: str, glue, item, ctx) -> dict` — Exécute `glue(item, ctx)` dans le service de `environment` et rend son retour — l'appel du
+  - `call_handler(payload: dict, job) -> dict` — Le traitement `call` du service d'un environnement (`run_call`).
   - `glue_handler(payload: dict, job) -> dict` — Le traitement `glue` du service d'un environnement : l'élément relu, la glu importée, appelée
 
 ### Indice de qualité a priori
@@ -1314,6 +1322,32 @@ Une demande, et WAMA enchaîne les étapes machine de la route d'un modèle (rô
   - `signature(action: dict) -> str` — Ce qui fait que deux étapes sont LA MÊME : le geste, et ce sur quoi il porte (le rôle
   - `label_of(action: dict) -> str`
   - `next_move(run, plan: dict) -> tuple` — `(LAUNCH | WAIT | STOP | DONE, texte)` : ce que la route menée fait du plan qu'on vient de
+
+### Réglages d'un moteur, trouvés seuls
+
+Un réglage NUMÉRIQUE et BORNÉ d'un moteur (la durée d'un passage d'audio) se DÉCLARE une fois, pour toute une tâche (`register_tuning` : ses échelons, son banc, comment on le mesure, ce qui le rend sans objet), et se trouve par modèle : point de départ déclaré, montée puis descente, abandon d'un essai perdu d'avance, changement seulement si le gain est sûr (intervalle apparié), le plus petit entre égaux. Un modèle neuf s'y mesure avant ses lots d'évaluation (`bench`, `enroll`) ; le relevé (`extra_info['tuning']`) sert au worker, à la place à réserver et à la vitesse apprise
+
+- **Domicile** : `wama/model_manager/services/engine_tuning.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
+- **Module** : Le RÉGLAGE MESURÉ d'un moteur — la valeur d'un réglage que l'auteur d'un modèle ne publie pas, que rien ne permet de déduire, et dont la qualité dépend : la durée des passages d'un audio, la première.
+- **API publique** (18) :
+  - `class Tuning` — Un réglage de moteur que WAMA mesure. Les fonctions sont des chemins `module:nom`, importées au
+  - `register_tuning(tuning: Tuning) -> None`
+  - `tunings() -> Dict[str, Tuning]`
+  - `pair_of(trial: dict) -> Pair`
+  - `rate_of(trial: dict) -> float` — Le taux d'erreur d'un essai, extraits cumulés ; infini sans mot entendu ou en échec.
+  - `surely_better(one: dict, other: dict) -> bool` — `one` fait-il SÛREMENT moins d'erreurs que `other`, extrait par extrait ? La règle qui range deux
+  - `hopeless(trial: dict, best: Optional[dict]) -> bool` — L'essai perd-il sur chacun de ses extraits, `HOPELESS_AFTER` au moins ?
+  - `starting_pair(tuning: Tuning, declared: Pair) -> Pair` — D'où partent les essais : la valeur déclarée, au plus le dernier cran du banc.
+  - `retained(trials: List[dict], start: Pair) -> Optional[dict]` — L'essai retenu : celui de départ, sauf si d'autres sont SÛREMENT meilleurs ; parmi eux, la plus
+  - `next_trial(trials: List[dict], start: Pair, rungs, options) -> Optional[Pair]` — Le prochain essai, None quand il n'en reste pas : le départ, puis chaque cran au-dessus et
+  - `settled(row, tuning: Tuning) -> dict` — Le relevé FINI et valable de `row`, {} sinon.
+  - `tuned(model_key: str, key: str) -> Optional[Pair]` — `(valeur, option)` mesurées pour `model_key`, None s'il garde ce que son backend déclare. Une
+  - `tuned_growth_gb(row) -> float` — Ce que le travail ajoute à la mémoire du modèle chargé, au réglage retenu (le plus grand de ses
+  - `read_extracts(path: str) -> list`
+  - `tunable_models(tuning: Tuning, sample: str) -> list` — Les modèles locaux installés dont ce réglage se mesure sur ce banc : leur backend ne le dit pas
+  - `tuning_protocol(tuning: Tuning)` — La fonction de banc de ce réglage, au contrat de `bench.PROTOCOLS`.
+  - `replay_cards(model_key: str, tuning: Tuning, before: Pair, after: Pair) -> int` — Relance les cards d'évaluation que ce modèle a passées à l'ANCIEN réglage : leur note décrirait un
+  - `tuning_reference(tuning: Tuning) -> Tuple[str, str]` — `(chemin du banc, refus)` : le refus dit pourquoi il ne se lit pas, '' sinon.
 
 ### Service TensorFlow — les modèles TensorFlow, seuls sur la carte
 
@@ -3856,7 +3890,7 @@ Le process COMMUN d'une app qui rend un TEXTE dans une langue de sortie (2026-12
   - `translation_eta(item)` — L'ETA du process (`ProcessSpec.eta`) : une clé par app, la taille d'un élément — la durée
   - `translator_for(item, ctx, model_field: str, pair: str='') -> str` — La clé du traducteur de CE lancement : celle que la card désigne, ou sous « auto » le tirage
   - `translator_chosen(item, model_field: str) -> bool` — La card DÉSIGNE-t-elle son traducteur (un modèle, pas « auto ») ? Ce que lit
-  - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model')` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
+  - `translate_step(source_field: str, output_field: str, *, language_field: str='output_language', model_field: str='translation_model', shares_of=None)` — La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
 
 ### Propositions de manifestes (geste « Valider »)
 
@@ -5221,7 +5255,7 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
 
 - **Domicile** : `wama/common/utils/model_capabilities.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : Vocabulaire CANONIQUE des capacités modèle (`AIModel.capabilities`) — SOURCE UNIQUE.
-- **API publique** (29) :
+- **API publique** (30) :
   - `is_language_tag(value) -> bool` — Vrai pour un code de langue du vocabulaire (`fr`, `yue`, `zh-cn`) ou `ANY_LANGUAGE`.
   - `language_base(code) -> str` — La LANGUE d'un code, sans ses sous-étiquettes (`zh-cn` → `zh`, `fr_FR` → `fr`), en minuscules ;
   - `speaks_language(languages, code) -> bool` — Vrai quand la liste `languages` (déclaration d'un modèle) couvre la langue `code` : `*`, ou la
@@ -5246,6 +5280,7 @@ Canonicalise capabilities (tâche, modalités, entrées) — source du filtrage 
   - `supports_timestamps_for(caps: Dict[str, Any], lang: str) -> bool` — Horodatage mot disponible POUR CETTE LANGUE.
   - `declared_engine_flag(cls, flag: str)` — Valeur d'un `supports_*` telle que la classe de moteur la DÉCLARE — ou `None`.
   - `declared_engine_value(cls, name: str)` — `(déclaré, valeur)` d'un attribut que la classe de moteur écrit dans son PROPRE corps (ou
+  - `declared_model(cls, model_key: str='') -> Dict[str, Any]` — L'entrée `SUPPORTED_MODELS` d'UN modèle sur la classe de son moteur, désigné par sa clé de
   - `declared_model_capabilities(cls, model_key: str='') -> Dict[str, Any]` — Les capacités qu'un moteur déclare pour UN de ses modèles (`SUPPORTED_MODELS[…]
   - `apply_engine_flags(caps: Dict[str, Any], cls, model_key: str='') -> Dict[str, Any]` — Réaligne `caps` sur ce que la classe de moteur DÉCLARE — rend un NOUVEAU dict.
   - `normalize_capabilities(raw: Dict[str, Any]) -> Dict[str, Any]` — Convertit un dict `capabilities` produit avec des clés legacy vers le vocabulaire canonique.

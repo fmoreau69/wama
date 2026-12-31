@@ -621,11 +621,13 @@ class ModelSyncService:
         # `measure_entries`, `unused`, `kept_installed` (2026-12-27) : la trace d'une entrée dans un
         # banc (échec, durée, délai de reprise), la proposition de désinstallation et la décision
         # « Garder » d'un administrateur — aucune n'y était : la synchro suivante les effaçait.
+        # `tuning` (2026-12-31) : les réglages de moteur que WAMA a mesurés, et leurs essais.
+        from .engine_tuning import TUNING_KEY
         from .model_evaluation import ENTRIES_KEY
         from .unused_models import KEPT_KEY, UNUSED_KEY
         _sticky = ('update_check', 'recommended', 'exclusion', 'vram_measured', 'weights',
                    'publications', 'quality_defect', 'description_source',
-                   ENTRIES_KEY, UNUSED_KEY, KEPT_KEY)
+                   ENTRIES_KEY, UNUSED_KEY, KEPT_KEY, TUNING_KEY)
         _existing = AIModel.objects.filter(model_key=model_key).values_list('extra_info', flat=True).first()
         if seen_at and _uninstalled_after((_existing or {}).get('uninstalled_at'), seen_at):
             logger.info(f"[ModelSync] {model_key}: désinstallé après le relevé — ligne laissée")

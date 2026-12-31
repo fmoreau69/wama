@@ -38,6 +38,9 @@ logger = logging.getLogger(__name__)
 
 #: Le traitement que le service d'un environnement sait faire (`JobBoard`).
 GLUE_JOB = 'glue'
+#: Et une FONCTION de module seule, sans élément ni contexte (`run_call`, 2026-12-31) : une mesure du banc
+#: sur un modèle d'un autre environnement.
+CALL_JOB = 'call'
 
 
 class IsolatedElsewhere(RuntimeError):
@@ -296,19 +299,11 @@ def _fields_from_json(model, fields: dict) -> dict:
     return {name: model._meta.get_field(name).to_python(value) for name, value in fields.items()}
 
 
-def run_glue(environment: str, glue, item, ctx) -> dict:
-    """Exécute `glue(item, ctx)` dans le service de `environment` et rend son retour — l'appel du
-    squelette, ailleurs. Chaque sonde du contrat long rejoue ICI la progression annoncée là-bas
-    (`ctx.progress` : part de barre, écriture de l'app, et vérification que le lancement est toujours
-    celui de l'élément) — ⏹ ou une relance arrêtent donc le travail côté service, comme la durée max
-    du squelette. La glu écrit elle-même la console et les fichiers (même base, même cache, même
-    disque). Ce que la glu attend là-bas (`ServiceNotReady` : un modèle à installer) est une attente
-    ici aussi, comme un environnement en construction ; un arrêt vu là-bas se relit ici
-    (`LaunchSuperseded`)."""
-    from wama.common.services.service_jobs import JobFailed, run_job
+def _service_ready(environment: str, model_key: str = '') -> str:
+    """Le service de `environment`, prêt à recevoir du travail — sinon ce qui l'en empêche est LEVÉ : une
+    attente (il se construit), ou un refus dit (sans service, pas construit : un administrateur est prévenu)."""
     from wama.common.utils.service_supervision import (environment_action_refusal,
                                                        environment_built, environment_service)
-    from wama.common.utils.task_skeleton import ServiceNotReady
     service = environment_service(environment)
     if not service:
         raise IsolatedElsewhere(f"l'environnement « {environment} » n'a pas de service (celui de "
@@ -321,10 +316,35 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
         ask_recovery(environment)
         raise _build_wait(environment)
     if not environment_built(environment):
-        _announce_unbuilt(environment, str(getattr(ctx, 'model_key', '') or ''))
+        _announce_unbuilt(environment, model_key)
         raise IsolatedElsewhere((environment_action_refusal(environment) or
                                  f"l'environnement « {environment} » n'est pas construit")
                                 + " — un administrateur est prévenu (notification et e-mail)")
+    return service
+
+
+def run_call(environment: str, function, args, *, model_key: str = ''):
+    """`function(*args)` dans le service de `environment` : une fonction de module, des arguments et un
+    retour JSON. Pour ce qui n'est la glu d'aucun élément — les essais d'un réglage de moteur."""
+    from wama.common.services.service_jobs import run_job
+    from wama.common.utils import model_loads
+    service = _service_ready(environment, model_key)
+    return run_job(service, CALL_JOB, {'function': _import_path(function), 'args': list(args)},
+                   stuck=_restart_stuck, loaded=model_loads.note)['result']
+
+
+def run_glue(environment: str, glue, item, ctx) -> dict:
+    """Exécute `glue(item, ctx)` dans le service de `environment` et rend son retour — l'appel du
+    squelette, ailleurs. Chaque sonde du contrat long rejoue ICI la progression annoncée là-bas
+    (`ctx.progress` : part de barre, écriture de l'app, et vérification que le lancement est toujours
+    celui de l'élément) — ⏹ ou une relance arrêtent donc le travail côté service, comme la durée max
+    du squelette. La glu écrit elle-même la console et les fichiers (même base, même cache, même
+    disque). Ce que la glu attend là-bas (`ServiceNotReady` : un modèle à installer) est une attente
+    ici aussi, comme un environnement en construction ; un arrêt vu là-bas se relit ici
+    (`LaunchSuperseded`)."""
+    from wama.common.services.service_jobs import JobFailed, run_job
+    from wama.common.utils.task_skeleton import ServiceNotReady
+    service = _service_ready(environment, str(getattr(ctx, 'model_key', '') or ''))
     ctx.console(f"Exécution dans l'environnement « {environment} ».", level='info')
     try:
         # Un modèle chargé là-bas ne compte pas plus qu'ici dans la durée max de l'étape (2026-12-22).
@@ -384,6 +404,26 @@ def _context(payload: dict, item, job):
     ctx.previous_launch_settings = dict(payload.get('previous_launch_settings') or {})
     ctx.cut_inputs = tuple(payload.get('cut_inputs') or ())
     return ctx
+
+
+def call_handler(payload: dict, job) -> dict:
+    """Le traitement `call` du service d'un environnement (`run_call`)."""
+    from django.db import close_old_connections
+
+    from wama.common.services.resource_governor import release_cached_vram
+    from wama.common.utils import model_loads
+    close_old_connections()
+
+    def count_load(seconds):
+        job.load_s += seconds
+    try:
+        with model_loads.window(count_load):
+            answer = {'result': _import(payload['function'])(*payload['args'])}
+        json.dumps(answer)
+        return answer
+    finally:
+        release_cached_vram(sys.exc_info()[1])
+        close_old_connections()
 
 
 def glue_handler(payload: dict, job) -> dict:

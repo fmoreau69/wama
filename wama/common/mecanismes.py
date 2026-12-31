@@ -1021,6 +1021,19 @@ MECHANISMS = (
               'wama/model_manager/services/internal_quality.py', 'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/model_manager/tests/tests_internal_quality.py',),
               depends_on=('result_evaluation',)),
+    Mechanism('engine_tuning', "Réglages d'un moteur, trouvés seuls",
+              "Un réglage NUMÉRIQUE et BORNÉ d'un moteur (la durée d'un passage d'audio) se DÉCLARE une fois, "
+              "pour toute une tâche (`register_tuning` : ses échelons, son banc, comment on le mesure, ce qui le "
+              "rend sans objet), et se trouve par modèle : point de départ déclaré, montée puis descente, abandon "
+              "d'un essai perdu d'avance, changement seulement si le gain est sûr (intervalle apparié), le plus "
+              "petit entre égaux. Un modèle neuf s'y mesure avant ses lots d'évaluation (`bench`, `enroll`) ; le "
+              "relevé (`extra_info['tuning']`) sert au worker, à la place à réserver et à la vitesse apprise",
+              'wama/model_manager/services/engine_tuning.py', 'docs/construction/ia/WAMA_QUALITE.md',
+              annexes=('wama/transcriber/pass_length.py',
+                       'wama/transcriber/management/commands/build_speech_passages.py',
+                       'wama/model_manager/tests/tests_engine_tuning.py',
+                       'wama/transcriber/tests/tests_pass_length.py'),
+              depends_on=('bench', 'internal_quality')),
     Mechanism('bench', 'Banc de comparaison',
               "Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation) ; "
               "`text-generation` mesure le DÉBIT d'un LLM Ollama (jetons/s, prefill, chargement) "

@@ -399,7 +399,13 @@ def measured_vram_gb(row) -> Optional[float]:
     (2026-11-13) : la cascade ci-dessous, le sélecteur (« coût mesuré », Q10) et le contrôle de
     complétude l'empruntent au lieu de la relire chacun."""
     info = getattr(row, 'extra_info', None) or {}
-    return float(((info.get('vram_measured') or {}).get('max_gb')) or 0) or None
+    loaded = float(((info.get('vram_measured') or {}).get('max_gb')) or 0)
+    if not loaded:
+        return None
+    # Ce que le TRAVAIL ajoute, au réglage servi, quand un réglage de moteur l'a mesuré (2026-12-31) :
+    # de plus longs passages rendent mieux et prennent plus de carte, la garde doit le savoir.
+    from .engine_tuning import tuned_growth_gb
+    return round(loaded + tuned_growth_gb(row), 2)
 
 
 def model_footprint_gb(row, *, offload: bool = True, count_backbone: bool = True) -> tuple:

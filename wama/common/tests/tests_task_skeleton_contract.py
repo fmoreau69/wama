@@ -1092,6 +1092,14 @@ def _glue_short_of_room(item, ctx):
 LOAD_CLOCK = [1000.0]
 
 
+def _measured_there(name, value):
+    """A plain function of a module, called in another environment (`run_call`)."""
+    from wama.common.services import environment_runner
+    if name == 'broken':
+        raise RuntimeError('no engine')
+    return {'there': environment_runner._THERE, 'said': [name, value]}
+
+
 def _in_another_environment():
     """The card's model lives in environment `flux`: the service of that environment is played in
     THIS process, by the same handler (`glue_handler`) on a JSON copy of what crosses — the HTTP
@@ -1114,7 +1122,9 @@ def _in_another_environment():
         job.progress = probed
         environment_runner._THERE = True
         try:
-            return environment_runner.glue_handler(json.loads(json.dumps(payload)), job)
+            handler = {environment_runner.GLUE_JOB: environment_runner.glue_handler,
+                       environment_runner.CALL_JOB: environment_runner.call_handler}[kind]
+            return handler(json.loads(json.dumps(payload)), job)
         except JobCancelled:
             # What the board of the service catches; a `LaunchSuperseded` that escaped the handler
             # would kill its runner thread instead.
@@ -1174,6 +1184,16 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
                 self.assertEqual(item.pk, SEEN_THERE['item'])
                 self.assertIn((50.0, 'à mi-chemin'), written, 'the progress did not reach the card')
                 self.assertEqual('SUCCESS', item.status)
+
+    def test_a_plain_function_is_called_over_there_and_answers_here(self):
+        """2026-12-31 : an engine setting is measured on models of another environment, and no card."""
+        from wama.common.services import environment_runner
+        from wama.common.services.service_jobs import JobFailed
+        with _in_another_environment():
+            self.assertEqual({'there': True, 'said': ['e1', 60.0]},
+                             environment_runner.run_call('flux', _measured_there, ['e1', 60.0]))
+            with self.assertRaisesMessage(JobFailed, 'no engine'):
+                environment_runner.run_call('flux', _measured_there, ['broken', 0])
 
     def test_what_a_glue_keeps_over_there_is_forgotten_with_it(self):
         """2026-12-30 : only the worker forgot — the service kept the segments of every card, and the model
