@@ -129,6 +129,19 @@ class LiveTargetFilterTest(SimpleTestCase):
                                               " return !e.classList.contains('wama-f-hors-filtre'); }))"))
         self.assertEqual({'admin': [True, False], 'user': [False, True], 'bob': [False, True]}, shown)
 
+    def test_a_list_rewritten_whole_still_says_it_found_nothing(self):
+        """2026-12-31 — « Mon RAG » replaces its whole grid, the « Aucun résultat. » line with it : the bar held the
+        line of the first list, and a search that found nothing left the page blank."""
+        import json
+        ctx = self._mount(live=True)
+        ctx.eval("""function line() { return { style: {} }; }
+          var empty = line();
+          document.querySelector = function (sel) { return sel === '.wama-filter-empty' ? empty : null; };
+          WamaFilterBar.init({ bar: bar });
+          empty = line(); listed = [event('describer')]; WamaFilterBar.refresh(bar); var none = empty.style.display;
+          listed = [event('imager')]; WamaFilterBar.refresh(bar);""")
+        self.assertEqual(['block', 'none'], json.loads(ctx.eval('JSON.stringify([none, empty.style.display])')))
+
     def test_counter_proof_without_the_option_the_snapshot_is_stale(self):
         ctx = self._mount(live=False)
         self.assertEqual(self._redraw_and_refresh(ctx), [False, False],

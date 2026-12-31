@@ -1707,6 +1707,9 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
             page.wait_for_selector('#assetGrid [data-bank-ask]', timeout=10000)
             page.wait_for_timeout(800)
             verdicts.append((not asked, f'rien ne part avant qu’on le demande ({asked})'))
+            # Une majuscule corrigée est le même mot pour la barre : Entrée le cherche quand même.
+            page.fill('.wama-cat-wrap [data-f-role="recherche"]', 'Banc')
+            page.wait_for_timeout(800)
             page.fill('.wama-cat-wrap [data-f-role="recherche"]', 'banc')
             page.press('.wama-cat-wrap [data-f-role="recherche"]', 'Enter')
             page.wait_for_selector('#assetGrid .sr-card >> nth=2', timeout=10000)
@@ -1715,6 +1718,15 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
             counted = page.inner_text('.wama-cat-wrap .wama-filter-count')
             verdicts.append((titles == ['banc', 'lampe', 'bench'] and 'banc : 2' in counted and 'bench : 2' in counted,
                              f'le mot tapé puis sa traduction, sans doublon : {titles}, « {counted} »'))
+            sent = len(asked)
+            page.fill('.wama-cat-wrap [data-f-role="recherche"]', '')
+            page.wait_for_function("() => !document.querySelector('#assetGrid .sr-card')", timeout=10000)
+            page.fill('.wama-cat-wrap [data-f-role="recherche"]', 'banc')
+            page.wait_for_selector('#assetGrid [data-bank-ask]', timeout=10000)
+            verdicts.append((len(asked) == sent, 'le mot effacé puis retapé attend qu’on le demande de nouveau'))
+            page.click('#assetGrid [data-bank-ask]')
+            page.wait_for_selector('#assetGrid .sr-card >> nth=2', timeout=10000)
+            cards = page.query_selector_all('#assetGrid .sr-card')
             verdicts.append((cards[0].query_selector('.wama-cat-media img') is not None, 'l’objet montre son image'))
             verdicts.append((cards[1].query_selector('img') is None
                              and cards[1].query_selector('.wama-cat-media > i.fas') is not None,

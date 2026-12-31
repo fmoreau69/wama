@@ -196,7 +196,6 @@
         var effacer = $('[data-f-role="effacer"]', bar);
         var compteur = $('.wama-filter-count', bar);
         var reset = $('.wama-filter-reset', bar);
-        var vide = cfg.vide ? $(cfg.vide) : $('.wama-filter-empty');
         var selects = $$('[data-f-facette]', bar);
         // FACETTES À BASCULES (2026-12-16, résultats du cam_analyzer — Fabien : « on active un type
         // de rapport, puis un deuxième en plus, les résultats agrègent les deux ») : des boutons
@@ -483,6 +482,8 @@
                     ? elements.length + ' élément' + (elements.length > 1 ? 's' : '')
                     : visibles + ' sur ' + elements.length;
             }
+            // Relu à chaque fois : une page qui réécrit sa liste entière réécrit aussi cette ligne (« Mon RAG »).
+            var vide = $(cfg.vide || '.wama-filter-empty');
             if (vide) { vide.style.display = (visibles === 0 && elements.length) ? 'block' : 'none'; }
         }
 

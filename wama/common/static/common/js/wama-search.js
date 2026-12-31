@@ -106,7 +106,7 @@
             /** Pose la requête. Rend `true` si elle a changé. */
             set: function (query) {
                 var q = String(query == null ? '' : query).trim();
-                if (fold(q) === fold(self.q)) { return false; }
+                if (fold(q) === fold(self.q)) { self.q = q; return false; }      // même mot : la graphie du moment
                 self.q = q;
                 self.also = (opts.translate !== false && known[fold(q)]) || [];
                 clearTimeout(timer);
@@ -114,7 +114,7 @@
                 timer = setTimeout(function () {
                     if (opts.wanted && !opts.wanted()) { return; }
                     terms(q).then(function (also) {
-                        if (q !== self.q || !also.length) { return; }     // une frappe plus récente l'emporte
+                        if (fold(q) !== fold(self.q) || !also.length) { return; }     // une frappe plus récente l'emporte
                         self.also = also;
                         if (opts.onTerms) { opts.onTerms(also); }
                     });

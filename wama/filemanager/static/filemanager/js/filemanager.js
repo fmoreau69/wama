@@ -2158,6 +2158,13 @@
                 return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
             };
             for (const zone of dropZones) {
+                // L'ajout replié d'une page de liste (`catalog_page.html`) : le survoler l'ouvre, comme une card (2026-12-31).
+                const folded = zone.closest('details:not([open])');
+                if (folded) {
+                    if (!inside(folded.getBoundingClientRect())) continue;
+                    folded.open = true;
+                    return zone;
+                }
                 const rect = zone.getBoundingClientRect();
                 if ((rect.width || rect.height) && inside(rect)) return zone;
             }

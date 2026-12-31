@@ -93,6 +93,7 @@
             if (libraryAdd) libraryAdd.refresh();
             unusedFiles = null;
             bankSearch = null;
+            bankAsked = '';
         }
         WamaMediaPreview.closeQuick();               // un son lancé dans une tuile ne survit pas à sa tuile
         (LOADERS[list] || showLibrary)(bar.state(), ++turn);
@@ -405,7 +406,11 @@
     // « Rechercher »), jamais les mots à moitié tapés que la barre annonce à chaque pause (2026-12-31).
     let banks = null, bankSearch = null, bankAsked = '';
     const typed = barEl.querySelector('[data-f-role="recherche"]');
-    function askBanks() { bankAsked = typed.value.trim(); reload(); }
+    function askBanks() {
+        bankAsked = typed.value.trim();
+        if (bankSearch) bankSearch.asks = bankSearch.asks.filter(ask => !ask.error);      // demander de nouveau réessaie
+        reload();
+    }
     typed.addEventListener('keydown', ev => { if (ev.key === 'Enter' && list === 'search') { ev.preventDefault(); askBanks(); } });
 
     async function showBank(asked, mine) {
@@ -428,7 +433,7 @@
             grid.replaceChildren(bankLine(bank));
         }
         if (!bank) { grid.replaceChildren(say('Aucune banque ne propose cette nature.')); return; }
-        if (!asked.q) { grid.replaceChildren(bankLine(bank), say('Tapez un mot dans la barre pour chercher dans cette banque.')); return; }
+        if (!asked.q) { bankAsked = ''; grid.replaceChildren(bankLine(bank), say('Tapez un mot dans la barre pour chercher dans cette banque.')); return; }
         if (asked.q !== bankAsked) {
             const go = say(`<button type="button" class="btn btn-outline-secondary btn-sm" data-bank-ask><i class="fas fa-search me-1"></i>Rechercher « ${esc(asked.q)} »</button>`);
             go.firstElementChild.addEventListener('click', askBanks);

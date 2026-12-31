@@ -171,10 +171,13 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('wama:rag-level', relist);      // un document a changé de niveau (menu « Niveau », clic droit)
 
   const recall = document.getElementById('ragRecall');
-  recall.addEventListener('change', function (ev) {      // refusé, la case revient à ce qui est gardé
-    app.postSettings(recall.action, new FormData(recall)).then(function (kept) {
-      if (!kept) { ev.target.checked = !ev.target.checked; }
-    });
+  // Un envoi porte TOUTES les cases : ils partent l'un après l'autre, et le dernier fini montre ce que le serveur garde.
+  const recallLine = app.sendLine(), levels = Array.from(recall.querySelectorAll('[name="niveaux_rappel"]'));
+  let recalled = levels.filter(b => b.checked).map(b => b.value), recallTurn = 0;
+  recall.addEventListener('change', function () {
+    const mine = ++recallTurn, body = new FormData(recall);
+    recallLine(() => app.postSettings(recall.action, body, data => { recalled = data.niveaux_rappel || recalled; }), 'recall')
+      .then(function () { if (mine === recallTurn) { levels.forEach(b => { b.checked = recalled.includes(b.value); }); } });
   });
 
   // AJOUTER : l'envoi d'une card (`WamaApp.addToQueue`, ports lus par la card) vers la porte d'écriture du RAG — tous les

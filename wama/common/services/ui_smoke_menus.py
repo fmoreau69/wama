@@ -4518,6 +4518,39 @@ def _in_thread(read):
     return _in_plain_thread(read)
 
 
+#: What brings a file over the folded addition of a list page : the computer (`dragenter`), WAMA's explorer (vakata).
+_FOLDED_ADDITION_JS = """() => {
+    const box = document.querySelector('details[data-wama-brick="catalog_addition"]'), out = {};
+    const fold = () => { box.open = false; return box.getBoundingClientRect(); };
+    const enter = data => { fold(); box.querySelector('summary').dispatchEvent(new DragEvent('dragenter', {bubbles: true, dataTransfer: data}));
+        return box.open; };
+    const text = new DataTransfer(), file = new DataTransfer();
+    text.setData('text/plain', 'x'); file.items.add(new File(['x'], 'x.txt'));
+    out.text = enter(text); out.computer = enter(file);
+    const at = fold();
+    window._fileManagerDragData = {files: []};
+    jQuery(document).triggerHandler('dnd_move.vakata', [{event: {pageX: at.left + 20, pageY: at.top + at.height / 2}}]);
+    window._fileManagerDragData = null;
+    out.explorer = box.open;
+    return out; }"""
+
+
+def _refused_recall_verdict(page):
+    """« Mon RAG » : un niveau que le serveur refuse revient à ce qui est gardé ; la réponse est posée par le test."""
+    boxes = page.locator('#ragRecall [name="niveaux_rappel"]')
+    read = lambda: boxes.evaluate_all('all => all.map(b => b.checked)')                      # noqa: E731
+    before, refuse = read(), lambda route: route.fulfill(status=200, content_type='application/json', body='{"error": "refus témoin"}')
+    page.route('**/common/api/rag/preference/**', refuse)
+    try:
+        for i in range(2):                                   # deux cases d'affilée : la seconde part après la première
+            boxes.nth(i).evaluate('b => b.click()')
+        clicked = read()
+        page.wait_for_timeout(1200)
+        return clicked != before and read() == before, f'une case refusée par le serveur revient ({before} → {clicked} → {read()})'
+    finally:
+        page.unroute('**/common/api/rag/preference/**', refuse)
+
+
 def check_additions():
     """Les « + » de WAMA (2026-12-29, `common/additions.py`). (ok, detail) — rien n'y est nommé : le menu de l'en-tête offre
     ce que ce compte peut ajouter, groupé ; chaque ajout s'OUVRE à son adresse ; depuis une page qui ne l'a pas, sa ligne y
@@ -4571,6 +4604,11 @@ def check_additions():
                 page.wait_for_url(lambda url: away['url'].partition('#')[0] in url, timeout=30000)
                 page.wait_for_function(_ADDITION_OPEN_JS, arg=away['key'], timeout=15000)
                 verdicts.append((True, f"depuis une page qui ne l'a pas, sa ligne mène à la sienne, ouverte ({away['key']})"))
+                page.goto(BASE_URL + '/common/rag/', wait_until='load', timeout=60000)
+                opened = page.evaluate(_FOLDED_ADDITION_JS)
+                verdicts.append((opened == {'text': False, 'computer': True, 'explorer': True},
+                                 f"un fichier amené sur l'ajout replié l'ouvre, un texte non ({opened})"))
+                verdicts.append(_refused_recall_verdict(page))
                 page.goto(f'{BASE_URL}/common/binders/', wait_until='load', timeout=60000)
                 page.click('h2 [data-wama-adds]')
                 page.locator(f'{lines}:has-text("{project}")').click()

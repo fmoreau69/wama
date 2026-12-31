@@ -4711,7 +4711,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - **Un élément se cherche par ce qu'il MONTRE** : d'une liste de choix, le choix fait seul (chercher « admin » gardait tous les comptes) ;
       le code et les notes d'une ligne de registre se cherchent aussi.
     - **Une banque de médias ne cherche que ce qu'on lui demande** (Entrée, « Rechercher ») : la barre lui envoyait les mots à moitié tapés,
-      à un service tiers et sur la clé de la personne.
+      à un service tiers et sur la clé de la personne. Changer de banque garde la demande ; effacer ou quitter la liste l'oublie.
     - Tuiles d'un modèle : licence, référentiel et nom échappés. Licences d'une app : toutes montrées, sans coupe à douze.
     - Un fichier amené sur un ajout replié l'ouvre ; un niveau du RAG refusé par le serveur revient à ce qui est gardé.
     - Classeur partagé : ce que le partage implique se lit à l'écran, plus dans une infobulle. Activer plusieurs comptes dit combien sont de test.

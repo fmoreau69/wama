@@ -73,6 +73,8 @@ class OneRuleTest(SimpleTestCase):
         self.assertEqual('', ctx.eval("s.set('arbres verts'); s.said()"), 'never the translation of another word')
         self.assertEqual('aussi : tree', ctx.eval("s.set('ARBRE'); s.said()"), 'a known word is not asked again')
         self.assertEqual(2, ctx.eval('asked.length'))
+        self.assertEqual([False, 'arbré', 'aussi : tree'], json.loads(ctx.eval(
+            "JSON.stringify([s.set('arbré'), s.q, s.said()])")), 'the same word keeps its translation, in the spelling typed last')
         # A word that is also the name of an inherited property is a word like another.
         self.assertEqual(['', False], json.loads(ctx.eval(
             "s.set('constructor'); JSON.stringify([s.said(), s.answers('Pine Tree')])")))
