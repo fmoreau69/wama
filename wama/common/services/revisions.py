@@ -57,6 +57,11 @@ logger = logging.getLogger(__name__)
 OPTIONS_CONTAINER = 'options'
 #: Ce qui décrit le TRAITEMENT d'une card, pas son résultat.
 RUN_FIELDS = frozenset({'status', 'progress', 'task_id', 'error_message'})
+#: La référence d'une révision qui dit DE QUOI est né son résultat quand la card a changé de fichier depuis
+#: (`note_source`) : `{files, facts, inputs, reference}`. Ni `field` ni `path`, comme l'empreinte d'un process.
+MADE_FROM = 'made_from'
+#: Suffixe d'une entrée de `kept_outputs` qui garde un fichier d'ENTRÉE d'une version (`hold_sources`).
+SOURCE_SUFFIX = '/source'
 
 
 def json_safe(value):
@@ -294,7 +299,8 @@ def record_revision(app_id: str, item, *, origin: str = 'process', user=None, ou
         references = keep_values(output_references(item, output_fields), values)
         revision = None
         with _alone(item):
-            outputs = share_values(app_id, item, references) + fingerprint_references(fingerprints)
+            outputs = (share_values(app_id, item, references) + fingerprint_references(fingerprints)
+                       + _still_made_from(app_id, item, origin))
             # Le verrou suffit entre écrivains de versions ; la contrainte d'unicité reste le filet.
             for _attempt in range(3):
                 last = (ItemRevision.objects.filter(**target)
@@ -406,6 +412,113 @@ def _facts(app_id: str, item, results) -> dict:
             if not field.is_relation and not field.primary_key and name not in aside}
 
 
+def _reference_name(app_id: str, item) -> str:
+    """Le fichier de la référence contre laquelle cette card se mesure ; '' sans."""
+    from wama.common.services.result_evaluation import evaluation_spec
+    spec = evaluation_spec(app_id)
+    return (getattr(getattr(item, spec.reference_field, None), 'name', '') or '') if spec else ''
+
+
+def _files_now(app_id: str, item) -> list:
+    """Les fichiers dont la card travaille, port par port — sans sa référence, qui la mesure et ne la fait pas."""
+    from wama.common.utils.port_fields import ranked_files
+    reference = _reference_name(app_id, item)
+    return [[port, rank, value.name] for port, rank, value in ranked_files(item) if value.name != reference]
+
+
+def other_file(app_id: str, item, revision) -> str:
+    """Le nom du fichier qui a fait `revision` quand la card en porte un autre aujourd'hui ; '' sinon."""
+    import os
+    files, now = (revision.kept or {}).get('files'), _files_now(app_id, item)
+    gone = [one[2] for one in files or () if one not in now]
+    return os.path.basename(gone[0]) if gone else ''
+
+
+def _made_from(revision) -> dict:
+    return next((ref[MADE_FROM] for ref in (revision.outputs if revision else None) or [] if MADE_FROM in ref), {})
+
+
+def _origins(item) -> list:
+    """D'où venaient les fichiers de la card (`InputProvenance`) : une version reprise les rend avec eux."""
+    from wama.common.models import InputProvenance
+    from wama.common.services.process_runs import address
+    at = address(item)
+    return [_row_data(row, at) for row in InputProvenance.objects.filter(**at)]
+
+
+def _still_made_from(app_id: str, item, origin: str) -> list:
+    """Une révision de plus sur un résultat qui vient TOUJOURS de l'ancien fichier (`note_source`) le redit : une
+    correction, ou un passage qui n'a rejoué que l'aval (un résumé). Un passage qui a refait le résultat n'en dit rien,
+    une version reprise non plus : elle a rendu son fichier à la card."""
+    from wama.common.models import ItemRevision
+    made = _made_from(current_revision(app_id, item))
+    if not made or origin == ItemRevision.ORIGIN_RESTORED or made.get('files') == _files_now(app_id, item):
+        return []
+    if origin == ItemRevision.ORIGIN_PROCESS:
+        from wama.common.services.process_pipeline import pipeline_of
+        pipeline = pipeline_of(item)
+        if pipeline is None or not pipeline.has_stale(item):
+            return []
+    return [{'path': '', MADE_FROM: made}]
+
+
+def results_of_another_file(app_id: str, items) -> set:
+    """Les pk de celles des cards `items` (d'un même modèle) dont le résultat PRÉSENT vient d'un fichier qu'elles ne
+    portent plus : lisible, périmé, jamais pris pour celui du fichier neuf — ni mesuré contre sa référence, ni fusionné.
+    Une requête pour toutes. Une version qu'on regarde (`item_at`) porte le sien : elle n'y est jamais."""
+    items = {item.pk: item for item in items if not getattr(item, 'version_shown', None)}
+    return {row.object_id for row in current_revisions(app_id, items.values(), only=('outputs',))
+            if (made := _made_from(row)) and made.get('files') != _files_now(app_id, items[row.object_id])}
+
+
+def note_source(app_id: str, item) -> None:
+    """Avant que la card change de FICHIER (`services/card_inputs`) : le passage dont elle porte le résultat retient ce
+    qui l'a fait — ses fichiers, ce que la card savait d'eux, sa référence. Gardé plus tard comme version, ce résultat
+    dira le sien, jamais celui du fichier arrivé depuis. Rien sans résultat ; un second changement ne réécrit rien."""
+    from wama.common.services import setting_tracks
+    from wama.common.utils.port_fields import input_rows
+    names = _result_names(app_id, item)
+    fields = result_fields(app_id, item, names)
+    if not fields:
+        return
+    revision = current_revision(app_id, item) or record_revision(app_id, item, output_fields=fields)
+    if revision is None or _made_from(revision):
+        return
+    from wama.common.services.process_runs import address
+    at = address(item)
+    revision.outputs = [*(revision.outputs or []), {'path': '', MADE_FROM: {
+        'files': _files_now(app_id, item), 'facts': _facts(app_id, item, names),
+        'reference': _reference_name(app_id, item),
+        'tracks': setting_tracks.tracks_of(item), 'track_bases': setting_tracks.bases_of(item),
+        'inputs': [_row_data(row, at) for row in input_rows(item)], 'origins': _origins(item)}}]
+    revision.save(update_fields=['outputs'])
+
+
+def hold_sources(app_id: str, item) -> None:
+    """Avant que la card change de FICHIER : chaque version déjà gardée tient désormais elle-même les fichiers qui l'ont
+    faite et sa référence — la card ne les tiendra plus. Tenus comme ses résultats (`kept_outputs`, donc connus de tout
+    ce qui demande « quelqu'un porte-t-il ce fichier ? »), ils ne sont ni annoncés inutilisés ni effacés."""
+    if not hasattr(item, KEPT_FIELD):
+        return
+    for revision in revisions_of(app_id, item).filter(kept__isnull=False):
+        _hold_source(item, revision, _reference_name(app_id, item), _origins(item))
+
+
+def _hold_source(item, revision, reference: str, origins) -> None:
+    """Une version tient ses fichiers d'entrée et la référence de ce temps-là ; déjà faite, elle garde les siens."""
+    kept = revision.kept
+    if 'reference' in kept:
+        return
+    paths = dict.fromkeys(name for name in [*(one[2] for one in kept.get('files') or ()), reference] if _on_disk(name))
+    held = [{'path': rel, 'field': f'{at}{SOURCE_SUFFIX}', 'revision': revision.number, 'sha256': ''}
+            for at, rel in enumerate(paths)]
+    revision.kept = {**kept, 'reference': reference, 'origins': list(origins or ()),
+                     'fields': sorted({*(kept.get('fields') or ()), *(entry['field'] for entry in held)})}
+    revision.save(update_fields=['kept'])
+    if held:
+        _write_entries(item, _kept_entries(item) + held)
+
+
 def linked_rows(model) -> list:
     """Les relations dont les LIGNES font partie du résultat d'une card : celles qui n'existent que pour elle, en nombre, et partent avec elle (les tours de parole
     d'une transcription). Lues du modèle — sa ligne de lot est unique, une card dérivée lui survit."""
@@ -436,7 +549,7 @@ def keep_version(app_id: str, item, *, user=None):
     card est relue SOUS LE VERROU qu'un lancement prend aussi (`begin_processing`) : elle ne peut pas se
     mettre à réécrire ses fichiers pendant qu'on les pointe. Rien n'est copié (`_point_outputs`)."""
     from wama.common.services import card_history, process_runs, setting_tracks
-    from wama.common.utils.port_fields import input_rows, ranked_files
+    from wama.common.utils.port_fields import input_rows
     try:
         with _alone(item):
             present = type(item)._base_manager.get(pk=item.pk)
@@ -452,6 +565,8 @@ def keep_version(app_id: str, item, *, user=None):
             references = [dict(ref, sha256=ref['sha256'] or _whole_sha(ref['path']))
                           for ref in output_references(present, fields)]
             revision = _result_revision(app_id, present, references)
+            # Ce qui a fait ce résultat, quand la card a changé de fichier depuis (`note_source`).
+            made = _made_from(current_revision(app_id, present))
             if revision is None:
                 last = current_revision(app_id, present)
                 # Une card sans aucune trace (d'avant les révisions) n'a pas été relancée depuis : ses
@@ -461,6 +576,10 @@ def keep_version(app_id: str, item, *, user=None):
                                            settings=None if last is None else last.settings)
                 if revision is None:
                     raise ValueError("La version n'a pas pu être enregistrée.")
+            if made and revision.kept:      # déjà gardé, entier, avant que la card change de fichier
+                if getattr(item, VERSIONS_FIELD, None) is False:
+                    set_versions(app_id, item, True)
+                return revision
             before = {name for number, name in _kept_contents(app_id, present) if number == revision.number}
             _point_outputs(present, revision, [ref for ref in references if ref['field'] in files])
             linked = _point_linked(app_id, present, revision, files)
@@ -471,15 +590,13 @@ def keep_version(app_id: str, item, *, user=None):
                                  if ref.get('field') in held or ref.get('field') not in fields]
                                 + [ref for ref in noted if ref['field'] not in held])
             address = process_runs.address(present)
-            tracks = setting_tracks.tracks_of(present)
-            # Le MÊME résultat gardé une seconde fois après qu'on a changé les fichiers de la card (2026-12-31,
-            # `services/card_inputs`) : ce sont ceux de la première fois qui l'ont produit.
-            files_now = [[port, rank, value.name] for port, rank, value in ranked_files(present)]
-            made_from = (revision.kept or {}).get('files')
-            made = revision.kept if made_from is not None and made_from != files_now else {}
+            tracks = made.get('tracks', setting_tracks.tracks_of(present))
+            bases = made.get('track_bases', setting_tracks.bases_of(present))
+            held_before = revision.kept or {}
             revision.kept = {
                 'contents': fields,
-                'files': made.get('files', files_now),
+                'files': made.get('files', _files_now(app_id, present)),
+                **{key: held_before[key] for key in ('reference', 'origins') if key in held_before},
                 # Ce que CE geste a gardé : supprimer la version ne retire rien à une correction.
                 'fields': sorted({*(name for name in fields if name not in before), *linked,
                                   *((revision.kept or {}).get('fields') or ())}),
@@ -491,12 +608,13 @@ def keep_version(app_id: str, item, *, user=None):
                 'tracks': tracks,
                 # …et leurs BASES : l'historique que la version emporte s'y rejoue à sa reprise
                 # (`card_history.keep`, étape 4 de `WAMA_COLLABORATION §7.0bis`).
-                'track_bases': {name: base for name, base in setting_tracks.bases_of(present).items()
-                                if name in tracks},
+                'track_bases': {name: base for name, base in bases.items() if name in tracks},
                 'linked': {rel.name: [_row_data(row, ()) for row in getattr(present, rel.get_accessor_name()).all()]
                            for rel in linked_rows(type(present))},
             }
             revision.save(update_fields=['outputs', 'kept'])
+            if made and hasattr(present, KEPT_FIELD):
+                _hold_source(present, revision, made.get('reference') or '', made.get('origins'))
             # Une version porte l'historique de ses modifications (`card.version.historique`).
             # Les gestes des seules pistes qu'elle garde : une piste coupée ne revient pas avec elle.
             card_history.keep(present, revision.number, settings=set(tracks))
@@ -974,7 +1092,15 @@ def prune_kept(app_id: str, item, keep: int = 0) -> list:
         return []
     held = {(e.get('revision'), e.get('field')) for e in _kept_entries(item)}
     working = {(e.get('revision'), e.get('field')) for e in _kept_entries(item) if e.get('working')}
-    return _drop_files(app_id, item, _beyond(app_id, item, keep, held) - working)
+    # Les fichiers d'entrée d'une version partent avec elle : « le plus récent reste » ne vaut que pour un résultat.
+    sources = {(number, field) for number, field in held if _is_source(field)}
+    counted = _counted(app_id, item, keep) if sources else ()
+    return _drop_files(app_id, item, (_beyond(app_id, item, keep, held - sources) - working)
+                       | {one for one in sources if one[0] not in counted})
+
+
+def _is_source(field) -> bool:
+    return str(field or '').endswith(SOURCE_SUFFIX)
 
 
 def _drop_files(app_id: str, item, dropped: set, *, say=True) -> list:
@@ -1000,8 +1126,12 @@ def _drop_files(app_id: str, item, dropped: set, *, say=True) -> list:
             revision.save(update_fields=['outputs'])
     # Les fichiers APRÈS la base : la liste ne les nomme plus, aucune version ne peut plus les pointer.
     still_pointed = {entry.get('path') for entry in stay}
+    given = {entry.get('path') for entry in gone if _is_source(entry.get('field'))}
+    for rel in given - still_pointed:            # un fichier que la personne a DONNÉ se libère, il ne s'efface pas
+        from wama.common.utils.queue_duplication import release_held_file
+        release_held_file(item, rel, holder=item, holder_field=KEPT_FIELD, origin='version')
     return [rel for rel in dict.fromkeys(entry.get('path') or '' for entry in gone)
-            if rel not in still_pointed and _discard(item, rel, KEPT_FIELD)]
+            if rel not in still_pointed and rel not in given and _discard(item, rel, KEPT_FIELD)]
 
 
 def _discard(item, rel: str, field: str) -> bool:
@@ -1289,6 +1419,11 @@ def item_at(app_id: str, item, number: int):
             setattr(shown, name, columns[name].to_python(value))
     if 'status' in columns:          # une version est l'état d'un succès, quoi que fasse la card depuis
         shown.status = 'SUCCESS'
+    if 'reference' in kept:          # faite d'un autre fichier : elle se mesure contre la référence de CE fichier
+        from wama.common.services.result_evaluation import evaluation_spec
+        spec = evaluation_spec(app_id)
+        if spec is not None:
+            setattr(shown, spec.reference_field, kept['reference'] if _on_disk(kept['reference']) else '')
     if NATIVE_FIELD in columns:
         setattr(shown, NATIVE_FIELD, columns[NATIVE_FIELD].get_default())
     contents = set(kept.get('contents') or ())
@@ -1330,7 +1465,8 @@ def revision_rows(revisions) -> list:
 def version_rows(app_id: str, item) -> list:
     """Les versions de `item` (`revision_rows`), chacune disant si le résultat présent de la card est le
     sien (`current`), ce qui change depuis celle d'avant (`since`, `version_compare.changes_by_version`)
-    et combien de gestes son historique porte (`gestures`, `card_history.keep`)."""
+    combien de gestes son historique porte (`gestures`, `card_history.keep`), et le fichier qui l'a faite quand la
+    card en porte un autre (`made_from`) : la reprendre le rend aussi."""
     # Une clé UUID (monde Lab) n'a pas de révision : elles s'adressent par un numéro.
     found = versions_of(app_id, item) if isinstance(item.pk, int) else []
     if not found:
@@ -1340,7 +1476,8 @@ def version_rows(app_id: str, item) -> list:
     present, since = _present_shas(app_id, item), changes_by_version(app_id, item, found)
     gestures = gestures_by_version(item)
     return [dict(row, current=bool(present) and _shas_of(revision) == present,
-                 since=since.get(revision.number), gestures=gestures.get(revision.number, 0))
+                 since=since.get(revision.number), gestures=gestures.get(revision.number, 0),
+                 made_from=other_file(app_id, item, revision))
             for revision, row in zip(found, revision_rows(found))]
 
 
@@ -1378,7 +1515,7 @@ def delete_version(app_id: str, item, number: int) -> None:
             entries = _kept_entries(item)
             # La copie du dernier état produit redevient celle de TRAVAIL de l'app qui la déclare.
             last = _latest({(e.get('revision'), e.get('field')) for e in entries}) & gone
-            back = {field for _number, field in last if keeps_field(app_id, field)}
+            back = {field for _number, field in last if keeps_field(app_id, field) and not _is_source(field)}
             if back:
                 _write_entries(item, [dict(e, working=True) if e.get('revision') == number
                                       and e.get('field') in back else e for e in entries])
@@ -1406,6 +1543,8 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
     """REPREND la version `number` : son contenu, ses réglages et sa consigne redeviennent ceux de la card,
     comme si ce passage venait d'avoir lieu — une révision de plus le trace, la version reste. Le résultat
     présent est remplacé, comme par une relance ; `keep_present` en fait d'abord une version.
+    Faite d'un autre fichier que celui que la card porte aujourd'hui, la version rend aussi le SIEN et sa référence
+    (2026-12-31) : un résultat ne se pose jamais sur un fichier dont il ne vient pas.
 
     La card POINTE de nouveau les fichiers de la version, là où ils sont : rien n'est recopié (règle du
     2026-12-21). Le passage suivant ne les réécrit pas — le squelette met de côté un fichier pointé avant
@@ -1439,6 +1578,15 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
                 raise ValueError("Cette card est en cours de traitement : l'arrêter d'abord.")
             shown = item_at(app_id, present, number)
             version = shown.version_shown
+            history = None
+            if version.kept.get('files') is not None and version.kept['files'] != _files_now(app_id, present):
+                from wama.common.services.card_inputs import give_back
+                history = card_history.held(present, number)
+                if keep_present and result_fields(app_id, present, _result_names(app_id, present)):
+                    keep_version(app_id, present, user=user)
+                    keep_present = False
+                give_back(present, version, user=user)
+                present = model._base_manager.get(pk=item.pk)
             names = [n for n in dict.fromkeys([*_result_names(app_id, present), *version.kept['contents']])
                      if n in columns]
             held = {}                                               # {fichier de résultat d'à présent: champ}
@@ -1459,7 +1607,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
                     values[name] = value
             # Son historique, lu d'abord : garder l'état présent peut écarter cette version (la limite
             # de versions du compte), et ses gestes avec elle.
-            history = card_history.held(present, number)
+            history = card_history.held(present, number) if history is None else history
             if keep_present and result_fields(app_id, present, _result_names(app_id, present)):
                 keep_version(app_id, present, user=user)
 

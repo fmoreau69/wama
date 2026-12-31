@@ -21,7 +21,7 @@ from pathlib import Path
 from django.conf import settings
 
 from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, TEMP_READY, _drop_new_sessions, _exiger_la_page,
-                       _fichier_temoin, _in_plain_thread, _session_keys, _test_account_id,
+                       _fichier_temoin, _forget_file, _in_plain_thread, _session_keys, _test_account_id,
                        _test_session_key, accept_dialogs, open_session, set_confirm_extra, set_delete_files)
 from .ui_smoke_matching import _bilan, _cookie, _retirer
 
@@ -801,7 +801,8 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
     Désactivées (une card neuve, 2026-12-13), le sous-menu n'offre que « Activer les versions » ; le
     geste joué, il offre « Garder cette version » (et « … et relancer ») puis « Désactiver les
     versions », que le scénario rejoue pour rendre la card comme il l'a trouvée. Puis la corbeille d'UNE
-    version, au volet (2026-12-28) : elle seule part, avec son fichier ; l'autre et la card restent. (ok, detail) —
+    version, au volet (2026-12-28) : elle seule part, avec son fichier ; l'autre et la card restent. Enfin la card change
+    de FICHIER (2026-12-31) : reprendre la version faite de l'ancien le dit, et le rend. (ok, detail) —
     `mutations` `{script: (old, new)}` : une contre-épreuve jouée dans la page seule ; `shot` : une
     capture du sous-menu ouvert, versions activées."""
     import re
@@ -816,16 +817,30 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
         raise SkipScenario('aucun compte de test disponible')
     job, output = _sortie_converter(uid, 'wama_temoin_menu_versions.png')
     second = output.with_name('wama_temoin_menu_versions_2.png')
+    source = output.with_name('wama_temoin_menu_versions_entree.png')
+    replaced = []
 
     def keep_two():
         """Deux versions, chacune son fichier : la première gardée, le résultat remplacé, puis gardé."""
         card = ConversionJob.objects.get(pk=job.pk)
+        source.write_bytes(output.read_bytes())
+        card.input_file.name = source.relative_to(settings.MEDIA_ROOT).as_posix()
+        card.save(update_fields=['input_file'])
         first = revisions.keep_version('converter', card).number
         second.write_bytes(output.read_bytes() + b'2')
         card.refresh_from_db()
         card.output_file.name = second.relative_to(settings.MEDIA_ROOT).as_posix()
         card.save(update_fields=['output_file'])
         return first, revisions.keep_version('converter', card).number
+
+    def change_file():
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from wama.common.services import card_inputs
+        from wama.common.utils.media_paths import ReceivedInput
+        name = 'wama_temoin_menu_versions_neuf.png'
+        card = ConversionJob.objects.get(pk=job.pk)
+        card_inputs.change(card, 'work', [ReceivedInput(name, SimpleUploadedFile(name, second.read_bytes()))], user=card.user)
+        replaced.append(card.input_file.path)
 
     def card_state():
         card = ConversionJob.objects.filter(pk=job.pk).first()
@@ -904,6 +919,18 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
                 verdicts.append((not output.exists() and second.exists()
                                  and _in_plain_thread(card_state) == before_click,
                                  'son fichier part ; celui de l’autre version et la card ne bougent pas'))
+                _in_plain_thread(change_file)
+                page.reload(wait_until='networkidle')
+                page.locator(f'{carte} .wcv3-head').first.click()
+                take = f'.wama-version-restore[data-version="{stays}"]'
+                page.wait_for_selector(take, timeout=15000)
+                page.evaluate("() => { window.__wamaConfirmSeen = []; }")
+                with page.expect_response(lambda r: '/restore/' in r.url, timeout=15000) as answered:
+                    page.click(take)
+                asked = [s['text'] for s in page.evaluate("() => window.__wamaConfirmSeen")]
+                verdicts.append((len(asked) == 1 and source.name in asked[0], f'la reprise dit de quel fichier elle vient ({asked})'))
+                back = _in_plain_thread(lambda: ConversionJob.objects.get(pk=job.pk).input_file.path)
+                verdicts.append((answered.value.ok and Path(back) == source, f'la card reprend le fichier de cette version ({Path(back).name})'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()
@@ -912,6 +939,8 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
         ConversionJob.objects.filter(pk=job.pk).delete()
         output.unlink(missing_ok=True)
         second.unlink(missing_ok=True)
+        for path in (source, *replaced):
+            _in_plain_thread(lambda path=path: _forget_file(path))
     return _bilan(verdicts)
 
 

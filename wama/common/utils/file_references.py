@@ -433,7 +433,7 @@ def _renamed(value, old: str, folder: bool, moved):
 
 #: Ce qu'une VERSION gardée (`ItemRevision.kept`) nomme par son chemin d'entrée. Pas ses `runs` ni ses
 #: `outputs` : ils se répondent par l'adresse d'ORIGINE du résultat (`revisions`, clé `source`).
-_KEPT_NAMING = ('inputs', 'facts', 'linked')
+_KEPT_NAMING = ('inputs', 'facts', 'linked', 'files', 'reference')
 
 
 def _follow_names(old: str, folder: bool, moved) -> tuple:

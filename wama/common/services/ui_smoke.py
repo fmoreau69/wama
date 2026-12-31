@@ -3776,8 +3776,17 @@ def check_app_card_inputs(app: str, url_path: str, page_hook=None):
                     raise SkipScenario(f"le témoin n'a pas fait de card ({_witness_unfit(app, first) or 'raison inconnue'})")
                 pk = min(born)
                 _reread(page, url)
+                reference = _in_plain_thread(lambda: _reference_on(app, model, pk))
+                page.evaluate("""() => { window.__wamaSaid = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+                    if (n.className === 'wama-toast') window.__wamaSaid.push(n.textContent); }))).observe(document.body, {childList: true}); }""")
                 _held_card_gestures(page, pk, main, entry['card'], first, witness, verdict,
                                     lambda: _in_plain_thread(lambda: _held_names(model, pk)))
+                if reference:                  # elle décrivait l'ancien fichier : détachée, dite, jamais effacée
+                    said = page.evaluate("() => window.__wamaSaid.join(' | ')")
+                    left = _in_plain_thread(lambda: _held_names(model, pk).get('reference_result'))
+                    verdict(Path(reference).name in said and 'détaché' in said and not left and Path(reference).exists(),
+                            f"la référence de l'ancien fichier quitte la card, le dit et reste sur le disque ({said} ; {left})")
+                    _in_plain_thread(lambda: _forget_file(reference))
                 unplayed = _held_lot_gestures(page, url, entry, main, model, witness, verdict)
             except SkipScenario:
                 raise
@@ -3807,6 +3816,40 @@ def _reread(page, url):
                 raise
             page.wait_for_timeout(1500)
     page.wait_for_timeout(800)
+
+
+def _reference_on(app, model, pk) -> str:
+    """Une référence de mesure témoin posée sur la card, quand son app se mesure ; son chemin, '' sinon."""
+    from django.core.files.base import ContentFile
+    from wama.common.services.result_evaluation import evaluation_spec
+    spec = evaluation_spec(app)
+    if spec is None:
+        return ''
+    card = model.objects.get(pk=pk)
+    getattr(card, spec.reference_field).save('wama_temoin_reference.txt', ContentFile('bonjour'.encode()), save=True)
+    return getattr(card, spec.reference_field).path
+
+
+def _forget_file(path) -> None:
+    """Un fichier que ce passage a écrit, et son annonce « libéré »."""
+    from wama.common.models import ReleasedFile
+    ReleasedFile.objects.filter(path=Path(path).relative_to(settings.MEDIA_ROOT).as_posix()).delete()
+    Path(path).unlink(missing_ok=True)
+
+
+@contextmanager
+def _card_density(app: str, density: str = 'v3'):
+    """Le compte de test montre ses cards en `density` le temps du passage, puis reprend la sienne : un scénario qui
+    lit une card entière ne dépend pas de ce qu'un autre a laissé (2026-12-31 : deux rouges, « Adaptatif » gardé)."""
+    from wama.accounts.models import UserProfile
+    rows = lambda: UserProfile.objects.filter(user_id=_test_account_id(app))
+    before = _in_plain_thread(lambda: rows().values_list('card_design', flat=True).first())
+    _in_plain_thread(lambda: rows().update(card_design=density))
+    try:
+        yield
+    finally:
+        if before is not None:
+            _in_plain_thread(lambda: rows().update(card_design=before))
 
 
 def _held_names(model, pk) -> dict:

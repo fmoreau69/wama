@@ -19,7 +19,7 @@ from pathlib import Path
 from django.conf import settings
 
 from .ui_smoke import (BASE_URL, PAGE_ROOT_JS, console_text, IGNORED_CONSOLE, _exiger_la_page, _garde_de_montage,
-                       _test_account_id, _test_session_key, _total_nettoye, accept_dialogs,
+                       _card_density, _test_account_id, _test_session_key, _total_nettoye, accept_dialogs,
                        witness_sample)
 from .ui_smoke_matching import _cookie
 
@@ -263,7 +263,8 @@ def check_family_gestures(surface, field):
     trace_floor = InputProvenance.objects.aggregate(m=Max('pk'))['m'] or 0
     link_floor = LineageLink.objects.aggregate(m=Max('pk'))['m'] or 0      # et ses liens de filiation
     try:
-        return _played(surface, field, app, path, jeton)
+        with _card_density(app):
+            return _played(surface, field, app, path, jeton)
     finally:
         model = surface.model_class()
         alive = set(model.objects.values_list('pk', flat=True))
@@ -687,7 +688,7 @@ def check_lot_on_source(surface, setting):
     if not jeton:
         raise SkipScenario('aucun compte de test disponible')
     verdicts, errors = [], []
-    with _garde_de_montage(app, 'lot_on_source', model=surface.model_class()) as cleaned:
+    with _garde_de_montage(app, 'lot_on_source', model=surface.model_class()) as cleaned, _card_density(app):
         model = surface.model_class()
         source = model.objects.get(pk=mount_witness(surface, _test_account_id(app)))
         model.objects.filter(pk=source.pk).update(**{setting: [f'{app}:temoin-{n}' for n in 'abc']})

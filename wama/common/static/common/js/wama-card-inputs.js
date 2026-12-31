@@ -176,7 +176,8 @@
         launch.title = busy || (now.addresses.length ? 'Le fichier arrive d’abord : lancez la card ensuite.' : '');
         if (state.told) return;                                  // ce qu'on vient de dire reste jusqu'au geste suivant
         say(host, now.any && filled && again && !busy
-            ? 'Le résultat actuel restera lisible, marqué périmé. Un fichier retiré ou remplacé est libéré, pas effacé.' : '');
+            ? 'Le résultat actuel restera lisible, marqué périmé. Ce qui avait été tiré de l’ancien fichier quitte la card, '
+              + 'comme sa référence de mesure ; rien n’est effacé. Pour garder cette card telle quelle, dupliquez-la d’abord.' : '');
         state.told = false;
     }
     function say(host, text, extra) {
@@ -287,9 +288,15 @@
             return undefined;
         }
         var followers = [].concat.apply([], (answer.changed || []).map(function (c) { return c.variations || []; }));
+        var detached = [].concat.apply([], (answer.changed || []).map(function (c) { return c.detached || []; }));
+        var many = detached.length > 1;
         App.toast(now.addresses.length ? 'Téléchargement lancé : la card prendra ce fichier à son arrivée.'
             : 'Fichiers de la card #' + answer.id + ' mis à jour'
-              + (followers.length ? ', ses variations suivent' : '') + '.', 'success');
+              + (followers.length ? ', ses variations suivent' : '') + '.'
+              + (detached.length ? ' ' + detached.map(function (n) { return '« ' + n + ' »'; }).join(', ')
+                  + (many ? ' décrivaient l’ancien fichier : détachés de cette card, pas effacés.'
+                          : ' décrivait l’ancien fichier : détaché de cette card, pas effacé.') : ''),
+            detached.length ? 'warning' : 'success');
         return renewCard(host, followers).then(function (card) {
             var start = launch && card && ownStart(card.querySelector(HOST) || host);
             if (start) start.click();

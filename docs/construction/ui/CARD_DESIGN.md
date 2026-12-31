@@ -1215,6 +1215,20 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       les étapes qui lisent ce fichier se périment, le résultat reste lisible ; versions activées, il est gardé AVANT, avec
       le fichier qui l'a produit (la relance ne le réécrit pas avec le neuf) ; les faits du fichier se relisent, les
       variations et extraits suivent, l'ancien fichier est libéré. Un fichier d'une autre nature que le lot est refusé.
+    - *Remplacer la SOURCE — la règle, pour toute app* (décision de Fabien, 2026-12-31 : *« le remplacement de la source doit
+      périmer les sous-process et retirer les fichiers intermédiaires en les conservant bien pour les autres versions ou anciennes
+      cards avant duplication »*) :
+      · le geste ne crée pas de version et n'en propose pas ; versions activées, le résultat présent est gardé AVANT ;
+      · ce que les étapes avaient tiré de l'ancien fichier (audio préparé, détections, partition extraite) quitte la card
+        (`AppPipeline.release_intermediates`, lu des `outputs` déclarés) ; le résultat reste lisible, périmé ;
+      · ce qui DÉCRIVAIT l'ancien fichier se détache et se dit : la référence de mesure, un résultat apporté
+        (`result_evaluation.release_truths`), les réglages posés dans le temps (l'historique sait les rendre) ;
+      · tout est libéré, rien n'est effacé ; la card dont on a fait un double garde tout, une version gardée tient son fichier
+        source et sa référence (`revisions.hold_sources`) ;
+      · une version faite d'un autre fichier se mesure contre SA référence ; la reprendre rend aussi son fichier, et la fenêtre
+        d'accord le dit ;
+      · tant que le résultat n'a pas été refait, `revisions.results_of_another_file` le dit de l'ancien fichier, même corrigé.
+      Pour essayer un autre fichier avec les mêmes réglages sans toucher à la card : la dupliquer d'abord, l'onglet le rappelle.
     - *Card née d'une autre* : le fichier de sa source, à revoir, avec un lien.
     - *Lot sans source* (`services/lot_inputs.py`, route `common:api_lot_inputs`) : un bouton « Éléments d'entrée » sous la
       card mère, un fichier par card. En ajouter fait une card par le dépôt de l'app, qui entre dans le lot et prend les réglages

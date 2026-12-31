@@ -11,7 +11,12 @@ Ce que le geste garantit :
   • rien ne change sous un traitement : la card s'arrête d'abord ;
   • le résultat présent reste lisible ; ce qui lisait l'ancien fichier se dit PÉRIMÉ (les étapes le surveillent) ;
     versions activées, il est d'abord GARDÉ comme version, avec le fichier qui l'a produit ;
-  • l'ancien fichier est LIBÉRÉ, jamais effacé (`release_card_file`) ;
+  • ce qui avait été TIRÉ de l'ancien fichier — les sorties intermédiaires — quitte la card (décision de Fabien,
+    2026-12-31) ; le résultat seul reste, périmé ;
+  • ce qui DÉCRIVAIT l'ancien fichier — sa référence de mesure, un résultat apporté — se détache et se dit
+    (`result_evaluation.release_truths`), quelle que soit l'app ;
+  • tout cela est LIBÉRÉ, jamais effacé (`release_card_file`), et reste tenu par les versions gardées
+    (`revisions.hold_sources`) comme par les cards qui le partagent (celle dont on a fait un double) ;
   • les VARIATIONS d'une card source travaillent sur le même fichier : elles suivent ;
   • une card née d'une autre ne choisit pas son fichier : il lui vient de sa source ;
   • une card reste dans son domaine et dans la nature de son lot : un fichier d'une autre sorte fait une autre card.
@@ -243,7 +248,8 @@ def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = 
       • une entrée qui en garde plusieurs : `rank` nomme celui qu'on remplace, sinon ils s'ajoutent ;
       • `remove` retire celui du `rank` — jamais une entrée dont la card a besoin.
     `keep` : garder d'abord le résultat présent comme version (le premier d'une suite de changements : `change_all`).
-    Rend `{port, files, kept_version, variations}`. Lève `InputsRefused`, rien n'a changé."""
+    Rend `{port, files, kept_version, variations, detached}` — `detached` : les noms des fichiers qui décrivaient
+    l'ancien et ne valent plus pour celui-ci. Lève `InputsRefused`, rien n'a changé."""
     from django.db import transaction
     received = [item for item in received or () if item is not None]
     port = check(card, port_id, received)
@@ -252,21 +258,34 @@ def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = 
     elif not received:
         raise InputsRefused("Aucun fichier reçu.")
     kept = _keep_result(card, user) if keep else None
+    if keep:
+        for one in _variations(card):
+            if _same_files(card, one, port['id']):
+                _keep_result(one, user)
     with transaction.atomic():
         # Relue sous le verrou qu'un lancement prend aussi : un ▶ parti entre-temps l'emporte.
         present = type(card).objects.select_for_update().get(pk=card.pk)
         if reason := busy_reason(present):
             raise InputsRefused(reason)
         followers = [one for one in _variations(present) if _same_files(present, one, port['id'])]
+        source = _is_source(present, port) and bool(_held_names(present).get(port['id']))
+        for one in (present, *followers):
+            _before_change(one)
         before = _columns(present)
         _lay(present, port['id'], received, rank=rank, remove=remove, several=_several(present, port))
         changed = _finish(present, before, user=user, place=place)
         for one in followers:
             _follow(present, one, port['id'], changed, user=user)
+        detached = _release_truths([present, *followers]) if source else []
+        for one in (present, *followers) if source else ():
+            _drop_curves(one, user=user, place=place)
+        for one in (present, *followers):
+            _drop_intermediates(one, source=source)
     _evaluate(present, port['id'])
     card.refresh_from_db()
     return {'port': port['id'], 'kept_version': kept, 'variations': [one.pk for one in followers],
-            'files': next((p['files'] for p in held(present)['ports'] if p['id'] == port['id']), [])}
+            'files': next((p['files'] for p in held(present)['ports'] if p['id'] == port['id']), []),
+            'detached': detached}
 
 
 def change_all(card, given=None, gone=(), *, rank: int = None, user=None, place: str = 'settings') -> list:
@@ -281,7 +300,9 @@ def change_all(card, given=None, gone=(), *, rank: int = None, user=None, place:
         port, ranks = check(card, port_id, ()), [r for p, r in gone if p == port_id]
         _may_remove(card, port, None if None in ranks else 0,
                     left=len(names.get(port['id'], ())) - len(ranks) + len(given.get(port_id, ())))
-    steps = [(port_id, received, rank, False) for port_id, received in given.items()]
+    # Le fichier de travail d'abord : ce qui le décrit (sa référence) se pose après, sur lui.
+    work = {port['id'] for port in _ports(card) if port.get('group') == 'travail'}
+    steps = [(port_id, received, rank, False) for port_id, received in sorted(given.items(), key=lambda one: one[0] not in work)]
     steps += [(port_id, (), gone_rank, True) for port_id, gone_rank in gone]
     return [change(card, port_id, received, rank=at, remove=remove, user=user, place=place, keep=not index)
             for index, (port_id, received, at, remove) in enumerate(steps)]
@@ -424,6 +445,137 @@ def _finish(card, before: dict, *, user, place: str) -> list:
         lot_nature_follows(card, lot)
     settings_saved(card, changed, before=before, user=user, place=place)
     return changed
+
+
+def _surface(card) -> str:
+    from wama.common.utils.detail_registry import DetailRegistry
+    return DetailRegistry.surface_or_label(type(card))
+
+
+def _before_change(card) -> None:
+    """Ce qui doit être su AVANT que la card change de fichier : les étapes d'une card d'avant les pipelines ont lu
+    CELUI-CI (sinon la relance les croirait à jour), son résultat en vient, ses versions le tiennent désormais."""
+    from wama.common.services import revisions
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(card)
+    if pipeline is not None:
+        pipeline.backfill_prior_runs(card)
+    revisions.note_source(_surface(card), card)
+    revisions.hold_sources(_surface(card), card)
+
+
+def _is_source(card, port: dict) -> bool:
+    """Le fichier que la card TRAVAILLE — ni sa référence, ni un résultat apporté, qui décrivent ce fichier."""
+    from wama.common.services.result_evaluation import evaluation_spec
+    from wama.common.utils.port_fields import port_field
+    spec = evaluation_spec(_surface(card))
+    return port.get('group') == 'travail' and (
+        spec is None or not {port['id'], port_field(card, port['id'])} & {spec.reference_field, spec.result_field})
+
+
+def _drop_intermediates(card, *, source: bool = True) -> None:
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(card)
+    if pipeline is not None:
+        pipeline.refresh(card)
+        pipeline.release_intermediates(card, source=source)
+
+
+def _drop_curves(card, *, user, place: str) -> None:
+    """Les réglages DANS LE TEMPS posés sur l'ancien fichier n'ont pas de place sur le neuf : ils partent, comme la
+    coupe, par leur geste — l'historique de la card sait les rendre."""
+    from wama.common.services import setting_tracks
+    for name in setting_tracks.tracks_of(card):
+        try:
+            setting_tracks.set_track(card, name, [], user=user, place=place)
+        except ValueError:                # un réglage qui ne varie plus pour cette card : rien ne le lit
+            continue
+
+
+def _release_truths(cards) -> list:
+    from wama.common.services.result_evaluation import release_truths
+    return release_truths(_surface(cards[0]), cards)
+
+
+def give_back(card, version, *, user=None) -> None:
+    """La card reprend les FICHIERS qui ont fait `version` (`revisions.restore_version`), avec ce qu'elle savait d'eux et
+    leur référence ; ses variations suivent, comme à tout changement. Ceux qu'elle portait sont libérés, ou tenus par
+    leur version. Un port dont un fichier n'est plus sur le disque garde le sien. L'appelant tient le verrou."""
+    from wama.common.services.revisions import _on_disk
+    if reason := busy_reason(card):
+        raise InputsRefused(reason)
+    from wama.common.services.result_evaluation import evaluation_spec, release_truths
+    from wama.common.utils.port_fields import port_field
+    kept, wanted, spec = version.kept, {}, evaluation_spec(_surface(card))
+    present = {port: names for port, names in _held_names(card).items()
+               if spec is None or spec.reference_field not in (port, port_field(card, port))}
+    for port, _rank, name in kept.get('files') or ():
+        wanted.setdefault(port, []).append(name)
+    ports = [port for port in dict.fromkeys([*wanted, *present])
+             if wanted.get(port, []) != present.get(port, []) and all(_on_disk(name) for name in wanted.get(port, ()))]
+    if not ports:
+        return
+    followers = {port: [one for one in _variations(card) if _same_files(card, one, port)] for port in ports}
+    family = list({one.pk: one for ones in followers.values() for one in ones}.values())
+    for one in (card, *family):
+        _before_change(one)
+    before = _columns(card)
+    for port in ports:
+        _lay_back(card, port, wanted.get(port, []), kept)
+    changed = _finish(card, before, user=user, place='version')
+    for port, ones in followers.items():
+        for one in ones:
+            _follow(card, one, port, changed, user=user)
+    family = [type(one)._base_manager.get(pk=one.pk) for one in family]
+    if 'reference' in kept:
+        release_truths(_surface(card), [card, *family], but=(spec.result_field,) if spec else (), reference=kept['reference'])
+    for one in family:
+        _drop_intermediates(one)
+
+
+def _lay_back(card, port_id: str, names, kept: dict) -> None:
+    """Un port redevient ce qu'il était dans une version : ses fichiers, les gestes posés sur eux, leur origine."""
+    from wama.common.models import ElementInput, InputProvenance
+    from wama.common.services.process_runs import address
+    from wama.common.services.revisions import _row_from
+    from wama.common.utils import port_fields
+    from wama.common.utils.provenance import forget_provenance
+    from wama.common.utils.queue_duplication import release_card_file
+    field, at, facts = port_fields.port_field(card, port_id), address(card), kept.get('facts') or {}
+    before = _columns(card)
+    if field:
+        former = _former_names(card, port_id, 0)
+        release_card_file(card, field)
+        setattr(card, field, names[0] if names else None)
+        card.save(update_fields=[field])
+        forget_provenance(card, field)
+        if names and _feeds_ingest(card, port_id):
+            from wama.common.utils.source_ingest import learn_file_facts
+            learn_file_facts(card, getattr(card, field).path, os.path.basename(names[0]), former=former)
+            source = card.WAMA_INGEST.get('source', 'source_url')
+            setattr(card, source, facts.get(source) or '')
+            _known_then(card, before, facts, field)
+        cache = port_fields.typed_content_cache(card)
+        if cache and port_id == port_fields.typed_content_port(card):
+            setattr(card, cache, port_fields.content_file_text(card) or '')
+    port_fields.release_inputs(card, port_id)
+    port_fields.forget_port_provenance(card, port_id)
+    for row in kept.get('inputs') or ():
+        if row.get('port') == port_id:
+            _row_from(ElementInput, row, at).save()
+    for row in kept.get('origins') or ():
+        if row.get('field') == field or str(row.get('field')).partition(':')[0] == port_id:
+            _row_from(InputProvenance, row, at).save()
+
+
+def _known_then(card, before: dict, facts: dict, field: str) -> None:
+    """Ce que la relecture du fichier vient d'écrire reprend la valeur que la card en avait alors — un nom d'origine,
+    que le disque ne garde pas ; un titre donné par la personne n'a pas été touché."""
+    from wama.common.utils.batch_views import columns_changed
+    columns = {f.name: f for f in type(card)._meta.concrete_fields}
+    for name in columns_changed(card, before):
+        if name != field and name in facts:
+            setattr(card, name, columns[name].to_python(facts[name]))
 
 
 def _same_files(source, other, port_id: str) -> bool:

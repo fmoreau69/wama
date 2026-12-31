@@ -99,7 +99,8 @@
     return (other === null ? ''
         : action('compare', v.number, other ? 'Comparer avec la version ' + other : 'Comparer avec le résultat présent',
                  'fa-right-left', 'text-body-secondary'))
-      + (versions.editable && !v.current
+      // Le résultat présent, mais la card a changé de fichier depuis : la reprendre lui rend le sien.
+      + (versions.editable && (!v.current || v.made_from)
         ? action('restore', v.number, 'Reprendre cette version', 'fa-clock-rotate-left', 'text-info') : '')
       + (versions.download
         ? '<a class="btn btn-sm btn-link text-success p-0 wama-version-download" title="Télécharger cette version" href="'
@@ -148,7 +149,8 @@
         // Une version porte l'historique de ses modifications (2026-12-12) : la reprendre le rend.
         const gestures = v.gestures ? v.gestures + (v.gestures > 1 ? ' gestes' : ' geste') : '';
         const meta = [when(v.created_at), v.origin === 'manual' ? v.origin_label : (v.models || []).join(', '),
-                      v.user, gestures, v.current ? 'le résultat présent' : '', v.published ? 'publiée' : ''];
+                      v.user, gestures, v.current ? 'le résultat présent' : '',
+                      v.made_from ? 'faite de « ' + v.made_from + ' »' : '', v.published ? 'publiée' : ''];
         return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), actions(v, versions))
           + sinceLine(v.since);
       }).join('') + '</div>' + others;
@@ -203,9 +205,11 @@
         const number = b.dataset.version;
         // Le résultat présent déjà gardé (une ligne « le résultat présent ») n'est pas à regarder deux fois.
         const kept = versions.rows.some(function (v) { return v.current; });
+        const row = versions.rows.filter(function (v) { return String(v.number) === number; })[0] || {};
         WamaApp.ask({
           text: 'Reprendre la version ' + number + ' ? Son résultat, ses réglages et sa consigne redeviennent '
-              + 'ceux de la card, à la place des présents.',
+              + 'ceux de la card, à la place des présents.'
+              + (row.made_from ? ' Elle vient d’un autre fichier (« ' + row.made_from + ' ») : la card le reprend aussi.' : ''),
           okLabel: 'Reprendre', danger: !kept,
           option: kept ? null : { label: 'Garder d’abord le résultat présent comme version', checked: true },
         }).then(function (answer) {

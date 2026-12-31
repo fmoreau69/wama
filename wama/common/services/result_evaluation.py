@@ -1280,6 +1280,38 @@ def detach_result(surface: str, item) -> int:
     return 1
 
 
+def release_truths(surface: str, cards: List, *, but=(), reference: str = '') -> List[str]:
+    """Le fichier que travaillent `cards` (une card et les variations qui le partagent) a CHANGÉ (décision de Fabien,
+    2026-12-31, pour toute app) : ce qui décrivait l'ancien — la référence, un résultat apporté qui tient lieu de
+    traitement — ne vaut plus pour le neuf. Leurs champs se vident, la mesure part ; les fichiers sont LIBÉRÉS, jamais
+    effacés, et restent à qui les tient (une version, la card d'origine d'un double). `but` : des champs à laisser.
+    `reference` : celle que les cards reprennent à la place, quand elle est encore sur le disque.
+    Rend les noms détachés ; `[]` pour une app qui ne se mesure pas."""
+    from wama.common.services import fork_follow
+    from wama.common.services.revisions import _on_disk
+    from wama.common.utils.queue_duplication import release_card_file
+    spec = evaluation_spec(surface)
+    if spec is None:
+        return []
+    names = {}
+    for card in cards:
+        fields = [field for field in (spec.reference_field, spec.result_field) if field and field not in but
+                  and getattr(getattr(card, field, None), 'name', '')]
+        taken = {spec.reference_field: reference} if _on_disk(reference) else {}
+        for field in fields:
+            names.setdefault(os.path.basename(getattr(card, field).name))
+            if getattr(card, field).name != taken.get(field):
+                release_card_file(card, field)
+            setattr(card, field, None)
+        for field, name in taken.items():
+            setattr(card, field, name)
+        if fields or taken:
+            card.save(update_fields=list({*fields, *taken}))
+            clear(surface, card)
+            fork_follow.changed(card)
+    return list(names)
+
+
 def detach_reference(surface: str, targets: List) -> int:
     """Retire la référence d'éléments — et de la famille de chacun quand il est d'un plan d'essais
     (`reference_family`) ; le fichier n'est supprimé que s'il n'est plus désigné."""

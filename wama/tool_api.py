@@ -6059,9 +6059,11 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
     """
     REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
     replace or remove one. The item keeps its settings and its place; its present result stays readable
-    and becomes STALE: say so, and offer to relaunch it (`start_<app>`). The former file is released, not
-    deleted. Refused while the item runs (stop it first). To work on ANOTHER file without losing this
-    item, add a new item instead (`add_to_<app>`).
+    and becomes STALE: say so, and offer to relaunch it (`start_<app>`). What the steps had drawn from the
+    former file leaves the item, and so does what described it (`detached`: the reference it was measured
+    against) — tell the user. Nothing is deleted; kept versions hold their own source file. Refused while
+    the item runs (stop it first). To reuse its settings on ANOTHER file without losing this item, offer
+    to duplicate it first (`duplicate_item`) and replace the file of the copy.
 
     Args:
         app:    app id the item belongs to.
@@ -6073,7 +6075,8 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
 
     Returns:
         {"app","id","ports":[…],"changed":[{"port","files","kept_version": number of the version that
-        keeps the former result (when versions are on),"variations": items that followed}]} or
+        keeps the former result (when versions are on),"variations": items that followed,"detached": names
+        of the files that described the former one}]} or
         {"error","new_cards": true when these files would make new items}
     """
     from wama.common.utils.app_modes import element_domain
@@ -6349,8 +6352,8 @@ def keep_batch_versions(user, app: str, batch_id: int) -> dict:
 def restore_item_version(user, app: str, pk: int, number: int, keep_present: bool = True) -> dict:
     """
     TAKE BACK a kept version of an item: its result, settings and prompt become the item's again and
-    REPLACE the present ones, as a relaunch would. The version itself stays. By default the present
-    result is first kept as a version, so nothing is lost.
+    REPLACE the present ones, as a relaunch would. A version made from another file gives that file back
+    too. The version itself stays. By default the present result is first kept as a version, so nothing is lost.
 
     Args:
         app:          app id the item belongs to.

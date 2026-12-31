@@ -327,6 +327,185 @@ class ReplacingAFileTest(_Cards):
         self.assertEqual(['b.pdf'], [f['name'] for f in get_item_files(self.user, 'reader', card.pk)['ports'][0]['files']])
 
 
+class WhatCameFromTheFormerFileTest(_Cards):
+    """A replaced source (Fabien, 2026-12-31, for any app): what was drawn from the former file leaves the card, what
+    described it is detached, and neither is lost to those who hold it — a kept version, the card one duplicated."""
+
+    def transcribed(self, **fields):
+        """A Transcriber card that succeeded, its cleaned audio on the disk and its reference beside."""
+        card = self.born('transcriber', 'audio', 'work_audio', 'a.wav')
+        card.reference_result.save('a.txt', self.upload('a.txt'), save=True)
+        for field in ('denoised_audio', 'leveled_audio'):
+            getattr(card, field).save(f'{field}.wav', SimpleUploadedFile(f'{field}.wav', _bytes_of('a.wav')), save=True)
+        type(card).objects.filter(pk=card.pk).update(status='SUCCESS', text='bonjour', **fields)
+        return type(card).objects.get(pk=card.pk)
+
+    def replace(self, card):
+        return card_inputs.change(card, 'work_audio', self.received('b.wav'), user=self.user)
+
+    def reference_offered(self):
+        """The reference as an entry of the tab: what an app that does not carry it elsewhere shows."""
+        ports = card_inputs._ports
+        return mock.patch.object(card_inputs, '_ports', lambda card: [
+            *ports(card), {'id': 'reference_result', 'types': ['document'], 'group': 'comparaison'},
+            {'id': 'work_result', 'types': ['document'], 'group': 'travail'}])
+
+    def test_every_app_drops_what_its_steps_had_drawn_and_keeps_its_result(self):
+        from django.core.files.base import ContentFile
+        from django.db.models import FileField
+
+        from wama.common.services import process_runs, revisions
+        from wama.common.services.process_pipeline import pipeline_of
+        dropped = {}
+        for app, domain, port, ext in _real_ports():
+            if (app, port['id']) in NOT_BORN_HERE:
+                continue
+            with self.subTest(app=app, domain=domain, port=port['id']):
+                card = self.born(app, domain, port['id'], f'a{ext}', **COMPANIONS.get((app, port['id']), {}))
+                pipeline = pipeline_of(card)
+                if pipeline is None:
+                    continue
+                named = set(revisions._named_result_fields(card_inputs._surface(card), card))
+                for spec in pipeline.specs:
+                    for name in spec.outputs:
+                        if isinstance(type(card)._meta.get_field(name), FileField):
+                            getattr(card, name).save(f'{name}.bin', ContentFile(b'x'), save=False)
+                    process_runs.succeed(card, spec.key, process_key=pipeline.function_key(spec),
+                                         output_ref=next((getattr(card, n).name for n in spec.outputs), ''),
+                                         settings_snapshot=pipeline.snapshot(spec, card))
+                card.status = 'SUCCESS'
+                card.save()
+                held = {f.name: getattr(card, f.name).name for f in type(card)._meta.concrete_fields
+                        if isinstance(f, FileField) and getattr(card, f.name)}
+                card_inputs.change(card, port['id'], self.received(f'b{ext}'), user=self.user)
+                live = pipeline._live_rows(card)
+                for spec in pipeline.specs:
+                    for name in set(spec.outputs) & set(held):
+                        if name in named:
+                            self.assertEqual(held[name], getattr(card, name).name, f'{name}: the result stays')
+                        elif not getattr(card, name):
+                            self.assertTrue(spec.key not in live or live[spec.key].status == 'STALE', spec.key)
+                            self.assertTrue(os.path.exists(os.path.join(self.media, held[name])), f'{name} was erased')
+                            dropped.setdefault(app, set()).add(name)
+        self.assertGreaterEqual(dropped.get('transcriber', set()), {'denoised_audio', 'leveled_audio'}, dropped)
+        self.assertIn('anonymizer', dropped)
+
+    def test_the_reference_of_the_former_file_is_detached_said_and_not_erased(self):
+        card = self.transcribed()
+        former = card.reference_result.path
+        done = self.replace(card)
+        self.assertEqual([os.path.basename(former)], done['detached'])
+        self.assertFalse(card.reference_result)
+        self.assertTrue(os.path.exists(former))
+        self.assertEqual('bonjour', card.text)
+
+    def test_a_reference_given_with_the_new_file_is_its_own(self):
+        card = self.transcribed()
+        with self.reference_offered():
+            card_inputs.change_all(card, {'reference_result': self.received('b.txt'),
+                                          'work_audio': self.received('b.wav')}, user=self.user)
+        self.assertTrue(os.path.basename(card.reference_result.name).startswith('b'), card.reference_result.name)
+
+    def test_changing_what_describes_the_file_takes_nothing_from_the_card(self):
+        for port, other in (('reference_result', 'work_result'), ('work_result', 'reference_result')):
+            with self.subTest(port=port), self.reference_offered():
+                card = self.transcribed()
+                card.work_result.save('a.txt', self.upload('a.txt'), save=True)
+                held = [getattr(card, name).name for name in (other, 'denoised_audio', 'leveled_audio')]
+                card_inputs.change(card, port, self.received('b.txt'), user=self.user)
+                self.assertEqual(held, [getattr(card, name).name for name in (other, 'denoised_audio', 'leveled_audio')])
+
+    def test_the_card_one_duplicated_keeps_everything(self):
+        from wama.common.utils.queue_duplication import duplicate_instance
+        card = self.transcribed()
+        copy = duplicate_instance(card)
+        names = ('audio', 'reference_result', 'denoised_audio', 'leveled_audio')
+        held = {name: getattr(card, name).name for name in names}
+        self.replace(copy)
+        card.refresh_from_db()
+        self.assertEqual(held, {name: getattr(card, name).name for name in names})
+        self.assertTrue(all(os.path.exists(os.path.join(self.media, one)) for one in held.values()))
+
+    def test_a_step_whose_output_left_is_played_again_when_the_former_file_comes_back(self):
+        from wama.common.services import process_runs
+        from wama.common.services.process_pipeline import pipeline_of
+        card = self.transcribed(preprocess_audio=True)
+        pipeline, former = pipeline_of(card), card.audio.name
+        steps = [s for s in pipeline.specs if 'denoised_audio' in s.outputs]
+        for spec in steps:
+            process_runs.succeed(card, spec.key, process_key=pipeline.function_key(spec),
+                                 output_ref=card.denoised_audio.name, settings_snapshot=pipeline.snapshot(spec, card))
+        self.replace(card)
+        type(card).objects.filter(pk=card.pk).update(audio=former)
+        card = type(card).objects.get(pk=card.pk)
+        pipeline.refresh(card)
+        pipeline.settle_back(card)
+        self.assertEqual({'STALE'}, {process_runs.line(card, s.key).status for s in steps})
+
+    def test_a_kept_version_holds_its_file_and_its_reference_and_gives_them_back(self):
+        from wama.common.models import ReleasedFile
+        from wama.common.services import revisions
+        from wama.common.utils.file_references import is_referenced_elsewhere
+        card = self.transcribed()
+        revisions.set_versions('transcriber', card, True)
+        card.refresh_from_db()
+        names = ('audio', 'reference_result', 'denoised_audio', 'leveled_audio')
+        held = {name: getattr(card, name).name for name in names}
+        number = self.replace(card)['kept_version']
+        for name, rel in held.items():
+            self.assertFalse(ReleasedFile.objects.filter(path=rel).exists(), f'{name} announced as unused')
+            self.assertTrue(is_referenced_elsewhere(rel, label='', pk=None, field=''), f'{name} held by no one')
+        seen = revisions.item_at('transcriber', card, number)
+        self.assertEqual(held, {name: getattr(seen, name).name for name in names})
+        self.assertTrue(revisions.version_rows('transcriber', card)[0]['made_from'])
+        duration = card.duration_seconds
+        revisions.restore_version('transcriber', card, number, user=self.user)
+        card = type(card).objects.get(pk=card.pk)
+        self.assertEqual(held, {name: getattr(card, name).name for name in names})
+        self.assertNotEqual(duration, card.duration_seconds, 'what the card knows is that of the file given back')
+        self.assertEqual('', revisions.version_rows('transcriber', card)[0]['made_from'])
+
+    def test_a_result_is_said_of_the_former_file_until_it_is_made_again(self):
+        from wama.common.services import process_runs, revisions
+        from wama.common.services.process_pipeline import pipeline_of
+        card, pipeline = self.transcribed(), pipeline_of(self.transcribed())
+        spec, former = pipeline.spec('transcribe'), card.audio.name
+        done = lambda: process_runs.succeed(card, 'transcribe', process_key=pipeline.function_key(spec),
+                                            settings_snapshot=pipeline.snapshot(spec, card))
+        asked = lambda: revisions.results_of_another_file('transcriber', [card])
+        note = lambda **more: revisions.record_revision('transcriber', card, output_fields=['text'], **more)
+        done()
+        self.assertEqual(set(), asked())
+        self.replace(card)
+        self.assertEqual({card.pk}, asked())
+        for text, origin in (('corrigé', 'manual'), ('résumé', 'process')):      # a correction, then a step after it
+            type(card).objects.filter(pk=card.pk).update(text=text)
+            card.refresh_from_db()
+            note(origin=origin)
+            self.assertEqual({card.pk}, asked(), text)
+        number = revisions.keep_version('transcriber', card, user=self.user).number
+        self.assertEqual(former, revisions.item_at('transcriber', card, number).audio.name)
+        self.assertEqual(set(), revisions.results_of_another_file(
+            'transcriber', [revisions.item_at('transcriber', card, number)]))
+        done()                                                                   # transcribed again, from the new file
+        type(card).objects.filter(pk=card.pk).update(text='neuf')
+        card.refresh_from_db()
+        note()
+        self.assertEqual(set(), asked())
+
+    def test_the_source_of_a_deleted_version_is_released_and_not_erased(self):
+        from wama.common.models import ReleasedFile
+        from wama.common.services import revisions
+        card = self.transcribed()
+        revisions.set_versions('transcriber', card, True)
+        card.refresh_from_db()
+        former = card.audio.name
+        number = self.replace(card)['kept_version']
+        revisions.delete_version('transcriber', card, number)
+        self.assertTrue(os.path.exists(os.path.join(self.media, former)))
+        self.assertTrue(ReleasedFile.objects.filter(path=former).exists())
+
+
 class CardsBornOfAnotherTest(_Cards):
 
     def source(self):

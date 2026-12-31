@@ -1773,7 +1773,10 @@ class AppPipeline:
         known = [spec for spec in self.specs if spec.key in rows]
         written = card_history.edited_fields(item)
         held = {spec.key for spec in known if rows[spec.key].status == JOB_STALE
-                and not written & set(self.watched_of(spec))}
+                and not written & set(self.watched_of(spec))
+                # Sa sortie a quitté la card (`release_intermediates`) : elle se refait, elle ne se retrouve pas.
+                and not (rows[spec.key].output_ref and spec.outputs
+                         and not any(getattr(item, field, None) for field in spec.outputs))}
         if self.from_fusion() and self.fusion_stands(self.rows(item).values(), process_runs.RENDERED_STATES):
             held -= self.fusion_rivals()
         current = self._current_photos(item, known, rows)
@@ -2303,6 +2306,41 @@ class AppPipeline:
             for name, value in fields.items():
                 setattr(target, name, value)
         return lent
+
+    def has_stale(self, item) -> bool:
+        """Une étape de la card, encore en jeu, reste-t-elle périmée ? (lu en base : la fin d'un passage vient d'écrire)"""
+        live = self._live_rows(type(item)._base_manager.get(pk=item.pk))
+        return any(row.status == JOB_STALE for row in live.values())
+
+    def release_intermediates(self, item, *, source: bool = True) -> list:
+        """La card a changé de FICHIER (`services/card_inputs`, décision de Fabien du 2026-12-31) : ce que ses étapes
+        périmées avaient TIRÉ de l'ancien — audio préparé, détections, partition extraite, pistes séparées — la quitte.
+        Son RÉSULTAT reste lisible, périmé : les sorties de l'étape qui rend ce que l'app nomme son résultat
+        (`revisions._named_result_fields`) et de celles qui le suivent. LIBÉRÉS, jamais effacés, comme
+        `release_absent` : une version, un double ou une variation qui les tient les garde. `source` : c'est le fichier
+        de TRAVAIL qui a changé — une étape coupée depuis lisait l'ancien, elle aussi ; pour toute autre entrée (des
+        paroles, un contexte), seules les étapes qui la lisent sont touchées. Rend les champs vidés."""
+        from wama.common.services.revisions import _named_result_fields
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.queue_duplication import release_card_file
+        rows = self._live_rows(item) if source else self.rows(item)
+        named = set(_named_result_fields(DetailRegistry.surface_or_label(type(item)), item))
+        if not named or not any(row.status == JOB_STALE for row in rows.values()):
+            return []
+        giving = {spec.key for spec in self.specs if set(spec.outputs) & named}
+        produced, cleared = set(self.produced_fields(item)), []
+        for spec in self.specs:
+            row = rows.get(spec.key)
+            if spec.key in giving or giving & self.upstream_of(spec) or (row is not None and row.status != JOB_STALE):
+                continue
+            for field in spec.outputs:
+                if field in produced and field not in cleared:
+                    release_card_file(item, field)
+                    setattr(item, field, None)
+                    cleared.append(field)
+        if cleared:
+            item.save(update_fields=cleared)
+        return cleared
 
     def release_absent(self, item, model_key=None) -> list:
         """Relance COMPLÈTE de la card (son ▶, pas celui d'un process) : un process qui ne compte

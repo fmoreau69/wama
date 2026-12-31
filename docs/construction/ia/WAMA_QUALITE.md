@@ -4247,8 +4247,8 @@ en propositions (`7306c29a0`, `fusion/versions.py`) ; reste le vote mot à mot.)
 - D-g ✅ une card porte autant de médias et de documents que voulu ; seul son manifeste la borne
   (sinon les ressources et le stockage) ; chaque process déclare comment il en consomme plusieurs ;
   déposer N fichiers dans l'app reste « N cards ». Fabien redemande le dépôt de fichiers SUR une card
-  existante, pour lui en ajouter (⏳ non construit : la file ne reçoit que des cards,
-  `wama-queue-dnd.js:10-13`).
+  existante, pour lui en ajouter (✅ 2026-12-31 : l'onglet « Éléments d'entrée » de la card, `services/card_inputs` ;
+  remplacer la source détache la référence, `CARD_DESIGN` « Remplacer la SOURCE »).
   **Précisé par Fabien la même nuit** : un onglet est un PORT, pas un type de média. Des vidéos et des
   audios glissés d'UN seul geste rejoignent chacun le port de sa nature, par la détection qui existe
   (`app_registry.file_ports_for:455` ; `batch_parsers.line_to_ports`, gardé par
