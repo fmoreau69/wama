@@ -502,6 +502,15 @@ def same_model_settings(snapshot: Path) -> str:
     return ''
 
 
+def _import_path(path: Path) -> str:
+    """Le nom d'import d'un fichier de librairie : du paquet le plus haut (le dernier dossier à `__init__.py`)."""
+    parts, folder = [path.stem], path.parent
+    while (folder / '__init__.py').is_file():
+        parts.insert(0, folder.name)
+        folder = folder.parent
+    return '.'.join(parts)
+
+
 def unpublished_material(folder: Path, snapshot: Path) -> str:
     """Ce que le dépôt NE PUBLIE PAS et que le module doit donc construire : le traitement de l'entrée et les
     réglages de génération. Parakeet Ultra (2026-12-30) ne porte que sa configuration, ses poids et son
@@ -513,7 +522,7 @@ def unpublished_material(folder: Path, snapshot: Path) -> str:
         for pattern in ('feature_extraction_*.py', 'image_processing_*.py', 'processing_*.py'):
             for path in sorted(folder.glob(pattern)):
                 text = _read(path, sys.maxsize)
-                built += [f'# {path.name} — class {cls.name}\n{ast.get_source_segment(text, node)}'
+                built += [f'# from {_import_path(path)} import {cls.name}\n{ast.get_source_segment(text, node)}'
                           for cls in ast.parse(text).body if isinstance(cls, ast.ClassDef)
                           for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == '__init__']
         if built:
@@ -521,7 +530,9 @@ def unpublished_material(folder: Path, snapshot: Path) -> str:
                 f"Ni {' ni '.join(PROCESSOR_FILES)} : `AutoProcessor`, `AutoFeatureExtractor` et le `from_pretrained` "
                 'du processeur ÉCHOUENT sur ce dossier. CONSTRUIRE : le vocabulaire par `AutoTokenizer.from_pretrained'
                 "(<dossier>)`, l'extracteur par sa classe avec les valeurs que `config.json` porte (nombre de bandes "
-                'mel : `num_mel_bins`) et ses défauts pour le reste, puis le processeur avec les deux :\n'
+                'mel : `num_mel_bins`) et ses défauts pour le reste, puis le processeur avec les deux. Ces classes '
+                "EXISTENT dans la librairie : les IMPORTER par la ligne dite, ne jamais les réécrire ni recalculer leur "
+                "travail (spectrogramme, filtres). Leur `__init__` n'est montré que pour ses arguments :\n"
                 + '\n\n'.join(built))
     if not (snapshot / 'generation_config.json').is_file():
         said.append("Pas de generation_config.json : aucun jeton de départ n'est déclaré. Si `generate` demande "

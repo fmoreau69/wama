@@ -1860,6 +1860,7 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
     def test_what_the_repository_does_not_publish_is_told_with_how_to_build_it(self):
         """2026-12-30 (Parakeet Ultra): its type `parakeet_tdt` lives in `models/parakeet`, and its repository
         carries neither processor nor generation settings; the role met the same refusal twice.
+        2026-12-31: shown the class without where it lives, the role rewrote its spectrogram by hand, wrong.
         An installed model with the very same configuration gives the values. Counter-checks: another
         configuration gives nothing; a published processor is not to be built; an unknown type finds no folder."""
         import tempfile
@@ -1873,12 +1874,16 @@ class BackendRoleKnowsItsEngineLibraryTest(TestCase):
                     f'class A:\n    model_type = "{kind}"\n\n\nclass B:\n    model_type = "{kind}_two"\n', encoding='utf-8')
             (root / 'models' / 'my' / 'feature_extraction_my.py').write_text(
                 'class Ear:\n    def __init__(self, feature_size=80):\n        self.n = feature_size\n', encoding='utf-8')
+            for package in (root, root / 'models', root / 'models' / 'my'):
+                (package / '__init__.py').write_text('', encoding='utf-8')
             snapshot.mkdir()
             (snapshot / 'config.json').write_text('{"model_type": "my_ctc_two"}', encoding='utf-8')
             self.assertEqual('my', self.role.model_folder(root, 'my_ctc_two').name)
             self.assertIsNone(self.role.model_folder(root, 'nobody'))
             told = self.role.model_api(root, snapshot, 4000)
             self.assertIn('feature_size=80', told)
+            self.assertIn('from lib.models.my.feature_extraction_my import Ear', told)
+            self.assertIn('ne jamais les réécrire', told)
             self.assertIn('blank_token_id', told)
             other = Path(tmp) / 'models--org--elder' / 'snapshots' / 'abc'
             other.mkdir(parents=True)
