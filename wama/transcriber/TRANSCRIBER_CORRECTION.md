@@ -1046,7 +1046,7 @@ quadratique.
 > les MESURES faites par ces lots (SUMM-RE, FLEURS-CS, moteurs du 2026-12-16) sont dans
 > `WAMA_QUALITE §9bis` ; leur AVENIR est le plan d'essais d'une card, `WAMA_QUALITE §10.12` — décision
 > de Fabien du 2026-12-08 : les lots d'évaluation existants, Transcriber compris, se TRANSFORMENT dans
-> cette forme par un script d'alignement (`§10.12.1`, marche 3, ⏳ non écrit) ; leur EXÉCUTION (ordre,
+> cette forme par un script d'alignement (`§10.12.1`, marche 3, ✅ écrit le 2026-12-31, `align_variation_lots` : un lot à la fois, sur accord) ; leur EXÉCUTION (ordre,
 > modèles chargés une fois, lot répété N fois et gardé en versions) est celle de l'ordonnanceur de
 > lot, `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (marches 1 à 5 livrées les 13 et 14/12).
 

@@ -109,6 +109,7 @@
         "kind": "function",
         "params": {},
         "process": {
+          "adds_parts": "composer.tasks:derive_stem_cards",
           "composes_derived": "remix_without",
           "cut_inputs": [
             "work_audio"

@@ -1320,7 +1320,7 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       4. *Même graphe que la bande au format du Studio* (`WAMA_VOLETS`, 14/12) : le lot est un nœud qui en contient,
          l'amont et l'aval des nœuds repliés. La refonte change le trait, pas la structure.
       5. *Un lot « même fichier » n'est PAS un cas à part* (question de Fabien) : c'est une source et ses variations. Les
-         anciens se transforment (décision (3) du 08/12, `WAMA_QUALITE §10.12`, script non écrit). Il en naît encore :
+         anciens se transforment (décision (3) du 08/12, `WAMA_QUALITE §10.12`, script écrit le 2026-12-31). Il en naît encore :
          ⧉ range la copie dans le lot de l'originale (`batch_common.place_copy`). S1 ne sert qu'aux fichiers différents.
     - **Second avis du concile du 2026-12-29** (six chapeaux, compte de Fabien, sur les deux décisions et la piste ajoutée ;
       cinq avis, trois modèles : Gemma 4 31B trois fois, GPT-OSS 120B, Qwen 4 local pour le contradicteur ; arbitre Qwen
