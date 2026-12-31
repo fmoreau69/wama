@@ -8580,8 +8580,18 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
 - ✅ **Onzième trou (2026-12-31, Parakeet Ultra)** : une réponse vide au PREMIER appel arrêtait le rôle, qui ne redemandait qu'aux
   reprises (`d2f8dc7d6`) ; et la route montrait le code de l'extracteur sans dire d'où l'importer : le rôle l'a réécrit à la main,
   faux trois fois. Chaque classe montrée vient avec sa ligne d'import, et l'interdiction de la réécrire (`435ff579c`).
+- ✅ **Douzième trou (2026-12-31, même modèle)** : la proposition de 4 h 13 passait l'essai avec des TEMPS faux — la librairie rend
+  des secondes, le module les reconvertissait comme des trames, 26 s de parole tenaient en 2. La règle des temps n'était jouée que
+  sur l'extrait long, dont une borne de 30 s dispense : elle vaut aussi pour l'extrait court (`90781f3b1`). ⛔ Ne valider que la
+  proposition de 4 h 28.
+- 🔄 **La proposition de 4 h 28, relue en entier et jouée sur la carte** (16 et 44,1 kHz : 0,6 s pour 26 s de parole, pic 1,35 Go,
+  passages bien placés) attend « Valider ».
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
-  processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.
-- ⏳ Parakeet Ultra se mesure ensuite (✅ Nemotron, ci-dessus) à PLUSIEURS longueurs de passage avant d'être jugés (`WAMA_QUALITE §9bis`,
-  « Longueur des passages et silence »), sur les enregistrements qui y sont nommés.
+  processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : ✅ cela suffit (2026-12-31), les réglages
+  du processeur et de la génération étant ceux du modèle de base, que la route montre au rôle.
+- ✅ Parakeet Ultra mesuré à PLUSIEURS longueurs de passage avant d'être jugé (2026-12-31, les six extraits de quatre minutes de
+  Nemotron, `WAMA_QUALITE §9bis`, « Longueur des passages et silence »), erreurs verbatim moyennes : 30 s avec 0,25 s de silence
+  (déclarées) 31,8 %, 30 s sans silence 31,4 %, 10 s 32,1 % avec ou sans, **60 s et 120 s 30,6 %** (Nemotron, mêmes extraits :
+  39,2 %). ⏳ 60 s ferait mieux que les 30 s déclarées, sur les six, d'un point : le rôle a repris la borne de Photon. ⏳ Reste
+  l'entrée dans les 19 lots d'évaluation (`measure_models --enroll`), une fois le moteur validé et WAMA relancé.
