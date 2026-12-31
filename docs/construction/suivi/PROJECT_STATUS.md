@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**99** décision(s) en attente.
+**98** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -119,7 +119,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:rendu-3d-vers-2d` — SENS INVERSE 3D→2D — arbitrage à trancher (question Fabien 19/08) : avec ou sans modèle IA ? Le retour 3D→2D se décompose en DEUX étapes…
   - `decision:composer-3d` — une app pour composer une scène dans WAMA ? à rouvrir quand la marche ③ aura montré ce qu'on corrige à la main
   - `decision:virtualib-licences` — que permettent les contrats d'achat des objets, et qui peut les voir dans WAMA ? (Fabien les cherchera)
-  - `decision:direct3d-v3-affinage` — l'essayer quand même, ou attendre un objet que Pixal3D rate (recommandé) ?
   - `decision:export-d-app` — Exporter une app hors de WAMA, à trancher : le périmètre du cœur (comptes, partage, assistant) ; le moment ; l'ordre des ajouts au…
   - `decision:librairies-pdf` — (a) la licence de pymupdf-layout 1.27 (garder, retirer, ou monter à PyMuPDF 2.x après lecture de sa licence) ; (b) monter PyMuPDF 1.27 →…
   - `decision:writer-moteur-de-diapositives` — D2 — Moteur de diapositives à vendoriser (reveal.js ou autre) — licence, hors-ligne
@@ -689,7 +688,11 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
   sur un même port de fonction (`3a065593e`) ; deux défauts de la route des librairies (`78aaf0390`).
 - **Preuves** : tests du périmètre et gardes transverses verts ; vingt-cinq contre-épreuves rouges ; Converter et Modeler au navigateur, sur un serveur isolé ; les deux fonctions du
   Studio jouées par leur tâche entière, modèle tiré en « auto », sur une pièce filmée et un renard. Pas de relecture à neuf.
-- ⏳ Le banc à trente photos finit dans la nuit ; `decision:direct3d-v3-affinage`. Mesures et limites : `ROADMAP §17ter.1`, « Ajoutés par la route ».
+- ⏳ Le banc à trente photos : TripoSR noté (0,156) ; TRELLIS.2 ARRÊTÉ à 8 objets sur 30 par le crash du PC (31/12, 01:44), Pixal3D pas commencé. À reprendre carte libre, sur accord de
+  Fabien. Direct3D-V3 : plus tard (Fabien, 31/12). Mesures et limites : `ROADMAP §17ter.1`, « Ajoutés par la route ».
+- ✅ **Revérifié après le crash (31/12, 03:30-04:00)** : commits, fichiers, empreintes des 46 fichiers de poids, migrations, jeu du banc, tests du périmètre (167 verts). WAMA relancé sert ce
+  code. **Joués EN SERVICE** par les workers, compte de test, tout retiré ensuite : « Image → objet 3D » (TripoSR), « Donner un squelette », « Photos → lieu 3D » avec vingt photos sur
+  un même port. ⏳ Pas rejoués en service : TRELLIS.2 et Pixal3D (même charge que celle du crash).
 - ⏳ **Rouges sur l'arbre, étrangers à ce travail** : `tests_backend_contract_routing` (trois exemptions LaTeX devenues inutiles) ; les tests de `converter_01`, copie du 3 décembre des
   tests du Converter, jamais régénérée.
 

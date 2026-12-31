@@ -7414,7 +7414,7 @@ l'environnement principal ; licences au `LICENSING §3`, correctifs au `patches/
   autour (LPIPS, plus bas = plus ressemblant). Première passe, cinq objets et dix photos : Pixal3D 0,130, TRELLIS.2 0,134, TripoSR 0,143. **Trop peu pour les départager** : le
   sélecteur les dit de même qualité et « auto » tire le moins coûteux, TripoSR. À l'œil, sur VICTOR, Pixal3D est nettement devant. ⏳ Seconde passe, quinze objets et trente
   photos (`object_shape_gltf_v2`, liste arrêtée avant de mesurer, les cinq premiers compris) : TripoSR 0,156 ; TRELLIS.2 et Pixal3D arrêtés deux fois par manque de mémoire
-  vive de la machine, repris dans la nuit du 30 au 31. Leur verdict décide de ce que tire « auto » ; la règle du sélecteur n'est pas touchée.
+  vive, puis par la coupure du PC du 31 (`INFRA_WSL_VS_WINDOWS`, « 2026-12-31 ») : TRELLIS.2 en est à 8 objets sur 30, gardés, Pixal3D à 0. À reprendre carte libre. Leur verdict décide de ce que tire « auto » ; la règle du sélecteur n'est pas touchée.
 · **TripoSR sortait trop PÂLE depuis le début** : ses couleurs d'écran s'écrivaient dans le GLB comme de la lumière. Corrigé ; sa note passe de 0,177 à 0,143 (mêmes dix photos). Une part
   de l'effet « plutôt moche » de VICTOR venait de là : les objets déjà faits le restent, à refaire.
 · **MapAnything, l'échelle n'est pas un relevé** : sur une pièce filmée dont le parcours réel est connu (TUM RGB-D, `freiburg1_room`), le lieu sort 15 à 30 % trop grand, d'aplomb à
@@ -7425,7 +7425,8 @@ l'environnement principal ; licences au `LICENSING §3`, correctifs au `patches/
 · **Un port de fonction qui prend plusieurs fichiers les reçoit ENSEMBLE** (`cardinality='many'`) : un nœud « Fichier(s) de travail » y faisait tourner le pipeline une fois par photo.
 · Limites : `nvdiffrast` pose les textures de TRELLIS.2 et de Pixal3D, usage NON COMMERCIAL ; les deux exigent une photo détourée ; la face cachée reste inventée.
 · **Direct3D-V3** (affiner un maillage existant) : ⏳ pas ajouté. Il attend `flash-attn`, deux extensions à compiler et une `diffusers` plus récente que la nôtre, pour affiner des
-  objets que Pixal3D sort déjà fidèles. ⏳ `decision:direct3d-v3-affinage` l'essayer quand même, ou attendre un objet que Pixal3D rate (recommandé) ?
+  objets que Pixal3D sort déjà fidèles. ✅ Décidé par Fabien le 2026-12-31 (ex-question
+  « direct3d-v3-affinage ») : *« on verra plus tard »* ; rien à installer d'ici là.
 
 **Écartés, avec leur raison** : **Hunyuan3D 2.1** — sa licence ne s'applique PAS dans l'Union européenne (écrit en tête), quoi qu'en disent plusieurs guides ;
 SAM 3D Objects — 32 Go au minimum, des gaussiennes par défaut ; Particulate (pièces articulées) — aucune licence ; PhysX-Anything — non commercial ;
