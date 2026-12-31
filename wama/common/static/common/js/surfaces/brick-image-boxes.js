@@ -172,6 +172,26 @@
             tools.querySelector('[data-tool="add"]').disabled = !ctx.canEdit;
         }
 
+        // ── Qui a ajouté ou retiré une zone : une pastille à son coin, à la couleur de son auteur ───
+        var DOT = 5, dots = [];
+        function drawAuthors() {
+            dots = [];
+            if (!ctx.authorOf) return;
+            objects.forEach(function (o) {
+                var by = o.path && ctx.authorOf(o.path);
+                if (!by) return;
+                var r = screenBox(o.box), at = [r[0] + r[2], r[1]];
+                g.beginPath();
+                g.arc(at[0], at[1], DOT, 0, 2 * Math.PI);
+                g.fillStyle = by.colour;
+                g.fill();
+                dots.push({ id: by.id, x: at[0], y: at[1] });
+            });
+        }
+        function dotAt(p) {
+            return dots.filter(function (d) { return Math.hypot(d.x - p[0], d.y - p[1]) <= DOT + 3; })[0] || null;
+        }
+
         // ── Géométrie : image ↔ écran ─────────────────────────────────────────────────────
         function toScreen(p) { return [p[0] * view.scale + view.x, p[1] * view.scale + view.y]; }
         function toImage(p) { return [(p[0] - view.x) / view.scale, (p[1] - view.y) / view.scale]; }
@@ -277,6 +297,7 @@
                     g.fillRect(hd.x - HANDLE / 2, hd.y - HANDLE / 2, HANDLE, HANDLE);
                 });
             }
+            drawAuthors();
             // Les zones PROPOSÉES par une autre brique (un suivi), sur l'image montrée.
             g.setLineDash([6, 4]);
             g.lineWidth = 2;
@@ -373,6 +394,8 @@
                 drag = { kind: 'zone', start: toImage(p), box: null };
                 return;
             }
+            var dot = dotAt(p);
+            if (dot) { ctx.showAuthor(dot.id, { left: ev.clientX, top: ev.clientY, bottom: ev.clientY }); ev.stopPropagation(); return; }
             var hd = handleAt(p);
             var sel = byId(ctx.selected());
             if (hd) { hold(); drag = { kind: 'resize', handle: hd, obj: sel, start: toImage(p), box: sel.box.slice() }; return; }
@@ -479,6 +502,18 @@
             return true;
         } });
 
+        /** Montre une correction : son image (une vidéo y va), puis sa zone. */
+        function showCorrection(kind, k) {
+            var one = ((ctx.value() || {})[kind] || [])[k], fps = Number((ctx.reads().detections || {}).fps) || 0;
+            if (!one) return;
+            if (isVideo && (one.i || 0) !== frameIndex) {
+                if (axis && fps) { hold(); axis.seek(((one.i || 0) + 0.5) / fps); }
+                return;
+            }
+            var found = objects.filter(function (o) { return o.path && o.path[0] === kind && o.path[1] === k; })[0];
+            if (found) ctx.select(found.id, { focus: true });
+        }
+
         function refresh() {
             // La portée est REDITE à chaque rafraîchissement : une brique montée après celle-ci
             // (la liste des objets) n'a pas entendu l'annonce faite à son montage.
@@ -527,6 +562,8 @@
             var o = byId(s.id);
             if (o && s.focus) focusOn(o); else draw();
         });
+
+        ctx.on('authors', draw);
 
         if (global.ResizeObserver) new ResizeObserver(resize).observe(body);
         if (isVideo) {
@@ -605,6 +642,16 @@
         refresh();
         ctx.emit('zone-request', {});     // la brique des réglages, montée avant celle-ci, la redit
         return { refresh: refresh, tools: tools,
+                 /** Chaque correction, sur cette image ou une autre : la brique la peint elle-même (`drawAuthors`). */
+                 authors: function () {
+                     var value = ctx.value() || {}, out = [];
+                     ['added', 'removed'].forEach(function (kind) {
+                         (value[kind] || []).forEach(function (one, k) {
+                             out.push({ path: [kind, k], show: function () { showCorrection(kind, k); } });
+                         });
+                     });
+                     return out;
+                 },
                  help: 'Molette : zoom · glisser : se déplacer' +
                        (isVideo ? ' · une zone se corrige sur l\u2019image arrêtée' : '') };
     }

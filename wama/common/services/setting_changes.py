@@ -463,6 +463,7 @@ def changes_by_others(groups, viewer, since=()) -> list:
     from wama.common.models import CardGesture
     from wama.common.services import card_history
     from wama.common.services.process_runs import address
+    from wama.common.utils.scoping import can_edit
     groups = [list(group) for group in groups]
     since = list(since) or [None] * len(groups)
     if not card_history.ready():
@@ -487,5 +488,5 @@ def changes_by_others(groups, viewer, since=()) -> list:
         last, item = max(rows, key=lambda one: one[0])
         last = CardGesture.objects.select_related('user').get(pk=last[2])
         out.append({'count': len(rows), 'by': last.user.username, 'at': last.created_at,
-                    'said': card_history.said_of(item, last), 'item': item})
+                    'said': card_history.said_of(item, last, removed=can_edit(viewer, item)), 'item': item})
     return out

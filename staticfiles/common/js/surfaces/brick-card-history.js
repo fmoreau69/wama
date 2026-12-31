@@ -67,7 +67,7 @@
             (current ? ' data-current="1"' : '') + ' title="' + esc(title) + '"><i class="fas ' + esc(g.icon) + '"></i>' +
             '<span class="wama-gesture-what"><b>' + esc(entry.target_label || entry.target) + '</b>' +
             (entry.said ? '<span class="wama-gesture-said">' + esc(entry.said) + '</span>' : '') +
-            '<small>' + esc(meta.join(' · ')) + '</small></span></li>';
+            '<small>' + (entry.author ? '<i class="wama-author-dot" data-by="' + esc(entry.author) + '"></i>' : '') + esc(meta.join(' · ')) + '</small></span></li>';
     }
 
     /** Ce qu'un pas abouti dit encore (`warning` : un clic sur une ligne fait à moitié, `card_history.go_to`). */

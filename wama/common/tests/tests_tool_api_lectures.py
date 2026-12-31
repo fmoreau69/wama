@@ -1554,7 +1554,8 @@ class VerbesDeCycleTest(TestCase):
             out = T.delete_item(self.moi, 'enhancer.audio', 7)
         self.assertEqual({'deleted': True, 'app': 'enhancer.audio', 'id': 7}, out)
         self.assertEqual(('enhancer', 'audio_delete', [7]), post.call_args.args[1:4])
-        guard.assert_called_once_with(self.moi, 'enhancer')
+        # The guard is given the element too since 2026-12-31 : a share opens its app for it (`§3bis.5`).
+        guard.assert_called_once_with(self.moi, 'enhancer.audio', 7, change=False)
 
     def test_app_inconnue_sans_lever(self):
         for outil in (T.delete_item, T.duplicate_item):

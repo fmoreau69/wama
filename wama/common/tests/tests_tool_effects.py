@@ -289,8 +289,9 @@ class ApprovalMarkTest(SimpleTestCase):
         # … et ce qui ATTEND une réponse n'a qu'UN outil, quel que soit le domaine (le même jour) ;
         # les autres : corriger le texte de l'utilisateur lui-même, personne n'attend sa réponse ; et la revue d'un
         # compte supprimé (2026-12-30), où chaque élément se garde POUR quelqu'un (une portée) — la file des décisions
-        # n'en montre qu'une ligne, qui mène à sa page.
-        self.assertEqual({'decide_pending', 'decide_text_proposals', 'decide_account_review'}, deciding)
+        # n'en montre qu'une ligne, qui mène à sa page ; et ce que chacun a écrit sur une page d'édition (2026-12-31),
+        # où accepter ne fait qu'ôter une couleur : rien n'y attend non plus.
+        self.assertEqual({'decide_pending', 'decide_text_proposals', 'decide_account_review', 'decide_item_changes'}, deciding)
         self.assertEqual(set(), deciding & DIRECT_WRITES)
         from wama.common.services.dev_tools import DEV_TOOLS
         dev = {n for n, fn in DEV_TOOLS.items() if fn.wama_effect['effect'] != READ}

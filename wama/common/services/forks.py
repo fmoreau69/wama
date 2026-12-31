@@ -73,6 +73,14 @@ def forks_of(user, model, pks) -> dict:
     return {source: own for source, own in pairs if own in alive}
 
 
+def owners_of_forks(card) -> set:
+    """Les comptes qui ont LEUR version de `card` (`forks_of`, pour tous à la fois)."""
+    from wama.common.models import owner_field_of
+    model = type(card)
+    own = [pk for pk in _links(model, [card.pk], side='source').values_list('derived_object_id', flat=True) if pk.isdigit()]
+    return set(model._default_manager.filter(pk__in=own).values_list(owner_field_of(model), flat=True)) if own else set()
+
+
 def originals_of(model, pks) -> dict:
     """`{version: originale}` (la card, si elle existe encore) — ce que la file dit d'une version."""
     pairs = {int(own): int(source) for own, source in

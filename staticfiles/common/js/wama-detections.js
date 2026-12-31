@@ -88,13 +88,15 @@
         var c = layer(value);
         var removed = c.removed.filter(function (r) { return r.i === frame; });
         var list = (framesOf(doc)[frame] || []).map(function (d, k) {
+            var gone = removed.filter(function (r) { return iou(d.box, r.box) >= MIN_IOU; })[0];
+            // `path` : la correction qui le concerne, sa place dans la valeur éditée (qui l'a écrite).
             return { id: 'd' + k, box: d.box, label: d.label || '', conf: d.conf,
-                     object_conf: d.object_conf, origin: 'detected',
-                     removed: removed.some(function (r) { return iou(d.box, r.box) >= MIN_IOU; }) };
+                     object_conf: d.object_conf, origin: 'detected', removed: !!gone,
+                     path: gone ? ['removed', c.removed.indexOf(gone)] : null };
         });
         c.added.forEach(function (a, k) {
             if (a.i === frame) list.push({ id: 'a' + k, box: a.box, label: a.label || '',
-                                           conf: 1, origin: 'manual', removed: false });
+                                           conf: 1, origin: 'manual', removed: false, path: ['added', k] });
         });
         return list;
     }

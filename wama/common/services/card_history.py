@@ -83,15 +83,29 @@ def _digest(text: str) -> str:
     return hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]
 
 
+def changed_span(before: str, after: str) -> tuple:
+    """La seule plage qui change entre deux textes, préfixe et suffixe communs retirés : `(début, fin dans before,
+    fin dans after)`. Par moitiés, pas lettre à lettre : une longue transcription se compare à chaque
+    enregistrement, et mille fois quand on rejoue son historique (2026-12-31). Pure."""
+    def shared(limit, same):
+        low, high = 0, limit
+        while low < high:
+            middle = (low + high + 1) // 2
+            if same(low, middle):
+                low = middle
+            else:
+                high = middle - 1
+        return low
+    n, m = len(before), len(after)
+    start = shared(min(n, m), lambda low, high: before[low:high] == after[low:high])
+    end = shared(min(n, m) - start, lambda low, high: before[n - high:n - low] == after[m - high:m - low])
+    return start, n - end, m - end
+
+
 def text_patch(before: str, after: str) -> dict:
-    """La DIFFÉRENCE entre deux textes, réversible : la seule plage qui change (préfixe et suffixe
-    communs retirés) et l'empreinte des deux états, qui vérifie qu'on l'applique au bon texte. Pure."""
-    start, end_b, end_a = 0, len(before), len(after)
-    while start < end_b and start < end_a and before[start] == after[start]:
-        start += 1
-    while end_b > start and end_a > start and before[end_b - 1] == after[end_a - 1]:
-        end_b -= 1
-        end_a -= 1
+    """La DIFFÉRENCE entre deux textes, réversible : la seule plage qui change (`changed_span`) et l'empreinte
+    des deux états, qui vérifie qu'on l'applique au bon texte. Pure."""
+    start, end_b, end_a = changed_span(before, after)
     return {'at': start, 'old': before[start:end_b], 'new': after[start:end_a],
             'sha': [_digest(before), _digest(after)]}
 
@@ -177,10 +191,14 @@ def record(card, target: str, gesture: dict, *, user=None, place: str = '', vers
     if not descended:
         _rows(card, version).filter(target=target, state=CardGesture.UNDONE).delete()
     rank = _next(card, version)
-    return CardGesture.objects.create(
+    made = CardGesture.objects.create(
         **address(card), version=version, seq=rank, acted=rank, target=target,
         place=place if place in PLACES else '', user=_user(user), gesture=gesture,
         **({'state': CardGesture.FROZEN} if descended else {}))
+    if not version:
+        from wama.common.services import fork_follow
+        fork_follow.told_to_others(card, user)          # les pages ouvertes de ceux qui la partagent la relisent
+    return made
 
 
 #: Ce que l'historique garde de gestes FAITS par cible (Fabien, 2026-12-09 : « 1000 gestes me
@@ -373,6 +391,9 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
     if not redo and not version:
         from wama.common.services import fork_follow
         fork_follow.given_back(card, picked)       # son propre geste défait : ce qu'il touchait suit de nouveau l'originale
+    if not version:
+        from wama.common.services.fork_follow import told_to_others
+        told_to_others(card, user)
     return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
             'counts': counts(card, version), 'settled': rewritten_fields,
             **({'settings_changed': setting_changes.by_setting(changes)} if changes else {})}
@@ -510,21 +531,36 @@ def target_labels(card) -> dict:
     return out
 
 
-def said_of(card, row) -> str:
+def said_of(card, row, *, removed: bool = False) -> str:
     """Un geste en une phrase courte, hors de la liste (la page « Partages ») : un réglage changé dit ses
-    valeurs, un autre geste dit sa cible."""
+    valeurs, un autre geste dit sa cible — et ce qu'il a écrit, à qui peut corriger (`removed`, comme `entries`)."""
     from wama.common.services import setting_changes
     if row.target == setting_changes.TARGET:
         return setting_changes.sentence(setting_changes.what_changed(card, row.gesture)) or 'Réglages'
-    return target_labels(card).get(row.target, row.target)
+    label, written = target_labels(card).get(row.target, row.target), edit_said(row.gesture) if removed else ''
+    return f'{label} : {written}' if written else label
 
 
-def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
+def edit_said(gesture) -> str:
+    """Ce qu'un enregistrement d'une page d'édition a changé, en une phrase (`edit_authors.sentence`) : gardée avec
+    le geste depuis le 2026-12-31 ; relue de sa différence pour un geste d'avant, quand c'est un texte."""
+    if not isinstance(gesture, dict) or 'patch' not in gesture:
+        return ''
+    if 'said' in gesture:
+        return str(gesture['said'] or '')
+    if gesture.get('kind') != 'text':
+        return ''
+    from wama.common.services.edit_authors import sentence
+    return sentence(gesture['patch'].get('old', ''), gesture['patch'].get('new', ''))
+
+
+def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0, *, removed: bool = False) -> dict:
     """L'historique de la card tel qu'un écran le liste — du plus récent au plus ancien : pour chaque
     geste son rang, sa cible et ce qu'elle se nomme (`target_labels`), son lieu, son auteur, sa date,
     son état et son nom. C'est ce qui RELIE chaque geste de la liste UNIQUE à la zone où il a été fait
     (`WAMA_COLLABORATION §7.0bis`, décision 2 : « chaque ligne dit OÙ le geste a été fait »). Un réglage
-    changé dit en plus ses valeurs, avant → après (`said`). Rend
+    changé dit en plus ses valeurs, avant → après (`said`) ; un passage écrit aussi, avec `removed` seulement : ce
+    qu'on a retiré d'un texte ne se dit qu'à qui peut le corriger. Rend
     `{'entries', 'total', 'undo', 'redo'}` ; une liste vide sans table."""
     found = totals(card, version)
     if not found['total']:
@@ -533,17 +569,21 @@ def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
     out = []
     labels = target_labels(card)
     from wama.common.services import setting_changes
+    from wama.common.services.edit_authors import author_of
     schema = None
     for row in rows.select_related('user').order_by('-seq')[offset:offset + max(1, limit)]:
         told = {}
         if row.target == setting_changes.TARGET:
             schema = setting_changes._schema(card) if schema is None else schema
             told = setting_changes.said(card, row.gesture, schema)
+        elif row.target.startswith(EDIT_PREFIX):
+            told = {'said': edit_said(row.gesture)} if removed else {}
         out.append({'seq': row.seq, 'target': row.target,
                     'target_label': told.get('label') or labels.get(row.target, row.target),
                     **({'said': told['said']} if told.get('said') else {}),
                     'place': row.place,
                     'place_label': PLACES.get(row.place, ''), 'by': row.user.username if row.user_id else '',
+                    'author': author_of(row.user_id, row.place, row.gesture),
                     'at': row.created_at.isoformat(timespec='seconds') if row.created_at else '',
                     'state': row.state, 'gesture': gesture_name(row.gesture)})
     return {'entries': out, **found}
@@ -585,10 +625,15 @@ def descend(source, target_card, targets, *, place: str = '') -> int:
     _rows(target_card).filter(target__in=targets).delete()
     kept = list(_rows(source).filter(target__in=targets).exclude(state=CardGesture.UNDONE).order_by('seq'))
     moved, rank = _moved(source, target_card), _next(target_card)
+
+    def signed(row):                                # son lieu devient celui de la descente : l'assistant se dit à part
+        gesture = moved(row.target, row.gesture)
+        return ({**gesture, 'by_assistant': True} if row.place == 'assistant' and row.target.startswith(EDIT_PREFIX)
+                else gesture)
     made = CardGesture.objects.bulk_create([
         CardGesture(**address(target_card), version=0, seq=rank + n, acted=rank + n, target=row.target,
                     place=place or ORIGINAL, user_id=row.user_id, state=CardGesture.FROZEN,
-                    gesture=moved(row.target, row.gesture)) for n, row in enumerate(kept)])
+                    gesture=signed(row)) for n, row in enumerate(kept)])
     _dated(made, [row.created_at for row in kept])
     return len(made)
 

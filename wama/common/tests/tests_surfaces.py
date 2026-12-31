@@ -436,6 +436,52 @@ class RegistryTest(SimpleTestCase):
                          (got['read'], got['heard'], got['scope'], got['canEdit']))
         self.assertIs(False, got['keys'], 'the viewer gives the keys of time : the transport adds none')
 
+    def test_a_save_that_crossed_another_one_says_once_where_it_started_from(self):
+        """2026-12-31 (`WAMA_COLLABORATION §2.4`) : the refused save is sent again with the state the page started
+        from — an EMPTY one included, which read as « not said yet » sent it for ever and never asked anything. Then
+        the passages both wrote are shown, and the choice goes with the next save."""
+        from py_mini_racer import MiniRacer
+        served = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'surfaces' / 'wama-surface.js'
+        engine = MiniRacer()
+        engine.eval(self._FAKE_DOM + served.read_text(encoding='utf-8'))
+        sent = json.loads(engine.eval("""(function () {
+            var now = function (x) { return {then: function (ok) { try { var r = ok(x); } catch (e) { return broken(e); }
+                return r && r.then ? r : now(r); }, catch: function () { return this; }}; };
+            var broken = function (e) { return {then: function () { return this; }, catch: function (f) { return now(f(e)); }}; };
+            var sent = [], root = el('div'), ctx, asked = 0, resets = 0;
+            root.closest = function () { return null; };
+            root.parentNode = el('div'); root.parentNode.querySelector = function () { return null; };
+            document.querySelector = function () { return null; };
+            clearTimeout = setTimeout = function () {};
+            window.addEventListener = function () {};
+            window.WamaHistory = {create: function () { return {reset: function () { resets++; }, push: function () {}}; }};
+            window.WamaLayout = {explorerBricks: function () { return null; }};
+            window.WamaBrickLayout = {create: function () { return {build: function () {}}; }};
+            var answer = function (status, said) { return now({status: status, ok: status < 400, json: function () { return now(said); },
+                text: function () { return now(JSON.stringify(said)); }, headers: {get: function () { return 'application/json'; }}}); };
+            window.WamaApp = {csrfToken: function () { return ''; }, jsonOrExplain: function (r) { return r.json(); }, csrfFetch: function (url, token, opts) {
+                var body = JSON.parse(opts.body); sent.push(body);
+                if (sent.length > 6) throw new Error('sent for ever');
+                if (body.choices) return answer(200, {ok: true, value: 'theirs mine', merged: true, token: 't2'});
+                return answer(409, 'base_value' in body ? {conflict: true, by: 'B', conflicts: [{id: 'c'}]} : {conflict: true});
+            }};
+            window.WamaEditAuthors = {create: function () { return null; }, keepCaret: function (page, f) { f(); }, choose: function (box, by, conflicts, done) {
+                asked++; done({c: 'both'}); }};
+            var loaded;
+            fetch = function () { var late = {then: function (f) { (late.run = late.run || []).push(f); return late; },
+                catch: function () { return late; }}; loaded = loaded || late; return late; };
+            ctx = window.WamaSurface.mount(root, {pk: 1, can_edit: true, data_url: '/d', save_url: '/s', surface: {app: 'x', slots: []}});
+            loaded.run[1]({can_edit: true, value: '', token: 't1'});
+            ctx.edit(function () { return 'mine'; });
+            resets = 0;
+            ctx.save();
+            return JSON.stringify({asked: asked, resets: resets, sent: sent.map(function (b) { return [b.base, b.base_value, b.choices || null]; })});
+        })()"""))
+        self.assertEqual(1, sent['asked'])
+        self.assertEqual(1, sent['resets'], 'an undo of the page would bring back a state without what the other wrote')
+        self.assertEqual([['t1', None, None], ['t1', '', None], ['t1', '', {'c': 'both'}]],
+                         sent['sent'])
+
     def test_what_a_brick_says_while_mounting_stays_in_the_status_of_the_page(self):
         """Written on 2026-11-24 (a lost original file, a reading copy being prepared : the message vanished at
         once). The page replaces its own « Chargement… » only — run in V8 on the SERVED file."""
@@ -1160,7 +1206,10 @@ class SurfaceLayoutTest(TestCase):
         # header ou le pied de page ». The FRAME is the only fixed element of a surface: a pinned
         # panel is laid out inside it, never placed on its own over the page.
         rules = [b.split('{', 1)[0].strip() for b in css.split('}') if 'position: fixed' in b]
-        self.assertEqual(['.wama-dock-frame'], [r.split('\n')[-1].strip() for r in rules])
+        # …and the bubble « who wrote this » (2026-12-31), a layer set where it was asked, between the same bounds.
+        self.assertEqual(['.wama-dock-frame', '.wama-authors-panel'], [r.split('\n')[-1].strip() for r in rules])
+        for bound in ("edge('--fm-header-height')", "edge('--fm-footer-height')"):
+            self.assertIn(bound, _js('common/js/surfaces/wama-edit-authors.js'))
         # The edges are common to every engine since 2026-12-15 (`WamaLayout.edges`).
         engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
         self.assertIn("row.appendChild(host.elementOf(key))", common, 'a pinned panel goes into its row')

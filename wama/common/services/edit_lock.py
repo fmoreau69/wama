@@ -3,8 +3,9 @@
 *« Verrou doux + trace : "en cours d'édition par X", qui expire tout seul ; une relance est refusée
 si la card tourne déjà ; le dernier enregistrement gagne, tracé au journal. »*
 
-Doux : il ne REFUSE rien — il DIT, à celui qui ouvre les réglages, que quelqu'un d'autre les a
-ouverts il y a moins de `TTL` secondes. Rien n'est écrit en base : un verrou qui survivrait à son
+Doux : il ne REFUSE rien — il DIT, à celui qui ouvre les réglages ou une page d'édition, qui d'autre
+les a ouverts il y a moins de `TTL` secondes : TOUTES les personnes présentes, pas seulement la
+première arrivée (2026-12-31, `WAMA_COLLABORATION §6.4`). Rien n'est écrit en base : un verrou qui survivrait à son
 porteur (onglet fermé, réseau coupé) serait pire que pas de verrou ; le cache expire seul, et la
 page le rafraîchit tant que la modale est ouverte. Le cache est Redis (`settings.CACHES`) : il est
 partagé entre les processus du serveur, ce qu'un verrou exige.
@@ -12,7 +13,11 @@ partagé entre les processus du serveur, ce qu'un verrou exige.
 La trace (« le dernier enregistrement gagne, TRACÉ ») est au journal des faits (`RunOutcome`) —
 le journal de WAMA, pas un second (`mecanismes` : « un journal, pas deux »).
 """
+import time
+
 from django.core.cache import cache
+
+from wama.common.utils.cache_entry import one_writer
 
 #: Durée de vie d'une prise, en secondes ; la page la renouvelle à mi-parcours.
 TTL = 120
@@ -22,33 +27,47 @@ def _key(obj):
     return f'wama:edit-lock:{obj._meta.label}:{obj.pk}'
 
 
-def holder(obj):
-    """{'user_id', 'name'} de celui qui tient le verrou, ou None."""
-    return cache.get(_key(obj))
+def _present(obj) -> dict:
+    """`{compte: {'name', 'at'}}` de ceux qui l'ont ouvert depuis moins de `TTL` secondes."""
+    held, now = cache.get(_key(obj)) or {}, time.time()
+    return {pk: one for pk, one in held.items() if isinstance(one, dict) and now - one.get('at', 0) < TTL}
+
+
+def others(obj, user) -> list:
+    """Qui d'AUTRE que `user` l'a ouvert en ce moment, dans l'ordre d'arrivée : `[{'key', 'name'}]` — `key` : la
+    clé d'auteur (`edit_authors.author_of`), donc sa couleur sur la page."""
+    from wama.common.services.edit_authors import author_of
+    me = getattr(user, 'pk', None)
+    return [{'key': author_of(pk, ''), 'name': one['name']} for pk, one in _present(obj).items() if pk != me]
 
 
 def acquire(user, obj) -> dict:
-    """Prend (ou renouvelle) le verrou si personne d'AUTRE ne le tient. Rend
-    `{'held_by_other': bool, 'name': ...}` — `name` est l'autre porteur s'il y en a un."""
-    current = holder(obj)
-    if current and current.get('user_id') != user.pk:
-        return {'held_by_other': True, 'name': current.get('name', '')}
-    cache.set(_key(obj), {'user_id': user.pk, 'name': user.get_full_name() or user.username}, TTL)
-    return {'held_by_other': False, 'name': ''}
+    """Note que `user` l'a ouvert (à renouveler avant `TTL`). Rend `{'held_by_other', 'name', 'people'}` : les
+    autres personnes présentes, `name` les nomme toutes."""
+    key = _key(obj)
+    with one_writer(key, what='personnes sur une page'):
+        held = _present(obj)
+        held.setdefault(user.pk, {})
+        held[user.pk] = {'name': user.get_full_name() or user.username, 'at': time.time()}
+        cache.set(key, held, TTL)
+    people = others(obj, user)
+    return {'held_by_other': bool(people), 'name': ', '.join(one['name'] for one in people), 'people': people}
 
 
 def release(user, obj) -> None:
-    """Rend le verrou s'il est à `user` (jamais celui d'un autre)."""
-    current = holder(obj)
-    if current and current.get('user_id') == user.pk:
-        cache.delete(_key(obj))
+    """`user` l'a refermé (jamais un autre à sa place)."""
+    key = _key(obj)
+    with one_writer(key, what='personnes sur une page'):
+        held = _present(obj)
+        if held.pop(user.pk, None) is not None:
+            cache.set(key, held, TTL) if held else cache.delete(key)
 
 
 # ── ENREGISTREMENT PRÉPARÉ SUR UN ÉTAT PÉRIMÉ (2026-10-07, marche 1 du conflit, GO de Fabien) ──
 # `WAMA_COLLABORATION §2.4` : *« un enregistrement dit sur quelle version il a été préparé ; si
 # quelqu'un a enregistré entre-temps, le conflit est montré, jamais écrasé »*. Cette marche-ci le
-# REFUSE (409) au lieu d'écraser en silence ; MONTRER la différence et laisser choisir attend les
-# révisions sur tout le parc (marche 8a). Cas vécu qui l'a déclenchée : deux personnes corrigent
+# DIT (409) au lieu d'écraser en silence ; la marche 2 (2026-12-31, `edit_merge`) réunit alors les deux
+# et ne montre que ce qui se touche. Cas vécu qui l'a déclenchée : deux personnes corrigent
 # la même transcription, l'enregistrement automatique de l'une renvoie TOUTE la liste des segments
 # et efface la correction de l'autre, sans que personne le sache.
 
@@ -68,8 +87,7 @@ def stale_edit(user, obj, base, current_value):
     VERROUILLÉ en base (`select_for_update`), sans quoi deux enregistrements simultanés passent."""
     if not base or base == state_token(current_value):
         return None
-    other = holder(obj)
-    by = other.get('name', '') if other and other.get('user_id') != getattr(user, 'pk', None) else ''
+    by = ', '.join(one['name'] for one in others(obj, user))
     return {'conflict': True, 'by': by, 'token': state_token(current_value),
             'reason': (f"{by} a modifié cet élément depuis votre ouverture" if by
                        else "cet élément a été modifié depuis votre ouverture")

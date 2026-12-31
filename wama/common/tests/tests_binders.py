@@ -837,7 +837,7 @@ class BinderSharingTest(TestCase):
                 row = _authored_row(apps.get_model(registry.owner_model), registry, self.me)
                 box = self._box(name=f'box {key}')
                 binders.file(self.me, box.pk, [(key, 'element', row.pk)])
-                self._share(box)
+                self._share(box, level='collaborate')       # the widest mode of a pipeline since 2026-12-30
                 line = ObjectGrant.objects.get(object_type=row._meta.label, object_id=row.pk, beneficiary=self.other)
                 self.assertEqual((box.pk, 'offered' if registry.share_needs_acceptance else 'granted'),
                                  (line.through_binder_id, line.state))

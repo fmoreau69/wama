@@ -255,6 +255,8 @@ def surface_page(request, app: str, key: str, pk: int):
             'history_url': _history_url(found, item, request.user),
             'revisions_url': base + 'revisions/',
             'proposals_url': base + 'proposals/' if found.proposes else '',
+            # Qui a écrit quoi, et le suivi en direct (`surface_authors`) — toute page qui édite.
+            'authors_url': '' if found.read_only else base + 'authors/',
             # L'accord des versions sur les segments de la page — une card qui en a fusionné seulement.
             'agreement_url': base + 'agreement/' if found.lists_segments and _has_agreement(item) else '',
             # Les autres versions du texte, que chaque liste de la page peut montrer (`surface_compared`).
@@ -472,6 +474,11 @@ def surface_data(request, app: str, key: str, pk: int):
     # jamais la valeur éditée : ils n'attendent pas que la PAGE puisse s'ouvrir.
     if not ok and request.GET.get('only') not in ('face', 'state'):
         return JsonResponse({'error': reason}, status=409)
+    if request.GET.get('only') == 'pulse':
+        # Le SUIVI de ceux qui travaillent sur la même chose (`edit_authors.mark`) : quelque chose a-t-il bougé,
+        # et qui est là. Rien d'autre n'est lu — la page demande toutes les quelques secondes.
+        from wama.common.services import edit_authors, edit_lock
+        return JsonResponse({'mark': edit_authors.mark(item), 'people': edit_lock.others(item, request.user)})
     if request.GET.get('only') == 'rhythm':
         return JsonResponse({'rhythm': _rhythm_of(_version_name(
             found, item, request.GET.get('role') or '', request.GET.get('source') or '',
@@ -976,14 +983,92 @@ def surface_save(request, app: str, key: str, pk: int):
         return JsonResponse({'error': str(error)}, status=400)
     # « Terminer » (`Surface.finish`) : le même enregistrement, marqué fini.
     finished = bool(found.finish and payload.get('finished') is True)
+    merged = {}
+
+    def join(current):
+        """Les deux écritures réunies, et l'état auquel cela vaut. La page dit d'où elle partait (`base_value`)."""
+        from wama.common.services.edit_merge import merge
+        choices = payload.get('choices')
+        return edit_lock.state_token(current), merge(payload['base_value'], value, current,
+                                                     choices if isinstance(choices, dict) else None)
+    # Réunies AVANT de tenir la card, sur l'état lu à l'instant ; refait sous le verrou s'il a encore bougé.
+    current = _value_of(found, item, field)
+    joined = (join(current) if 'base_value' in payload
+              and edit_lock.stale_edit(request.user, item, payload.get('base'), current) else ('', {}))
     with transaction.atomic():
         locked = type(item).objects.select_for_update().get(pk=item.pk)
         conflict = edit_lock.stale_edit(request.user, locked, payload.get('base'),
                                         _value_of(found, locked, field))
         if conflict:
-            return JsonResponse(conflict, status=409)
-        answer = write_edited(found, locked, field, value, request.user, finished=finished)
-    return JsonResponse({'ok': True, **answer})
+            # Les deux se réunissent, ce qui se touche se MONTRE.
+            if 'base_value' not in payload:
+                return JsonResponse(conflict, status=409)
+            told = joined[1] if joined[0] == conflict['token'] else join(_value_of(found, locked, field))[1]
+            if 'conflicts' in told:
+                return JsonResponse({**conflict, 'conflicts': told['conflicts']}, status=409)
+            try:
+                value = found.clean(told['value'])
+            except (ValueError, KeyError, TypeError) as error:
+                return JsonResponse({'error': str(error)}, status=400)
+            merged = {'merged': True, 'by': conflict['by']}
+        answer = write_edited(found, locked, field, value, request.user, finished=finished,
+                              place=getattr(request, 'gesture_place', 'edit'))
+        from wama.common.services.edit_authors import mark
+        answer['mark'] = mark(locked)                   # la page reconnaît son propre mouvement
+    return JsonResponse({'ok': True, **answer, **merged})
+
+
+@login_required
+def surface_authors(request, app: str, key: str, pk: int):
+    """QUI A ÉCRIT QUOI dans la valeur éditée (`edit_authors`, `WAMA_COLLABORATION §6.1`).
+    GET (`field`, `visit=1` à l'ouverture de la page) : les personnes, leurs changements et leur place dans la
+    valeur, à la même empreinte (`token`) que `data/`.
+    POST `{action, ids?, field?}` — à qui peut corriger : `accept` (les changements `ids`),
+    `reopen`, ou `put_back` (`id`) : le passage retrouve ce qu'il remplaçait, une correction de plus."""
+    from django.db import transaction
+
+    from wama.common.services import edit_authors, edit_lock
+    from wama.common.utils.scoping import editable_or_404
+    found = _surface_or_404(app, key)
+    if found.read_only:
+        raise Http404("cette page n'édite rien")
+    if request.method == 'GET':
+        item = _readable_or_404(found, request.user, pk)
+        try:
+            field = found.target(item, request.GET.get('field') or '')
+            mark = edit_authors.mark(item)              # lue AVANT la valeur : jamais une marque neuve sur un état ancien
+            item = type(item)._base_manager.get(pk=item.pk)
+            value = _value_of(found, item, field)
+        except ValueError as error:
+            return JsonResponse({'error': str(error)}, status=400)
+        since = edit_authors.visited(item, request.user, found.id) if request.GET.get('visit') else None
+        return JsonResponse({**edit_authors.told(item, field, value, request.user, since,
+                                                    removed=_can_edit(request.user, item)), 'field': field,
+                             'token': edit_lock.state_token(value), 'mark': mark})
+    if request.method != 'POST':
+        return JsonResponse({'error': 'GET ou POST'}, status=405)
+    item = editable_or_404(found.model_class(), request.user, trace='corrige', pk=pk)
+    try:
+        payload = json.loads(request.body or b'{}')
+        action = payload.get('action')
+        field = found.target(item, payload.get('field') or '')
+        with transaction.atomic():
+            locked = type(item).objects.select_for_update().get(pk=item.pk)
+            value = _value_of(found, locked, field)
+            if action in ('accept', 'reopen'):
+                ids = payload.get('ids')
+                if not ids or not isinstance(ids, list):
+                    raise ValueError("ids : une liste est attendue")
+                changed, missed = edit_authors.decide(locked, field, value, ids, request.user, accept=action == 'accept')
+                return JsonResponse({'ok': True, 'changed': changed, 'missed': missed})
+            if action != 'put_back':
+                raise ValueError("geste inconnu")
+            back, span = edit_authors.put_back(locked, field, value, str(payload.get('id') or ''))
+            answer = write_edited(found, locked, field, found.clean(back), request.user, back=span,
+                                  place=getattr(request, 'gesture_place', 'edit'))
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        return JsonResponse({'error': str(error)}, status=400)
+    return JsonResponse({'ok': True, 'changed': 1, **answer})
 
 
 def _history_text(value) -> str:
@@ -1016,12 +1101,13 @@ def stepped_value(item, field: str, gestures: list, *, undo: bool):
 
 
 def write_edited(found, item, field: str, value, user, *, finished: bool = False, record: bool = True,
-                 place: str = 'edit') -> dict:
+                 place: str = 'edit', back: list = None) -> dict:
     """ÉCRIT la valeur éditée d'une page (`surface_save`), ou l'état qu'un pas de l'historique rend
     (`card_history.step`, `record=False`) — une seule écriture, donc les mêmes conséquences : fichier
     réécrit en place, version d'un champ de donnée, conséquences de l'app (`Surface.saved`), propositions
     réconciliées, process périmés. `record` : l'enregistrement est un GESTE de l'historique de la card
-    (`edit:<champ>`, sa différence), et ses corrections se proposent ailleurs. À appeler dans une
+    (`edit:<champ>`, sa différence), et ses corrections se proposent ailleurs. `back` : la plage qu'un
+    « remettre l'ancien » rend d'un bloc (`edit_authors.put_back`). À appeler dans une
     transaction, la card verrouillée. Rend ce que la page relit."""
     from wama.common.services import card_history, edit_lock
     app = found.app
@@ -1041,12 +1127,15 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
         # Le GESTE de la page dans l'historique de la card (étape 3, 2026-12-10) : sa différence,
         # entre l'état d'avant et l'état RELU (une donnée relue de la base, un texte assaini).
         after = _value_of(found, item, field)
-        patch = card_history.text_patch(_history_text(before), _history_text(after))
+        told = _history_text(before), _history_text(after)
+        patch = card_history.text_patch(*told)
         if patch['old'] != patch['new']:
+            from wama.common.services.edit_authors import sentence
+            kind = 'text' if isinstance(after, str) else 'json'
             target = card_history.edit_target(field)
             card_history.record(item, target, {'gesture': 'write', 'surface': [app, found.key],
-                                               'kind': 'text' if isinstance(after, str) else 'json',
-                                               'patch': patch},
+                                               'kind': kind, 'patch': patch, 'said': sentence(*told, kind),
+                                               **({'back': back} if back else {})},
                                 user=user, place=place)
             card_history.freeze_oldest(item, target)
     if found.saved is not None and field not in found.also_edits:
@@ -1080,8 +1169,12 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
     if changed or finished:             # « Terminer » refait les lignes de l'app sans que le texte ait bougé
         from wama.common.services import fork_follow
         fork_follow.changed(item)
+    # L'empreinte est celle de l'état RELU : une app range parfois autrement ce qu'on lui a donné (« 1 » → « SPEAKER_01 »),
+    # et la page se croirait en retard sur elle-même. Elle garde ce qu'elle a tapé, et sait d'où elle repart.
+    kept = _value_of(found, item, field)
     return {'value': value, 'stale': stale, 'finished': finished,
-            'token': edit_lock.state_token(value), 'field': field, 'propagated': propagated,
+            **({'kept': kept} if edit_lock.state_token(kept) != edit_lock.state_token(value) else {}),
+            'token': edit_lock.state_token(kept), 'field': field, 'propagated': propagated,
             'history': card_history.counts(item)}
 
 

@@ -713,6 +713,7 @@
             realign();
             body.scrollTop = top;
             if (axis) paint(axis.time(), line);
+            ctx.emit('authors-repaint', {});             // des notes neuves : leurs auteurs avec
         }
 
         /** Le clavier s'adresse à la BRIQUE, jamais à une note gravée : chaque geste regrave la
@@ -884,6 +885,42 @@
                 var y = function (h) { var r = h.getBoundingClientRect(); return r.top + r.height / 2; };
                 return heads.sort(function (a, b) { return y(b) - y(a); })[rank] || null;
             } catch (e) { return null; }
+        }
+
+        /** Où une place du texte MONTRÉ (une piste seule) est dans la partition entière : ses lignes en sont tirées
+         *  telles quelles, dans l'ordre. -1 pour une ligne que la vue a écrite elle-même. */
+        function toWhole(shownText, whole) {
+            if (shownText === whole) return function (pos) { return pos; };
+            var rows = [], at = 0, from = 0, lines = [];
+            whole.split('\n').forEach(function (line) { rows.push([line, at]); at += line.length + 1; });
+            at = 0;
+            shownText.split('\n').forEach(function (line) {
+                var k = from;
+                while (k < rows.length && rows[k][0] !== line) k++;
+                lines.push([at, line.length, k < rows.length ? rows[k][1] : -1]);
+                if (k < rows.length) from = k + 1;
+                at += line.length + 1;
+            });
+            return function (pos) {
+                for (var i = lines.length - 1; i >= 0; i--) if (pos >= lines[i][0]) return lines[i][2] < 0 ? -1 : lines[i][2] + pos - lines[i][0];
+                return -1;
+            };
+        }
+        /** Chaque note gravée et sa place dans le texte édité (`wama-edit-authors.js`). */
+        function authored() {
+            if (readOnly() || !tune || !tune.engraver) return [];
+            var out = [], place = toWhole(text(), wholeText());
+            (tune.engraver.staffgroups || []).forEach(function (group) {
+                (group.voices || []).forEach(function (voice) {
+                    (voice.children || []).forEach(function (child) {
+                        var el = child.elemset && child.elemset[0], said = child.abcelem || {};
+                        if (!el || !(said.endChar > said.startChar)) return;
+                        var from = place(toSource(said.startChar)), to = place(toSource(said.endChar - 1)) + 1;
+                        if (from >= 0 && to > from) out.push({ path: [], el: el, from: from, to: to });
+                    });
+                });
+            });
+            return out;
         }
 
         /** ↑ ↓ (ou le glisser d'abcjs) : `step` degrés VERS LE BAS — la note garde sa place choisie,
@@ -1081,6 +1118,7 @@
         var anyEdited = versions.some(function (version) { return version.edits != null; });
         return {
             refresh: function () { if (text() !== rendered) schedule(); },
+            authors: authored,
             tools: tools,
             // Ses touches sont déclarées au registre (`score_view.shortcuts`) ; une partition
             // seulement LUE les tait (rien à y modifier).

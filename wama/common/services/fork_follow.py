@@ -386,13 +386,34 @@ def _moved_key(user_id) -> str:
     return f'fork_follow:moved:{user_id}'
 
 
-def _tell_pages(version) -> None:
-    """La version vient de recevoir quelque chose : les pages ouvertes de son propriétaire la relisent. Ne lève jamais."""
+def told_to_others(card, user) -> None:
+    """`user` vient de changer `card` (un geste de son historique, fait ou défait) : les pages ouvertes des AUTRES qui
+    la partagent — son propriétaire, ceux qui y collaborent ou la lisent — la relisent (2026-12-31,
+    `WAMA_COLLABORATION §6.4`). Qui en a SA version l'apprend par elle (`changed`). Une fois l'écriture enregistrée ; ne lève jamais."""
+    transaction.on_commit(partial(_told_to_others, card, getattr(user, 'pk', None)), robust=True)
+
+
+def _told_to_others(card, me) -> None:
+    from wama.common.models import ObjectGrant
+    from wama.common.services.access_requests import people_at
+    from wama.common.services.forks import owners_of_forks
+    try:
+        people = {getattr(card, 'user_id', None), *people_at(card, *ObjectGrant.VISIBLE_LEVELS)} - {None, me}
+        people -= owners_of_forks(card) if people else set()
+    except Exception:
+        logger.warning('[versions] personnes de %s illisibles', card.pk, exc_info=True)
+        return
+    for person in people:
+        _tell_pages(card, person)
+
+
+def _tell_pages(version, person=None) -> None:
+    """La card vient de recevoir quelque chose : les pages ouvertes de `person` — son propriétaire par défaut — la relisent. Ne lève jamais."""
     import time
 
     from django.core.cache import cache
     from wama.common.utils.cache_entry import one_writer
-    key = _moved_key(version.user_id)
+    key = _moved_key(person or version.user_id)
     try:
         with one_writer(key, what='cards qui ont suivi leur originale'):
             now, held = time.time(), cache.get(key) or {}

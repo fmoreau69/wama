@@ -197,6 +197,16 @@
         render();
         return {
             refresh: refresh,
+            /** Où chaque morceau du texte est montré : sa section (`wama-edit-authors.js`). */
+            authors: function () {
+                if (typeof ctx.value() !== 'string') return [];
+                var at = 0;
+                return split(ctx.value()).map(function (chunk, i) {
+                    var from = at, el = list.children[i];
+                    at += chunk.length;
+                    return el && { path: [], node: el, from: from, to: from + parts(chunk).body.length };
+                }).filter(Boolean);
+            },
             help: 'Cliquer dans une section pour la corriger · un titre « # … » commence une section',
         };
     }

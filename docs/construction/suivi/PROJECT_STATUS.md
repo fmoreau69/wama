@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**98** décision(s) en attente.
+**97** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -92,7 +92,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:compte-envoi-des-mails` — Reste une décision d'exploitation : le mot de passe du compte d'envoi (wama-noreply@, DSI) à poser dans .env (WAMA_EMAIL_PASSWORD) — sans…
   - `decision:card-aux-fichiers-expires` — Position de Fabien, à instruire : « si une durée d'expiration est appliquée et que les fichiers entrée/sortie sont supprimés, que fait-on…
 - **[Collaboration — partage et notifications](../exploitation/WAMA_COLLABORATION.md)**
-  - `decision:retirer-un-modele-a-son-auteur` — Modèles (AIModel, owner facultatif) : à trancher par Fabien — « retirer » le modèle d'un auteur, est-ce retirer la LIGNE du catalogue ou…
   - `decision:responsables-lus-annuaire` — Proposé : responsables lus d'abord dans l'annuaire (le responsable SUPANN de l'unité), un responsable suppléant
   - `decision:export-projet-complet` — Faut-il un export « projet complet » (le manifeste PLUS ses cards et fichiers, en archive) ? C'est un autre geste, celui de l'export d'app…
   - `decision:co-edition-simultanee` — décision d'infrastructure, plus tard : WAMA tourne en WSGI synchrone (gunicorn), sans WebSocket (wama/settings.py:496 évite même le nom «…
@@ -784,3 +783,20 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
   `reader.card_inputs` 15/15, `common.card_menu_versions` 11/11, `transcriber.lot_on_source`, `composer.family_gestures`.
 - Au passage : les flèches des deux onglets d'une card s'écoutent sur l'onglet, plus sur toute la page (`PageKeyListenersTest` était rouge depuis la partie 2).
 - **Retour arrière** : `git revert` du commit de ce bloc et du précédent, puis relancer.
+
+## §PALIER — 2026-12-31, « ÉDITION À PLUSIEURS : QUI A CHANGÉ QUOI » — une écriture au noyau, toutes les pages d'édition l'ont — ✅ écrit, testé, joué — 🔴 relancer web + workers
+
+Demande de Fabien : la coloration de qui fait quoi, le suivi des modifications et l'information de ceux qui partagent un travail, « quelque soit la
+page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATION §6.4` et `§2.4` (marche 2).
+
+- ✅ **Qui a écrit quoi, en couleur** : lu de l'historique de la card, rejoué (`common/services/edit_authors.py`) ; un module de page monté par le noyau
+  (`wama-edit-authors.js`), cinq briques qui disent où elles montrent la valeur, donc toutes les pages d'édition déclarées, jumelles comprises.
+- ✅ **Accepter, rouvrir, remettre l'ancien**, sur ce qu'on a lu seulement ; « depuis votre dernière visite » ; présence de chacun ; l'écriture d'un autre arrive seule.
+- ✅ **Deux enregistrements se réunissent** (`edit_merge.py`), une liste élément par élément ; ce qui se touche se montre et se choisit.
+- ✅ **La file des autres** se rafraîchit quand on écrit dans une card partagée ; la page « Partages » et l'historique disent en mots ce qui a changé.
+- ✅ **L'assistant** : `list_item_changes`, `decide_item_changes`.
+- ✅ `decision:retirer-un-modele-a-son-auteur` refermée : un modèle promu n'a plus d'auteur, il reste (`WAMA_COLLABORATION §4.8`).
+- Relu à neuf deux fois : quinze puis quatorze écarts, corrigés (dont un renvoi sans fin sur un texte de départ vide, et un Ctrl+Z qui effaçait l'écriture de l'autre) ; les
+  corrections du second tour sont tenues par neuf contre-épreuves, pas relues à neuf. 44 contre-épreuves rouges. Tirages : 18 000 couples de gestes simultanés, rien de perdu.
+- Ce qui a été retiré d'un texte ne se dit qu'à qui peut le corriger ; un lecteur voit le texte du moment et ses auteurs.
+- Gestes : `common.shared_editing` (sept pages, deux comptes), `common.correction_conflict`. Aucune migration.

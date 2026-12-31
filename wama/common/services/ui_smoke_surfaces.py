@@ -28,7 +28,7 @@ import time
 from contextlib import ExitStack, contextmanager
 
 from .ui_smoke import (BASE_URL, console_text, IGNORED_CONSOLE, _born_since, _drop_new_sessions, _garde_de_montage,
-                       _in_plain_thread, _purge_created, _session_keys, _test_account_id, _test_session_key,
+                       _in_plain_thread, _purge_created, _session_keys, open_session, _test_account_id, _test_session_key,
                        _total_nettoye, witness_sample)
 from .ui_smoke_matching import _cookie
 
@@ -200,6 +200,178 @@ def _failing_brick(context, surface, token, pk, faults, reverse):
     if not failed or empty or not any('non montée' in text for text in said):
         faults.append(f"{surface.id} : une brique en panne ({broken}) emporte la page — cadre qui le "
                       f"dit {failed}, autres briques vides {empty}, console {said[:2]}")
+
+
+#: Écrit dans la valeur éditée, quelle que soit la page : un mot de plus dans un texte (`rank` : le n-ième texte d'une
+#: liste), une zone de plus sur une image. Rend le texte écrit, '' pour une zone.
+#: Le champ que la page montre : le dernier dont elle a demandé les auteurs (une partition a plusieurs champs).
+_FIELD_JS = """const field = new URL((performance.getEntriesByType('resource').map(e => e.name)
+        .filter(name => name.includes('/authors/')).pop() || location.href)).searchParams.get('field') || '',
+        asked = field ? '?field=' + encodeURIComponent(field) : '';"""
+
+_SHOWN_JS = "async () => { " + _FIELD_JS + """
+    return JSON.stringify((await (await fetch(location.pathname + 'data/' + asked)).json()).value); }"""
+
+_WRITE_JS = "async ([rank, word]) => { " + _FIELD_JS + """
+    const c = JSON.parse(document.getElementById('wama-surface-config').textContent);
+    const read = await (await fetch(c.data_url + asked)).json();
+    let value = read.value, said = word;
+    if (typeof value === 'string') value = value.replace(/(\\w)(\\W*)$/, '$1' + word + '$2');
+    else if (Array.isArray(value)) value[Math.min(rank, value.length - 1)].text += word;
+    else { value = Object.assign({added: [], removed: []}, value); said = '';
+           value.added = (value.added || []).concat([{i: 0, box: [4 + 9 * rank, 4, 12 + 9 * rank, 12], label: 'face'}]); }
+    const res = await WamaApp.csrfFetch(c.save_url, WamaApp.csrfToken(), {method: 'POST',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign({value: value, base: read.token}, field ? {field: field} : {}))});
+    return [res.status, said]; }"""
+
+#: Ce qui est peint au nom de quelqu'un, par le navigateur ou par la brique.
+_PAINTED_JS = """() => document.querySelectorAll('.wama-by').length +
+    (window.CSS && CSS.highlights ? [...CSS.highlights.keys()].filter(k => k.startsWith('wama-author-')).length : 0)"""
+
+
+def _look(page):
+    """La page regarde maintenant si un autre a écrit, au lieu d'attendre son battement."""
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def _together_on(surface, pk, open_page, other, verdict):
+    """Deux comptes sur la même page d'édition. `open_page(compte)` rend une page ouverte ; `other` : l'autre compte."""
+    chip = f'.wama-author-chip[data-author="u{other.pk}"]'
+    mine, theirs = open_page('mine'), open_page('theirs')
+    try:
+        _look(mine)
+        mine.wait_for_selector(f'{chip}.is-here', timeout=12000)
+        verdict(mine.locator(f'{chip} b').count() == 0, 'la présence de l’autre se voit, sans changement à relire')
+        status, _said = theirs.evaluate(_WRITE_JS, [1, 'zz'])
+        verdict(status == 200, f'l’autre écrit (HTTP {status})')
+        _look(mine)
+        mine.wait_for_selector(f'{chip} b', timeout=15000)
+        mine.wait_for_timeout(1200)
+        painted = mine.evaluate(_PAINTED_JS)
+        verdict(painted > 0, f'son écriture arrive seule et se colore ({painted})')
+        mine.click(chip)
+        mine.wait_for_selector('.wama-author-change', timeout=5000)
+        rows = mine.locator('.wama-author-change').count()
+        with mine.expect_response(lambda r: '/authors/' in r.url and r.request.method == 'POST', timeout=10000) as answer:
+            mine.locator('.wama-author-change button:has-text("Accepter")').first.click()
+        verdict(answer.value.ok, f'accepter ({rows} changement(s) dans la liste)')
+        mine.wait_for_function(f"""() => !document.querySelector('{chip} b')""", timeout=10000)
+        verdict(mine.evaluate(_PAINTED_JS) == 0, 'accepté : la couleur s’en va, l’écriture reste')
+        theirs.evaluate(_WRITE_JS, [0, 'yy'])
+        _look(mine)
+        mine.wait_for_selector(f'{chip} b', timeout=15000)
+        written = mine.evaluate(_SHOWN_JS)
+        mine.click(chip)
+        with mine.expect_response(lambda r: '/authors/' in r.url and r.request.method == 'POST', timeout=10000) as answer:
+            mine.locator('.wama-author-change button:has-text("Remettre")').first.click()
+        verdict(answer.value.ok, 'remettre l’ancien')
+        mine.wait_for_timeout(1500)
+        now = mine.evaluate(_SHOWN_JS)
+        verdict(now != written and 'yy' not in now, 'l’ancien est revenu, dans la card')
+        _type_together(mine, theirs, verdict)
+    finally:
+        theirs.context.close()
+        mine.context.close()
+
+
+def _type_together(mine, theirs, verdict):
+    """Les deux écrivent le MÊME passage avant de s'être vus : rien ne s'écrase, la personne choisit. Joué là où le
+    texte se tape dans la page."""
+    field = mine.locator('.seg-text[contenteditable="true"], .wama-text-section [contenteditable="true"], '
+                         '.wama-brick-body [contenteditable="true"]').first
+    if not field.count():
+        return
+    said = field.inner_text().strip()
+    # Sa page ne reçoit plus rien : elle datera d'avant l'écriture de l'autre.
+    mine.evaluate("() => { const f = window.fetch; window.fetch = (u, o) => "
+                  "String(u).includes('only=pulse') ? new Promise(() => {}) : f(u, o); }")
+    field.click()
+    theirs.evaluate("""async ([word]) => {
+        const conf = JSON.parse(document.getElementById('wama-surface-config').textContent), read = await (await fetch(conf.data_url)).json(); let value = read.value;
+        const change = t => t.replace(/\\w+/, word);
+        if (typeof value === 'string') value = change(value); else value[0].text = change(value[0].text);
+        await WamaApp.csrfFetch(conf.save_url, WamaApp.csrfToken(), {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({value: value, base: read.token})}); }""", ['autre'])
+    mine.keyboard.press('Control+A')
+    mine.keyboard.type('tout autrement')
+    mine.wait_for_selector('.wama-conflict', timeout=12000)
+    verdict('autre' in mine.inner_text('.wama-conflict'), f'le même passage (« {said[:20]} ») : les deux versions se montrent')
+    while mine.locator('.wama-conflict:not([data-chosen])').count():
+        mine.locator('.wama-conflict:not([data-chosen]) button:has-text("Garder le mien")').first.click()
+    mine.wait_for_function("() => !document.querySelector('.wama-conflict')", timeout=10000)
+    mine.wait_for_timeout(1500)
+    now = mine.evaluate('async () => JSON.stringify((await (await fetch(location.pathname + "data/")).json()).value)')
+    verdict('tout autrement' in now, 'le choix est enregistré')
+
+
+def check_shared_editing(neutralize: str = '', only: str = ''):
+    """Deux comptes sur CHAQUE page d'édition déclarée (2026-12-31, `WAMA_COLLABORATION §6`). (ok, detail)
+
+    L'élément témoin du compte de test est partagé en collaboration avec le compte développeur : présence, écriture de
+    l'un qui arrive chez l'autre à sa couleur, accepter, remettre l'ancien, et le même passage écrit par les deux.
+    Aucune page n'est nommée. `neutralize` ('module' : la page ne reçoit pas le module) : la contre-épreuve, rouge."""
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+    from playwright.sync_api import sync_playwright
+
+    from .nightly_tests import SkipScenario, get_test_dev_user
+    from .sharing import share_with_person
+    ready, problems = _witness_surfaces()
+    other = get_test_dev_user()
+    editable = [s for s in ready if not s.read_only and only in s.id]
+    # Une app du bac à sable n'a que le compte développeur : personne avec qui l'éditer, sa page est celle de l'app réelle.
+    pages = [s for s in editable if _test_account_id(s.app) not in (None, other.pk)]
+    if not pages:
+        raise SkipScenario('il faut deux comptes de test distincts')
+    verdicts, faults, before = [], list(problems), _session_keys()
+
+    def play(browser, surface, tokens, pk):
+        def open_page(who):
+            context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+            context.add_cookies(_cookie(tokens[who]))
+            page = context.new_page()
+            if neutralize == 'module':
+                page.route(re.compile(r'wama-edit-authors\.js'), lambda route, _r=None: route.fulfill(body='', content_type='text/javascript'))
+            page.on('pageerror', lambda e: faults.append(f'{surface.id} : {e}'))
+            page.on('console', lambda m: faults.append(f'{surface.id} : {console_text(m)}')
+                    if m.type == 'error' and '409' not in m.text and not any(t in console_text(m) for t in IGNORED_CONSOLE) else None)
+            response = page.goto(BASE_URL.rstrip('/') + reverse('common:surface', args=[surface.app, surface.key, pk]),
+                                 wait_until='load', timeout=45000)
+            if not response or response.status != 200:
+                raise AssertionError(f"HTTP {getattr(response, 'status', None)} ({who})")
+            page.wait_for_selector('.grid-stack-item .wama-brick-body', timeout=20000)
+            page.wait_for_timeout(2500)
+            return page
+        _together_on(surface, pk, open_page, other, lambda ok, said: verdicts.append((ok, f'{surface.id} : {said}')))
+
+    def run():
+        with ExitStack() as guards:
+            for guard in witness_guards(pages, 'édition à plusieurs'):
+                guards.enter_context(guard)
+            shared = []
+            for surface in pages:
+                token, uid = _test_session_key(surface.app), _test_account_id(surface.app)
+                pk = mount_witness(surface, uid)
+                item = surface.model_class().objects.get(pk=pk)
+                share_with_person(get_user_model().objects.get(pk=uid), item, type(item), other, 'collaborate', surface=surface.app)
+                shared.append((surface, {'mine': token, 'theirs': open_session(other).session_key}, pk))
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                for surface, tokens, pk in shared:
+                    try:
+                        play(browser, surface, tokens, pk)
+                    except Exception as error:
+                        verdicts.append((False, f"{surface.id} : {str(error).splitlines()[0][:220]}"))
+                browser.close()
+
+    try:
+        run()
+    finally:
+        _drop_new_sessions(before)
+    red = [said for ok, said in verdicts if not ok] + faults
+    done = sum(1 for ok, _said in verdicts if ok)
+    return not red and bool(verdicts), f"{done}/{len(verdicts)} gestes sur {len(pages)} pages" + (f" — {red[:6]}" if red else '')
 
 
 def capture_brick_thumbnails():
@@ -7740,6 +7912,14 @@ def register_surface_scenarios():
             run=(lambda k=key, p=path, e=page: (lambda ctx: check_page_layout(k, p, entry=e)))(),
             timeout_s=420, vram_gb=0.0,
         )
+    register(
+        id='common.shared_editing', app='common', stage='ui',
+        description=("Édition à plusieurs, sur chaque page d'édition déclarée, à deux comptes : la présence de l'autre, "
+                     "son écriture qui arrive seule à sa couleur, l'accepter, remettre l'ancien, et le même passage écrit "
+                     "par les deux — montré, choisi, jamais écrasé (témoins partagés puis retirés)"),
+        run=lambda ctx: check_shared_editing(),
+        timeout_s=600, vram_gb=0.0,
+    )
     register(
         id='common.page_controls', app='common', stage='ui',
         description=("Contrôles de page de l'en-tête : le cadenas et l'aide ; la bulle du premier "

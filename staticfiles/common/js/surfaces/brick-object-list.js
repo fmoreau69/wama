@@ -97,7 +97,10 @@
             frameIndex = (p && p.i) || 0;
             if (pending) return;
             var wait = Math.max(0, FRAME_EVERY_MS - (Date.now() - last));
-            pending = setTimeout(function () { pending = null; last = Date.now(); refresh(); }, wait);
+            pending = setTimeout(function () {
+                pending = null; last = Date.now(); refresh();
+                ctx.emit('authors-repaint', {});            // d'autres objets : leurs auteurs avec
+            }, wait);
         });
 
         list.addEventListener('click', function (ev) {
@@ -120,7 +123,13 @@
         });
 
         refresh();
-        return { refresh: refresh };
+        return {
+            refresh: refresh,
+            /** Où chaque correction est montrée : la ligne de son objet (`wama-edit-authors.js`). */
+            authors: function () {
+                return objects.map(function (o, i) { return o.path && { path: o.path, el: list.children[i] }; }).filter(Boolean);
+            },
+        };
     }
 
     global.WamaSurface.registerBrick('object_list', { title: 'Objets', mount: mount });

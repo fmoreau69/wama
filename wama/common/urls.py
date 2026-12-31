@@ -114,6 +114,9 @@ urlpatterns = [
          name='surface_revisions'),
     path('surface/<str:app>/<str:key>/<item:pk>/revisions/<int:number>/',
          surface_views.surface_revision_value, name='surface_revision_value'),
+    # QUI A ÉCRIT QUOI, accepter, remettre l'ancien (2026-12-31, `services/edit_authors`).
+    path('surface/<str:app>/<str:key>/<item:pk>/authors/', surface_views.surface_authors,
+         name='surface_authors'),
     # Les PROPOSITIONS faites sur le texte édité (2026-12-04, `services/text_proposals`).
     path('surface/<str:app>/<str:key>/<item:pk>/agreement/', surface_views.surface_agreement,
          name='surface_agreement'),

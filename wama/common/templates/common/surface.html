@@ -49,6 +49,7 @@ et celles qu'on y glisse depuis la grille, quand la disposition est modifiable. 
 <script src="{% static_v 'common/js/wama-brick-layout.js' %}"></script>
 {% if config.layout_engine == 'dock' %}<script src="{% static 'vendors/dockview-8.11.1/dockview.min.js' %}"></script>
 <script src="{% static_v 'common/js/wama-dock-layout.js' %}"></script>{% endif %}
+<script src="{% static_v 'common/js/surfaces/wama-edit-authors.js' %}"></script>
 <script src="{% static_v 'common/js/surfaces/wama-surface.js' %}"></script>
 {% for script in scripts %}<script src="{% static_v script %}"></script>
 {% endfor %}

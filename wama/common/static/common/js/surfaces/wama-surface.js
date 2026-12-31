@@ -479,6 +479,7 @@
                       selected: null, token: '', settings: { schema: [], values: {} } };
         var axis = null;
         var conflicted = false;
+        var authors = null;                 // qui a écrit quoi, le suivi des autres (`wama-edit-authors.js`)
         var inFlight = null, queued = false, finishing = false;
         var stepping = 0;                   // pas de l'historique en route (`historyStep`)
         var autosaveTimer = null;
@@ -695,6 +696,26 @@
             setFrozen: function (on) { layout.setFrozen(on); },
         });
 
+        /** Un autre a enregistré entre-temps. La page redit d'où ELLE partait (`base_value`) : le serveur réunit
+         *  les deux, et ne rend que ce qui se touche — que la personne choisit (`WAMA_COLLABORATION §2.4`). */
+        /** L'état dont la page est partie, tel que le serveur le relit. */
+        function origin() { return JSON.parse(state.base || state.saved); }
+        function settle(res, sent, finished) {
+            if (!('base_value' in sent)) return send({ base_value: origin() }, finished);
+            if (!res.conflicts || !global.WamaEditAuthors) { showConflict(res); return Promise.resolve(false); }
+            conflicted = true;
+            if (finished) finishing = true;
+            status('Non enregistré — un choix à faire', 'error');
+            global.WamaEditAuthors.choose(banner('conflict', 'alert-warning', ' '), res.by, res.conflicts, function (chosen) {
+                conflicted = false;
+                banner('conflict', '', null);
+                choices = Object.assign(choices || {}, chosen);
+                save();
+            });
+            return Promise.resolve(false);
+        }
+        var choices = null;                 // ce qui a été choisi, jusqu'à l'enregistrement qui aboutit
+
         function showConflict(res) {
             conflicted = true;
             status('Non enregistré', 'error');
@@ -718,44 +739,62 @@
             return inFlight;
         }
 
-        function send() {
+        function send(more, ending) {
             status('Enregistrement…', 'busy');
             clearTimeout(autosaveTimer);
             // Ce qui part, figé en TEXTE : la valeur peut être modifiée en place pendant le vol, et
             // comparer l'objet à lui-même dirait toujours « rien n'a changé depuis l'envoi ».
             var sentJson = JSON.stringify(state.value);
-            var finished = finishing;
+            var finished = finishing || !!ending;
             finishing = false;
-            var body = { value: state.value, base: state.token };
+            var body = Object.assign({ value: state.value, base: state.token }, more || {});
+            if (choices) Object.assign(body, { base_value: origin(), choices: choices });
             if (target) body.field = target;
             if (finished) body.finished = true;
             return App.csrfFetch(config.save_url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
             }).then(readAnswer).then(function (res) {
-                if (res.httpStatus === 409) { showConflict(res); return false; }
+                if (res.httpStatus === 409) return settle(res, body, finished);
                 if (res.error) throw new Error(res.error);
+                choices = null;
+                var typedOn = JSON.stringify(state.value) !== sentJson;
+                if (res.merged && typedOn) {
+                    // Réuni avec l'écriture d'un autre pendant qu'on tapait encore : l'écran ne la porte pas. On reste
+                    // sur l'ancienne empreinte, partis de ce qui a été envoyé — l'enregistrement suivant réunit de même.
+                    state.saved = sentJson;
+                    state.base = null;
+                    if (authors) authors.saved(res);
+                    status('Modifications non enregistrées', 'dirty');
+                    queued = true;
+                    return true;
+                }
                 if (res.token) state.token = res.token;
                 state.saved = JSON.stringify(res.value);
+                state.base = 'kept' in res ? JSON.stringify(res.kept) : null;
                 // Ce qui a été tapé PENDANT le vol reste la valeur éditée ; sinon la valeur
                 // assainie du serveur (fins de ligne) la remplace.
-                if (JSON.stringify(state.value) === sentJson) state.value = res.value;
+                if (!typedOn) state.value = res.value;
                 (res.stale || []).forEach(function (k) {
                     state.processes = state.processes || {};
                     state.processes[k] = 'STALE';
                 });
                 // Ce qui vient d'être enregistré est un geste de la card : la pile de la page ne
                 // garde que ce qui ne l'est pas encore (rien, sauf une frappe pendant le vol).
-                if (res.history) {
-                    if (JSON.stringify(state.value) === sentJson) history.reset();
-                    recounted(res.history);
-                }
+                // Elle n'a pas ce qu'un AUTRE vient d'écrire : y revenir l'effacerait.
+                if (!typedOn && (res.history || res.merged)) history.reset();
+                if (res.history) recounted(res.history);
                 emit('saved', res);
                 if (res.stale && res.stale.length) emit('processes', state.processes);
-                emit('change', state.value);
+                // Une valeur réunie redessine sous le curseur : il garde sa place.
+                if (res.merged && global.WamaEditAuthors) {
+                    global.WamaEditAuthors.keepCaret(pageOf(), function () { emit('change', state.value); });
+                } else emit('change', state.value);
+                if (authors) authors.saved(res);
                 // Après `change` : ce qui a été tapé pendant le vol reste « non enregistré ».
                 if (dirty()) status('Modifications non enregistrées', 'dirty');
                 else if (res.finished) status('Terminé', 'ok');
+                else if (res.merged) status('Enregistré, avec les changements de ' + (res.by || 'l’autre personne'), 'ok');
                 else status(res.stale && res.stale.length
                     ? 'Enregistré — à rejouer : ' + res.stale.join(', ') : 'Enregistré', 'ok');
                 return true;
@@ -789,6 +828,16 @@
         /** RELIT la valeur éditée — du champ `field` (un `also_edits`, '' le principal), du champ
          *  édité sans argument : après un changement de champ, ou un pas de l'historique de la card
          *  qui l'a réécrite. L'historique de la page repart de là. */
+        function pageOf() { return root.closest('.wama-surface-page') || root; }
+        /** L'état servi devient celui de la page : la valeur, son empreinte, l'historique qui repart de là. */
+        function take(data) {
+            state.field = data.field || '';
+            state.value = data.value == null ? {} : data.value;
+            state.saved = JSON.stringify(state.value);
+            state.token = data.token || ''; state.base = null;
+            history.reset();
+            if (data.history) recounted(data.history);
+        }
         function reread(field) {
             var asked = field === undefined ? target : field;
             status('Chargement…', 'busy');
@@ -797,12 +846,7 @@
                 .then(readAnswer).then(function (data) {
                     if (data.error) throw new Error(data.error);
                     target = asked;
-                    state.field = data.field || '';
-                    state.value = data.value == null ? {} : data.value;
-                    state.saved = JSON.stringify(state.value);
-                    state.token = data.token || '';
-                    history.reset();
-                    if (data.history) recounted(data.history);
+                    take(data);
                     status(ctx.canEdit ? '' : 'Lecture seule', ctx.canEdit ? '' : 'readonly');
                     if (field === undefined) emit('change', state.value);
                     return true;
@@ -962,18 +1006,40 @@
             if (dirty()) { ev.preventDefault(); ev.returnValue = ''; }
         });
 
-        // VERROU DOUX : tenu tant que la page est ouverte par qui peut éditer ; rien n'est refusé
-        // à l'ouverture — c'est l'enregistrement qui l'est, s'il part d'un état périmé.
+        // QUI A ÉCRIT QUOI et le suivi en direct (2026-12-31, `WAMA_COLLABORATION §6`) : montés ici, donc sur toute
+        // page d'édition ; une brique dit seulement où elle montre chaque chemin de la valeur (`authors`).
+        function followAuthors() {
+            var head = config.authors_url && global.WamaEditAuthors ? pageOf().querySelector('.wama-surface-head') : null;
+            if (!head) return;
+            authors = global.WamaEditAuthors.create({
+                root: root, page: pageOf(), head: head, url: config.authors_url, dataUrl: config.data_url,
+                bricks: function () { return mounted.map(function (m) { return m.brick || {}; }); },
+                field: function () { return target || ''; }, token: function () { return state.token; },
+                dirty: dirty, busy: function () { return !!inFlight || conflicted || stepping > 0; },
+                canEdit: function () { return !!ctx.canEdit; },
+                settled: function () { return dirty() ? save() : Promise.resolve(true); },
+                adopt: function (data) {
+                    // Une brique choisit un élément par son rang : il a pu se décaler, ou partir.
+                    var chosen = global.WamaEditAuthors.followed(state.value, data.value, state.selected);
+                    take(data);
+                    if (chosen !== state.selected) ctx.select(chosen);
+                    emit('change', state.value);
+                    if (config.history_url) document.dispatchEvent(new CustomEvent('wama:card-history', { detail: { url: config.history_url } }));
+                },
+                banner: banner, status: status, on: on, emit: emit,
+            });
+            authors.start();
+        }
+        ctx.authorOf = function (path) { return authors ? authors.authorOf(path) : null; };
+        ctx.showAuthor = function (id, rect) { if (authors) authors.showAuthor(id, rect); };
+
+        // PRÉSENCE : dite tant que la page est ouverte par qui peut éditer ; rien n'est refusé à l'ouverture,
+        // et deux enregistrements se réunissent (`settle`).
         function holdLock() {
             var menu = global.WamaCardMenu;
             if (!ctx.canEdit || !menu || !menu.holdEditLock) return;
             var release = menu.holdEditLock({ surface: surface.app, pk: config.pk }, function (res) {
-                if (!res.held_by_other) { banner('lock', '', null); return; }
-                var box = banner('lock', 'alert-warning',
-                    '<i class="fas fa-user-pen me-1"></i><b></b> édite cet élément en ce moment. ' +
-                    'S’il change avant votre enregistrement, celui-ci sera refusé plutôt que ' +
-                    'd’effacer son travail.');
-                box.querySelector('b').textContent = res.name || 'Quelqu’un';
+                if (authors) authors.here(res.people || []);
             });
             global.addEventListener('pagehide', release);
         }
@@ -992,7 +1058,7 @@
                 state.context = data.context || {};
                 state.value = data.value == null ? {} : data.value;
                 state.saved = JSON.stringify(state.value);
-                state.token = data.token || '';
+                state.token = data.token || ''; state.base = null;
                 state.main = data.main || '';
                 state.field = data.field || '';
                 counts = data.history || {};
@@ -1026,6 +1092,7 @@
                     status(statusEl.textContent + ' — lecture seule', statusEl.dataset.kind);
                 }
                 emit('change', state.value);
+                followAuthors();
                 holdLock();
             })
             .catch(function (e) { status('Chargement impossible : ' + e.message, 'error'); });

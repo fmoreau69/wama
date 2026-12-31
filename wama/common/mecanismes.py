@@ -1577,7 +1577,11 @@ MECHANISMS = (
               "geste se juge sur `scoping.changeable_or_404`, s'écrit sur `forks.writable`, et la "
               "réponse dit où il est allé (`OwnVersionMiddleware`) ; ce qu'elle n'a pas changé continue de "
               "suivre l'originale (`fork_follow.changed`, après toute écriture d'une card), et qui peut changer "
-              "l'originale regarde et compare les versions des autres, le propriétaire en reprend une (`fork_review`)",
+              "l'originale regarde et compare les versions des autres, le propriétaire en reprend une (`fork_review`). "
+              "Depuis le 2026-12-31 (`WAMA_COLLABORATION §6.4`) : QUI A CHANGÉ QUOI sur toute page d'édition — lu dans l'historique "
+              "de la card (`edit_authors.told`), coloré par le noyau (`wama-edit-authors.js`), une brique ne dit que où elle "
+              "montre chaque chemin (`authors`) ; deux enregistrements se réunissent, ce qui se touche se choisit "
+              "(`edit_merge.merge`) ; chacun voit qui est là (`edit_lock.others`)",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',
@@ -1589,7 +1593,10 @@ MECHANISMS = (
                        # « Demander la promotion » d'un élément d'auteur : la demande est une
                        # ligne `ObjectGrant` de niveau `system` (ROADMAP §29 6a, 20/10).
                        'wama/common/static/common/js/wama-promotion.js',
-                       'wama/common/services/edit_lock.py')),
+                       'wama/common/services/edit_lock.py',
+                       'wama/common/services/edit_authors.py',
+                       'wama/common/services/edit_merge.py',
+                       'wama/common/static/common/js/surfaces/wama-edit-authors.js')),
     Mechanism('send_to', "Envoyer vers (chaînage progressif, hors studio)",
               "La SORTIE d'une card devient l'ENTRÉE d'une autre app, sans passer par le studio. "
               "RÉSOLVEUR en lecture seule : il rend les chemins de sortie (clé canonique "

@@ -3375,10 +3375,10 @@ def check_correction_conflict():
     marche 1 du conflit). (ok, detail)
 
     Propriétaire (compte DÉVELOPPEUR) et collaborateur (compte de test) ouvrent la page de
-    correction. Le second voit le bandeau « X corrige cette transcription » (verrou doux). Le
-    propriétaire corrige : enregistré. Le collaborateur, dont la page date d'AVANT, corrige à son
-    tour : son enregistrement est REFUSÉ (bandeau « Recharger »), la correction du propriétaire reste
-    en base. Avant ce jour, elle était effacée sans que personne le sache.
+    correction. Le second voit que le premier est là. Le propriétaire corrige : enregistré. Le
+    collaborateur, dont la page date d'AVANT, corrige le même passage : les deux versions se MONTRENT
+    (2026-12-31 ; un refus « Recharger » jusque-là), rien n'est écrit avant son choix, et « Garder les
+    deux » n'en perd aucune. Avant la marche 1, la première était effacée sans que personne le sache.
     """
     from django.contrib.auth import get_user_model
     from playwright.sync_api import sync_playwright
@@ -3390,8 +3390,8 @@ def check_correction_conflict():
     from wama.transcriber.views import _wrap_transcript_in_batch
 
     collab_token, uid = _test_session_key('transcriber'), _test_account_id('transcriber')
-    owner_token = _test_session_key('describer_01')
     owner = get_test_dev_user()
+    owner_token = open_session(owner).session_key if owner else None
     if not (collab_token and owner_token and uid and owner) or owner.pk == uid:
         raise SkipScenario('deux comptes de test distincts sont nécessaires')
     collaborator = get_user_model().objects.get(pk=uid)
@@ -3425,13 +3425,17 @@ def check_correction_conflict():
                 owner_page.wait_for_timeout(800)            # le verrou est pris
                 collab_page.goto(BASE_URL + page_path, wait_until='domcontentloaded', timeout=60000)
                 collab_page.wait_for_selector(segment, timeout=30000)
-                banner = collab_page.locator('[data-surface-banner="lock"]')
+                here = collab_page.locator(f'.wama-author-chip.is-here[data-author="u{owner.pk}"]')
                 try:
-                    banner.wait_for(timeout=10000)
-                    seen = 'édite cet élément' in banner.inner_text()
+                    here.wait_for(timeout=10000)
+                    seen = True
                 except Exception:
                     seen = False
-                verdicts.append((seen, 'le collaborateur voit « X édite cet élément »'))
+                verdicts.append((seen, 'le collaborateur voit que le propriétaire est sur la page'))
+                # Sa page ne reçoit plus rien : elle datera d'avant l'écriture de l'autre.
+                collab_page.evaluate(
+                    "() => { const f = window.fetch; window.fetch = (u, o) => "
+                    "String(u).includes('only=pulse') ? new Promise(() => {}) : f(u, o); }")
                 # Deux enregistrements du MÊME propriétaire, le second demandé pendant que le premier
                 # est EN VOL (envoi retardé de 1,5 s) : la page ne doit pas se refuser à elle-même
                 # (défaut relevé sur le live le 2026-10-09 — le second portait l'ancienne empreinte).
@@ -3459,22 +3463,27 @@ def check_correction_conflict():
                     collab_page.keyboard.press('End')
                     collab_page.keyboard.type(' le monde')
                 verdicts.append((late.value.status == 409,
-                                 f'l’enregistrement périmé est refusé (HTTP {late.value.status})'))
-                conflict = collab_page.locator('[data-surface-banner="conflict"]')
+                                 f'l’enregistrement périmé n’écrase rien (HTTP {late.value.status})'))
+                conflict = collab_page.locator('.wama-conflict')
                 try:
-                    conflict.wait_for(timeout=10000)
-                    shown = 'Recharger' in conflict.inner_text()
+                    conflict.first.wait_for(timeout=10000)
+                    shown = 'tous' in conflict.first.inner_text() and 'monde' in conflict.first.inner_text()
+                    item_text = _in_plain_thread(lambda: Transcript.objects.get(pk=item.pk).corrected_segments_json[0]['text'])
+                    verdicts.append((item_text == 'bonjour à tous', 'rien n’est écrit avant le choix'))
+                    conflict.first.locator('button:has-text("Garder les deux")').click()
+                    collab_page.wait_for_function("() => !document.querySelector('.wama-conflict')", timeout=10000)
+                    collab_page.wait_for_timeout(2000)
                 except Exception:
                     shown = False
-                verdicts.append((shown, 'le collaborateur voit « Recharger »'))
+                verdicts.append((shown, 'les deux versions se montrent, et « Garder les deux » se choisit'))
                 verdicts.append(_console(errors_o))
                 verdicts.append(_console([e for e in errors_c if '409' not in e]))
             finally:
                 nav_o.close()
                 nav_c.close()
         item.refresh_from_db()
-        verdicts.append(((item.corrected_segments_json or [{}])[0].get('text') == 'bonjour à tous',
-                         'en base : la correction du propriétaire n’est PAS écrasée'))
+        kept = (item.corrected_segments_json or [{}])[0].get('text') or ''
+        verdicts.append(('à tous' in kept and 'le monde' in kept, f'en base : aucune des deux corrections n’est perdue (« {kept} »)'))
     finally:
         _drop_new_sessions(before)
         ObjectGrant.objects.filter(beneficiary=collaborator,
@@ -4945,8 +4954,8 @@ def register_menu_scenarios():
                          "lui retire (card et lot)",
              run=lambda ctx: check_person_share_cycle(), timeout_s=300)
     register(id='common.correction_conflict', app='common', stage='ui',
-             description="Deux personnes corrigent la même transcription : bandeau « X corrige », "
-                         "l'enregistrement préparé sur un état périmé est REFUSÉ, rien n'est écrasé",
+             description="Deux personnes corrigent le même passage d'une transcription : chacune voit "
+                         "l'autre, les deux versions se montrent, « Garder les deux » n'en perd aucune",
              run=lambda ctx: check_correction_conflict(), timeout_s=300)
     register(id='common.received_child_alone', app='common', stage='ui',
              description="Une fille de lot partagée arrive SEULE : en card seule chez le "

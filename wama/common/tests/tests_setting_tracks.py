@@ -1294,7 +1294,8 @@ class TrackLivesWithItsCardTest(TestCase):
                          [(round(k['time'], 3), k['value']) for k in setting_tracks.track_of(media, 'blur_ratio')][-3:])
 
     def test_a_tool_named_by_a_surface_is_guarded_by_the_app_that_carries_it(self):
-        # La règle de `_card_gesture` : une SURFACE (`audio_enhancer`) se garde par son app.
+        # La règle de `_card_gesture` : une SURFACE (`audio_enhancer`) se garde par son app — la garde la résout
+        # elle-même depuis le 2026-12-31 (elle lit aussi l'élément, qu'un partage peut ouvrir).
         from unittest import mock
 
         from wama import tool_api as T
@@ -1304,9 +1305,9 @@ class TrackLivesWithItsCardTest(TestCase):
         surface = next(s for s in surfaces if s and surface_routes(s)[0] != s)
         app = surface_routes(surface)[0]
         closed = {'error': 'fermée'}
-        with mock.patch.object(T, '_app_closed', side_effect=lambda user, a: closed if a == app else None):
+        with mock.patch.object(T, '_app_closed', side_effect=lambda user, a, *_: closed if a == surface else None):
             self.assertEqual(closed, T.list_setting_tracks(self.me, surface, 1))
-        with mock.patch.object(T, '_refus_app', side_effect=lambda user, a: closed if a == app else None):
+        with mock.patch.object(T, '_refus_app', side_effect=lambda user, a, *_: closed if a == surface else None):
             self.assertEqual(closed, T.set_setting_track(self.me, surface, 1, 'x', []))
 
 

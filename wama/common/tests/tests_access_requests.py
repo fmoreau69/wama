@@ -222,6 +222,9 @@ class CollaborationTest(TestCase):
         other = edit_lock.acquire(self.collaborator, self.card)
         self.assertTrue(other['held_by_other'])
         self.assertEqual('collab_owner', other['name'])
+        # Everyone present is told to everyone (2026-12-31) — the first to come sees the second.
+        self.assertEqual([self.collaborator.username], [p['name'] for p in edit_lock.others(self.card, self.owner)])
+        self.assertEqual(f'u{self.collaborator.pk}', edit_lock.others(self.card, self.owner)[0]['key'])
         edit_lock.release(self.owner, self.card)
         self.assertFalse(edit_lock.acquire(self.collaborator, self.card)['held_by_other'])
 

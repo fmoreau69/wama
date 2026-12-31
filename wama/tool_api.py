@@ -5893,8 +5893,9 @@ def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) 
     if refusal:
         return refusal
     from wama.common.services import card_history
+    from wama.common.utils.scoping import can_edit
     listed = card_history.entries(item, limit=max(1, min(int(limit or 50), card_history.PAGE)),
-                                  offset=max(0, int(offset or 0)))
+                                  offset=max(0, int(offset or 0)), removed=can_edit(user, item))
     return {'app': app, 'id': pk, **listed, 'targets': card_history.counts(item)}
 
 
@@ -6917,11 +6918,16 @@ def start_process_on_items(user, app: str, process: str, item_ids=None) -> dict:
 # La garde d'app se pose AVANT : `_app_closed` pour lire, `_refus_app` pour écrire.
 def _text_page(user, app: str, pk, what: str, route: str, **call):
     """(échec, None) ou (None, réponse) d'une route de la page qui montre les propositions de `app`."""
-    from django.http import Http404
     from wama.common.surfaces import surfaces_of
     found = next((s for s in surfaces_of(app) if s.proposes), None)
     if found is None:
         return {'error': f"L'app '{app}' n'a pas de page où un texte se corrige par propositions."}, None
+    return _edit_page(user, app, found, pk, what, route, **call)
+
+
+def _edit_page(user, app: str, found, pk, what: str, route: str, **call):
+    """(échec, None) ou (None, réponse) d'une route de la page d'édition `found`."""
+    from django.http import Http404
     try:
         status_code, payload = _route_view(user, f'common:{route}', [app, found.key, pk],
                                            json_body=True, **call)
@@ -6929,6 +6935,106 @@ def _text_page(user, app: str, pk, what: str, route: str, **call):
         status_code, payload = 404, {}
     failure = _verdict(status_code, payload, f"{what} de {app}#{pk}")
     return (failure, None) if failure else (None, payload or {})
+
+
+def _edit_pages(user, app: str, pk):
+    """(échec, []) ou (None, `[(page, champ)]`) : les pages d'édition qui s'ouvrent sur cet élément, une fois par champ
+    qu'elles y éditent ('' : le principal)."""
+    from wama.common.surfaces import surfaces_of
+    pages = [s for s in surfaces_of(app) if not s.read_only]
+    if not pages:
+        return {'error': f"L'app '{app}' n'a pas de page d'édition."}, []
+    item, refusal = _versioned_item(user, app, pk, write=False)
+    if refusal:
+        return refusal, []
+    return None, [(s, field) for s in pages if isinstance(item, s.model_class()) and s.can_open(item)[0]
+                  for field in ('', *(f for f in s.also_edits if getattr(getattr(item, f, None), 'name', '')
+                                      and f != s.target(item)))]
+
+
+@tool_effect(READ)
+def list_item_changes(user, app: str, pk: int) -> dict:
+    """
+    WHO CHANGED WHAT on the editing page of one of the user's items (a transcription, a text, a score,
+    the areas of an image…): each passage written there, by whom — a person who shares the item, or
+    the assistant —, when, and what it replaced.
+
+    Only what is still in the content is listed: a passage put back to what it was is no longer a
+    change. The gestures one after the other, undone ones included, are `get_item_history`.
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id.
+
+    Returns:
+        {"app", "id", "pages": [{"page", "field": when the page edits another field than its main one, "url", "people": [{"name", "me", "count"}], "changes": [{"id",
+        "by", "at", "old", "new", "accepted": who accepted it or null, "can_put_back"}], "total"}]} or
+        {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app, pk):
+        return refusal
+    failure, pages = _edit_pages(user, app, pk)
+    if failure:
+        return failure
+    out = []
+    for page, field in pages:
+        failure, told = _edit_page(user, app, page, pk, 'Changements', 'surface_authors', method='get',
+                                   data={'field': field})
+        if failure:
+            return failure
+        names = {p['key']: p['name'] for p in told['people']}
+        rows = sorted(((key, c) for key, c in told['changes'].items() if not c['quiet']),
+                      key=lambda row: row[1]['at'], reverse=True)
+        out.append({'page': page.key, **({'field': field} if field else {}), 'url': f'/common/surface/{app}/{page.key}/{pk}/',
+                    'people': [{k: p[k] for k in ('name', 'me', 'count')} for p in told['people']],
+                    'changes': [{'id': key, 'by': names[c['by']], 'at': c['at'], 'old': c['old'], 'new': c['new'],
+                                 'accepted': (c['accepted'] or {}).get('by'), 'can_put_back': c['whole']}
+                                for key, c in rows[:60]],
+                    'total': len(rows)})
+    return {'app': app, 'id': pk, 'pages': out}
+
+
+@tool_effect(WRITE, approval='Accepter ou défaire ce que quelqu’un a écrit')
+def decide_item_changes(user, app: str, pk: int, action: str, ids=None, page: str = '', field: str = '') -> dict:
+    """
+    ACCEPT changes made on the editing page of one of the user's items, reopen them, or PUT BACK what
+    one of them replaced — only those the user chose. `list_item_changes` gives their ids.
+
+    Accepting removes the author's colour, for everyone who shares the item; the content does not move.
+    Putting back rewrites that passage as it was: one more correction, a gesture of the item's history.
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        action: "accept", "reopen" or "put_back".
+        ids:    ids of the changes (`put_back`: exactly one).
+        page:   the `page` that lists them, when the item has several.
+        field:  the `field` listed with them, if any.
+
+    Returns:
+        {"success", "app", "id", "page", "changed": count, "missed": ids whose passage changed since they were listed (read
+        them again)} or {"error"}
+    """
+    if refusal := _refus_app(user, app, pk):
+        return refusal
+    wanted = [str(one) for one in (ids if isinstance(ids, (list, tuple)) else str(ids or '').split(',')) if str(one).strip()]
+    if action not in ('accept', 'reopen', 'put_back'):
+        return {'error': "action : accept, reopen ou put_back."}
+    if not wanted or (action == 'put_back' and len(wanted) != 1):
+        return {'error': "ids : les changements à trancher (un seul pour put_back) — list_item_changes les donne."}
+    failure, pages = _edit_pages(user, app, pk)
+    if failure:
+        return failure
+    found = next((s for s, held in pages if (s.key == page or not page) and held == (field or '')), None)
+    if found is None:
+        names = ', '.join(s.key + (f' ({held})' if held else '') for s, held in pages)
+        return {'error': f"Pas de page « {page or field} » pour cet élément ; les siennes : {names or 'aucune'}."}
+    data = {'action': action, 'field': field or '', **({'id': wanted[0]} if action == 'put_back' else {'ids': wanted})}
+    failure, done = _edit_page(user, app, found, pk, 'Décision', 'surface_authors', data=data)
+    if failure:
+        return failure
+    return {'success': True, 'app': app, 'id': pk, 'page': found.key, 'changed': done.get('changed') or 0,
+            'missed': done.get('missed') or 0}
 
 
 @tool_effect(READ)
@@ -10901,6 +11007,8 @@ TOOL_REGISTRY = {
     'list_setting_tracks': list_setting_tracks,
     'set_setting_track': set_setting_track,
     'start_process_on_items': start_process_on_items,
+    'list_item_changes':      list_item_changes,
+    'decide_item_changes':    decide_item_changes,
     'list_text_proposals':    list_text_proposals,
     'decide_text_proposals':  decide_text_proposals,
     'request_text_changes':   request_text_changes,
@@ -11242,6 +11350,8 @@ TOOL_APP_OVERRIDE = {
     # (`conversation_store`).
     'start_process_on_items': None,
     # Les propositions sur un texte (2026-12-04) : transverses, gardées dans leurs corps (`_refus_app`).
+    'list_item_changes': None,
+    'decide_item_changes': None,
     'list_text_proposals': None,
     'decide_text_proposals': None,
     'request_text_changes': None,

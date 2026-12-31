@@ -609,3 +609,41 @@ body.wama-panel-arranged > .container {
 .wama-brick-chart[aria-busy="true"] .wama-chart-host { opacity: .6; }
 .wama-video-view { width: 100%; height: 100%; min-height: 0; object-fit: contain; cursor: pointer;
   background: rgba(var(--wama-shadow-rgb), .6); }
+
+/* QUI A ÉCRIT QUOI (2026-12-31, `wama-edit-authors.js`) : une couleur par personne, la même pour tous ceux qui
+   partagent la page. Les passages d'un texte par les surlignages du navigateur, le reste par `.wama-by`. */
+:root { --wama-author-1: var(--bs-blue); --wama-author-2: var(--bs-orange); --wama-author-3: var(--bs-teal); --wama-author-4: var(--bs-pink); --wama-author-5: var(--bs-purple); --wama-author-6: var(--bs-green); --wama-author-7: var(--bs-cyan); --wama-author-8: var(--bs-indigo); }
+::highlight(wama-author-1) { background-color: color-mix(in srgb, var(--wama-author-1) 26%, transparent); }
+::highlight(wama-author-2) { background-color: color-mix(in srgb, var(--wama-author-2) 26%, transparent); }
+::highlight(wama-author-3) { background-color: color-mix(in srgb, var(--wama-author-3) 26%, transparent); }
+::highlight(wama-author-4) { background-color: color-mix(in srgb, var(--wama-author-4) 26%, transparent); }
+::highlight(wama-author-5) { background-color: color-mix(in srgb, var(--wama-author-5) 26%, transparent); }
+::highlight(wama-author-6) { background-color: color-mix(in srgb, var(--wama-author-6) 26%, transparent); }
+::highlight(wama-author-7) { background-color: color-mix(in srgb, var(--wama-author-7) 26%, transparent); }
+::highlight(wama-author-8) { background-color: color-mix(in srgb, var(--wama-author-8) 26%, transparent); }
+.wama-by { background-color: color-mix(in srgb, var(--wama-author) 18%, transparent); box-shadow: inset 0 -2px 0 var(--wama-author);
+  border-radius: 3px; }
+svg .wama-by, svg .wama-by * { stroke: var(--wama-author); stroke-width: 1.5px; }
+.wama-author-flash { outline: 2px solid var(--wama-accent); outline-offset: 2px; }
+.wama-authors { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.wama-authors[hidden], .wama-authors-panel[hidden] { display: none; }
+.wama-author-dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .3rem;
+  background: var(--wama-author, var(--wama-edit-muted)); }
+/* Dans l'historique, la pastille n'a de sens que là où les couleurs sont dites (la page d'édition la montre). */
+.wama-gesture-row .wama-author-dot { display: none; }
+.wama-author-chip { display: inline-flex; align-items: center; gap: .1rem; font-size: .78rem; padding: .1rem .5rem;
+  color: var(--wama-edit-text); background: var(--wama-edit-head); border: 1px solid var(--wama-edit-border); border-radius: 1rem; }
+.wama-author-chip b { margin-left: .35rem; }
+.wama-author-chip.is-here { border-color: var(--bs-success); box-shadow: 0 0 0 1px var(--bs-success); }
+.wama-authors-panel { position: fixed; z-index: 1085; width: min(26rem, calc(100vw - 16px)); max-height: 60vh; overflow: auto;
+  padding: .5rem .6rem; font-size: .82rem; color: var(--wama-edit-text); background: var(--wama-edit-grid);
+  border: 1px solid var(--wama-edit-border-strong); border-radius: .45rem; }
+.wama-authors-panel-head, .wama-conflict-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .35rem; }
+.wama-authors-panel-head b { margin-right: auto; }
+.wama-author-change { padding: .35rem 0; border-top: 1px solid var(--wama-edit-border); }
+.wama-author-change.is-accepted .wama-author-said { opacity: .65; }
+.wama-author-said { overflow-wrap: anywhere; }
+.wama-author-said ins { text-decoration: none; font-weight: 600; }
+.wama-author-acts, .wama-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .25rem; }
+.wama-conflict { padding-top: .35rem; border-top: 1px solid var(--wama-edit-border); overflow-wrap: anywhere; }
+.wama-conflict[data-chosen] { opacity: .6; }

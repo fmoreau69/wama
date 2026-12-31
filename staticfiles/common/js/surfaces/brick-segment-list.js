@@ -684,6 +684,21 @@
         return {
             tools: head,
             refresh: refresh,
+            /** Où chaque segment est montré (`wama-edit-authors.js`) — le texte à corriger seulement. */
+            authors: function () {
+                var out = [];
+                if (other()) return out;
+                segsOf().forEach(function (s, i) {
+                    var row = rowAt(i);
+                    if (!row) return;
+                    out.push({ path: [i, 'text'], node: row.querySelector('.seg-text'), from: 0, to: (s.text || '').length },
+                             { path: [i, 'speaker_id'], el: row.querySelector('.seg-speaker') },
+                             { path: [i, 'start_time'], el: row.querySelector('.seg-time') },
+                             { path: [i, 'end_time'], el: row.querySelector('.seg-time') },
+                             { path: [i, 'reviewed'], el: row.querySelector('.seg-review') });
+                });
+                return out;
+            },
             help: 'Segments : ⋮⋮ glissé = fusionner une plage · ✓ = revu · N = passage suivant à revoir (liseré et mots '
                 + 'soulignés : là où les versions diffèrent) · « Compacter » = un segment par tour de parole'
                 + (sources.length ? ' · la liste de droite montre une autre version, choisie en haut (un clic : le même passage à gauche)' : '')

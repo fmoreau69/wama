@@ -86,7 +86,7 @@ def card_history(request, app_name: str, pk):
                                  **history.regenerated(item, process, keep_upstreams=kept),
                                  'upstreams': {} if kept else _upstream_question(item, process)})
         listed = history.entries(item, limit=_int(request.GET.get('limit'), history.PAGE) or history.PAGE,
-                                 offset=_int(request.GET.get('offset'), 0))
+                                 offset=_int(request.GET.get('offset'), 0), removed=can_edit(request.user, item))
         return JsonResponse({'app': app_name, 'id': item.pk, **listed, 'targets': history.counts(item)})
     item = changeable_or_404(_model_or_404(app_name), request.user, pk=pk)
     if can_edit(request.user, item):
