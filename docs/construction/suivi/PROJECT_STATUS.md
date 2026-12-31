@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**98** décision(s) en attente.
+**99** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -33,6 +33,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
   - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
+  - `decision:actualiser-les-modeles` — Un développeur peut-il actualiser le catalogue des modèles depuis sa page ? Le registre le réserve à l'administration (une entrée sans…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
   - `decision:constellation-des-cards-par-texte` — La proximité sémantique des cards : vectoriser aussi leur TEXTE (transcriptions, descriptions) dans l'espace text, et calculer les voisins…
@@ -731,3 +732,16 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
   mettre en erreur le Studio de ceux qui recevaient le pipeline. Une seule forme, au lancement et en base.
 - **Preuves** : cinq relectures à neuf ; les corrections de la cinquième, gardées par des contre-épreuves toutes rouges, ne sont pas relues à neuf.
   Au navigateur, sur un serveur isolé : partage d'une app, d'un pipeline, app publiée, suppression d'un compte.
+
+## §PALIER — 2026-12-31 (petit matin), « PORTAGE DES PAGES EN BRIQUES UI, ÉTAPE ④, ET REVÉRIFICATION DES ÉTAPES ③ ET ④ » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 ⑤ le Lab, session à part, le face_analyzer d'abord ; puis ⑥ le Studio
+
+- ✅ **Les pages uniques sont en briques** (`5a6bed448`) : accueil, Profil, calendrier, notifications, comptes, droits et limites, lecture d'un document, d'une discussion ou de la sortie
+  d'un rôle, demande d'accès, classeur ouvert. Détail et ce qui garde le cadre seul : `WAMA_VOLETS §3-ter`, étape ④ ; retraits : R338.
+- ✅ **Trois relectures à neuf, leurs écarts corrigés** (`07aabf9d6`, `5188fb1d9`) : `WAMA_VOLETS §3-ter`, « Relecture à neuf des étapes ③ et ④ ». Le plus gênant venait de ma propre correction :
+  dans une banque de médias, corriger un accent rendait Entrée sans effet. ⚠ Les gestes navigateur (`f947283f0`) et la doc n'ont pas été relus à neuf.
+- **Preuves, sur la base du 31/12** : 1 131 et 283 tests du périmètre, puis 749 après l'arrivée du partage par modes ; contre-épreuves toutes rouges ; au navigateur, ajouts 24/24, banques 7/7,
+  demande d'accès 11/11, fermeture d'un compte, neuf pages de liste ; contrôles de page 43/43 sur WAMA en service.
+- **Crash du PC (31/12)** : rien de perdu — commits, fichiers en cours et outillage comparés à leurs empreintes.
+- ⏳ `media_library.thumbnails` et le lancement d'une conversion depuis un classeur : à rejouer après la relance (le serveur d'essai écrit ses médias ailleurs).
+- ⏳ **Rouges étrangers à ce travail** : `tests_binders…test_every_family_of_a_registry_follows_by_its_own_rule` (pipelines) depuis `f8ac71441`, rouge aussi sans ces commits ;
+  `NoDecisionReadsADjangoFlagTest`, pour `model_manager/services/draw_snapshot.py:265`.
