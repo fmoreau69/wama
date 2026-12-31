@@ -13005,4 +13005,6 @@ pour le reste. Deux précisions du même message :
 - L'ACTIVATION est nécessaire pour ouvrir Resolve et le piloter (la version Studio l'exige), pas pour ce qui précède. Son module de licence (RLM) échoue en
   -136, une erreur de dialogue HTTP ; il attend `HTTP_PROXY` sous la forme `adresse:port`, et Windows la porte avec `http://`. Cause PROBABLE, pas prouvée : à
   essayer en ouvrant Resolve une fois avec cette forme, sans rien changer au système.
+  Mesuré le même jour, sans clé : le serveur de licence répond en HTTP PAR le proxy, et la connexion HTTP directe est coupée — ce n'est donc pas le proxy qui
+  refuse, c'est le module qui ne passe pas par lui. L'essai de 03:38 a échoué au même code ; on ne sait pas encore sous quelle forme il a été lancé.
 - ⏳ Une fois activé : un projet VIDE, jamais un projet de Fabien ouvert ; y faire monter deux plans, un fondu et un son, puis relire l'export.
