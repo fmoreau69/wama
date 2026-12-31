@@ -121,10 +121,24 @@ def launch_graph(user, graph, *, pipeline_id=None, warnings=None):
     ligne de lot inconnu de l'app, comme dans l'app)."""
     from wama.studio.models import StudioRun
     from wama.studio.tasks import run_pipeline_task
+    from .user_pipelines import audience, content_mark, mode_of, own_version, same_graph, unvouched, visible_pipelines
 
+    asked = graph or {}
     graph, elements, err = check_graph(user, graph, pipeline_id=pipeline_id, warnings=warnings)
     if err:
         return None, err
+    # Le run est celui du PIPELINE quand c'est lui qui tourne, tel qu'il est enregistré : sa sortie est alors commune à
+    # ceux avec qui il est partagé. Un essai sur un graphe changé et pas enregistré n'est qu'à qui le lance. Reçu en
+    # modification, on n'exécute que SA version : elle naît ici, comme au premier ▶ d'une card.
+    row = visible_pipelines(user).filter(pk=pipeline_id).first() if pipeline_id else None
+    if row is not None and mode_of(user, row) == 'fork':
+        row = own_version(user, row, graph=asked)
+    pipeline_id = row.pk if row is not None and same_graph(row.graph, asked) else None
+    if pipeline_id:
+        if refusal := unvouched(user, row, (graph, *elements)):
+            return None, refusal
+        marks = {SAVED_GRAPH: content_mark(row), SHARED_WITH: audience(row)}
+        graph, elements = {**graph, **marks}, [{**element, **marks} for element in elements]
     run = StudioRun.objects.create(user=user, graph=graph, pipeline_id=pipeline_id)
     for element in elements:
         StudioRun.objects.create(user=user, graph=element, pipeline_id=pipeline_id, parent=run)
@@ -158,7 +172,13 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
     from wama.common.manifests.builtin.pipeline import builtin_nodes, node_kind
     from wama.common.catalog import function_catalog as fc
 
-    graph = graph or {}
+    # Sa seule forme CANVAS : ce qu'un nœud montre est ce qu'il exécute, et ce que le serveur seul écrit au graphe d'un run
+    # (`LENT_APPS`, `SAVED_GRAPH`, `SHARED_WITH`) ne se lit pas de celui qu'on envoie.
+    from wama.common.manifests.builtin.pipeline import canvas_graph
+    try:
+        graph = canvas_graph(graph or {})
+    except ValueError as exc:
+        return None, [], str(exc)
     nodes = graph.get('nodes', [])
     if not nodes:
         return None, [], 'Graphe vide'
@@ -166,10 +186,21 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
     # vérification ci-dessous porte ensuite sur le graphe déployé — l'accès à chaque nœud interne
     # est donc revérifié —, et c'est lui que le run fige (`StudioRun.graph`). Une référence morte
     # ou non visible du compte se refuse ici, en nommant le nœud et la clé.
+    # Le pipeline ENREGISTRÉ dont on lance le graphe doit être visible du compte — le run le nomme
+    # (`StudioRun.__str__`) — et partagé avec lui autrement qu'en lecture.
     from wama.common.manifests.builtin.pipeline import expand_pipeline_nodes
     from wama.studio.services.pipeline_nodes import resolver
+    from wama.studio.services.user_pipelines import READ_ONLY, may_open, visible_pipelines
+    row = None
+    if pipeline_id:
+        row = visible_pipelines(user).filter(pk=pipeline_id).first()
+        if row is None:
+            return None, [], 'Pipeline introuvable'
+        if not may_open(user, row):
+            return None, [], READ_ONLY[0].upper() + READ_ONLY[1:]
+    folded = graph
     try:
-        graph = expand_pipeline_nodes(graph, resolver(user),
+        graph = expand_pipeline_nodes(graph, resolver(user, row),
                                       (str(pipeline_id),) if pipeline_id else ())
     except ValueError as exc:
         return None, [], str(exc)
@@ -211,17 +242,15 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
     # relié ou non. La raison est celle que le canvas affiche SUR le nœud (`unavailable_reason`).
     from wama.studio.services.palette import palette_nodes, unavailable_reason
     offered = palette_nodes(user)
-    for n in nodes:
-        reason = unavailable_reason(user, n, offered)
-        if reason:
-            return None, [], reason['message']
-    # Le pipeline ENREGISTRÉ dont on lance le graphe doit être visible du compte : le run le
-    # nomme (`StudioRun.__str__`), au journal et au calendrier.
-    if pipeline_id:
-        from wama.common.utils.scoping import listable_by
-        from wama.studio.models import StudioPipeline
-        if not listable_by(StudioPipeline.objects.filter(pk=pipeline_id), user).exists():
-            return None, [], 'Pipeline introuvable'
+    missing = [(n, reason) for n in nodes if (reason := unavailable_reason(user, n, offered))]
+    lent_apps = set()
+    if missing:
+        # Fermé à ce compte, mais un pipeline REÇU le contient : il tourne avec lui, et avec lui seulement.
+        opened = _lent_to(user, folded, row)
+        for n, reason in missing:
+            if reason['code'] != 'inaccessible' or not opened(n):
+                return None, [], reason['message']
+            lent_apps.add(_carrying_app(n))
     # Un pipeline SANS process est valide s'il relie une ENTRÉE à une SORTIE — l'export sans
     # traitement (« je connecte une base et j'en extrais les tables », ROUTE §10.6 3.6, §11 #35 ;
     # forme précisée par Fabien le 2026-09-15). Ce qui reste refusé : un graphe qui ne ferait RIEN.
@@ -243,6 +272,8 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
         if refusals:
             return None, [], (f"Nœud « {node_label(n['app'])} » : réglage(s) refusé(s) — "
                           f"{describe_refusals(refusals)}")
+        if refused := _element_refused(user, n):
+            return None, [], f"Nœud « {node_label(n['app'])} » : {refused}"
 
     # Le LOT (2026-10-20, `STUDIO_VISION §Entrées du Studio`) : plusieurs fichiers de travail ou un
     # fichier de lot = un lot, et le pipeline tourne une fois par élément. Déplié ICI, avant le
@@ -258,4 +289,74 @@ def check_graph(user, graph, *, pipeline_id=None, warnings=None):
         return None, [], str(exc)
     if len(elements) == 1:
         graph, elements = elements[0], []
+    # Une voix de médiathèque ne vient pas avec le pipeline qui la nomme : elle se partage pour elle-même, comme une card.
+    from .designations import unopened, voices
+    if found := unopened(user, set().union(*(voices(g) for g in elements or [graph]))):
+        return None, [], (f"{found[0].upper()}{found[1:]} : cette voix est introuvable, ou n'est pas partagée avec ce compte. "
+                          f"Un pipeline ne prête pas une voix : son propriétaire la partage, ou choisissez-en une autre.")
+    # Ce que ce run emprunte : `run_pipeline_task` l'ouvre le temps de l'exécution.
+    if lent_apps:
+        graph[LENT_APPS] = sorted(lent_apps)
     return graph, elements, None
+
+
+#: La clé du graphe FIGÉ d'un run qui dit les apps, fermées à son compte, qu'un pipeline partagé lui prête.
+LENT_APPS = 'lent_apps'
+#: Et celle qui dit que c'est le pipeline tel qu'ENREGISTRÉ qui a tourné, par la marque de ce qu'il faisait alors
+#: (`user_pipelines.content_mark`) : son résultat est à ceux qui l'ont reçu.
+SAVED_GRAPH = 'saved_graph'
+#: Et avec qui il était partagé à ce moment-là (`user_pipelines.audience`).
+SHARED_WITH = 'shared_with'
+
+
+def _element_refused(user, node) -> str:
+    """Pourquoi un nœud FONCTION ne peut pas traiter ce que ses réglages désignent, ou '' : la card ou la session d'un autre (la
+    tâche qu'il lance reçoit un numéro, elle ne demande pas à qui il est), un fichier écrit à la place de ce que le port
+    reçoit."""
+    from wama.common.catalog import function_catalog as fc
+    from wama.common.manifests.builtin.pipeline import function_key, node_kind
+    from .designations import elements, unopened
+    from .entries import checked_ref
+    if node_kind(node) != 'function':
+        return ''
+    if found := unopened(user, elements({'nodes': [node]})):
+        return f"{found} est introuvable, ou n'est pas modifiable par ce compte."
+    spec, params = fc.get(function_key(node)), node.get('params') or {}
+    for port in (spec.inputs if spec is not None and spec.binding == fc.Binding.APP else ()):
+        given = params.get(port.key)                 # un port qui en prend plusieurs reçoit une liste
+        for value in given if isinstance(given, (list, tuple)) else [given]:
+            if isinstance(value, str) and value.strip():
+                try:
+                    checked_ref(user, value, port.key)
+                except ValueError as exc:
+                    return str(exc)
+    return ''
+
+
+def _carrying_app(node) -> str:
+    """L'app dont l'accès ouvre ce nœud : la sienne, ou celle qui porte la fonction."""
+    from wama.common.catalog import function_catalog as fc
+    from wama.common.manifests.builtin.pipeline import function_key, node_kind
+    from wama.studio.services.generic_runner import node_app
+    if node_kind(node) == 'function':
+        return getattr(fc.get(function_key(node)), 'app', '') or ''
+    return node_app(node.get('app') or '')
+
+
+def _lent_to(user, folded, row):
+    """`ouvert(nœud déployé)` — ce nœud, fermé à `user`, lui vient-il d'un pipeline partagé ? De celui qu'il lance
+    (`row`), ou du nœud `pipeline` qui l'a apporté."""
+    from wama.common.manifests.builtin.pipeline import EXPANDED_ID_SEP, node_kind, pipeline_key
+    from wama.studio.models import StudioPipeline
+    from wama.studio.services.user_pipelines import lent_keys
+    launched = lent_keys(user, row) if row is not None else set()
+    brought = {}
+    for node in (folded or {}).get('nodes') or []:
+        if node_kind(node) == 'pipeline' and str(pipeline_key(node)).isdecimal():
+            referenced = StudioPipeline.objects.filter(pk=int(pipeline_key(node))).first()
+            brought[str(node.get('id'))] = lent_keys(user, referenced) if referenced is not None else set()
+
+    def opened(node):
+        top, inner, _rest = str(node.get('id')).partition(EXPANDED_ID_SEP)
+        return node.get('app') in launched or bool(inner) and node.get('app') in brought.get(top, ())
+    return opened

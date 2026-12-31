@@ -1006,7 +1006,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
 
     def _batch_edit(request, pk, trace=''):
         # Lancer, régler, promouvoir : le propriétaire OU un COLLABORATEUR du lot (2026-10-03,
-        # E1-E5 — `scoping.editable_or_404`). Supprimer et dupliquer gardent `_batch` (E2).
+        # E1-E5 — `scoping.editable_or_404`). Supprimer garde `_batch` (E2) ; dupliquer lit (`_batch_read`).
         from wama.common.utils.scoping import editable_or_404
         return editable_or_404(batch_model, get_user(request), trace=trace, pk=pk)
 
@@ -1370,21 +1370,27 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
 
     @require_POST
     def batch_duplicate(request, pk):
+        from django.db import transaction
+        from wama.common.services.light_inputs import InputUnreachable
+        from wama.common.utils.batch_common import lot_fields
+        from wama.common.utils.media_paths import copies_undone_on_failure
         user = get_user(request)
-        src = _batch(request, pk)
-        kw = {'user': user, 'total': 0}
-        if batch_extra:
-            kw.update(batch_extra(src) if callable(batch_extra) else dict(batch_extra))
-        new_b = batch_model.objects.create(**kw)
-        idx = 0
-        for item in batch_elements(src, work_model):
-            new = duplicate_instance(instance=item, reset_fields=dup_reset,
-                                     clear_fields=list(output_fields))
-            extra = item_extra(new, item) if item_extra is not None else None
-            attach_to_batch(new, new_b, idx, item_extra=extra or None, **link_kwargs)
-            idx += 1
-        new_b.total = idx
-        new_b.save(update_fields=['total'])
+        src = _batch_read(request, pk)              # le sien OU reçu, comme une card : la copie est à soi (2026-12-30)
+        kw = {'user': user, 'total': 0, **lot_fields(batch_extra, src, user)}
+        try:
+            with copies_undone_on_failure(), transaction.atomic():
+                new_b = batch_model.objects.create(**kw)
+                idx = 0
+                for item in _members(request, src):
+                    new = duplicate_instance(instance=item, for_user=user, reset_fields=dup_reset,
+                                             clear_fields=list(output_fields))
+                    extra = item_extra(new, item) if item_extra is not None else None
+                    attach_to_batch(new, new_b, idx, item_extra=extra or None, **link_kwargs)
+                    idx += 1
+                new_b.total = idx
+                new_b.save(update_fields=['total'])
+        except InputUnreachable as exc:             # reçu, et une entrée n'est plus que chez son propriétaire
+            return JsonResponse({'error': str(exc)}, status=409)
         reference = batch_settings.stored(src)
         if reference is not None:                 # la copie hérite de la référence du lot
             batch_settings.remember(new_b, reference)
@@ -1497,6 +1503,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         'batch_promote': batch_promote,
         'batch_realign': batch_realign,
     }
+    for name, view in views.items():         # ce que lit la garde des apps d'un lot REÇU, comme pour un élément (`item_views`)
+        view.element_model, view.needs_only_read = batch_model, ('POST',) if name in ('batch_delete', 'batch_duplicate') else ()
     # Les gestes du lot, retenus avec la déclaration de l'élément (2026-11-02) : les outils de
     # l'assistant (`tool_api.*_batch`) appellent LA vue que le bouton poste — une app à deux
     # familles de lots (l'enhancer : image et audio) y est sans nom de route à reconstruire.

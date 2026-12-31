@@ -1648,7 +1648,7 @@ def directory_preregister(request):
                          'message': f"{len(report['created'])} compte(s) pré-inscrit(s), inactifs"})
 
 
-# ── L'ACCÈS aux apps du bac à sable (2026-11-02, `accounts.app_access`) ──────────────────────────
+# ── Le PARTAGE d'une app (2026-11-02, dans un mode de partage depuis le 2026-12-30, `accounts.app_access`) ─────
 # La demande, l'accord, la réponse et le retrait passent par le service ; la page de la demande
 # est celle des demandes d'accès d'une card (`common/access_request.html`), où mène la
 # notification. Chaque geste a son outil d'assistant (`tool_api.*_app_access`).
@@ -1695,6 +1695,9 @@ def app_access_request_page(request, pk: int):
         'requester': requester.get_username() if requester else f'#{grant.subject_id}',
         'element_label': summary['label'], 'element_app': summary['app'],
         'what': summary['what'], 'waiting': summary['waiting'],
+        # Le mode s'accorde à la réponse : celui qui est demandé, ou un autre.
+        'modes': (family.offered_modes(grant.element_id) if hasattr(family, 'offered_modes') else []),
+        'asked_mode': grant.mode,
         'answer_url': reverse('accounts:app-access-answer', args=[grant.pk]),
         'volet': VOLET_AUCUN,
     })
@@ -1703,13 +1706,14 @@ def app_access_request_page(request, pk: int):
 @login_required
 @require_POST
 def app_access_answer(request, pk: int):
-    """POST `accept` (1|0) — qui décide de la demande (créateur de l'app ou administrateur ; un
-    administrateur pour un rôle) y répond."""
+    """POST `accept` (1|0), `mode` (une app : celui qu'on accorde) — qui décide de la demande (auteur de l'app
+    ou administrateur ; un administrateur pour un rôle) y répond."""
     grant, family = _requested_grant(pk)
     if family is None:
         return JsonResponse({'done': False, 'reason': 'demande introuvable'}, status=404)
+    chosen = {'mode': request.POST['mode']} if request.POST.get('mode') and hasattr(family, 'offered_modes') else {}
     return _app_access_reply(lambda: family.answer(request.user, grant,
-                                                   request.POST.get('accept') in ('1', 'true')))
+                                                   request.POST.get('accept') in ('1', 'true'), **chosen))
 
 
 @login_required
@@ -1768,34 +1772,32 @@ def welcome_done(request):
 @login_required
 @require_http_methods(['GET', 'POST'])
 def app_access_request(request):
-    """POST `app` (+ `reason`) — un développeur demande à utiliser une app du bac à sable. GET : ce que la
+    """POST `app` (+ `reason`, `mode`) — un développeur demande une app du bac à sable. GET : ce que la
     personne peut encore demander, métiers compris (`access_options`, le « + » d'« Applications »)."""
     from .access_options import access_options
     from .app_access import request_access
     if request.method == 'GET':
         return JsonResponse(access_options(request.user))
     return _app_access_reply(lambda: {'id': request_access(
-        request.user, request.POST.get('app') or '', request.POST.get('reason') or '').pk})
+        request.user, request.POST.get('app') or '', request.POST.get('reason') or '',
+        mode=request.POST.get('mode') or 'read').pk})
 
 
 @login_required
 @require_POST
 def app_access_grant(request):
-    """POST `app`, `username` — le créateur ou un administrateur ouvre l'app à un développeur."""
-    from .app_access import AppAccessRefused, grant_access
-
-    def run():
-        beneficiary = User.objects.filter(username=request.POST.get('username') or '').first()
-        if beneficiary is None:
-            raise AppAccessRefused('compte inconnu')
-        return {'id': grant_access(request.user, request.POST.get('app') or '', beneficiary).pk}
-    return _app_access_reply(run)
+    """POST `app`, `username` (identifiant ou adresse e-mail), `mode` — l'auteur ou un administrateur partage
+    l'app avec une personne."""
+    from .app_access import find_beneficiary, grant_access
+    return _app_access_reply(lambda: {'id': grant_access(
+        request.user, request.POST.get('app') or '', find_beneficiary(request.POST.get('username'), request.user),
+        mode=request.POST.get('mode') or 'read').pk})
 
 
 @login_required
 @require_POST
 def app_access_revoke(request, pk: int):
-    """Le créateur ou un administrateur retire un accès accordé."""
+    """L'auteur ou un administrateur retire un partage."""
     from .app_access import revoke
     from .models import AccessGrant
     grant = AccessGrant.objects.filter(pk=pk, kind='app').first()

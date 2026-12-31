@@ -229,6 +229,20 @@ def place_copy(copy, original, *, batch_model, item_model=None, fk_name=None, it
     return lot
 
 
+def lot_fields(batch_extra, like, user) -> dict:
+    """Les champs qu'un lot ouvert pour `user` reprend de `like` (`batch_extra` : dict, ou callable(lot d'origine) -> dict).
+    Repris du lot d'un AUTRE compte, sans ses FICHIERS : une copie partage le fichier de lot sans le recopier, ce qui ne tient
+    qu'entre les lots d'une même personne (2026-12-30)."""
+    from django.db.models import FileField
+    if not batch_extra or like is None:
+        return {}
+    fields = batch_extra(like) if callable(batch_extra) else dict(batch_extra)
+    if like.user_id == user.pk:
+        return fields
+    files = {f.name for f in type(like)._meta.concrete_fields if isinstance(f, FileField)}
+    return {name: value for name, value in fields.items() if name not in files}
+
+
 def open_lot(batch_model, user, *, like=None, batch_extra=None, total=1):
     """Ouvre un lot NEUF pour `user`, avec les champs de lot que l'app déclare (`batch_extra` de
     `make_batch_views` : dict, ou callable(lot d'origine) -> dict — le domaine de l'imager, la
@@ -236,10 +250,7 @@ def open_lot(batch_model, user, *, like=None, batch_extra=None, total=1):
     il naît des défauts de son modèle. UNE écriture (2026-11-23) pour la copie d'une card
     (`place_copy`), le lot des cards dérivées (`derived_cards.derive_cards`) et la scission d'une
     famille (`derived_cards.split_family`), qui l'écrivaient chacun."""
-    fields = {}
-    if batch_extra and like is not None:
-        fields = batch_extra(like) if callable(batch_extra) else dict(batch_extra)
-    return batch_model.objects.create(user=user, total=total, **fields)
+    return batch_model.objects.create(user=user, total=total, **lot_fields(batch_extra, like, user))
 
 
 def load_in_import_order(model, ids, user):
@@ -834,6 +845,20 @@ def _element_link(member_model, element_model) -> str:
     return next((f.name for f in member_model._meta.get_fields()
                  if (getattr(f, 'many_to_one', False) or getattr(f, 'one_to_one', False))
                  and not getattr(f, 'auto_created', False) and f.related_model is element_model), '')
+
+
+def numbers_by_lot(lots, element_model) -> dict:
+    """`{numéro du lot: {numéros de ses éléments}}` des lots d'une requête `lots`, en UNE requête et sans charger une card :
+    pour qui demande ce qu'un lot RANGE, pas ce qu'il montre (`batch_elements`). Un lot vide n'y est pas."""
+    link = lots.model._meta.get_field('items')
+    member_model, lot_field = link.related_model, link.field.name
+    element = 'pk' if issubclass(member_model, element_model) else _element_link(member_model, element_model)
+    found: dict = {}
+    for lot, pk in (member_model._default_manager.filter(**{f'{lot_field}__in': lots})
+                    .values_list(f'{lot_field}_id', element) if element else ()):
+        if pk is not None:
+            found.setdefault(lot, set()).add(pk)
+    return found
 
 
 def prefetch_elements(lots, element_model, skip=()) -> None:

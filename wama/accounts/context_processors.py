@@ -4,6 +4,15 @@ Context processors for the accounts app.
 import json as _json
 
 
+def _cards_shown(request, user) -> dict:
+    """Les cards de la page : celles du compte ; dans une app PUBLIÉE, celles de la publication."""
+    from wama.common.services.published_apps import current
+    from wama.common.utils.card_layout import card_state
+    from wama.common.utils.volet import page_key
+    shown = current(request)
+    return shown.card_state(user, page_key(request)) if shown else card_state(user, page_key(request))
+
+
 def _app_page_tabs() -> tuple:
     """Les onglets déclarés d'une page d'app (`navigation.APP_PAGE_TABS`)."""
     from wama.common.services.navigation import APP_PAGE_TABS
@@ -320,7 +329,7 @@ def user_role(request):
         'pile_neighbours': pile_neighbours,
         'pile_neighbour_choices': UserProfile.PILE_NEIGHBOURS,
         # La densité des cards ou l'agencement du compte (2026-12-24) : lu quand un gabarit le demande.
-        'card_state': SimpleLazyObject(lambda: card_state(user, page_key(request))),
+        'card_state': SimpleLazyObject(lambda: _cards_shown(request, user)),
         'inspector_autoplay': inspector_autoplay,
         'app_catalog_json': app_catalog_json,
         'nav_apps_grouped': nav_apps_grouped,

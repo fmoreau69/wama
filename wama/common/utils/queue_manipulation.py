@@ -359,6 +359,7 @@ def make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_nam
                 link_item=_link, unwrap_singletons=_unwrap(user))
         return JsonResponse({'consolidated': True, 'batch_id': batch.id, 'count': len(works)})
 
+    remove_from_batch.element_model = move_to_batch.element_model = work_model
     return {
         'remove_from_batch': remove_from_batch,
         'reorder': reorder,
@@ -520,6 +521,7 @@ def make_queue_manipulation_views_direct(*, work_model, batch_model,
             _purge(old_ids)
         return JsonResponse({'consolidated': True, 'batch_id': batch.id, 'count': len(works)})
 
+    remove_from_batch.element_model = move_to_batch.element_model = work_model
     return {
         'remove_from_batch': remove_from_batch,
         'reorder': reorder,

@@ -174,7 +174,7 @@
                     return global.fetch('/studio/api/entry-lot/', {
                         method: 'POST', credentials: 'same-origin',
                         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': WamaApp.csrfToken() },
-                        body: JSON.stringify({ app: state.app, lot: up.path }),
+                        body: JSON.stringify({ app: state.app, lot: up.path, pipeline: state.pipeline }),
                     }).then(function (r) { return r.json(); }).then(function (res) {
                         if (res.error) throw new Error(res.error);
                         state.lot = up.path;
@@ -189,7 +189,7 @@
 
     function open(opts) {
         ensureModal();
-        state = { app: opts.app, mode: opts.mode || 'card', port: opts.port || '',
+        state = { app: opts.app, mode: opts.mode || 'card', port: opts.port || '', pipeline: opts.pipeline || '',
                   entry: JSON.parse(JSON.stringify(opts.entry || {})), onSave: opts.onSave, lot: '' };
         if (state.mode === 'files') state.entry.files = refs(state.entry.files);
         else state.entry.ports = state.entry.ports || {};
@@ -205,7 +205,8 @@
         else settingsHost.innerHTML = '<span class="small text-body-secondary">Aucun réglage ici.</span>';
         renderKept();
         bootstrap.Modal.getOrCreateInstance(modal).show();
-        global.fetch('/studio/api/entry-card/?app=' + encodeURIComponent(state.app), { credentials: 'same-origin' })
+        global.fetch('/studio/api/entry-card/?app=' + encodeURIComponent(state.app)
+                     + '&pipeline=' + encodeURIComponent(state.pipeline), { credentials: 'same-origin' })
             .then(function (r) {
                 if (!r.ok) return r.json().then(function (d) { throw new Error(d.error || 'HTTP ' + r.status); });
                 return r.text();

@@ -65,6 +65,16 @@ def tool_effect(effect: str, *, sub_agent: bool = True, reason: str = '', approv
     return mark
 
 
+def reserved_to(who: str):
+    """Décorateur : cet outil refuse, dès sa première ligne, tout compte qui n'est pas `who` (une clé de
+    `accounts.permissions.RESERVED_TO`). La marque le dit à ce qui ANNONCE et ouvre les outils (`tool_accessible`,
+    2026-12-30) : l'assistant proposait à chacun des outils qu'il aurait refusés. Le refus du corps reste."""
+    def mark(tool):
+        tool.wama_reserved_to = who
+        return tool
+    return mark
+
+
 def goes_outside(tool):
     """Décorateur : cet outil envoie HORS DE WAMA ce que le modèle écrit (une recherche sur le web, une tâche
     pour Claude Code). Un travail

@@ -189,13 +189,17 @@ def _run_app_function(spec, params: dict, save_state, deadline_s: float, inputs:
     target = _impl_callable(spec.impl)
     required = app_function_job_kwargs(spec.impl)
     kwargs = {k: v for k, v in (params or {}).items() if v not in (None, '')}
+    import inspect
+    fn = getattr(target, 'run', None) or getattr(target, '__wrapped__', None) or target
+    try:
+        acceptes = set(inspect.signature(fn).parameters)
+    except (TypeError, ValueError):
+        acceptes = {EXECUTOR_ARG, *(inputs or ())}
+    # Le compte, une valeur écrite à la place d'un port : à qui les demande. Les passes du Lab n'ont que leur session, et
+    # l'envoi levait `TypeError`.
+    for name in {EXECUTOR_ARG, *(port.key for port in spec.inputs)} - acceptes:
+        kwargs.pop(name, None)
     if inputs:
-        import inspect
-        fn = getattr(target, 'run', None) or getattr(target, '__wrapped__', None) or target
-        try:
-            acceptes = set(inspect.signature(fn).parameters)
-        except (TypeError, ValueError):
-            acceptes = set(inputs)
         kwargs.update({k: v for k, v in inputs.items() if k in acceptes and v not in (None, '')})
         dropped = sorted(k for k, v in inputs.items() if k not in acceptes and v not in (None, ''))
         if dropped and console:
@@ -309,12 +313,17 @@ def run_pipeline_task(self, run_id):
     lancé (une card mère et ses filles) : états par nœud, lignes d'exécution et résultats sont
     les siens. Un élément en échec n'arrête pas les autres, comme une card d'un lot."""
     from .models import StudioRun
+    from wama.accounts.app_access import lent
+    from .services.launch import LENT_APPS
     run = StudioRun.objects.get(pk=run_id)
     task_id = getattr(self.request, 'id', None) or ''
     elements = list(run.elements.order_by('pk'))
-    if not elements:
-        return _execute_run(run, task_id)
-    return _execute_lot(run, elements, task_id)
+    # Un pipeline PARTAGÉ tourne en entier chez qui le lance (2026-12-30) : ses apps fermées à ce compte s'ouvrent le
+    # temps de l'exécution.
+    with lent(run.user, (run.graph or {}).get(LENT_APPS)):
+        if not elements:
+            return _execute_run(run, task_id)
+        return _execute_lot(run, elements, task_id)
 
 
 def _execute_lot(run, elements, task_id):
@@ -385,8 +394,10 @@ def _note_card(run, app, item_id, user) -> None:
     entry = DetailRegistry.get(DetailRegistry.key(app))
     card = entry['model'].objects.filter(pk=item_id).first() if entry else None
     if card is not None:
+        # D'une app que le pipeline partagé lui PRÊTE : la card reste lisible une fois l'exécution finie, l'app se referme.
+        from wama.accounts.app_access import LENT_GESTURE, lent_now
         safely(lineage.record, card, relation=LineageLink.RELATION_OUTPUT, source=run,
-               gesture='studio.node', user=user)
+               gesture=LENT_GESTURE if card._meta.app_label in lent_now(user) else 'studio.node', user=user)
 
 
 def _execute_run(run, task_id, notify=True):
@@ -594,7 +605,16 @@ def _execute_run(run, task_id, notify=True):
                     # Les réglages DÉCLARÉS de la fonction passent par sa porte (types, bornes,
                     # refus nommés) ; les autres — arguments de la tâche, comme `session_id` —
                     # restent tels quels : c'est la signature de la tâche qui les juge.
-                    params_noeud = dict(node.get('params') or {})
+                    # Et rien d'autre : un réglage que le nœud n'offre pas, écrit à la main dans le graphe, passerait à
+                    # un argument facultatif de la tâche ce que personne n'a vérifié — un chemin du disque (2026-12-30).
+                    from wama.studio.services.node_params import node_schema
+                    asked = dict(node.get('params') or {})
+                    offered = ({p['name'] for p in node_schema(app)['params']} | {port.key for port in spec.inputs}
+                               | {EXECUTOR_ARG})
+                    params_noeud = {name: value for name, value in asked.items() if name in offered}
+                    if ignored := sorted(set(asked) - offered):
+                        _console(user.id, f"Studio run #{run.pk} : « {spec.name} » n'a pas de réglage "
+                                          f"{', '.join(ignored)} — ignoré.", level='warning')
                     try:
                         params_noeud.update(spec.call_params(params_noeud))
                     except ValueError as exc:

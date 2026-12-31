@@ -27,8 +27,9 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
     <p>Un <b>pipeline</b> enchaîne des apps et des fonctions&nbsp;: la sortie de l'une devient
       l'entrée de la suivante. Ceux que les apps déclarent sont système et s'ouvrent au Studio pour être vus&nbsp;;
       ceux que vous enregistrez au <a href="{% url 'studio:index' %}">Studio</a> naissent privés, se
-      <b>partagent</b> — à une unité, un projet, tous, ou une personne — et se retirent ici. Enregistrer un
-      pipeline qu'on vous a partagé en fait votre copie.</p>
+      <b>partagent</b> — à une unité, un projet, tous, ou une personne — et se retirent ici. Partagé en
+      <b>lecture</b>, un pipeline montre ses résultats&nbsp;; en <b>modification</b>, chacun l'exécute et le change
+      dans sa propre version&nbsp;; en <b>collaboration</b>, on l'exécute et le change ensemble.</p>
 {% endblock %}
 
 {% block grid_attributes %} id="pipelinesGrid"{% endblock %}
@@ -39,10 +40,17 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
          data-f-provenance="{{ p.group }}" data-f-noeuds="{{ p.nodes }}">
       <h4>{{ p.name }}
         <span class="wama-cat-badge">{{ p.provenance|capfirst }}</span>
-        {% if p.scope_label %}<span class="wama-cat-badge">{{ p.scope_label }}</span>{% endif %}</h4>
-      <div class="wama-cat-desc">{{ p.nodes }} nœud{{ p.nodes|pluralize }}, enregistré le {{ p.updated_at|date:"d/m/Y H:i" }}.</div>
+        {% if p.scope_label %}<span class="wama-cat-badge">{{ p.scope_label }}</span>{% endif %}
+        {% if p.mode %}<span class="wama-cat-badge" data-pipeline-mode="{{ p.mode.key }}">{{ p.mode.icon }} {{ p.mode.label }}</span>{% endif %}</h4>
+      <div class="wama-cat-desc">{% if p.may_open %}{{ p.nodes }} nœud{{ p.nodes|pluralize }}, enregistré{% else %}Enregistré{% endif %} le {{ p.updated_at|date:"d/m/Y H:i" }}.
+        {% if p.version_of %}Votre version de {{ p.version_of }}.{% endif %}
+        {% if p.own_version %}Vous travaillez sur votre version, «&nbsp;{{ p.own_version }}&nbsp;».{% endif %}</div>
+      {% if p.results %}<ul class="small mb-1 ps-3" data-pipeline-results>
+        {% for r in p.results %}<li>{{ r.when|date:"d/m/Y H:i" }}, par {{ r.by }}&nbsp;:
+          {% if r.count %}<a href="{{ r.url }}">{{ r.count }} résultat{{ r.count|pluralize }}</a>{% if r.labels %} ({{ r.labels|join:', ' }}){% endif %}{% else %}aucun résultat conservé{% endif %}{% for m in r.missing %}<br>{{ m.label }}&nbsp;: {{ m.reason }}{% endfor %}</li>{% endfor %}
+      </ul>{% elif not p.may_open %}<div class="small text-body-secondary mb-1" data-pipeline-results>Aucun résultat pour l'instant.</div>{% endif %}
       <div class="wama-cat-actions btn-group-actions">
-        <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'studio:index' %}?pipeline={{ p.open|urlencode }}">Ouvrir au Studio</a>
+        {% if p.may_open %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'studio:index' %}?pipeline={{ p.open|urlencode }}">Ouvrir au Studio</a>{% endif %}
         {% include 'common/_owned_row_gestures.html' with row=p registry='pipelines' delete_confirm="Supprimer ce pipeline ? Ceux à qui vous l'avez partagé le perdent, et en sont prévenus." %}
       </div>
     </div>

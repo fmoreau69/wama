@@ -285,8 +285,10 @@ class ApprovalMarkTest(SimpleTestCase):
         # Fabien, 2026-12-04 : « l'accord partout » — ce qui TRANCHE ne se liste jamais comme direct.
         deciding = {n for n in writes if n.startswith(('answer_', 'decide_'))}
         # … et ce qui ATTEND une réponse n'a qu'UN outil, quel que soit le domaine (le même jour) ;
-        # l'autre corrige le texte de l'utilisateur lui-même, personne n'attend sa réponse.
-        self.assertEqual({'decide_pending', 'decide_text_proposals'}, deciding)
+        # les autres : corriger le texte de l'utilisateur lui-même, personne n'attend sa réponse ; et la revue d'un
+        # compte supprimé (2026-12-30), où chaque élément se garde POUR quelqu'un (une portée) — la file des décisions
+        # n'en montre qu'une ligne, qui mène à sa page.
+        self.assertEqual({'decide_pending', 'decide_text_proposals', 'decide_account_review'}, deciding)
         self.assertEqual(set(), deciding & DIRECT_WRITES)
         from wama.common.services.dev_tools import DEV_TOOLS
         dev = {n for n, fn in DEV_TOOLS.items() if fn.wama_effect['effect'] != READ}

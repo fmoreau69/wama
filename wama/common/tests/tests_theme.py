@@ -22,8 +22,8 @@ BASE_HTML = ROOT / 'wama' / 'templates' / 'base.html'
 #: Une couleur ÉCRITE : hexadécimale, ou fonction de couleur dont les canaux sont des nombres.
 #: `rgba(var(--bs-primary-rgb), .25)` lit un token : ce n'en est pas une (affûté le 2026-10-18).
 COLOUR = re.compile(r'#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\((?!\s*var\()')
-#: Dans un gabarit, une entité (`&#123;`) ou une ancre (`href="#…"`) n'est pas une couleur.
-NOT_COLOUR_HTML = re.compile(r'&#\w+;|href="#[^"]*"')
+#: Dans un gabarit, une entité (`&#123;`) ou l'ancre d'un lien (`href="…#add=…"`) n'est pas une couleur.
+NOT_COLOUR_HTML = re.compile(r'&#\w+;|href="[^"#]*#[^"]*"')
 #: Une valeur CITÉE dans un commentaire ne peint rien (affûté le 2026-10-18).
 COMMENT_CSS = re.compile(r'/\*.*?\*/', re.S)
 COMMENT_HTML = re.compile(r'<!--.*?-->|\{#.*?#\}|\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}', re.S)

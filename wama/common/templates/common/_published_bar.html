@@ -1,0 +1,22 @@
+{% comment %}
+Le bandeau de qui MODIFIE une app publiée (`services/published_apps`, `?edit=1`) : la page est revenue dans WAMA, son
+cadenas ouvre l'agencement de la PUBLICATION ; le thème se choisit ici, les mêmes choix qu'au Profil.
+{% endcomment %}
+<div class="alert alert-info py-2 d-flex flex-wrap align-items-center gap-2" id="wamaPublishedBar" role="status">
+  <span><i class="fas fa-lock-open me-1" aria-hidden="true"></i>Vous modifiez l'application publiée « {{ published_app.row.name }} » : le cadenas de l'en-tête ouvre son agencement.</span>
+  <label class="d-flex align-items-center gap-1 mb-0">Thème
+    <select class="form-select form-select-sm w-auto" id="wamaPublishedTheme" data-url="{% url 'common:published_manage' %}" data-pk="{{ published_app.row.pk }}">
+      {% for t in published_themes %}<option value="{{ t.value }}"{% if t.value == published_app.row.theme.value %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+    </select></label>
+  <a class="btn btn-sm btn-outline-emphasis ms-auto" href="{{ published_app.url }}">Voir comme ses utilisateurs</a>
+</div>
+<script>
+document.getElementById('wamaPublishedTheme').addEventListener('change', function () {
+    const list = this;
+    WamaApp.csrfFetch(list.dataset.url, WamaApp.csrfToken(), {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'theme', pk: list.dataset.pk, theme: list.value})})
+        .then((r) => r.json()).then(function (data) {
+            if (data.success) location.reload(); else WamaApp.toast(data.error || 'Échec', 'danger');
+        }).catch((e) => WamaApp.toast('Échec : ' + e, 'danger'));
+});
+</script>

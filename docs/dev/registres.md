@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**32 registres**, par ordre alphabétique de libellé.
+**33 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -89,6 +89,17 @@ L'agencement d'une page — ses briques, leurs places et tailles. Le défaut est
 - **Citable dans une doc** : `WAMA:FAIT(apps/<clé>/<champ>)`
 
 Le catalogue lui-même est déclaré en code — rien à y actualiser. Ce qui s'actualise est la GRILLE : ses critères re-mesurés par analyse du code.
+
+### Applications publiées
+
+- **Clé** : `published_apps` — Dérivé à chaque affichage — toujours à jour
+- **Source** : Lignes `PublishedApp` : l'app, l'adresse, les agencements et le thème relevés à la publication
+- **Provenance des éléments** : À son auteur — propriétaire et portée sur chaque élément — portée par `common.PublishedApp`
+- **Page dans WAMA** : `/common/published/`
+- **Doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
+- **Citable dans une doc** : `WAMA:FAIT(published_apps/<clé>/<champ>)`
+
+Une application finalisée, seule à sa propre adresse, sans les menus de WAMA : son agencement et son thème sont figés pour ses utilisateurs, son auteur les déverrouille. La partager donne le droit de l'utiliser, quel que soit le profil de qui la reçoit.
 
 ### Backends
 

@@ -211,7 +211,11 @@ def surface_page(request, app: str, key: str, pk: int):
     from wama.common.utils.volet import is_arranged, left_slots, reset_to, served_layout, volet
     # La page telle que CE compte la compose : les briques qu'il a ajoutées depuis la palette
     # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
-    layout = _layout_of(found, request.user)
+    # Dans une app PUBLIÉE, celle de la publication (`published_apps`).
+    from wama.common.services.published_apps import current
+    shown = current(request)
+    layout = shown.layout(found.id, found) if shown else _layout_of(found, request.user)
+    published = shown.page_config(found.id, found, layout) if shown else None
     from wama.common.services.revisions import versions_on
     # Une seconde liste se monte quand il y a une autre version, ou une référence, à montrer.
     compared = _compared_sources(item, request.user) if found.compares and ok else []
@@ -261,7 +265,8 @@ def surface_page(request, app: str, key: str, pk: int):
             'layout_key': f'wama.surface.{found.id}',
             # … avec ce que la page laisse faire de ses briques (`surfaces.arranging`, 2026-12-24).
             # L'empreinte est celle de la disposition GARDÉE ; les places, celles de cette card.
-            'layout': found.layout_for_comparison(served_layout(found, layout), bool(compared)),
+            'layout': found.layout_for_comparison(
+                published['layout'] if published else served_layout(found, layout), bool(compared)),
             # Le volet gauche, que toute page porte : ses briques, à côté de celles que la surface déclare
             # (`surfaces.page_slots`, 2026-12-24).
             'left_slots': [s.to_dict() for s in left_slots()],
@@ -280,6 +285,8 @@ def surface_page(request, app: str, key: str, pk: int):
             # qui grave une partition seulement (`wama-midi-player.js`, requis par `score_view`).
             **({'sound_banks': {**_sound_banks(), 'audio_url': base + 'audio/'}}
                if 'common/js/wama-midi-player.js' in found.scripts() else {}),
+            **({'layout_url': published['url'], 'layout_key': published['key'], 'propose': None, 'reset_to': None}
+               if published else {}),
         },
         'scripts': [s for s in composed.scripts() if s not in page_scripts()],
         'styles': composed.styles(),

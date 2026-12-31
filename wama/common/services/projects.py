@@ -557,6 +557,18 @@ def answer_transfer(user, grant, accept: bool) -> dict:
     return {'state': grant.state}
 
 
+def take_on(user, project) -> None:
+    """`user` reprend le projet que laisse un compte supprimé et dont personne d'autre n'est membre
+    (`accounts/closure_holdings`) : rien n'y est à d'autres, il en est le propriétaire et le responsable. À appeler dans
+    une transaction, le projet verrouillé."""
+    before = facts(project)
+    project.memberships.update_or_create(user=user, defaults={'role': 'lead'})
+    project.owner = project.lead = user
+    project.save(update_fields=['owner', 'lead', 'updated_at'])
+    _keep_manifest(project)
+    note_changes(project, before, user, accepted=True)
+
+
 def _tell_returned(project, asker, title: str) -> None:
     """Une proposition close sans accord : dite à qui l'a faite et, si c'est un administrateur, au propriétaire aussi."""
     for person in {p.pk: p for p in (asker, project.owner) if p is not None and p.is_active}.values():

@@ -364,6 +364,32 @@ def account_generated_css(user, choice: str) -> str:
     return generated_css(choice, theme_accent(user))
 
 
+def frozen_theme(user, choice: str | None = None) -> dict:
+    """Le thème `choice` (celui de `user` par défaut), RÉSOLU : ses graines avec lui, pour ce qui le montre à d'autres
+    (une app publiée) — changer ou retirer la charte ensuite n'y change rien. `ValueError` s'il n'est pas proposé."""
+    value = profile_choice(user) if choice is None else choice
+    if value.startswith(CHARTER_PREFIX):
+        row = _charter_row(user, value[len(CHARTER_PREFIX):])
+        if row is None:
+            raise ValueError(f"Thème de charte inconnu : '{value}'")
+        return {'value': value, 'label': row.name, 'choice': f'custom-{row.base}', 'accent': row.accent, 'font': row.font}
+    if not _valid(value):
+        raise ValueError(f"Thème inconnu : '{value}'")
+    return {'value': value, 'label': dict(choices())[value], 'choice': value, 'accent': theme_accent(user), 'font': ''}
+
+
+def frozen_choice(frozen: dict) -> tuple[str, str]:
+    """`(choix, bloc généré)` d'un thème figé — ce que la page de base pose à la place de ceux du compte."""
+    choice = frozen.get('choice') if _valid(frozen.get('choice')) else DEFAULT_CHOICE
+    t = next((t for t in THEMES if t.key == choice), None)
+    if t is None or not t.generated:
+        return choice, ''
+    if not frozen.get('font'):
+        return choice, generated_css(choice, frozen.get('accent') or DEFAULT_ACCENT)
+    from wama.common.theme_generator import css_block
+    return choice, css_block(t.key, t.base, frozen['accent'], frozen['font'])
+
+
 def charter_choices(user) -> list[dict]:
     """Les thèmes de charte que le Profil propose, avec leur provenance comme partout dans WAMA
     (« Système », « à moi », « partagé par X ») et ce que le compte peut en faire — la ligne telle

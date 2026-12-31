@@ -127,17 +127,18 @@ def _run(user, action, surface: str = ''):
 
 def dev_tools_for(user) -> list:
     """Outils de développement que l'assistant peut ANNONCER à `user` :
-    `[{'name', 'description', 'args', 'sub_agent'}]` — vide pour un non-développeur, ou sans
-    serveur dev.
+    `[{'name', 'description', 'args', 'sub_agent'}]` — vide pour qui n'est pas développeur et ne reçoit aucune
+    app à modifier (`app_access.develops_by_share`), ou sans serveur dev.
 
     La description est le docstring complet de l'outil, sur une ligne : c'est elle qui dit au
     modèle les actions et arguments admis (`create app=…`, `role : librarian (dist | repo)…`).
     `sub_agent` : la surface dit l'outil ouvert à un sous-agent (une LECTURE, sa marque
     `tool_effect` publiée en `_meta` — T3, 2026-12-01) ; le moteur ne l'annonce qu'à ce prix."""
+    from wama.accounts.app_access import develops_by_share
     from wama.accounts.permissions import is_developer
     from wama.tool_api import SUB_AGENT_META
 
-    if user is None or not is_developer(user):
+    if user is None or not (is_developer(user) or develops_by_share(user)):
         return []
     now = time.monotonic()
     cached = _list_cache.get(user.pk)
@@ -178,8 +179,8 @@ def tools_block(tools: list, unreachable: bool = False) -> str:
         return f'\n{UNREACHABLE_NOTICE}' if unreachable else ''
     lines = [
         '',
-        "Development tools (the user is a WAMA developer; these run in the separate development "
-        "surface): a role writes a PROPOSAL awaiting human validation and never applies it; the "
+        "Development tools (they run in the separate development surface; for a user who is not a developer, "
+        "they only reach the apps shared with them for modification or collaboration): a role writes a PROPOSAL awaiting human validation and never applies it; the "
         "sandbox only touches twin apps (<app>_NN), never the original app. Launches are "
         "background jobs: report the job id and answer NOW — do not poll them in the same turn; "
         "their end is announced in this thread by itself. dev_job_status only when the user asks "

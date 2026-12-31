@@ -23,7 +23,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from . import closure
+from . import closure, closure_holdings
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ TILES, AT_ONCE = 200, 25
 #: Pourquoi un élément ne se garde pas, ou ne se rejette pas : dit à qui décide.
 REFUSALS = {
     'person': "Il contient la voix ou le visage d'une personne : personne ne peut le garder à la place de son propriétaire.",
-    'unmovable': "Il ne passe pas d'un compte à l'autre (une session du Lab, une exécution du Studio).",
+    'unmovable': "Il ne passe pas d'un compte à l'autre (une session du Lab).",
     'installed': "C'est un modèle installé : désinstallez-le d'abord, ou gardez-le.",
     'twin': "Vous en avez déjà un identique.",
     'running': "Un traitement est encore en cours sur lui : réessayez une fois fini.",
@@ -177,8 +177,9 @@ def recount(account) -> int:
             return 0
         found = to_review(account, plan)
         held = _guarded([o for entry in found for o in entry.objects()])
-        plan = {**plan, 'to_review': len(found),
-                'reserved': sum(any(_key(o) in held for o in entry.objects()) for entry in found)}
+        others, theirs, _offered = closure_holdings.counts(account)    # ses apps, ses projets
+        plan = {**plan, 'to_review': len(found) + others,
+                'reserved': sum(any(_key(o) in held for o in entry.objects()) for entry in found) + theirs}
         told_of, now = plan.get('told_of', []), _audiences(account, plan)
         if fresh := [who for who in now if who not in told_of]:   # il n'avait rien à décider jusque-là
             plan['told'] = timezone.now().isoformat()
@@ -186,7 +187,7 @@ def recount(account) -> int:
             _tell(account, plan, f"Compte de {account.get_username()} :", fresh)
         plan['told_of'] = list(now)
         closure._keep(account, plan)
-    return len(found)
+    return plan['to_review']
 
 
 def review_url(account_id) -> str:
@@ -306,8 +307,11 @@ def _excerpt(target) -> str:
 
 
 def _note(person, entry) -> str:
-    """Ce que « garder » ne fera pas, quand ça ne se devine pas : un souvenir gardé par un responsable ne sert que lui."""
+    """Ce que « garder » fera, ou ne fera pas, quand ça ne se devine pas : son modèle le dit (`KEPT_NOTE`) ; un souvenir
+    gardé par un responsable ne sert que lui."""
     from .permissions import is_admin_tier
+    if said := getattr(entry.model, 'KEPT_NOTE', ''):
+        return said
     if not hasattr(entry.model, 'settle_kept') or is_admin_tier(person):
         return ''
     return ("Gardé, il sert à votre assistant, et à lui seul. Pour qu'il serve à une unité ou à tout WAMA, "
@@ -353,8 +357,10 @@ def board(person, account_id, limit: int = TILES) -> dict:
     mine = found if is_admin_tier(person) else [
         (entry, objects) for entry, objects in found if not any(_key(o) in held for o in objects)]
     scopes: dict = {}
-    tiles = [_tile(person, entry, objects, shared, protected, scopes) for entry, objects in mine[:limit]]
-    return {'account': account, 'tiles': tiles, 'count': len(mine), 'reserved': len(found) - len(mine),
+    others, (every_other, _theirs, _offered) = closure_holdings.tiles(person, account), closure_holdings.counts(account)
+    tiles = (others + [_tile(person, entry, objects, shared, protected, scopes) for entry, objects in mine[:limit]])[:limit]
+    return {'account': account, 'tiles': tiles, 'count': len(mine) + len(others),
+            'reserved': len(found) - len(mine) + every_other - len(others),
             'waiting': plan.get('waiting', 0)}
 
 
@@ -430,13 +436,14 @@ def decide(person, account_id, keys, keep: bool, scope: str = '', everywhere: bo
     keys = list(dict.fromkeys(str(key) for key in keys))
     if len(keys) > AT_ONCE:
         raise ReviewRefused(f"{AT_ONCE} éléments au plus à la fois.")
-    known = {}
+    known, others = {}, {tile['key'] for tile in closure_holdings.tiles(person, account)}
     for entry in to_review(account, plan):
         known[_key(entry.target)] = entry
         known.update({_key(one.target): one for one in closure._cards(entry)})
     results = []
     for key in keys:
-        reason = ("Déjà décidé." if key not in known
+        reason = (closure_holdings.decide(person, account, key, bool(keep), bool(everywhere)) if key in others
+                  else "Déjà décidé." if key not in known
                   else _decide_one(person, account, known[key], bool(keep), scope or '', is_admin_tier(person), bool(everywhere)))
         results.append({'key': key, 'done': not reason, 'reason': reason})
     left = recount(account)

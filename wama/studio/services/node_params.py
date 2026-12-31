@@ -92,6 +92,45 @@ def step_schema(pipeline, process) -> list:
 ELEMENT_LABEL = 'Élément'
 
 
+def _asked_of(spec) -> tuple:
+    """`(arguments que le nœud doit fournir à la tâche, étape de card)` d'une fonction rattachée à une app : ceux de sa
+    signature que rien d'autre ne nourrit — ni le compte (`EXECUTOR_ARG`), ni un port d'entrée."""
+    from wama.common.catalog import function_catalog as fc
+    from wama.common.services.process_pipeline import process_of_function
+    from wama.studio.tasks import EXECUTOR_ARG, app_function_job_kwargs
+    if spec.binding != fc.Binding.APP or not spec.impl:
+        return [], (None, None)
+    try:
+        required = app_function_job_kwargs(spec.impl)
+    except ValueError:
+        required = []
+    pipeline, process = process_of_function(spec.key)
+    if process is None:
+        fed = {EXECUTOR_ARG} | {port.key for port in spec.inputs}
+        required = [name for name in required if name not in fed]
+    return required, (pipeline, process)
+
+
+def element_argument(app: str) -> tuple:
+    """`(nom du réglage, modèle)` de l'ÉLÉMENT que désigne ce nœud par son numéro — la card d'une étape, la session d'une
+    passe du Lab : l'argument UNIQUE que rien d'autre ne nourrit (`_function_schema`) ; `('', None)` pour un nœud qui n'en
+    désigne aucun."""
+    from wama.common.catalog import function_catalog as fc
+    from wama.common.manifests.builtin.pipeline import FUNCTION_NODE_PREFIX
+    from wama.common.services.journal import sources
+    from wama.common.utils.detail_registry import DetailRegistry
+    if not app.startswith(FUNCTION_NODE_PREFIX):
+        return '', None
+    fc.load_all()
+    spec = fc.get(app[len(FUNCTION_NODE_PREFIX):])
+    asked, (pipeline, _process) = _asked_of(spec) if spec is not None else ([], (None, None))
+    if len(asked) != 1:
+        return '', None
+    if pipeline is not None:
+        return asked[0], DetailRegistry.get(pipeline.app)['model']
+    return asked[0], next((source.model for source in sources() if source.app == spec.app), None)
+
+
 def _function_schema(spec) -> list:
     """Schéma d'un nœud FONCTION, en dicts : arguments obligatoires de sa tâche (fonction rattachée
     à une app), puis — pour une ÉTAPE de card (process d'un pipeline d'app) — les réglages de la ⚙
@@ -105,18 +144,12 @@ def _function_schema(spec) -> list:
     params = []
     watched = []
     if spec.binding == fc.Binding.APP and spec.impl:
-        from wama.common.services.process_pipeline import process_of_function
-        from wama.studio.tasks import app_function_job_kwargs
-        try:
-            required = app_function_job_kwargs(spec.impl)
-        except ValueError:
-            required = []
-        pipeline, process = process_of_function(spec.key)
+        asked, (pipeline, process) = _asked_of(spec)
         if process is not None:
             step = process.label or process.key
             params += [Param(name=n, type='text', label=ELEMENT_LABEL,
                              help=f'Le numéro de la card dont lancer l’étape « {step} ».')
-                       for n in required]
+                       for n in asked]
             # La ⚙ de l'étape, par la règle de la card (`param_schema.scoped_names`, jumeau de
             # `wama-params.js::scopedSchema`) : ce qu'elle surveille et son interrupteur
             # (`gear_settings` — celui du résumé, sans lequel le type de résumé restait masqué pour
@@ -129,9 +162,6 @@ def _function_schema(spec) -> list:
             # qui offrait deux champs « image » et « user_id ») : le compte, que l'exécuteur passe
             # (`EXECUTOR_ARG`), et ce que les PORTS d'entrée reçoivent de l'amont
             # (`_run_app_function(inputs=…)`).
-            from wama.studio.tasks import EXECUTOR_ARG
-            fed = {EXECUTOR_ARG} | {port.key for port in spec.inputs}
-            asked = [n for n in required if n not in fed]
             if len(asked) == 1:
                 # L'argument UNIQUE que rien ne nourrit désigne l'élément que la tâche traite. C'est
                 # une DÉRIVATION de la signature, comme `tool_api.primary_arg_name` (« le nom est

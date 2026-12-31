@@ -255,6 +255,7 @@ def _make_theirs(obj, new_owner, fields, lists=None, *, keep_shares: bool = Fals
     from wama.common.models import owner_field_of
     from wama.common.utils.file_references import relocated_list
     obj.refresh_from_db()
+    former = getattr(obj, owner_field_of(type(obj)), None)
     if hasattr(type(obj), 'change_hands'):
         obj.change_hands(new_owner)
     _hand_over_inputs(obj, new_owner)
@@ -268,6 +269,22 @@ def _make_theirs(obj, new_owner, fields, lists=None, *, keep_shares: bool = Fals
             setattr(obj, name, value)
     _free_name(obj)
     obj.save()
+    keep_handover(obj, former, new_owner)
+
+
+def keep_handover(obj, former, new_owner) -> None:
+    """La MÉMOIRE d'une cession, une ligne `ObjectGrant` de propriété accordée (2026-12-30) : une card cédée s'ouvre à
+    son nouveau propriétaire même si son app lui est fermée (`app_access.received_ids`) — il ne l'a pas faite, on la
+    lui a donnée. Une card d'une file seulement ; la ligne d'une proposition acceptée fait foi quand elle existe."""
+    from django.utils import timezone
+
+    from wama.common.models import ObjectGrant, ScopedVisibility
+    if not isinstance(obj, ScopedVisibility) or not hasattr(type(obj)._default_manager, 'visible_to'):
+        return
+    key = dict(object_type=obj._meta.label, object_id=obj.pk, beneficiary=new_owner, level=ObjectGrant.LEVEL_OWN,
+               state=ObjectGrant.STATE_GRANTED)
+    if not ObjectGrant.objects.filter(**key).exists():
+        ObjectGrant.objects.create(**key, granted_by=former, answered_at=timezone.now())
 
 
 #: Le refus d'une ligne sans nom à elle, que son nouveau propriétaire a déjà.

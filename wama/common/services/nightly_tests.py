@@ -1082,6 +1082,7 @@ def _register_builtin() -> None:
         from wama.common.services.ui_smoke_editor import register_editor_scenarios
         from wama.common.services.ui_smoke_preview import register_preview_scenarios
         from wama.common.services.ui_smoke_accounts import register_account_scenarios
+        from wama.common.services.ui_smoke_shares import register_share_scenarios
         from wama.common.services.ui_smoke_scenes import register_scene_scenarios
         from wama.common.services.ui_smoke_capture import register_capture_scenarios
         from wama.common.services.ui_smoke_proposals import register_proposals_scenarios
@@ -1103,6 +1104,8 @@ def _register_builtin() -> None:
         # 2026-10-20 — la CONSTELLATION des utilisateurs : une scène three.js dont rien ne se rend
         # côté serveur ; une importmap cassée laisserait une page 200 au fond noir.
         register_account_scenarios()
+        # 2026-12-30 — ce qu'un partage ouvre : une app, un pipeline, une app publiée.
+        register_share_scenarios()
         # 2026-10-21 — les scènes 3D des registres, une par scène déclarée (`common/scenes.py`).
         register_scene_scenarios()
         # 2026-10-26 — la CAPTURE caméra / micro (`common/js/wama-capture.js`) : ses consommateurs,

@@ -78,7 +78,7 @@ def _signed_in_refusal(user, action: str = 'Lecture') -> dict | None:
 # L'EFFET d'un outil (READ / WRITE / DESTROY) se déclare sur sa fonction. La marque vit dans un module
 # léger depuis le 2026-12-25 : un MONDE marque aussi ses outils, et il ne peut pas importer ce fichier.
 from wama.common.utils.tool_declarations import (  # noqa: E402
-    DESTROY, READ, TOOL_EFFECTS, WRITE, declared_tools, goes_outside, tool_effect,
+    DESTROY, READ, TOOL_EFFECTS, WRITE, declared_tools, goes_outside, reserved_to, tool_effect,
 )
 
 
@@ -590,7 +590,8 @@ def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
     targets = [t for t in (pk is not None, batch_id is not None, _truthy(whole_queue)) if t]
     if len(targets) != 1:
         return {'error': "Une seule cible : pk (un élément), batch_id (un lot) ou whole_queue=true."}
-    if refusal := _app_closed(user, app.split('.')[0]):
+    if refusal := (_app_closed(user, app, batch_id, argument='batch_id') if batch_id is not None
+                   else _app_closed(user, app, pk)):
         return refusal
     if pk is not None:
         query = {'nature': 'element', 'pk': int(pk)}
@@ -2064,22 +2065,25 @@ def list_studio_pipelines(user) -> dict:
     pipelines the apps DECLARE, that open in the studio (`get_studio_pipeline(declared_key)`).
 
     Returns:
-        {"pipelines": [{"id", "name", "nodes", "apps", "updated_at"}],
+        {"pipelines": [{"id", "name", "mode", "owner"?, "nodes"?, "apps"?, "updated_at"}],
          "declared": [{"key", "name", "world", "nodes"}]}
         `apps` = the app of each executable node, in graph order (what the pipeline does).
+        `mode` = "own", or what a share allows: "fork" (running or saving it goes to the user's OWN version),
+        "collaborate" (they run and change it together), "read" (only its results: `get_studio_run_status`
+        with pipeline_id).
     """
-    from wama.common.utils.scoping import listable_by
-    from wama.studio.models import StudioPipeline
+    from wama.studio.services.user_pipelines import mode_of, visible_pipelines
 
     out = []
     # Les siens et ceux qu'on lui partage — la liste du Studio (`ROADMAP §29` étape 4).
-    for p in listable_by(StudioPipeline.objects.all(), user).order_by('-updated_at'):
-        nodes = p.graph.get('nodes', [])
+    for p in visible_pipelines(user).order_by('-updated_at'):
+        nodes, mode = p.graph.get('nodes', []), mode_of(user, p)
         out.append({
             'id': p.pk,
             'name': p.name,
-            'nodes': len(nodes),
-            'apps': [n.get('app') for n in nodes],
+            'mode': mode,
+            **({'owner': p.user.get_username()} if mode != 'own' else {}),
+            **({'nodes': len(nodes), 'apps': [n.get('app') for n in nodes]} if mode != 'read' else {}),
             'updated_at': p.updated_at.strftime('%Y-%m-%d %H:%M'),
         })
     # Les pipelines DÉCLARÉS par les apps (2026-12-01, T1) : la liste de la palette du Studio, par
@@ -2089,11 +2093,26 @@ def list_studio_pipelines(user) -> dict:
     return {'pipelines': out, 'declared': (declared or {}).get('pipelines') or []}
 
 
+def _studio_pipeline(user, pipeline_id=None, pipeline_name=None):
+    """Un pipeline qu'il voit (`ROADMAP §29` étape 4), par son numéro ou par son nom, le SIEN d'abord — un nom n'est unique
+    que chez un même auteur ; None s'il n'y en a pas."""
+    from django.db.models import Case, IntegerField, Value, When
+    from wama.studio.services.user_pipelines import visible_pipelines
+    visible = visible_pipelines(user)
+    if pipeline_id is not None:
+        return visible.filter(pk=pipeline_id).first()
+    if not pipeline_name:
+        return None
+    mine_first = Case(When(user=user, then=Value(0)), default=Value(1), output_field=IntegerField())
+    return visible.filter(name=str(pipeline_name).strip()).order_by(mine_first, '-updated_at').first()
+
+
 @tool_effect(WRITE)
 def run_studio_pipeline(user, pipeline_id: int = None, pipeline_name: str = None) -> dict:
     """
     Run a SAVED studio pipeline, by id or exact name. Validates the graph
-    (acyclic, executable nodes) then dispatches the Celery run.
+    (acyclic, executable nodes) then dispatches the Celery run. One shared with the user for changes
+    (mode "fork") runs as their own version; one shared read-only cannot be run.
 
     Args:
         pipeline_id:   Pipeline id (see list_studio_pipelines).
@@ -2102,55 +2121,57 @@ def run_studio_pipeline(user, pipeline_id: int = None, pipeline_name: str = None
     Returns:
         {"run_id", "item_id", "status": "started", "pipeline": <name>} or {"error": ...}
     """
-    from django.db.models import Case, IntegerField, Value, When
-    from wama.common.utils.scoping import listable_by
-    from wama.studio.models import StudioPipeline
     from wama.studio.services.launch import launch_graph
+    from wama.studio.services.user_pipelines import working_row
 
-    # Un pipeline qu'il voit (`ROADMAP §29` étape 4) ; par son nom, le SIEN d'abord — un nom
-    # n'est unique que chez un même auteur.
-    visible = listable_by(StudioPipeline.objects.all(), user)
-    pipe = None
-    if pipeline_id is not None:
-        pipe = visible.filter(pk=pipeline_id).first()
-    elif pipeline_name:
-        mine_first = Case(When(user=user, then=Value(0)), default=Value(1),
-                          output_field=IntegerField())
-        pipe = (visible.filter(name=pipeline_name.strip())
-                .order_by(mine_first, '-updated_at').first())
+    pipe = _studio_pipeline(user, pipeline_id, pipeline_name)
     if pipe is None:
         return {'error': "Pipeline introuvable — donner pipeline_id ou pipeline_name exact "
                          "(voir list_studio_pipelines)."}
 
+    pipe = working_row(user, pipe)
     warnings = []
     run, err = launch_graph(user, pipe.graph, pipeline_id=pipe.pk, warnings=warnings)
     if err:
         return {'error': err}
-    return {'run_id': run.pk, 'item_id': run.pk, 'status': 'started', 'pipeline': pipe.name,
+    return {'run_id': run.pk, 'item_id': run.pk, 'status': 'started',
+            'pipeline': getattr(run.pipeline, 'name', None) or pipe.name,
             **({'warnings': warnings} if warnings else {})}
 
 
 @tool_effect(READ)
-def get_studio_run_status(user, run_id: int = None) -> dict:
+def get_studio_run_status(user, run_id: int = None, pipeline_id: int = None) -> dict:
     """
-    Return the status of a studio run (or the last 5 runs if run_id is omitted).
+    Return the status of a studio run, the last 5 runs of a pipeline the user sees (pipeline_id: also the
+    runs of the people it is shared with, their results are common), or the user's last 5 runs.
 
     Returns:
-        {"runs": [{"id", "status", "pipeline", "node_states", "error",
-                   "processing_display"}]}
+        {"runs": [{"id", "status", "pipeline", "by", "node_states"?, "error"?, "processing_display",
+                   "results"?: {"count", "labels", "missing", "download_url"}}]}
+        A pipeline shared read-only gives its results, not its nodes.
     """
+    from django.urls import reverse
+    from wama.common.models import JOB_SUCCESS
     from wama.studio.models import StudioRun
+    from wama.studio.services.user_pipelines import may_open, readable_run, run_outcome, states_for, visible_runs
 
-    qs = StudioRun.objects.filter(user=user)
-    qs = qs.filter(pk=run_id) if run_id is not None else qs.order_by('-id')[:5]
-    runs = [{
-        'id': r.pk,
-        'status': r.status,
-        'pipeline': getattr(r.pipeline, 'name', None),
-        'node_states': r.node_states,
-        'error': r.error_message,
-        'processing_display': r.processing_display,
-    } for r in qs]
+    if run_id is not None:
+        qs = [run for run in [readable_run(user, run_id)] if run is not None]
+    else:
+        qs = (StudioRun.objects.filter(user=user) if pipeline_id is None
+              else visible_runs(user, pipeline_id).filter(parent__isnull=True))
+        qs = qs.select_related('pipeline', 'user').order_by('-id')[:5]
+    runs = []
+    for r in qs:
+        row = {'id': r.pk, 'status': r.status, 'pipeline': getattr(r.pipeline, 'name', None),
+               'by': r.user.get_username(), 'processing_display': r.processing_display}
+        if r.user_id == user.pk or may_open(user, r.pipeline):
+            row.update(node_states=states_for(r, user), error=r.error_message)
+        if r.status == JOB_SUCCESS:
+            results, missing = run_outcome(r, user)
+            row['results'] = {'count': len(results), 'labels': sorted({x['label'] for x in results}), 'missing': missing,
+                              'download_url': reverse('studio:api_run_download', args=[r.pk]) if results else None}
+        runs.append(row)
     if run_id is not None and not runs:
         return {'error': f'Run #{run_id} introuvable ou non autorisé.'}
     return {'runs': runs}
@@ -2235,7 +2256,7 @@ def _studio_graph(graph):
 
 
 @tool_effect(READ)
-def check_studio_pipeline(user, graph: dict = None) -> dict:
+def check_studio_pipeline(user, graph: dict = None, pipeline_id: int = 0) -> dict:
     """
     Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
     before anything is written. The answer says whether it would run (the same check as the run),
@@ -2245,6 +2266,7 @@ def check_studio_pipeline(user, graph: dict = None) -> dict:
     Args:
         graph: {"nodes": [{"id", "app": <node key from list_studio_nodes>, "params": {...}}],
                 "links": [{"from": <node id>, "to": <node id>, "to_port": <input port id>}]}
+        pipeline_id: the saved pipeline this graph changes, if any — a shared one lends its own nodes.
 
     Returns:
         {"runnable": bool, "refusal"?, "warnings"?, "link_findings": [{"link", "verdict", "reason"}], "graph"}
@@ -2257,7 +2279,7 @@ def check_studio_pipeline(user, graph: dict = None) -> dict:
     if problems:
         return {'error': 'Graphe mal formé.', 'problems': problems}
     warnings = []
-    _expanded, _elements, refused = check_graph(user, canvas, warnings=warnings)
+    _expanded, _elements, refused = check_graph(user, canvas, pipeline_id=pipeline_id or None, warnings=warnings)
     # Le diagnostic des liens PARCOURT le graphe dans l'ordre (`topo_order`) : un graphe que la
     # validation refuse (un cycle) ne se parcourt pas — le refus dit déjà pourquoi.
     try:
@@ -2281,7 +2303,8 @@ def get_studio_pipeline(user, pipeline_id: int = 0, declared_key: str = '') -> d
     app declares (declared_key) —, to show it, change it and save it again.
 
     Returns:
-        {"id"|"key", "name", "graph", "declared"?} or {"error"}
+        {"id"|"key", "name", "graph", "mode"?, "lent"?, "declared"?} or {"error"}
+        `lent` = the nodes closed to this account that this shared pipeline lends it, in this pipeline only.
     """
     if refusal := _signed_in_refusal(user, 'Lecture'):
         return refusal
@@ -2295,40 +2318,48 @@ def get_studio_pipeline(user, pipeline_id: int = 0, declared_key: str = '') -> d
                                        args=[int(pipeline_id)], method='get')
     if (payload or {}).get('error') or not (payload or {}).get('graph'):
         return {'error': (payload or {}).get('error') or 'Pipeline introuvable'}
+    if 'lent' in payload:                    # leurs noms suffisent ici ; le canvas, lui, a besoin de les dessiner
+        payload = {**payload, 'lent': sorted((payload['lent'] or {}).get('nodes') or {})}
     return payload
 
 
 @tool_effect(WRITE, approval=True)
-def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = False) -> dict:
+def save_studio_pipeline(user, name: str = '', graph: dict = None, confirm: bool = False,
+                         pipeline_id: int = 0) -> dict:
     """
     SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
-    is REPLACED — saving someone's shared pipeline makes the user's own copy). A durable write:
+    is REPLACED) — or INTO the pipeline `pipeline_id` they opened: theirs, one they collaborate on, or,
+    for one shared for changes, their own version (the original does not move). A durable write:
     show the draft first (`check_studio_pipeline`), get the user's explicit agreement, then call
     with confirm=true. A draft that would not run yet can be saved; the answer says so.
 
     Returns:
-        {"saved": true, "id", "name", "created", "runnable", "refusal"?, "warnings"?} or {"error"}
+        {"saved": true, "id", "name", "created", "version_of"?, "runnable", "refusal"?, "warnings"?} or {"error"}
     """
-    if refusal := _refus_app(user, 'studio'):
+    if refusal := _refus_app(user, 'studio', pipeline_id or None, argument='pipeline_id'):
         return refusal
     name = ' '.join((name or '').split())
-    if not name:
-        return {'error': "name : le nom du pipeline."}
+    if not name and not pipeline_id:
+        return {'error': "name : le nom du pipeline (ou pipeline_id : celui où enregistrer)."}
     canvas, problems = _studio_graph(graph)
     if problems:
         return {'error': 'Graphe mal formé.', 'problems': problems}
     if not _truthy(confirm):
-        return _unconfirmed(f"Enregistrer le pipeline « {name} »", name=name,
+        return _unconfirmed(f"Enregistrer le pipeline « {name} »" if not pipeline_id
+                            else f"Enregistrer dans le pipeline #{pipeline_id}", name=name,
                             nodes=len(canvas['nodes']))
-    failure, payload = _page_view(user, 'studio:api_pipelines', 'Enregistrement du pipeline',
-                                  data={'name': name, 'graph': canvas}, json_body=True)
+    failure, payload = _page_view(
+        user, 'studio:api_pipeline_detail' if pipeline_id else 'studio:api_pipelines', 'Enregistrement du pipeline',
+        args=[int(pipeline_id)] if pipeline_id else (),
+        data={'graph': canvas} if pipeline_id else {'name': name, 'graph': canvas}, json_body=True)
     if failure:
         return failure
     from wama.studio.services.launch import check_graph
     warnings = []
     _expanded, _elements, refused = check_graph(user, canvas, pipeline_id=payload.get('id'), warnings=warnings)
     out = {'saved': True, 'id': payload.get('id'), 'name': payload.get('name'),
-           'created': payload.get('created'), 'runnable': refused is None}
+           'created': bool(payload.get('created') or payload.get('version_of')), 'runnable': refused is None,
+           **({'version_of': payload['version_of']} if payload.get('version_of') else {})}
     if refused:
         out['refusal'] = refused
     if warnings:
@@ -2346,7 +2377,7 @@ def delete_studio_pipeline(user, pipeline_id: int, confirm: bool = False) -> dic
     Returns:
         {"deleted": true, "id"} or {"error"}
     """
-    if refusal := _refus_app(user, 'studio'):
+    if refusal := _refus_app(user, 'studio', pipeline_id, change=False, argument='pipeline_id'):
         return refusal
     if not _truthy(confirm):
         return _unconfirmed(f"Supprimer le pipeline #{pipeline_id}", pipeline_id=pipeline_id)
@@ -2721,6 +2752,7 @@ def _registry_management_refusal(user):
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def measure_model(user, model_key: str, dry_run: bool = False) -> dict:
     """
     MEASURE a model inside WAMA: make it ENTER the evaluations already in place for its task — one
@@ -3141,6 +3173,7 @@ def _library_action_answer(res: dict) -> dict:
 
 @tool_effect(WRITE, approval='Installer la librairie',
              when=lambda args, user: not args.get('simulate'))
+@reserved_to('registries')
 def install_library(user, key: str, simulate: bool = False, environment: str = '',
                     reinstall: bool = False) -> dict:
     """
@@ -3179,6 +3212,7 @@ def install_library(user, key: str, simulate: bool = False, environment: str = '
 
 
 @tool_effect(DESTROY, approval='Désinstaller la librairie')
+@reserved_to('registries')
 def uninstall_library(user, key: str, environment: str = '') -> dict:
     """
     UNINSTALL a library of the WAMA registry from an environment (the reference one by default) —
@@ -3202,6 +3236,7 @@ def uninstall_library(user, key: str, environment: str = '') -> dict:
 
 
 @tool_effect(WRITE, approval='Chercher les contraintes de la mise à jour')
+@reserved_to('registries')
 def settle_library_update(user, key: str, environment: str = '') -> dict:
     """
     SEARCH THE CONSTRAINTS of a library UPDATE that would move installed packages — the "Chercher
@@ -3228,6 +3263,7 @@ def settle_library_update(user, key: str, environment: str = '') -> dict:
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_library_action(user, key: str) -> dict:
     """
     Where the last install / simulation / uninstall of the library `key` stands: `state`
@@ -3269,6 +3305,7 @@ def _unknown_model_key(key: str) -> dict | None:
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_model_formats(user, model_key: str = '') -> dict:
     """
     The WEIGHT FORMATS of the installed models — the model manager's format routes. Without
@@ -3311,6 +3348,7 @@ def get_model_formats(user, model_key: str = '') -> dict:
 
 @tool_effect(WRITE, approval='Convertir le modèle et retirer sa source locale',
              when=lambda args, user: args.get('delete_source'))
+@reserved_to('registries')
 def convert_model_format(user, model_key: str, target_format: str = 'safetensors',
                          backup: bool = True, delete_source: bool = False) -> dict:
     """
@@ -3443,6 +3481,7 @@ _MEMORY_VIEWS = {
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_memory_state(user, view: str = 'summary', idle_threshold_s: int = 300,
                      min_size_mb: float = 10, label: str = '') -> dict:
     """
@@ -3474,6 +3513,7 @@ def get_memory_state(user, view: str = 'summary', idle_threshold_s: int = 300,
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_disk_space(user, required_gb: float = 0) -> dict:
     """
     Free space on the disk that holds the AI models — and, with `required_gb`, whether a download
@@ -3499,6 +3539,7 @@ _CATALOG_VIEWS = {
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_model_catalog_state(user, view: str = 'stats', limit: int = 20) -> dict:
     """
     Read the state of the model catalogue: 'stats' (counts), 'sync_logs' (last synchronisations
@@ -3526,6 +3567,7 @@ _BACKUP_VIEWS = {
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_backup_state(user, view: str = 'status', format_type: str = '', model_type: str = '') -> dict:
     """
     Read the remote backup space: 'status' (reachable, path, count), 'list' (backed-up models —
@@ -3549,6 +3591,7 @@ def get_backup_state(user, view: str = 'status', format_type: str = '', model_ty
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def get_model_evaluation_progress(user, kind: str = 'assess') -> dict:
     """
     Progress of a model evaluation started by assess_proposed_models ('assess') or
@@ -3568,6 +3611,7 @@ def get_model_evaluation_progress(user, kind: str = 'assess') -> dict:
 
 
 @tool_effect(READ)
+@reserved_to('registries')
 def list_model_proposals(user, kind: str = '') -> dict:
     """
     The PROPOSALS waiting for an administrator's decision (model manager, « Propositions »):
@@ -3709,6 +3753,7 @@ _FREE_MEMORY_ACTIONS = {
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def free_memory(user, action: str, model_key: str = '', confirm: bool = False) -> dict:
     """
     Free memory as the model manager's buttons do: 'unload' one resident model (`model_key`),
@@ -3755,7 +3800,7 @@ def free_gpu_for_item(user, app: str, item_id: int, confirm: bool = False) -> di
         item_id: the waiting item.
         confirm: true once the user agreed.
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, item_id):
         return refusal
     if not _truthy(confirm):
         return _unconfirmed('Libérer toute la carte', app=app, item_id=item_id)
@@ -3764,6 +3809,7 @@ def free_gpu_for_item(user, app: str, item_id: int, confirm: bool = False) -> di
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def control_memory_cleaner(user, action: str, check_interval_s: int = 0,
                            idle_threshold_s: int = 0, ram_warning_percent: float = 0,
                            ram_critical_percent: float = 0) -> dict:
@@ -3798,6 +3844,7 @@ def control_memory_cleaner(user, action: str, check_interval_s: int = 0,
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def control_service(user, service: str, action: str, confirm: bool = False) -> dict:
     """
     Start, stop or restart one of WAMA's background services (voice, vectors, privacy, TensorFlow),
@@ -3836,6 +3883,7 @@ def control_service(user, service: str, action: str, confirm: bool = False) -> d
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def control_model_watcher(user, action: str) -> dict:
     """
     Start or stop the watcher of the models folder, which updates the catalogue when weights
@@ -3859,6 +3907,7 @@ _BACKUP_TARGETS = {'database': 'api_backup_db', 'models': 'api_backup_models_sta
 
 
 @tool_effect(WRITE, approval=True)
+@reserved_to('registries')
 def start_backup(user, target: str, model_key: str = '', overwrite: bool = False,
                  confirm: bool = False) -> dict:
     """
@@ -3898,6 +3947,7 @@ def start_backup(user, target: str, model_key: str = '', overwrite: bool = False
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def sync_model_catalog(user, clean: bool = False, delete_missing: bool = True) -> dict:
     """
     Synchronise the model catalogue with the disk and the apps' declarations — the page's
@@ -3916,6 +3966,7 @@ def sync_model_catalog(user, clean: bool = False, delete_missing: bool = True) -
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def assess_proposed_models(user, confirm: bool = False) -> dict:
     """
     Evaluate the CONFIDENCE of the proposed models with a local LLM jury — the page's « Évaluer la
@@ -3934,6 +3985,7 @@ def assess_proposed_models(user, confirm: bool = False) -> dict:
 
 
 @tool_effect(WRITE)
+@reserved_to('registries')
 def sync_model_benchmarks(user) -> dict:
     """
     Measure the PERFORMANCE of the catalogue's models from third-party benchmarks (Artificial
@@ -3947,6 +3999,7 @@ def sync_model_benchmarks(user) -> dict:
 
 
 @tool_effect(DESTROY)
+@reserved_to('registries')
 def reject_proposed_model(user, model_key: str, confirm: bool = False) -> dict:
     """
     Reject a proposed model (prospection candidate): its catalogue row is deleted, nothing was
@@ -3972,6 +4025,7 @@ def reject_proposed_model(user, model_key: str, confirm: bool = False) -> dict:
 
 
 @tool_effect(DESTROY)
+@reserved_to('registries')
 def uninstall_model(user, model_key: str, withdraw: bool = True, include_shared: bool = False,
                     confirm: bool = False) -> dict:
     """
@@ -4712,6 +4766,7 @@ def plan_app_integration(user, target: str) -> dict:
 
 
 @tool_effect(WRITE, approval="Installer ce que l'application requiert")
+@reserved_to('registries')
 def install_app_requirements(user, app: str) -> dict:
     """
     INSTALL what an app REQUIRES and nothing in WAMA serves yet: its libraries, and for each NEED of the
@@ -4948,6 +5003,7 @@ def charger_competence(user, domaine: str, question: str = '') -> dict:
 @tool_effect(READ, sub_agent=False,
              reason="synchrone jusqu'à 900 s, sur l'abonnement du titulaire")
 @goes_outside
+@reserved_to('developer')
 def ask_claude_code(user, task: str, write: bool = False, timeout: int = 300,
                     model: str = '') -> dict:
     """
@@ -5779,7 +5835,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
          "masked": segments left outside it,"uncovered": [[start, end], …]}
         or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     instance, _holder, _stating, refusal = _marked_item(app, pk)
     if refusal:
@@ -5920,7 +5976,7 @@ def set_card_active(user, app: str, pk=0, active: bool = True, ids: list = None,
         number of items whose state changed} for a selection ; plus, when turning off,
         "active_extracts": [ids] the extracts still active ; or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     from wama.common.services import card_activity
     from wama.common.utils.preview_utils import PreviewRegistry
@@ -6067,7 +6123,7 @@ def keep_item_version(user, app: str, pk: int) -> dict:
     Returns:
         {"app","id","kept": version number,"versions":[…]} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     item, refusal = _versioned_item(user, app, pk, write=True)
     if refusal:
@@ -6099,7 +6155,7 @@ def make_own_version(user, app: str, pk: int) -> dict:
         {"app","id": the original,"own_version": id of the user's version} or {"error"}
     """
     from wama.common.utils.app_modes import surface_routes
-    if refusal := _refus_app(user, surface_routes(app)[0]):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     status_code, payload = _route_view(user, 'common:api_own_version', data={'surface': app, 'pk': pk})
     return _verdict(status_code, payload, f"Votre version de {app}#{pk}") or {
@@ -6121,7 +6177,7 @@ def set_item_versions(user, app: str, pk: int, on: bool) -> dict:
     Returns:
         {"app","id","on","changed","kept": versions held,"message"} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     item, refusal = _versioned_item(user, app, pk, write=True)
     if refusal:
@@ -6146,7 +6202,7 @@ def keep_batch_versions(user, app: str, batch_id: int) -> dict:
     Returns:
         {"app","batch_id","kept": {item id: version number},"left": {item id: why not}} or {"error"}
     """
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id):
         return refusal
     from wama.common.services.revisions import keep_versions
     from wama.common.utils.batch_common import batch_elements, batch_model_for_app, visible_members
@@ -6180,7 +6236,7 @@ def restore_item_version(user, app: str, pk: int, number: int, keep_present: boo
     Returns:
         {"app","id","restored": number,"versions":[…]} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     item, refusal = _versioned_item(user, app, pk, write=True)
     if refusal:
@@ -6213,7 +6269,7 @@ def take_person_version(user, app: str, pk: int, version_id: int, keep_present: 
         {"app","id","taken": id of the version taken} or {"error"}
     """
     from wama.common.utils.app_modes import surface_routes
-    if refusal := _refus_app(user, surface_routes(app)[0]):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     status_code, payload = _route_view(user, 'common:api_card_version_take', [app, pk], data={
         'version': int(version_id), 'keep_present': 'true' if _truthy(keep_present) else 'false'})
@@ -6235,7 +6291,7 @@ def delete_item_version(user, app: str, pk: int, number: int, confirm: bool = Fa
     Returns:
         {"app","id","deleted": number,"versions": what remains} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     item, refusal = _versioned_item(user, app, pk, write=True)
     if refusal:
@@ -6344,18 +6400,48 @@ def get_file_marks(user, file_path: str, track: str = '', start: float = None,
 # chaque app (ce qu'on remet à zéro dans une transcription n'est pas ce qu'on remet à zéro dans
 # une génération d'image). Les recopier ici en ferait une 2ᵉ vérité qui dériverait au premier
 # champ ajouté. La route est LUE (`route_variants`, jamais supposée — leçon `stop` vs `cancel`).
-def _refus_app(user, app: str):
-    """`None` si l'utilisateur peut AGIR dans cette app, sinon le dict d'erreur à renvoyer."""
-    return _signed_in_refusal(user, "Écriture") or _app_closed(user, app)
+def _refus_app(user, app: str, item=None, change: bool = True, argument: str = 'pk'):
+    """`None` si l'utilisateur peut AGIR dans cette app, sinon le dict d'erreur à renvoyer. `item` : l'élément visé (ou
+    les éléments) — reçu par un partage qui le permet, il s'ouvre même si l'app est fermée (`_app_closed`). `change=False` :
+    le geste ne se sert pas de l'app (`app_access.KEPT_GESTURES`)."""
+    return _signed_in_refusal(user, "Écriture") or _app_closed(user, app, item, change=change,
+                                                                       argument=argument)
 
 
-def _app_closed(user, app: str):
-    """`None` si cette app est ouverte à `user`, sinon le dict d'erreur — la garde d'une LECTURE."""
+def _aimed_model(surface: str, argument: str):
+    """Le modèle que désigne le numéro donné sous `argument` à un outil de `surface` : le lot de cette file (`batch_id`), celui
+    que l'argument NOMME (`pipeline_id`, `run_id`), sinon la card de la file. None : rien ne le dit. Deux modèles d'une app
+    ont chacun leur numéro 12."""
+    from django.apps import apps
+    from wama.common.models import ScopedVisibility
+    from wama.common.utils.batch_common import batch_model_for_app
+    from wama.common.utils.detail_registry import DetailRegistry
+    if argument == 'batch_id':
+        return batch_model_for_app(surface)
+    app, stem = surface_app(surface), argument.removesuffix('_id')
+    card = (DetailRegistry.get(surface) or {}).get('model')
+    named = [m for m in (apps.get_app_config(app).get_models() if argument != 'pk' and app in apps.app_configs else ())
+             if m.__name__.lower().endswith(stem) and (issubclass(m, ScopedVisibility) or hasattr(m, 'REACHED_THROUGH'))]
+    return named[0] if len(named) == 1 else card
+
+
+def _app_closed(user, app: str, item=None, change: bool = False, argument: str = 'pk'):
+    """`None` si cette app est ouverte à `user`, sinon le dict d'erreur — la garde d'une LECTURE. `item` : l'élément
+    visé ; reçu par un partage, il s'ouvre, et lui seul (`app_access.opens_received`, la règle du middleware) ; `change` : le
+    geste le change ou le relance, ce que le mode du partage permet ou non. `app` peut être une file de domaine
+    (`enhancer.audio`) ; `argument` dit ce que désigne le numéro (`_aimed_model`)."""
+    from wama.accounts.app_access import opens_received
     from wama.accounts.permissions import accessible, all_gated_apps
     # Une app hors périmètre gardé n'a pas de politique : on ne l'invente pas, on laisse
     # l'ownership de la vue trancher. Une app de bac à sable est gardée par LA décision commune
     # (un administrateur, ou un développeur qui l'a créée ou qu'on lui a ouverte).
+    surface, app = app, surface_app(app)
     if app in all_gated_apps() and not accessible(user, 'app', app):
+        items = item if isinstance(item, (list, tuple, set)) else [item]
+        aimed = {int(i) for i in items if str(i).isdigit()}
+        model = _aimed_model(surface, argument) if aimed else None
+        if model is not None and opens_received(user, app, aimed, change=change, model=model):
+            return None
         return {'error': 'forbidden',
                 'detail': f"Accès non autorisé à l'application « {app} »."}
     return None
@@ -6445,7 +6531,8 @@ def _card_gesture(user, app: str, gesture: str, pk, what: str, route_kind: str, 
     from wama.common.manifests.codegen.urls_gen import served_route
     from wama.common.utils.app_modes import surface_routes
     base, prefix = surface_routes(app)
-    if refusal := _refus_app(user, base):
+    from wama.accounts.app_access import KEPT_GESTURES
+    if refusal := _refus_app(user, app, pk, change=gesture not in KEPT_GESTURES):
         return refusal, None
     args = [pk] if pk is not None else None
     label = f"{app}#{pk}" if pk is not None else app
@@ -6605,7 +6692,7 @@ def list_setting_tracks(user, app: str, pk: int) -> dict:
          "shapes": [...], "origins": [...]} or {"error"}
     """
     from wama.common.utils.app_modes import surface_routes
-    if refusal := _app_closed(user, surface_routes(app)[0]):
+    if refusal := _app_closed(user, app, pk):
         return refusal
     try:
         status_code, payload = _route_view(user, 'common:api_setting_tracks', [app, pk],
@@ -6641,7 +6728,7 @@ def set_setting_track(user, app: str, pk: int, name: str, keys=None) -> dict:
         {"success", "name", "keys"} or {"error"}
     """
     from wama.common.utils.app_modes import surface_routes
-    if refusal := _refus_app(user, surface_routes(app)[0]):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     if isinstance(keys, str):            # un modèle passe parfois la liste en texte JSON
         try:
@@ -6679,7 +6766,7 @@ def start_process_on_items(user, app: str, process: str, item_ids=None) -> dict:
     Returns:
         {"task_id", "status": "started", "app", "origin_id", "process"} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, item_ids):
         return refusal
     try:
         ids = _ids_list(item_ids, 'item_ids')       # LA lecture d'une liste d'identifiants
@@ -6743,7 +6830,7 @@ def list_text_proposals(user, app: str, pk: int) -> dict:
         differ, the worst first — `divergence`, `attention`, then `accord` : small gaps only
         (hesitation, punctuation), listed for a card that asks for a verbatim.
     """
-    if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app):
+    if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app, pk):
         return refusal
     failure, payload = _text_page(user, app, pk, 'Propositions', 'surface_proposals', method='get')
     if failure:
@@ -6812,7 +6899,7 @@ def decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> 
         return {'error': str(e)}
     if not wanted and not refused:
         return _signed_in_refusal(user, "Décision") or {'error': "Indiquer les propositions à accepter ou à écarter."}
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     done, rejected, propagated = [], 0, 0
     if wanted:
@@ -6854,7 +6941,7 @@ def request_text_changes(user, app: str, pk: int, instruction: str) -> dict:
     Returns:
         {"request": {"state"}, "app", "id"} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     failure, payload = _text_page(user, app, pk, 'Demande', 'surface_proposals',
                                   data={'action': 'ask', 'instruction': instruction})
@@ -6890,9 +6977,9 @@ def _batch_view(user, app: str, gesture: str, batch_id: int, what: str, *, metho
     return (failure, None) if failure else (None, payload or {})
 
 
-def _batch_write_refusal(user, app: str):
-    """La garde d'app d'une écriture de lot — celle des verbes de cycle (`_refus_app`)."""
-    return _refus_app(user, surface_app(app))
+def _batch_write_refusal(user, app: str, batch_id, change: bool = True):
+    """La garde d'app d'une écriture de lot — celle des verbes de cycle (`_refus_app`), sur le lot visé."""
+    return _refus_app(user, app, batch_id, change=change, argument='batch_id')
 
 
 @tool_effect(WRITE)
@@ -6920,7 +7007,7 @@ def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: 
     Returns:
         {"started": true, "app", "batch_id", "ids", "order", "passes"?, "keep_versions"?} or {"error"}
     """
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id):
         return refusal
     data = {}
     if passes != 1:
@@ -6984,7 +7071,7 @@ def set_batch_order(user, app: str, batch_id: int, mode: str) -> dict:
         {"app", "batch_id", "switched": <items concerned>, "order": {"mode", "open", "says",
          "can_switch_to"?}} or {"error"}
     """
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id):
         return refusal
     if not str(mode or '').strip():
         return {'error': "Donner l'ordre voulu : « sequential » ou « optimized »."}
@@ -7020,7 +7107,7 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
         `note` says when 'keep' was NOT applied (nothing costly was waiting for that choice).
     """
     from wama.common.utils.process_views import NEEDS_ANSWER, UPSTREAMS_KEEP, UPSTREAMS_REPLAY
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id):
         return refusal
     answer = str(upstreams or '').strip().lower()
     if answer not in ('', UPSTREAMS_REPLAY, UPSTREAMS_KEEP):
@@ -7104,7 +7191,7 @@ def update_batch_settings(user, app: str, batch_id: int, settings: dict = None,
     if replace_own:
         names = replace_own if isinstance(replace_own, (list, tuple)) else str(replace_own).split(',')
         data['replace_own'] = ','.join(str(n).strip() for n in names if str(n).strip())
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id):
         return refusal
     failure, payload = _batch_view(user, app, gesture, batch_id, 'Réglages', data=data)
     return failure or {'updated': payload.get('updated', 0), 'app': app, 'batch_id': batch_id,
@@ -7120,7 +7207,7 @@ def duplicate_batch(user, app: str, batch_id: int) -> dict:
     Returns:
         {"duplicated": true, "app", "source_id", "new_id"} or {"error"}
     """
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id, change=False):
         return refusal
     failure, payload = _batch_view(user, app, 'batch_duplicate', batch_id, 'Duplication')
     return failure or {'duplicated': True, 'app': app, 'source_id': batch_id,
@@ -7148,7 +7235,7 @@ def delete_batch(user, app: str, batch_id: int, confirm: bool = False,
         return (_signed_in_refusal(user, "Écriture")
                 or _unconfirmed(f"Supprimer le lot {app}#{batch_id} et tous ses éléments",
                                 app=app, batch_id=batch_id))
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id, change=False):
         return refusal
     failure, payload = _batch_view(user, app, 'batch_delete', batch_id, 'Suppression',
                                    data=_drawn_data(with_drawn))
@@ -7337,7 +7424,7 @@ def set_item_result_file(user, app: str, port: str = 'reference_result', pk: int
     Returns:
         {"done": true, "app", "port", "id"|"batch_id", "removed"?, "evaluation"?} or {"error"}
     """
-    if refusal := _refus_app(user, surface_app(app)):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     if port not in _RESULT_GESTURES:
         return {'error': f"port inconnu : {port!r}. Valeurs : {', '.join(_RESULT_GESTURES)}."}
@@ -7533,7 +7620,7 @@ def rename_batch(user, app: str, batch_id: int, label: str = '') -> dict:
         {"app", "batch_id", "title"} or {"error"}
     """
     from django.http import Http404
-    if refusal := _batch_write_refusal(user, app):
+    if refusal := _batch_write_refusal(user, app, batch_id):
         return refusal
     try:
         status_code, payload = _route_view(user, 'common:api_batch_label', [app, int(batch_id)],
@@ -7622,8 +7709,8 @@ def _batch_combined(app: str, zip_url: str, payload: dict):
     return {'formats': formats, 'download_url': url, 'link': absolute_url(url)}
 
 
-# L'ACCÈS aux apps du bac à sable (2026-11-02, `accounts.app_access`) : un développeur DEMANDE à
-# utiliser une app qu'il n'a pas créée, son créateur ou un administrateur l'ACCORDE ou la RETIRE.
+# Le PARTAGE d'une app (2026-11-02, par mode depuis le 2026-12-30, `accounts.app_access`) : un développeur
+# DEMANDE une app du bac à sable, son auteur ou un administrateur la PARTAGE avec une personne, ou la RETIRE.
 # Transverses : les droits sont décidés dans le service, à chaque geste.
 def _truthy(value) -> bool:
     return value if isinstance(value, bool) else str(value).strip().lower() in ('1', 'true', 'yes', 'oui')
@@ -7642,8 +7729,8 @@ def _app_access_call(user, run):
 @tool_effect(READ)
 def list_app_access(user) -> dict:
     """
-    Sandbox apps and who may use them: the ones you open to developers (creator or
-    administrator) with each developer's access, the ones opened to you, the requests waiting
+    Apps shared with a person: the ones you share (their author, or an administrator) with whom and in
+    which mode (read, fork, collaborate), the ones shared with you, the requests waiting
     for your answer (decide_pending, kind 'app_access'), your own pending requests, and the sandbox
     apps you may request.
 
@@ -7661,14 +7748,16 @@ def list_app_access(user) -> dict:
 
 
 @tool_effect(WRITE)
-def request_app_access(user, app: str, reason: str = '') -> dict:
+def request_app_access(user, app: str, reason: str = '', mode: str = 'read') -> dict:
     """
-    Ask to use and test a sandbox app you did not create (developers only). Its creator and the
+    Ask for a sandbox app you did not create (developers only). Its author and the
     administrators are notified and answer; a request already waiting is returned, not repeated.
 
     Args:
         app:    the sandbox app id (e.g. writer_01).
         reason: why you need it, shown to whoever answers.
+        mode:   'read' (use it), 'fork' (use it, and change it as your own version) or
+                'collaborate' (change it together with its author).
 
     Returns:
         {"requested": true, "request_id", "app"} or {"error"}
@@ -7676,39 +7765,86 @@ def request_app_access(user, app: str, reason: str = '') -> dict:
     from wama.accounts import app_access
     return _app_access_call(user, lambda: {
         'requested': True, 'app': app,
-        'request_id': app_access.request_access(user, app, reason).pk})
+        'request_id': app_access.request_access(user, app, reason, mode=mode).pk})
 
 
-@tool_effect(WRITE, approval="Ouvrir l'app du bac à sable à ce développeur")
-def grant_app_access(user, app: str, username: str) -> dict:
+@tool_effect(WRITE, approval="Partager l'application avec cette personne")
+def grant_app_access(user, app: str, username: str, mode: str = 'read') -> dict:
     """
-    Open a sandbox app to a developer so they can use and test it — for its creator or an
-    administrator. A request that developer left waiting is granted by the same gesture.
+    Share an app with a person, whatever their account level or trade: the share opens that app only.
+    For the author of a sandbox app, or an administrator (any app). A request that person left
+    waiting is granted by the same gesture; sharing again in another mode replaces the first one.
 
     Args:
-        app:      the sandbox app id.
-        username: the developer's username.
+        app:      the app id (e.g. writer_01).
+        username: the person's username or e-mail address.
+        mode:     'read' (they use it), 'fork' (they use it, and change it as their own version, the
+                  original never moves) or 'collaborate' (they change it with its author; sandbox apps only).
 
     Returns:
-        {"granted": true, "app", "username", "grant_id"} or {"error"}
+        {"granted": true, "app", "username", "mode", "may", "grant_id"} or {"error"}
     """
-    from django.contrib.auth import get_user_model
     from wama.accounts import app_access
 
     def run():
-        beneficiary = get_user_model().objects.filter(username=username).first()
-        if beneficiary is None:
-            return {'error': f"Compte inconnu : {username!r}."}
-        grant = app_access.grant_access(user, app, beneficiary)
-        return {'granted': True, 'app': app, 'username': username, 'grant_id': grant.pk}
+        beneficiary = app_access.find_beneficiary(username, user)
+        grant = app_access.grant_access(user, app, beneficiary, mode=mode)
+        return {'granted': True, 'app': app, 'username': beneficiary.username, 'mode': grant.mode,
+                'may': app_access.MAY[grant.mode], 'grant_id': grant.pk}
     return _app_access_call(user, run)
 
 
-@tool_effect(WRITE, approval="Retirer l'accès à l'app du bac à sable")
+@tool_effect(WRITE, approval="Publier une application, ou changer une application publiée")
+def manage_published_app(user, action: str, app: str = '', name: str = '', publication: str = '', theme: str = '') -> dict:
+    """
+    PUBLISHED apps: a finished app alone at its own address, without WAMA's menus, its layout and theme frozen for its
+    users. Its author (or an administrator) publishes it, renames it, changes its theme, or gives it the layout and
+    theme they have in WAMA today. It is born private: sharing or removing it goes through `manage_registry_entry`
+    (registry `published_apps`), and sharing it opens the app to whoever receives it, whatever their profile.
+
+    Args:
+        action:      'list', 'publish', 'rename', 'theme' or 'retake' (take my layout and theme again).
+        app:         for 'publish', the app id (e.g. writer_01).
+        name:        for 'publish' (optional) and 'rename', the name shown.
+        publication: for the other actions, its slug, as 'list' gives it.
+        theme:       for 'theme', one of the values 'list' gives under "themes".
+
+    Returns:
+        {"published": [...], "publishable", "themes"} for 'list', else {"done": true, "published": {...}} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Publication"):
+        return refusal
+    from wama.common.services import published_apps as service
+    from wama.common.services.navigation import absolute_url
+
+    def told(row):
+        entry = service.as_dict(row, user)
+        return {**{k: entry[k] for k in ('slug', 'name', 'app', 'theme_label', 'provenance', 'scope_label', 'can_edit', 'serves')},
+                'link': absolute_url(entry['url'])}
+    if action == 'list':
+        return {'published': [told(row) for row in service.visible_publications(user)],
+                'publishable': service.publishable(user), 'themes': service.theme_choices(user)}
+    try:
+        if action == 'publish':
+            return {'done': True, 'published': told(service.publish(user, app, name))}
+        gestures = {'rename': lambda pk: service.rename(user, pk, name), 'theme': lambda pk: service.set_theme(user, pk, theme),
+                    'retake': lambda pk: service.retake(user, pk)}
+        if action not in gestures:
+            return {'error': f"action inconnue : {action!r} (list, publish, {', '.join(gestures)})"}
+        row = service.visible_publications(user).filter(slug=publication).first()
+        if row is None:
+            return {'error': f"Application publiée inconnue : {publication!r}."}
+        return {'done': True, 'published': told(gestures[action](row.pk))}
+    except service.PublicationRefused as exc:
+        return {'error': str(exc)}
+
+
+@tool_effect(WRITE, approval="Retirer le partage de l'application")
 def revoke_app_access(user, grant_id: int) -> dict:
     """
-    Withdraw a developer's access to a sandbox app — for its creator or an administrator.
-    Takes effect at once; a task already started runs to its end.
+    Withdraw the share of an app — for its author or an administrator.
+    Takes effect at once; a task already started runs to its end, and the version the person made for
+    themselves stays theirs.
 
     Args:
         grant_id: the access id (`list_app_access`, opened_by_me → persons).
@@ -7764,6 +7900,7 @@ def _counts_by_state(people) -> dict:
 
 
 @tool_effect(READ)
+@reserved_to('administrator')
 def list_directory_accounts(user, unit: str) -> dict:
     """
     List the people of a unit of the institution's directory (a laboratory, a department, a team
@@ -7791,6 +7928,7 @@ def list_directory_accounts(user, unit: str) -> dict:
 
 
 @tool_effect(WRITE, approval=True)
+@reserved_to('administrator')
 def preregister_accounts(user, unit: str = '', usernames: list = None,
                          confirm: bool = False) -> dict:
     """
@@ -7830,6 +7968,7 @@ def preregister_accounts(user, unit: str = '', usernames: list = None,
 
 
 @tool_effect(WRITE, approval='Désigner un responsable')
+@reserved_to('administrator')
 def set_account_managed_units(user, username: str, units: list = None) -> dict:
     """
     Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
@@ -7860,6 +7999,7 @@ def set_account_managed_units(user, username: str, units: list = None) -> dict:
 
 
 @tool_effect(WRITE, approval=True)
+@reserved_to('administrator')
 def activate_accounts(user, usernames: list, confirm: bool = False) -> dict:
     """
     Activate inactive WAMA accounts (preregistered, pending, disabled or returning) so that their holders can
@@ -7889,6 +8029,7 @@ def activate_accounts(user, usernames: list, confirm: bool = False) -> dict:
 
 
 @tool_effect(READ)
+@reserved_to('administrator')
 def get_account_contents(user, username: str) -> dict:
     """
     Count what a WAMA account contains, before deleting it: elements by family, how many are shared
@@ -7900,7 +8041,8 @@ def get_account_contents(user, username: str) -> dict:
 
     Returns:
         {"username", "families": [{"label", "total", "shared", "held"}], "total",
-         "shared", "held", "personal": [{"label", "total", "shared", "held" (protected), "becomes"}], "projects", "apps",
+         "shared", "held", "personal": [{"label", "total", "shared", "held" (protected), "becomes"}], "projects",
+         "projects_alone" (nobody else is a member: they follow the choice), "apps",
          "reviewer", "files", "size_mb",
          "closing", "choice", "waiting", "to_review", "review_url", "left": [{"count", "reason"}], "page", "link"} or {"error"}
     """
@@ -7915,6 +8057,7 @@ def get_account_contents(user, username: str) -> dict:
 
 
 @tool_effect(WRITE, approval=True)
+@reserved_to('administrator')
 def delete_account(user, username: str, choice: str = 'review', recipient: str = '',
                    include_blocked: bool = False, include_discussions: bool = False,
                    confirm: bool = False) -> dict:
@@ -8138,6 +8281,7 @@ def set_usage_limit(user, key: str, value: int = None, subject_type: str = 'me',
 
 
 @tool_effect(READ)
+@reserved_to('administrator')
 def get_account_details(user, username: str) -> dict:
     """
     Read the record of one WAMA account, as the right panel of the accounts page shows it: its
@@ -10184,7 +10328,7 @@ def share_item(user, app: str, pk: int, scope: str = '', person: str = '', mode:
     """
     from wama.common.utils.app_modes import surface_routes
     base, _prefix = surface_routes(app)
-    if refusal := _refus_app(user, base):
+    if refusal := _refus_app(user, app, pk):
         return refusal
     nature = 'lot' if batch else 'element'
     head = {'app': app, 'id': pk, 'batch': bool(batch)}
@@ -10653,6 +10797,7 @@ TOOL_REGISTRY = {
     'request_app_access': request_app_access,
     'grant_app_access':   grant_app_access,
     'revoke_app_access':  revoke_app_access,
+    'manage_published_app': manage_published_app,
     # Les comptes et l'annuaire (2026-11-25) : lire une unité, pré-inscrire, activer — réservés
     # aux administrateurs, garde dans le corps (`_account_admin_refusal`).
     'list_directory_accounts': list_directory_accounts,
@@ -13190,8 +13335,10 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
     # Gating d'app (§F7) — MÊME décision et MÊME forme de réponse que AppAccessMiddleware._deny,
     # les deux couches ne doivent jamais diverger. Import non gardé : un échec ici doit être
     # bruyant, pas silencieusement permissif.
-    from wama.accounts.permissions import tool_accessible
-    if not tool_accessible(user, tool_name):
+    from wama.accounts.permissions import reserved_from, tool_accessible
+    if reason := reserved_from(user, tool_name):
+        return {'error': 'forbidden', 'detail': reason}
+    if not tool_accessible(user, tool_name) and not _aims_at_received(user, tool_name, args):
         app_id = app_id_for_tool(tool_name)
         logger.warning(f"[tool_api] accès refusé : user={getattr(user, 'id', None)} tool={tool_name}")
         return {'error': 'forbidden',
@@ -13255,6 +13402,41 @@ def execute_tool(tool_name: str, args: dict, user, *, model_call: bool = False) 
     except Exception as e:
         logger.error(f'[tool_api] execute_tool({tool_name}) error: {e}', exc_info=True)
         return {'error': str(e)}
+
+
+def _asked_pipeline(user, args) -> dict:
+    """Les arguments de `run_studio_pipeline`, le pipeline demandé par son NOM désigné par son numéro."""
+    if args.get('pipeline_id') is None and args.get('pipeline_name'):
+        pipe = _studio_pipeline(user, None, args['pipeline_name'])
+        return {**args, 'pipeline_id': pipe.pk} if pipe is not None else args
+    return args
+
+
+#: Les outils qui désignent leur élément autrement que par son numéro, et ce qui le traduit.
+_NAMED_ELEMENT = {'run_studio_pipeline': _asked_pipeline}
+
+
+def _aims_at_received(user, tool_name: str, args) -> bool:
+    """L'outil d'une app FERMÉE à `user` vise-t-il ce qu'on y a partagé avec lui ? La règle des pages
+    (`permissions.open_by_received`) : chaque NUMÉRO qu'il donne (`…_id`) est celui d'un élément reçu, du modèle que
+    l'argument désigne, que le partage permet de changer si l'outil le fait ; une lecture sans numéro s'ouvre, elle ne rend
+    que ce qu'il voit ; une écriture sans numéro et un ajout, jamais."""
+    from wama.accounts.app_access import KEPT_GESTURES, opens_received
+    from wama.common.utils.detail_registry import DetailRegistry
+    if tool_role(tool_name) == 'add':
+        return False
+    args = _NAMED_ELEMENT.get(tool_name, lambda _user, given: given)(user, dict(args) if isinstance(args, dict) else {})
+    app = app_id_for_tool(tool_name)
+    change = _changes_something(tool_name) and tool_name.split('_')[0] not in KEPT_GESTURES
+    aimed = {name: int(value) for name, value in args.items()
+             if name.endswith('_id') and str(value).isdigit() and int(value)}
+    if not aimed:
+        return not _changes_something(tool_name) and opens_received(user, app)
+    domain = f"{app}.{args['domain']}" if args.get('domain') else app
+    surface = domain if DetailRegistry.get(domain) else app
+    models = {name: _aimed_model(surface, name) for name in aimed}
+    return all(models.values()) and all(opens_received(user, app, {number}, change=change, model=models[name])
+                                        for name, number in aimed.items())
 
 
 #: En deçà, un argument est une valeur (un nom, un réglage), pas un texte que le modèle a rédigé.
@@ -13400,6 +13582,7 @@ ASSISTANT_CHANNEL_ROUTES = {                   # the conversation with the assis
 #: on les retire des adresses sans outil ») ; and the keys of the image banks, which never go
 #: through a conversation. Each with its reason ; the coverage test refuses a stale entry.
 PAGE_ONLY_ROUTES = {
+    'common:published_layout': "la disposition d'une app publiée, enregistrée par sa page pendant qu'on la modifie",
     'common:api_app_modes': "les domaines et modes lus par le JS d'une page pour se construire",
     'common:api_edit_lock': "le verrou doux d'une fenêtre de réglages ouverte",
     'filemanager:api_validate_path': "la vérification du chemin saisi dans la fenêtre de connexion",
@@ -13423,6 +13606,7 @@ PAGE_ONLY_ROUTES = {
 #: maps nowhere counts in the budget below. One tool may serve several routes (a page's poller of a
 #: gesture is that gesture's tool, called again).
 ROUTE_TOOLS = {
+    'common:published_manage': 'manage_published_app',
     # The « Exploitation » page (2026-11-14) relays to the DEVELOPMENT tools, which the assistant
     # reaches through its development surface — the same tools, one path.
     'common:api_operations_run': 'dev_run_operation',
@@ -13543,6 +13727,7 @@ ROUTE_TOOLS = {
     'common:api_released_files_keep': 'manage_unused_files',
     'common:api_released_files_renew': 'manage_unused_files',
     'studio:api_run': 'run_studio_pipeline',                       # `launch.launch_graph`
+    'studio:api_pipeline_run': 'run_studio_pipeline',              # le même, sur un pipeline enregistré ou reçu
     'studio:api_run_status': 'get_studio_run_status',
     # Composing a pipeline (2026-12-01, `WAMA_HARNESS §9` D2 / T1) : the palette, a pipeline's graph
     # (saved, declared), saving and deleting — each tool reads or posts the route's view.
@@ -13782,9 +13967,20 @@ def build_tools_index(names=None) -> str:
 
 
 def callable_tools(user) -> list:
-    """Les outils du registre que ce compte peut appeler, par ordre alphabétique."""
-    from wama.accounts.permissions import accessible_tools
-    return list(accessible_tools(user, sorted(TOOL_REGISTRY)))
+    """Les outils du registre que ce compte peut appeler, par ordre alphabétique — ceux d'une app qui lui est fermée compris,
+    quand on y a partagé quelque chose avec lui (hors l'ajout) : `execute_tool` juge alors ce que chaque appel vise."""
+    from wama.accounts.app_access import opens_received
+    from wama.accounts.permissions import accessible_tools, reserved_from
+    names = sorted(TOOL_REGISTRY)
+    opened = set(accessible_tools(user, names))
+    closed = {}
+    for name in names:
+        if name not in opened and tool_role(name) != 'add' and not reserved_from(user, name):
+            closed.setdefault(app_id_for_tool(name), []).append(name)
+    for app, tools in closed.items():
+        if opens_received(user, app):
+            opened.update(tools)
+    return [name for name in names if name in opened]
 
 
 def _closest_names(name: str, names) -> list:

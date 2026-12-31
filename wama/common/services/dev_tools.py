@@ -115,7 +115,7 @@ ROLES = {
                    'args': {'repo': str, 'key': str, 'need': str, 'like': str,
                             'no_sandbox': bool}},
 }
-SANDBOX_ACTIONS = ('create', 'substitute', 'revert', 'remove', 'list')
+SANDBOX_ACTIONS = ('create', 'fork', 'substitute', 'revert', 'remove', 'list')
 
 _UNSAFE_CHARS = re.compile(r'[\x00-\x1f]')
 #: La forme d'un identifiant de tâche (`start_job`) — lue aussi par le contrôle des tours
@@ -283,7 +283,9 @@ def sandbox_command(action: str, app: str = '', target: str = '', owner: str = '
             raise DevToolError(f"« {action} » exige `target` (apps, urls, models, params, "
                                f"tasks, views, templates)")
         argv.append(_clean(target, 'target'))
-    if action == 'create' and owner:
+    if action == 'fork' and target:
+        argv.append(_clean(target, 'target'))
+    if action in ('create', 'fork') and owner:
         argv += ['--owner', _clean(owner, 'owner')]
     return argv
 
@@ -703,7 +705,7 @@ def dev_run_role(user, role: str, args: dict = None, provider: str = '', model: 
             return resolved
         args = {**args, 'catalog': resolved['key']}
     target = (args or {}).get('app') if role == 'codegen' else ''
-    if target and (refused := _sandbox_development_refusal(user, target)):
+    if (target or not _develops(user)) and (refused := _sandbox_development_refusal(user, target)):
         return refused
     chosen = role_model(user, provider, model)
     # Le COMPTE suit le rôle dans son process : sa clé et sa garde cloud servent l'appel.
@@ -1011,44 +1013,74 @@ def catalog_argument(value: str) -> dict:
 
 
 def _sandbox_development_refusal(user, app: str):
-    """Développer une app du bac à sable (la régénérer, revenir en arrière, la retirer, écrire sa
-    glu) : ses développeurs et les administrateurs seuls (2026-11-02) ; un accès accordé ne
-    donne que l'usage (`accounts.app_access.can_develop`). None hors du bac à sable."""
+    """Développer une app du bac à sable (la régénérer, revenir en arrière, écrire sa glu) : ses auteurs, qui la
+    reçoit en collaboration, un administrateur (`accounts.app_access.can_develop`). Hors du bac à sable : None pour un
+    développeur ; qui n'a que des apps partagées n'y touche rien."""
     from wama.accounts.app_access import can_develop, sandbox_owners
-    if app in sandbox_owners() and not can_develop(user, app):
-        return {'error': 'forbidden',
-                'detail': f"« {app} » : seuls ses développeurs et les administrateurs la font "
-                          "évoluer (un accès accordé ne donne que l'usage)."}
-    return None
+    if can_develop(user, app) or (app not in sandbox_owners() and _develops(user)):
+        return None
+    return {'error': 'forbidden',
+            'detail': f"« {app} » : seuls ses auteurs, ceux à qui elle est partagée en collaboration et les "
+                      "administrateurs la font évoluer. Partagée en modification, elle se change sur votre propre "
+                      "version (action fork)."}
 
 
 def _record_participation(user, app: str) -> None:
-    """Le compte qui fait évoluer une app du bac à sable rejoint ses DÉVELOPPEURS (décision de
-    Fabien, 2026-11-02 : « si plusieurs utilisateurs participent à la génération d'une
-    application, l'ensemble des utilisateurs doit apparaître »)."""
-    from wama.common.sandbox import record_contributor
-    record_contributor(app, getattr(user, 'username', ''))
+    from wama.accounts.app_access import record_participation
+    record_participation(user, app)
+
+
+def _develops(user) -> bool:
+    from wama.accounts.permissions import is_developer
+    return is_developer(user)
+
+
+#: Ce qu'ouvre un PARTAGE d'app à qui n'est pas développeur (décision de Fabien, 2026-12-30 : « la surcharge des droits
+#: sur le cas spécifique que le partage permet ») : faire évoluer CETTE app, ou sa propre version, et lire ce que ses
+#: propres tâches rendent. Chaque outil juge l'app nommée ; aucun autre outil de développement.
+SHARED_TOOLS = frozenset({'dev_sandbox', 'dev_run_role', 'dev_job_status', 'dev_list_jobs', 'dev_read_output'})
+
+
+def may_use(user, name: str = '') -> bool:
+    """`user` a-t-il cet outil de développement — ou, sans nom, au moins un ?"""
+    if _develops(user):
+        return True
+    from wama.accounts.app_access import develops_by_share
+    return (not name or name in SHARED_TOOLS) and develops_by_share(user)
 
 
 @tool_effect(WRITE)
 def dev_sandbox(user, action: str, app: str = '', target: str = '', manifest: str = '',
                 confirm: bool = False) -> dict:
-    """Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
+    """Bac à sable d'apps en tâche de fond : create, fork, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
 
     create app=<app source> : jumelle <app>_NN dont le demandeur est le créateur. create
     manifest=<chemin> (sans app) : app NOUVELLE née DE ZÉRO d'un manifeste `app` — la sortie
     `*.manifest.json` du rôle app, ou un brouillon de manifests/app_drafts/ ; ses trous de glu se
     remplissent ensuite par le rôle codegen. substitute / revert app=<jumelle>
-    target=<apps|urls|models|params|tasks|views|templates>. remove app=<jumelle>. Après create,
+    target=<apps|urls|models|params|tasks|views|templates>. remove app=<jumelle>. fork app=<app
+    partagée avec le demandeur en modification> : SA version de cette app, une seule par app ;
+    substitute sur l'app partagée la fait naître puis change la version, jamais l'originale. Partagée
+    en collaboration, l'app elle-même se change, avec son auteur. Après create, fork,
     revert ou remove, le serveur web se recharge pour servir le changement : control_service
     (service='web', action='restart'), un geste d'administrateur confirmé par l'utilisateur.
     remove (la jumelle, ses tables et ses données) et revert (ce qu'une cible a reçu) sont des
     DESTRUCTIONS : elles attendent l'accord de l'utilisateur.
     """
-    owner = getattr(user, 'username', '') if action == 'create' else ''
+    from wama.accounts import app_access
+    if action in ('create', 'list') and not _develops(user):
+        return {'error': 'forbidden', 'detail': "Créer une app au bac à sable et en voir la liste reviennent aux "
+                                                "développeurs ; une app partagée avec vous se change par fork ou substitute."}
+    if action == 'substitute' and app and not app_access.can_develop(user, app) and app_access.can_fork(user, app):
+        action = 'fork'                         # partagée en modification : sa version naît, et reçoit le changement
+    if action == 'fork' and not app_access.can_fork(user, app):
+        return {'error': 'forbidden', 'detail': f"« {app} » n'est pas partagée avec vous en modification."}
+    owner = getattr(user, 'username', '') if action in ('create', 'fork') else ''
     if action in ('substitute', 'revert', 'remove') and app:
         if refused := _sandbox_development_refusal(user, app):
             return refused
+    if action == 'remove' and app and not app_access.can_grant(user, app):
+        return {'error': 'forbidden', 'detail': f"« {app} » : la retirer reste à son auteur et aux administrateurs."}
     if action in ('remove', 'revert') and not confirm:
         from wama.tool_api import _unconfirmed
         return _unconfirmed("Retirer la jumelle, ses tables et ses données" if action == 'remove'
@@ -1193,6 +1225,8 @@ def _start_claude_code(user, task: str, *, write: bool, model: str = '') -> dict
 def dev_job_status(user, job_id: str) -> dict:
     """État d'une tâche de développement : en cours, terminée, échouée ou interrompue ; fin du journal et propositions écrites."""
     state = job_state(job_id)
+    if not _develops(user) and state.get('user') != user.get_username():
+        raise DevToolError(f"tâche inconnue : {job_id}")
     if state.get('response'):
         # La réponse d'une tâche Claude Code tient lieu de journal (qui n'est que son JSON brut).
         state.pop('log_tail', None)
@@ -1224,9 +1258,22 @@ def dev_read_report(user, job_id: str, offset: int = 0) -> dict:
 
 @tool_effect(READ)
 def dev_list_jobs(user, limit: int = 20) -> dict:
-    """Dernières tâches de développement lancées (tous développeurs), la plus récente d'abord."""
-    fiches = sorted(jobs_dir().glob('*.json'), reverse=True)[:max(1, min(int(limit or 20), 100))]
-    return {'jobs': [job_state(p.stem, with_log=False) for p in fiches]}
+    """Dernières tâches de développement lancées (tous développeurs ; les siennes seules pour qui ne l'est pas), la plus récente d'abord."""
+    kept = max(1, min(int(limit or 20), 100))
+    fiches = sorted(jobs_dir().glob('*.json'), reverse=True)
+    if _develops(user):
+        return {'jobs': [job_state(p.stem, with_log=False) for p in fiches[:kept]]}
+    mine = []
+    for card in fiches:
+        try:
+            owner = json.loads(card.read_text(encoding='utf-8')).get('user')
+        except (OSError, ValueError):
+            continue
+        if owner == user.get_username():
+            mine.append(job_state(card.stem, with_log=False))
+        if len(mine) == kept:
+            break
+    return {'jobs': mine}
 
 
 @tool_effect(READ)
@@ -1238,6 +1285,11 @@ def dev_read_output(user, path: str) -> dict:
         raise DevToolError(f"proposition introuvable dans wama-dev-ai/outputs/ : {path!r}")
     relative = candidate.relative_to(base_dir()).as_posix()
     out = {'path': relative, 'content': json.loads(candidate.read_text(encoding='utf-8'))}
+    if not _develops(user):
+        from wama.accounts.app_access import can_develop
+        app = out['content'].get('app') if isinstance(out['content'], dict) else ''
+        if not can_develop(user, app or ''):
+            raise DevToolError(f"proposition introuvable dans wama-dev-ai/outputs/ : {path!r}")
     if (decision := _validate_now(relative)) is not None:
         out['validate_now'] = decision
     if route := integration_step([relative]):
@@ -1343,15 +1395,16 @@ ADMIN_ONLY = frozenset({'dev_undo_task', 'dev_db_query', 'dev_db_schema', 'dev_r
 # ── L'interface qu'attend `mcp_server` : lister, appeler ────────────────────────────────────
 
 def tools_for(user) -> list:
-    """Outils de développement visibles par `user` — aucun pour un non-développeur."""
+    """Outils de développement visibles par `user` (`may_use`) — aucun pour qui n'est pas développeur et ne reçoit
+    aucune app à modifier."""
     import mcp.types as types
-    from wama.accounts.permissions import is_admin_tier, is_developer
+    from wama.accounts.permissions import is_admin_tier
     from wama.tool_api import (SUB_AGENT_META, input_schema_for, marker_annotations,
                                opens_to_sub_agents)
 
-    if not is_developer(user):
+    if not may_use(user):
         return []
-    admin = is_admin_tier(user)
+    admin, developer = is_admin_tier(user), _develops(user)
     # La marque d'effet part comme au registre de l'assistant (`mcp_server.tools_for`) : les
     # annotations MCP, et en `_meta` ce qu'un sous-agent peut appeler — que le moteur de prod lit
     # par le protocole, sans importer ce module (T3, 2026-12-01).
@@ -1360,16 +1413,18 @@ def tools_for(user) -> list:
                        annotations=types.ToolAnnotations(
                            **marker_annotations(getattr(fn, 'wama_effect', None))),
                        _meta={SUB_AGENT_META: opens_to_sub_agents(getattr(fn, 'wama_effect', None))})
-            for name, fn in sorted(DEV_TOOLS.items()) if admin or name not in ADMIN_ONLY]
+            for name, fn in sorted(DEV_TOOLS.items())
+            if (admin or name not in ADMIN_ONLY) and (developer or name in SHARED_TOOLS)]
 
 
 def call(user, name: str, arguments) -> dict:
     """Un appel d'outil de développement — droits vérifiés ICI, à chaque appel."""
-    from wama.accounts.permissions import is_admin_tier, is_developer
+    from wama.accounts.permissions import is_admin_tier
 
-    if not is_developer(user):
+    if not may_use(user, name):
         return {'error': 'forbidden',
-                'detail': "Outils de développement réservés aux développeurs et administrateurs."}
+                'detail': "Outils de développement réservés aux développeurs et administrateurs — et, pour une app "
+                          "partagée avec vous en modification ou en collaboration, à ce qui la fait évoluer."}
     if name in ADMIN_ONLY and not is_admin_tier(user):
         return {'error': 'forbidden', 'detail': "Outil réservé aux administrateurs."}
     fn = DEV_TOOLS.get(name)

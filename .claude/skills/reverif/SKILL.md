@@ -51,8 +51,9 @@ les étapes suivantes. Un fichier de l'arbre qui n'est pas à moi se laisse, se 
   écart se confronte au code — ouvrir la ligne — avant d'entrer dans la table du §5, comme
   confirmé, infirmé (avec la ligne qui l'infirme) ou à trancher par Fabien. Un écart infirmé se
   dit aussi : c'est ce qui permet de juger le relecteur au fil des passes.
-- 🔴 **Un écart CONFIRMÉ et non corrigé s'écrit à son DOMICILE dans la même passe** — pas
-  seulement dans le message à Fabien (vécu le 2026-12-17, cam_analyzer : cinq remarques
+- 🔴 **Un écart CONFIRMÉ se corrige dans la même passe** (`AGENTS.md` § UNE DEMANDE SE TERMINE, 2026-12-30) ; s'il attend
+  une décision, c'est une QUESTION, écrite à son domicile (`⏳ decision:<nom>`, `/doc-sync §1 bis`) — pas seulement dans
+  le message à Fabien (vécu le 2026-12-17, cam_analyzer : cinq remarques
   confirmées, deux consignées, trois dites dans le message seul ; retrouvées à la clôture
   suivante parce que le balayage les cherchait dans les docs et ne les y trouvait pas). Un
   message se lit une fois ; ce qui n'est écrit qu'en lui est perdu à la session suivante.
@@ -311,10 +312,11 @@ chaque passe). Ce n'est pas un souhait, c'est un critère qui se PROUVE, sur tro
 | étape | verdict | preuve (une donnée, jamais « oui ») |
 |---|---|---|
 | 0 bis relu à neuf | ✓/✗ | écarts du relecteur : confirmés / infirmés (ligne) / à trancher |
-| 1 aligné | ✓/✗ par livrable | la section de ROUTE ; l'écart trouvé et son sort (ramené / consigné) |
+| 1 aligné | ✓/✗ par livrable | la section de ROUTE ; l'écart trouvé et son sort (corrigé / question posée) |
 | 2 testé | ✓/✗ | chiffre MESURÉ, noms des rouges et à qui ; gardes → tests ; contre-épreuves |
 | 3 consigné | ✓/✗ | `doc_facts --check`, `check_docs`, docs touchées, `R<n>` |
 | 4 commité | ✓/✗ | shas ; ce qui reste dans l'arbre et à qui |
 
-Un écart trouvé se RAMÈNE à son domicile dans la session quand il est petit ; sinon il se
-CONSIGNE comme chantier (doc-domicile + handoff), nommé, jamais tu.
+Un écart trouvé se corrige dans la session, petit ou grand (`AGENTS.md` § UNE DEMANDE SE TERMINE). Celui d'une autre
+session vivante lui est transmis ; celui qui demande une décision devient une question à Fabien. Il n'y a pas de
+troisième issue.

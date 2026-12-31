@@ -215,6 +215,52 @@ def pipeline_key(node: dict) -> str:
     return app[len(PIPELINE_NODE_PREFIX):] if app.startswith(PIPELINE_NODE_PREFIX) else ''
 
 
+#: Longueur admise du nom d'un nœud de palette (`app`) : une clé, jamais un texte.
+NODE_APP_MAX = 200
+
+
+def canvas_graph(graph) -> dict:
+    """Un graphe REÇU (canvas, assistant, manifeste, base), ramené à la seule forme CANVAS : `{nodes: [{id, app, params, x, y,
+    process}], links: [{from, to, to_port}]}`. Lève `ValueError`, en le disant, pour ce qui n'en est pas un.
+
+    Un nœud y dit UNE chose, dans `app` : les lecteurs ci-dessus préfèrent les clés de la forme manifeste (`kind`, `function`,
+    `pipeline`), et un nœud qui portait les deux montrait un nœud et en exécutait un autre (2026-12-30). Un identifiant ne sert
+    qu'une fois, et ne porte pas le séparateur des nœuds déployés, qui dit d'où vient un nœud (`expand_pipeline_nodes`)."""
+    import math
+    if not isinstance(graph, dict) or not all(isinstance(graph.get(k) or [], list) for k in ('nodes', 'links')):
+        raise ValueError("Graphe illisible : il faut une liste de nœuds et une liste de liens.")
+
+    def name_of(value):
+        name = str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else ''
+        if not name or EXPANDED_ID_SEP in name:
+            raise ValueError("Graphe illisible : l'identifiant d'un nœud est absent ou mal écrit.")
+        return name
+
+    nodes, links = {}, []
+    for node in graph.get('nodes') or []:
+        params = (node.get('params') or {}) if isinstance(node, dict) else None
+        if not isinstance(params, dict):
+            raise ValueError("Graphe illisible : un nœud n'a pas ses réglages en ordre.")
+        kind = node_kind(node) if isinstance(node.get('app') or '', str) else ''
+        app = (f'{FUNCTION_NODE_PREFIX}{function_key(node)}' if kind == 'function'
+               else f'{PIPELINE_NODE_PREFIX}{pipeline_key(node)}' if kind == 'pipeline' else node.get('app') or '')
+        if not isinstance(app, str) or len(app) > NODE_APP_MAX:
+            raise ValueError("Graphe illisible : un nœud ne dit pas ce qu'il est.")
+        held = {'id': name_of(node.get('id')), 'app': app, 'params': params}
+        if held['id'] in nodes:
+            raise ValueError(f"Graphe illisible : deux nœuds portent le même identifiant « {held['id'][:60]} ».")
+        held.update({k: node[k] for k in ('x', 'y') if isinstance(node.get(k), (int, float)) and math.isfinite(node[k])})
+        if node.get('process') and isinstance(node['process'], str):
+            held['process'] = node['process']
+        nodes[held['id']] = held
+    for link in graph.get('links') or []:
+        if not isinstance(link, dict) or not isinstance(link.get('to_port') or '', str):
+            raise ValueError("Graphe illisible : un lien est mal écrit.")
+        links.append({'from': name_of(link.get('from')), 'to': name_of(link.get('to')),
+                      **({'to_port': link['to_port']} if 'to_port' in link else {})})
+    return {'nodes': list(nodes.values()), 'links': links}
+
+
 def validate_pipeline_body(body: dict) -> list[str]:
     errs: list[str] = []
     if not isinstance(body, dict):

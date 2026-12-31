@@ -416,16 +416,15 @@ def pending_requests(user) -> tuple:
 
 
 def _sandbox_app_shares(user):
-    """Les apps du BAC À SABLE ouvertes à des développeurs (`accounts.AccessGrant`, 2026-11-02) —
-    par `user` (créateur, ou administrateur), à lui, et les demandes dans les deux sens : la même
+    """Les APPS partagées avec des personnes (`accounts.AccessGrant`, 2026-11-02), chacune dans son mode
+    (`SHARE_MODES`) — par `user` (auteur, ou administrateur), à lui, et les demandes dans les deux sens : la même
     page que les autres partages, jamais une liste à côté."""
     from django.urls import reverse
     from wama.accounts import app_access
     data = app_access.overview(user)
-    mode = app_access.USE_MODE
 
     def person(row):
-        return {'grant': row['id'], 'name': row['who'], 'mode': mode, 'since': row['since'],
+        return {'grant': row['id'], 'name': row['who'], 'mode': row['mode'], 'since': row['since'],
                 'revoke_url': reverse('accounts:app-access-revoke', args=[row['id']])}
 
     def request(row):
@@ -438,7 +437,7 @@ def _sandbox_app_shares(user):
               for s in data['shared']]
     received = [{'app': r['app'], 'app_label': r['app_label'], 'nature': 'app', 'pk': r['app'],
                  'label': r['app_label'], 'scope': '', 'scope_since': r['grant']['since'],
-                 'url': r['url'], 'preview_url': '', 'owner': r['owner'], 'mode': mode}
+                 'url': r['url'], 'preview_url': '', 'owner': r['owner'], 'mode': r['grant']['mode']}
                 for r in data['received']]
     return (shared, received, [request(r) for r in data['incoming']],
             [request(r) for r in data['outgoing']])

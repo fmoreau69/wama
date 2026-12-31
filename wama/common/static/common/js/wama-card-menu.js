@@ -1950,15 +1950,15 @@
      * file » : sans lui, retirer serait définitif en pratique.
      * Posé par le JS et non par une balise de gabarit À DESSEIN : un gabarit est relu à chaud en
      * production, une balise neuve y rendrait toutes les files en 500 jusqu'à la relance ; ici, une
-     * route absente répond 404 et rien ne s'affiche. L'app est le 1ᵉʳ segment de l'adresse — c'est
-     * le libellé d'app des modèles de file (`/converter/`, `/enhancer/` pour ses deux files).
+     * route absente répond 404 et rien ne s'affiche. L'app est celle que la page dit (`WAMA_CURRENT_APP` : une app publiée a
+     * une autre adresse), à défaut le 1ᵉʳ segment de l'adresse — c'est le libellé d'app des modèles de file (`/converter/`, `/enhancer/` pour ses deux files).
      */
     function annoncerRetirees() {
         // Rien à faire hors d'une vraie page de file (et hors navigateur : le V8 des tests n'a ni
         // `location` ni `fetch`).
         var barre = document.querySelector && document.querySelector('.wama-queue-toolbar');
         if (!barre || !global.location || !global.fetch) return;
-        var app = (global.location.pathname.split('/')[1] || '');
+        var app = global.WAMA_CURRENT_APP || global.location.pathname.split('/')[1] || '';
         if (!app || document.querySelector('[data-reception-hidden]')) return;
         fetch('/common/api/reception/hidden/?app=' + encodeURIComponent(app),
               { headers: { 'Accept': 'application/json' } })

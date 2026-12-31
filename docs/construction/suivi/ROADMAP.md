@@ -10261,7 +10261,7 @@ développeur CALCULÉES à la lecture (`common/dev_docs.py`) — un amorçage, p
 
 | # | pièce | état |
 |---|---|---|
-| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->32<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
+| ① | **Faits en ligne** : `<!-- WAMA:FAIT(registre/clé/champ) -->valeur<!-- /WAMA:FAIT -->`, résolus depuis `Registry.entries`, régénérés par `doc_facts`, confrontés par `--check` (`common/fact_tags.py`). Le registre des registres en compte aujourd'hui <!-- WAMA:FAIT(registres) -->33<!-- /WAMA:FAIT --> | 🔄 livré le 2026-09-11 ; fiches déclarées pour quelques registres, les autres à suivre |
 | ② | **Marquage des sections** de la doc de construction — par SECTION, pas par paragraphe (le coût connu de DITA) : `<!-- WAMA:SECTION(audience=developpeur,utilisateur; type=guide; nature=constat; etat=✅) -->` sur la ligne qui suit le titre ; une sous-section sans balise hérite. `type` ∈ tutoriel · guide · reference · explication (Diátaxis). **Double vérification** (Fabien) : `nature=constat` ⇒ ✅, `nature=intention` ⇒ 🔄 ou ⏳ — `check_docs` refuse les incohérences (`common/doc_sections.py`) | 🔄 livré le 2026-09-11 (syntaxe validée par Fabien) : marquage, contrôle, extraction ; pilote : `AGENTS.md §Trois docs` ; les docs de fond seront marqués à la révision (§25.2) |
 | ③ | **Plans des docs dérivées** : un plan déclaré dans `docs_catalog.py` (étapes `Excerpt` = section marquée de la doc de construction, `Facts` = bloc calculé depuis un registre) → `.md` écrit par `doc_facts`, lisible hors WAMA (`common/doc_plans.py`). Refusé : source ou section introuvable, section non marquée pour ce public | 🔄 livré le 2026-09-11 ; pilote `docs/dev/registres.md` (« Les registres de WAMA ») |
 | ④ | **Confrontation doc → doc** | ✅ **gratuite** : la dérivation étant MÉCANIQUE, une source modifiée change le fichier produit et `doc_facts --check` le voit. Une empreinte des sources ne servirait que si un humain ou un modèle réécrivait le texte |
@@ -11734,6 +11734,7 @@ partage et se verrouille ; thèmes et agencements se partagent.
    portent des données de recherche : le plus pressé des manques de protection.
 4. ⏳ **Passer ces deux familles à un autre compte** (`closure.movable`) : à la suppression du leur, elles s'effacent si l'on choisit de
    tout effacer ou si l'examen les rejette ; transférées, elles retiennent le compte.
+   → ✅ *2026-12-30 : une exécution du Studio change de mains, avec ses étapes et ses fichiers (`StudioRun.change_hands`). Reste la session du Lab.*
    → *Décision de Fabien, 2026-12-30, pour 3 et 4 : la protection et le passage d'une session du Lab se font à son PORTAGE, après la
    fin du chantier des briques d'interface et des cards unifiées. Pas de rustine d'ici là.*
 5. ⏳ **Un écran pour créer une fonction** : l'administration de Django ou un manifeste, rien d'autre.
@@ -11750,21 +11751,21 @@ partage et se verrouille ; thèmes et agencements se partagent.
 13. ⏳ **Le nom de l'auteur après une promotion** : une ligne promue garde son identifiant (`source.proposed_by`), que la suppression du
     compte n'efface pas ; un compte neuf du même identifiant en serait crédité dans la constellation (`accounts/constellation.py:242-246`).
     Les apps du bac à sable y échappent déjà (`sandbox.replace_contributor`).
-14. ⏳ **Les modes de partage d'un pipeline du Studio, et le résultat d'une exécution** (décidé le 2026-12-30, ci-dessous). Mesuré : un
+14. ✅ **2026-12-30** (`WAMA_COLLABORATION §3bis.5`) — **Les modes de partage d'un pipeline du Studio, et le résultat d'une exécution** (décidé le 2026-12-30, ci-dessous). Mesuré avant : un
     pipeline ne se partage qu'en LECTURE (`registries_builtin.py`, `pipelines`, `share_modes=('read',)`), et qui le reçoit ainsi peut
     pourtant le lancer (`studio/services/launch.py`, `check_graph` : il suffit de le voir) ; une exécution ne se lit que par qui l'a
     lancée (`studio/views.py`, `api_run_status` et `api_run_download`, `user=request.user`) : personne ne voit le résultat de l'auteur.
-15. ⏳ **Figer l'agencement et le thème d'une app PUBLIÉE** (décidé le 2026-12-30) : avec l'app publiée, `WAMA_VOLETS` « L'app publiée ».
+15. ✅ **2026-12-30** — **Figer l'agencement et le thème d'une app PUBLIÉE** : construit avec l'app publiée, `WAMA_VOLETS` « L'app publiée ».
 
 **Ce qui est DÉCIDÉ, et n'est donc pas un manque** : un modèle, une librairie, une app ne se protègent pas (`§16.4bis`) ; une
 session du Lab se partagera une fois portée en card (`WAMA_COLLABORATION §4.7`) ; un souvenir n'est porté à une unité ou à tous
 que par un administrateur ; un pipeline ou une fonction d'un compte ne devient jamais système ; le bac à sable est aux
-développeurs ; à une unité, on partage en lecture.
+développeurs, une app qui s'y trouve se partage avec tout compte (`WAMA_COLLABORATION §3bis.5`) ; à une unité, on partage en lecture.
 
 **Ce qui attend Fabien** :
 - ✅ Décidé par Fabien le 2026-12-30 (ex-question « verrou-themes-agencements ») : non, pas en général. Seulement pour une app finalisée et
   publiée (sa page web dédiée), et pour ses UTILISATEURS : l'agencement y est figé, et le thème qui le suit avec lui ; un
-  développeur déverrouille et modifie. Reste 15.
+  développeur déverrouille et modifie. Construit (15).
 - ✅ Décidé par Fabien le 2026-12-30 (ex-question « partage-executions-studio ») : le partage d'un pipeline suit les règles de partage, son mode
   dit ce que peut faire qui le reçoit. En lecture, on voit le RÉSULTAT ; en modification ou en collaboration, on peut aussi l'EXÉCUTER.
   Ce qui est commun, c'est l'entrée, le pipeline et la sortie ; le traitement, lui, se fait dans WAMA quel que soit le compte

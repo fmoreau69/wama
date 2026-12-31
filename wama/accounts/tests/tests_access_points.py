@@ -437,7 +437,9 @@ class RegistriesAccessTests(TestCase):
         # 2026-12-07 : « Thèmes » — any account chooses its theme and imports a charter.
         # 2026-12-23 : « Mes discussions » — any account manages its discussions with the assistant.
         # 2026-12-24 : « Mes classeurs » — any account files its own elements.
+        # 2026-12-30 : « Applications publiées » — those one publishes, and those one receives.
         self.assertEqual({reverse('common:ui_bricks_catalog'), reverse('common:apps_catalog'),
+                          reverse('common:published_apps_catalog'),
                           reverse('common:memories'), reverse('common:rag'),
                           reverse('common:datasets_catalog'),
                           reverse('common:page_layouts_catalog'),

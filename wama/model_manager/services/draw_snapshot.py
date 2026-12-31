@@ -262,8 +262,9 @@ def default_accounts() -> list:
     de chaque administrateur actif (il voit tout le catalogue ; ses distants sont ceux de SON
     profil). D'autres comptes se photographient en les nommant (`take(accounts=…)`)."""
     from django.contrib.auth import get_user_model
-    admins = get_user_model().objects.filter(is_active=True, is_superuser=True).order_by('pk')
-    return [None, *admins]
+    from wama.accounts.permissions import is_admin_tier
+    active = get_user_model().objects.filter(is_active=True).select_related('profile').order_by('pk')
+    return [None, *(account for account in active if is_admin_tier(account))]
 
 
 def take(accounts=None, families=None, states=None, cursors=CURSOR_POSITIONS) -> dict:

@@ -13,7 +13,7 @@
 
 ## Ce que porte `AGENTS.md` (index, pas un résumé)
 
-Philosophie en 6 points · vérifier la route avant de PROPOSER · discipline git
+Philosophie en 6 points · une demande se TERMINE, pas de restes · vérifier la route avant de PROPOSER · discipline git
 multi-instances · un test ne tourne que par le lanceur WAMA (`media/` ne s'efface jamais) ·
 patches de venv · nommage des dossiers et langue des identifiants ·
 un monde n'est pas un sous-dossier du substrat · pas de `.md` concurrent (+ table des

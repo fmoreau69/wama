@@ -70,6 +70,8 @@ porte aussi le travail d'autrui : n'en commiter que sa part (`/commit-partiel`).
 > soldés, alors que `check_docs` ne rendait aucune référence cassée. Les cinq formes qui les
 > avaient fait survivre, relevées par tous les lecteurs :
 
+- 🔴 **Ce qui manque à la demande EN COURS ne s'écrit pas : il se fait** (`AGENTS.md` § UNE DEMANDE SE TERMINE,
+  2026-12-30). Ce qui suit vaut pour un chantier que personne n'a encore demandé, et pour une question à Fabien.
 - **La réponse s'écrit là où la question est posée.** Une décision rendue ou un livrable consigné
   ailleurs laisse la question ouverte pour le lecteur suivant : refermer la ligne d'origine, avec un
   renvoi. Vaut aussi pour le TITRE : un « ⏳ » de titre au-dessus d'un paragraphe « ✅ » se corrige.

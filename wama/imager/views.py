@@ -1280,3 +1280,6 @@ def api_all_resolutions(request):
 # `force_reset_generation` (`force-reset/<id>/`, l'ancien ⏹ de l'imager) RETIRÉE le 2026-11-02
 # (REMOVAL_LEDGER R205) : le ⏹ est le geste commun (`stop`), qui n'arrête que ce qui attend ou
 # tourne — l'ancienne vue remettait en échec une génération de TOUT statut, réussie comprise.
+
+# Ce que désigne son numéro, pour la garde d'un élément REÇU (`accounts.middleware`) : un lot, pas une card.
+get_batch_children.element_model = GenerationBatch

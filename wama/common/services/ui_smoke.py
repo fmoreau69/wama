@@ -66,6 +66,9 @@ VLM_KEEP_ALIVE = '120s'
 IGNORED_CONSOLE = (
     'favicon',                    # 404 d'icône, sans effet fonctionnel
     'ERR_INTERNET_DISCONNECTED',  # poste hors ligne (assets locaux, cf. règle « pas de CDN »)
+    # La page est quittée pendant que les textures CONTENUES dans l'avatar se décodent (reproduit le 2026-12-31). Un `.glb`
+    # ou une texture à part qui manque écrit une autre ligne, gardée.
+    "Couldn't load texture blob:",
 )
 
 

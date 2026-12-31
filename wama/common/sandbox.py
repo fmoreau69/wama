@@ -36,9 +36,8 @@ _REGISTRY_CACHE = {'stamp': None, 'data': []}
 def load_registry() -> list:
     """Liste des jumelles [{label, generated_from, created, created_by?}] — [] si registre
     absent/illisible. `created_by` (2026-09-03, demande Fabien) = username du CRÉATEUR ;
-    absent/vide = app d'opérateur CLI. Le bac à sable est aux développeurs et aux administrateurs
-    (`accounts.permissions._app_accessible`, 2026-11-02) ; par les OUTILS, un développeur n'atteint
-    que les apps qu'il a créées (`tool_app_accessible`), qui lit ce champ.
+    absent/vide = app d'opérateur CLI. Qui l'ouvre et qui la développe : ses auteurs, un administrateur,
+    et toute personne à qui elle est partagée, dans le mode du partage (`accounts/app_access.py`, 2026-12-30).
 
     Relu seulement s'il a CHANGÉ (2026-10-02) : le menu le lisait 26 fois par page, une lecture
     et une analyse JSON sur /mnt/d à chaque fois. Un `stat` suffit à savoir s'il a bougé ; la
@@ -315,22 +314,56 @@ def entry_contributors(entry: dict) -> list:
     return list(dict.fromkeys(n for n in names if n))
 
 
+def entry_credits(entry: dict) -> list:
+    """Tous ceux qui ont pris part à l'app : ses développeurs, puis ceux qui y ont travaillé par un PARTAGE en
+    collaboration (`collaborators`, 2026-12-30). Être nommé là n'ouvre rien : leur droit est le partage, et part avec lui."""
+    return list(dict.fromkeys([*entry_contributors(entry), *(entry.get('collaborators') or [])]))
+
+
 def app_contributors(label: str) -> list:
-    """Les développeurs de l'app `label` — [] : app d'opérateur (ligne de commande) ou inconnue."""
-    return next((entry_contributors(e) for e in load_registry() if e.get('label') == label), [])
+    """Ceux qui ont pris part à l'app `label` — [] : app d'opérateur (ligne de commande) ou inconnue."""
+    return next((entry_credits(e) for e in load_registry() if e.get('label') == label), [])
 
 
-def record_contributor(label: str, username: str) -> bool:
+def own_versions() -> dict:
+    """`{label: app d'origine}` des apps du bac à sable nées comme la VERSION d'une personne, d'une app qu'on lui
+    partageait en modification (`app_sandbox fork`, 2026-12-30)."""
+    return {e['label']: e['fork_of'] for e in load_registry() if isinstance(e, dict) and e.get('label') and e.get('fork_of')}
+
+
+def version_of(username: str, app: str) -> str:
+    """La version de l'app `app` que `username` possède déjà, '' s'il n'en a pas : une par personne et par app."""
+    return next((e['label'] for e in load_registry() if isinstance(e, dict) and e.get('fork_of') == app
+                 and username and username in entry_contributors(e)), '')
+
+
+def own_version_entry(src: str, label: str, owner: str, rename) -> dict:
+    """L'entrée de registre de la version `label` que `owner` se fait de l'app `src` : ce que l'originale déclare (née
+    d'une app ou d'un manifeste, ce qui y est généré), re-nommé par `rename` (la règle de la copie du code), sans ses
+    développeurs. Une app de WAMA n'a pas d'entrée : sa version est une jumelle."""
+    from datetime import datetime, timezone
+    source = next((e for e in load_registry() if e.get('label') == src), None)
+    kept = {} if source is None else {k: source[k] for k in (
+        'generated_from', 'from_manifest', 'catalog', 'declarations', 'substituted', 'glue_holes', 'stage') if k in source}
+    entry = json.loads(rename(json.dumps(kept, ensure_ascii=False))) if kept else {'generated_from': src, 'stage': 'S1-temoin'}
+    return {**entry, 'label': label, 'fork_of': src, 'created_by': owner,
+            'created': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+
+
+def record_contributor(label: str, username: str, shared: bool = False) -> bool:
     """`username` prend part à l'app `label` : il rejoint ses développeurs (le premier devient son
-    créateur). Le registre est RELU à l'instant et seule cette entrée change — la règle de
-    `app_sandbox._save_entry`. Rend True si quelque chose a changé."""
+    créateur), ou ses collaborateurs s'il y travaille par un partage (`shared`). Le registre est RELU à
+    l'instant et seule cette entrée change — la règle de `app_sandbox._save_entry`. Rend True si quelque
+    chose a changé."""
     if not username:
         return False
     entries = load_registry()
     entry = next((e for e in entries if e.get('label') == label), None)
-    if entry is None or username in entry_contributors(entry):
+    if entry is None or username in (entry_credits(entry) if shared else entry_contributors(entry)):
         return False
-    if not entry.get('created_by'):
+    if shared:
+        entry['collaborators'] = [*(entry.get('collaborators') or []), username]
+    elif not entry.get('created_by'):
         entry['created_by'] = username
     else:
         entry['contributors'] = list(entry.get('contributors') or []) + [username]
@@ -344,15 +377,25 @@ def apps_developed_by(username: str) -> list:
             if isinstance(e, dict) and e.get('label') and username and username in entry_contributors(e)]
 
 
-def replace_contributor(username: str, heir: str = '') -> list:
+def replace_contributor(username: str, heir: str = '', develops: bool = True, only: str = '') -> list:
     """Le compte `username` est supprimé : `heir` prend sa place parmi les développeurs de ses apps, sinon elles
-    restent à ses co-développeurs, à défaut aux administrateurs. Le nom ne peut pas rester : qui reprendrait un jour
-    cet identifiant deviendrait le créateur d'apps qu'il n'a jamais vues. Rend les apps concernées."""
+    restent à ses co-développeurs, à défaut aux administrateurs. `develops=False` : l'héritier n'est pas développeur, il
+    ne reçoit que les VERSIONS que ce compte s'était faites d'apps partagées (`own_versions`). Le nom ne peut pas rester :
+    qui reprendrait un jour cet identifiant deviendrait le créateur d'apps qu'il n'a jamais vues. `only` : cette app seule (la revue
+    d'un compte supprimé les décide une à une). Rend les apps concernées."""
     entries, changed = load_registry(), []
     for entry in entries:
-        if not isinstance(entry, dict) or not username or username not in entry_contributors(entry):
+        if not isinstance(entry, dict) or not username or username not in entry_credits(entry):
             continue
-        names = [heir if name == username else name for name in entry_contributors(entry)]
+        if only and entry.get('label') != only:
+            continue
+        if username in (entry.get('collaborators') or []):
+            entry['collaborators'] = [name for name in entry['collaborators'] if name != username]
+        if username not in entry_contributors(entry):
+            changed.append(entry['label'])
+            continue
+        taking = heir if develops or entry.get('fork_of') else ''
+        names = [taking if name == username else name for name in entry_contributors(entry)]
         names = list(dict.fromkeys(name for name in names if name))
         entry['created_by'], entry['contributors'] = (names[0] if names else ''), names[1:]
         changed.append(entry['label'])

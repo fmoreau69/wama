@@ -391,12 +391,12 @@ class AccessGrant(models.Model):
     une ligne en base. Les deux partagent le vocabulaire `state / granted_by / expires_at`, pour
     que la demande et sa réponse soient le même geste des deux côtés.
 
-    Premier usage (décision de Fabien, 2026-11-02) : ouvrir une app du BAC À SABLE à un
-    développeur qui ne l'a pas créée, pour qu'il la TESTE — *« créateur et admin accordent, aux
-    devs seulement, pour le moment : utiliser/tester »*. Seuls `subject_type='user'`,
-    `kind='app'`, `effect='allow'` et `level='use'` sont honorés aujourd'hui ; les autres valeurs
-    du dessin (rôle, unité, projet ; refus ; développer) sont déclarées pour qu'une suite les
-    ajoute sans migration — `accounts.app_access` refuse de les écrire.
+    Premier usage (décisions de Fabien, 2026-11-02 puis 2026-12-30) : PARTAGER une app avec une
+    personne, quel que soit son niveau de compte. `level` est un MODE de partage
+    (`sharing.SHARE_MODES` : lecture, modification, collaboration), le vocabulaire des cards ; il dit
+    ce que la personne peut faire de CETTE app (`accounts.app_access`). Seuls `subject_type='user'`,
+    `kind='app'` et `effect='allow'` sont honorés aujourd'hui ; les autres valeurs du dessin (rôle,
+    unité, projet ; refus) sont déclarées pour qu'une suite les ajoute sans migration.
 
     Second usage (2026-11-25) : la DEMANDE d'un rôle métier (`kind='role'`, `element_id` = la clé
     du rôle — `accounts.role_requests`). Ici la ligne garde la demande et sa réponse ; le droit
@@ -408,8 +408,12 @@ class AccessGrant(models.Model):
                        (SUBJECT_PROJECT, 'Projet'), (SUBJECT_USER, 'Personne')]
     EFFECT_ALLOW, EFFECT_DENY = 'allow', 'deny'
     EFFECT_CHOICES = [(EFFECT_ALLOW, 'Autoriser'), (EFFECT_DENY, 'Refuser')]
-    LEVEL_USE, LEVEL_DEVELOP = 'use', 'develop'
-    LEVEL_CHOICES = [(LEVEL_USE, 'Utiliser / tester'), (LEVEL_DEVELOP, 'Développer')]
+    LEVEL_READ, LEVEL_FORK, LEVEL_COLLABORATE = 'read', 'fork', 'collaborate'
+    #: Le mot d'avant le 2026-12-30 (« utiliser / tester ») : c'est la lecture. Il se lit encore (`mode`), rien ne
+    #: l'écrit plus.
+    LEVEL_USE = 'use'
+    LEVEL_CHOICES = [(LEVEL_READ, 'Lecture seule'), (LEVEL_FORK, 'Modification'),
+                     (LEVEL_COLLABORATE, 'Collaboration'), (LEVEL_USE, 'Lecture seule')]
     STATE_REQUESTED, STATE_GRANTED, STATE_REFUSED, STATE_REVOKED = (
         'requested', 'granted', 'refused', 'revoked')
     STATE_CHOICES = [(STATE_REQUESTED, 'Demandé'), (STATE_GRANTED, 'Accordé'),
@@ -420,7 +424,7 @@ class AccessGrant(models.Model):
     kind = models.CharField(max_length=32)               # famille de `accessible()` : 'app'
     element_id = models.CharField(max_length=128)        # sa clé : le label de l'app
     effect = models.CharField(max_length=8, choices=EFFECT_CHOICES, default=EFFECT_ALLOW)
-    level = models.CharField(max_length=16, choices=LEVEL_CHOICES, default=LEVEL_USE)
+    level = models.CharField(max_length=16, choices=LEVEL_CHOICES, default=LEVEL_READ)
     state = models.CharField(max_length=12, choices=STATE_CHOICES, default=STATE_REQUESTED,
                              db_index=True)
     granted_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True,
@@ -444,6 +448,11 @@ class AccessGrant(models.Model):
         from django.utils import timezone
         return cls.objects.filter(state=cls.STATE_GRANTED).filter(
             Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()))
+
+    @property
+    def mode(self) -> str:
+        """Le mode de partage que la ligne accorde (une clé de `sharing.SHARE_MODES`)."""
+        return self.LEVEL_READ if self.level == self.LEVEL_USE else self.level
 
     def subject_user(self):
         """Le compte bénéficiaire d'une ligne `subject_type='user'`, ou None."""

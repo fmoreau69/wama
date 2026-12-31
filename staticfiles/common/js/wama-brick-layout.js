@@ -82,10 +82,13 @@
     /** px de fenêtre sous lesquels les panneaux s'empilent sur une colonne (rien ne se garde). */
     var NARROW = 768;
 
+    // Sans clé (une app publiée, figée pour ses utilisateurs) : rien ne se garde dans le navigateur.
     function readLayout(key) {
+        if (!key) return null;
         try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
     }
     function writeLayout(key, value) {
+        if (!key) return;
         try {
             if (value) localStorage.setItem(key, JSON.stringify(value));
             else localStorage.removeItem(key);

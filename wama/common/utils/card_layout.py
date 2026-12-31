@@ -170,7 +170,7 @@ def card_css(layout: dict) -> str:
     return '\n'.join(rules)
 
 
-def _reading(user) -> dict:
+def reading(user) -> dict:
     """Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu), `arranged`
     (`stored`, `chosen`, `validated` ou '' : d'où il vient) et `own`, vrai quand c'est lui qui se montre — ni un
     défaut validé pour tous, ni un agencement gardé, ne passe devant une densité choisie."""
@@ -184,12 +184,16 @@ def _reading(user) -> dict:
             'own': bool(arranged) and not first and (arranged != 'validated' or density == default)}
 
 
+def default_density() -> str:
+    return _density_field().default
+
+
 def starting_layout(user) -> dict:
     """D'où part un geste sur les cards de `user`, à l'écran (`starting`, `wama-card-layout.js`) comme par
     l'assistant : l'agencement qu'il garde ou qu'il a choisi ; à défaut la card de sa DENSITÉ, ses parts masquées
     dites retirées — sinon le premier geste les ferait réapparaître."""
     from wama.common.utils.volet import declaration, declared_layout_of
-    found = _reading(user)
+    found = reading(user)
     if found['own'] or found['arranged'] in ('stored', 'chosen'):
         return found['layout']
     return {**declared_layout_of(declaration(CARD_PAGE)), 'removed': list(DENSITY_HIDES.get(found['density'], ()))}
@@ -201,18 +205,19 @@ def always_kept(user) -> bool:
     return getattr(getattr(user, 'profile', None), 'card_design', None) not in (None, _density_field().default)
 
 
-def card_state(user, page: str | None = None) -> dict:
+def card_state(user, page: str | None = None, seen: dict | None = None) -> dict:
     """Ce que la page d'une file lit de ses cards : `design` — la densité du compte, ou `OWN_DESIGN` quand son
     agencement s'applique —, `arranged`, sa feuille `css`, et dans `config` ce que lisent ses gestes
     (`wama-card-layout.js`). `page` : la page qui les montre, dont le niveau (`volet.lets_arrange`) dit ce qu'elle
-    laisse faire de ses cards (`may`). Un visiteur n'a que sa densité : il ne range rien."""
+    laisse faire de ses cards (`may`). `seen` : une autre lecture que celle du compte (la forme de `reading`), celle
+    d'une app publiée. Un visiteur n'a que sa densité : il ne range rien."""
     from django.urls import reverse
 
     from wama.common.surfaces import BRICKS, CARD_BRICK, brick_limits
     from wama.common.utils.volet import declaration, declared_layout_of, layout_mark, lets_arrange
     if not getattr(user, 'is_authenticated', False):
         return {'design': _density_field().default, 'arranged': '', 'css': '', 'config': {}}
-    found = _reading(user)
+    found = seen or reading(user)
     layout, arranged = found['layout'], found['arranged']
     config = {
         'design': OWN_DESIGN if found['own'] else found['density'], 'density': found['density'], 'arranged': arranged,
@@ -236,7 +241,7 @@ def prefer_density(user, on: bool) -> None:
     l'agencement reste gardé, la densité passe devant (`DENSITY_FIRST`)."""
     from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
     from wama.common.utils.volet import DENSITY_FIRST
-    if on and _reading(user)['arranged']:
+    if on and reading(user)['arranged']:
         save_user_app_settings(user, CARD_PAGE, {DENSITY_FIRST: True})
     else:
         clear_user_app_settings(user, CARD_PAGE, [DENSITY_FIRST])

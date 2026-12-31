@@ -30,7 +30,7 @@
         if (data.shared) say(plural(data.shared, 'élément est partagé', 'éléments sont partagés')
             + ' : rien n’est retiré à ceux qui les ont reçus, et l’un d’eux est invité à en devenir propriétaire.', true);
         if (data.held) say(plural(data.held, 'élément ne se transfère pas', 'éléments ne se transfèrent pas')
-            + ' : la voix ou le visage d’une personne, une protection, une session du Lab ou une exécution du Studio.');
+            + ' : la voix ou le visage d’une personne, une protection ou une session du Lab.');
         function counted(rows) {
             return rows.map(function (p) {
                 return p.label + ' (' + [p.total, p.shared ? 'dont ' + plural(p.shared, 'partagé', 'partagés') : '',
@@ -48,9 +48,13 @@
             + (rest.some(function (p) { return p.shared; }) ? ' Ce qui en est partagé n’est alors plus lisible par personne.' : ''));
         say('Ses réglages, ses profils et ses clés partent toujours avec le compte.');
         if (data.apps) say(plural(data.apps, 'app du bac à sable passe', 'apps du bac à sable passent')
-            + ' à la personne désignée si elle est développeur, sinon à ses autres développeurs ou aux administrateurs.');
-        if (data.projects) say(plural(data.projects, 'projet reste à ses membres', 'projets restent à leurs membres')
+            + ' à la personne désignée si elle est développeur, sinon à ses autres développeurs ou aux administrateurs ;'
+            + ' celles qu’il développait seul sont examinées avec le reste si vous le faites examiner.');
+        var alone = data.projects_alone || 0, held = (data.projects || 0) - alone;
+        if (held) say(plural(held, 'projet reste à ses membres', 'projets restent à leurs membres')
             + ' : un administrateur en propose la propriété depuis la page « Projets ».');
+        if (alone) say(plural(alone, 'projet n’a pas d’autre membre', 'projets n’ont pas d’autre membre')
+            + ' : examiné avec le reste, remis à la personne désignée ou effacé, selon votre choix.');
         if (data.files) say('Fichiers dans son espace : ' + data.files + ' (' + data.size_mb + ' Mo). Ceux qu’aucun élément'
             + ' d’un autre compte n’utilise sont supprimés.');
         return lines;

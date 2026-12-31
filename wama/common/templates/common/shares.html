@@ -51,7 +51,7 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
     {% for s in items %}
     <div class="wama-cat-card" data-id="{{ s.label }}" data-shared-entry="{{ s.surface }}:{{ s.nature }}:{{ s.pk }}"
          data-f-sens="{{ s.direction }}" data-f-app="{{ s.app_label }}"
-         data-f-nature="{% if s.nature == 'catalogue' %}Élément de catalogue{% elif s.nature == 'app' %}App du bac à sable{% elif s.nature == 'lot' %}Lot{% else %}Élément{% endif %}"
+         data-f-nature="{% if s.nature == 'catalogue' %}Élément de catalogue{% elif s.nature == 'app' %}Application{% elif s.nature == 'lot' %}Lot{% else %}Élément{% endif %}"
          data-f-partage="{{ s.scope|default:'Personnes' }}"
          {% if s.owner %}data-f-auteur="{{ s.owner }}"{% endif %}
          {% if s.mode %}data-f-mode="{{ s.mode.label }}"{% endif %}

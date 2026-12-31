@@ -7,6 +7,9 @@ description: Clôturer proprement UN PALIER de chantier WAMA — tests du périm
 
 Objectif : ne jamais laisser un palier non consigné ni non validé. À dérouler dans l'ordre.
 
+> 🔴 Un palier n'est pas une occasion de s'arrêter : le suivant de la même demande s'enchaîne, jusqu'à la fin
+> (`AGENTS.md` § UNE DEMANDE SE TERMINE, 2026-12-30). On n'y écrit pas de restes ; ce qui arrête est une question.
+
 ## 1. Validation empirique (avant toute consignation)
 - 🔴 **LES TESTS DU PÉRIMÈTRE TOUCHÉ, SANS CONDITION.** `manage.py check` ne prouve que
   l'import ; il passe sur du code faux. Lancer les tests des modules touchés (`manage.py test
@@ -30,7 +33,7 @@ Objectif : ne jamais laisser un palier non consigné ni non validé. À déroule
   (`app_sandbox substitute <app>_NN <cible>`) et ses tests se rejouent APRÈS.
 
 ## 2. Consignation (exhaustive, pas lossy)
-- `docs/construction/suivi/PROJECT_STATUS.md` : AJOUTER son bloc en fin de fichier, sans toucher aux autres (✅/🔄/⏳, date, ce qui RESTE — y compris « validation navigateur en attente » si on n'a pas pu cliquer).
+- `docs/construction/suivi/PROJECT_STATUS.md` : AJOUTER son bloc en fin de fichier, sans toucher aux autres (✅/🔄, date, ce qui est prouvé et comment ; un geste qui attend une relance de WAMA se dit par son nom, et se joue après elle).
 - Le doc de référence du domaine (cf. table AGENTS.md) : consigner décision + pourquoi + implications + ce que ça remplace.
 - 🔴 **Passe courte `/doc-sync §1`** (2026-10-26, Fabien : « pas seulement à la clôture ») : le doc du domaine, le STATUT de la section de `ROADMAP` qui planifiait le livrable (⏳ → 🔄/✅, daté, sha) et la MARQUE de la section de vision qui en porte l'intention — rien ne les faisait suivre.
 - 🔴 **Ce que le palier SOLDE ailleurs** (2026-12-26) : `python manage.py check_docs --closes <sha>` (ou le
@@ -74,4 +77,4 @@ Objectif : ne jamais laisser un palier non consigné ni non validé. À déroule
   historique), et les suivants ont tous été absorbés dans `PROJECT_STATUS`. En créer un nouveau
   rouvre la règle « un domaine = un fichier » qu'ils avaient justement fini par enfreindre.
 - Session entière qui se termine → skill `/cloture` (plus complet : tests, registres, balayage
-  des promesses à moitié tenues, ce qu'on a laissé de côté).
+  des promesses à moitié tenues).

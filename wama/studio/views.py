@@ -125,50 +125,38 @@ def _json_body(request):
 @login_required
 def api_pipelines(request):
     """GET : liste des pipelines sauvegardés — les siens et ceux qu'on lui partage (`listable_by`,
-    `ROADMAP §29` étape 4). POST : sauvegarde (upsert par nom) — toujours le SIEN : enregistrer
-    un pipeline partagé en fait sa copie (`WAMA_COLLABORATION §3.5`)."""
-    from django.views.decorators.http import require_http_methods  # noqa: F401 (doc)
-    from wama.common.utils.scoping import listable_by
+    `ROADMAP §29` étape 4) pour les exécuter. POST : sauvegarde (upsert par nom) — toujours le SIEN : un pipeline
+    partagé s'enregistre par son adresse (`api_pipeline_detail`), sous un autre nom il devient une copie."""
     from .models import StudioPipeline
+    from .services import user_pipelines
     if request.method == 'POST':
         data = _json_body(request)
         name = (data.get('name') or '').strip()[:120]
-        graph = data.get('graph') or {}
         if not name:
             return JsonResponse({'error': 'Nom de pipeline requis'}, status=400)
-        if not graph.get('nodes'):
-            return JsonResponse({'error': 'Graphe vide — rien à sauvegarder'}, status=400)
-        # Un pipeline qui se CONTIENT (nœud `pipeline`, ROUTE §10.6 3.1) se refuse dès
-        # l'enregistrement, par le déploiement du lancement — la ligne remplacée dans la pile.
-        # Seul le cycle : une référence morte ou un port ambigu ne cassent que le lancement, et un
-        # brouillon incomplet doit pouvoir s'enregistrer.
-        from wama.common.manifests.builtin.pipeline import (PipelineCycleError,
-                                                            expand_pipeline_nodes)
-        from .services.pipeline_nodes import resolver
         existing = StudioPipeline.objects.filter(user=request.user, name=name).first()
         try:
-            expand_pipeline_nodes(graph, resolver(request.user),
-                                  (str(existing.pk),) if existing else ())
-        except PipelineCycleError as exc:
-            return JsonResponse({'error': str(exc)}, status=400)
-        except ValueError:
-            pass
+            graph = user_pipelines.graph_to_save(request.user, data.get('graph'), existing)
+        except user_pipelines.PipelineRefused as refused:
+            return JsonResponse({'error': str(refused)}, status=refused.status)
         pipe, created = StudioPipeline.objects.update_or_create(
             user=request.user, name=name, defaults={'graph': graph})
-        return JsonResponse({'id': pipe.pk, 'name': pipe.name, 'created': created})
-    pipes = listable_by(StudioPipeline.objects.all(), request.user)
+        return JsonResponse({'id': pipe.pk, 'name': pipe.name, 'created': created, 'mode': 'own'})
     return JsonResponse({'pipelines': [
         {'id': p.pk, 'name': p.name, 'updated_at': p.updated_at.strftime('%d/%m %H:%M'),
-         'nodes': len(p.graph.get('nodes', []))}
-        for p in pipes
+         'nodes': len(p.graph.get('nodes', [])), 'mode': user_pipelines.mode_of(request.user, p),
+         'owner': '' if p.user_id == request.user.pk else p.user.get_username()}
+        for p in user_pipelines.openable(request.user)
     ]})
 
 
 @login_required
 def api_pipeline_detail(request, pk):
-    """GET : charge un pipeline qu'on voit (`visible_or_404`). DELETE : le retrait de toute famille
-    (`user_pipelines.delete` → `ownership.remove_row`, 2026-12-08 : ses partages se closent, les
-    personnes sont prévenues) — son auteur, ou un administrateur (D4 du §4.8)."""
+    """GET : ouvre un pipeline qu'on voit (`visible_or_404`) — SA version s'il en a une —, avec les nœuds que son partage
+    lui prête (`lent`) ; reçu en lecture, il ne s'ouvre pas : ses résultats se lisent sur la page « Pipelines ». POST
+    `{graph}` : l'y enregistre, selon le mode du partage (`user_pipelines.save_into`). DELETE : le retrait de toute
+    famille (`user_pipelines.delete` → `ownership.remove_row`, 2026-12-08 : ses partages se closent, les personnes sont
+    prévenues) — son auteur, ou un administrateur (D4 du §4.8)."""
     from django.http import Http404
     from wama.common.utils.scoping import visible_or_404
     from .models import StudioPipeline
@@ -177,12 +165,23 @@ def api_pipeline_detail(request, pk):
         if request.method == 'DELETE':
             user_pipelines.delete(request.user, pk)
             return JsonResponse({'deleted': pk})
-        pipe = visible_or_404(StudioPipeline, request.user, pk=pk)
+        pipe = user_pipelines.working_row(request.user, visible_or_404(StudioPipeline, request.user, pk=pk))
+        if request.method == 'POST':
+            graph = _json_body(request).get('graph') or {}
+            asked, pipe = pipe, user_pipelines.save_into(request.user, pipe, graph)
+            return JsonResponse({'id': pipe.pk, 'name': pipe.name, 'mode': user_pipelines.mode_of(request.user, pipe),
+                                 'version_of': asked.name if asked.pk != pipe.pk else '',
+                                 # Des fichiers copiés chez son auteur : le canvas prend leurs nouvelles adresses.
+                                 **({'graph': pipe.graph} if pipe.graph != graph else {})})
+        if not user_pipelines.may_open(request.user, pipe):
+            raise user_pipelines.PipelineRefused(user_pipelines.READ_ONLY[0].upper() + user_pipelines.READ_ONLY[1:], status=403)
     except user_pipelines.PipelineRefused as refused:
         return JsonResponse({'error': str(refused)}, status=refused.status)
     except Http404:
         return JsonResponse({'error': 'Pipeline introuvable'}, status=404)
-    return JsonResponse({'id': pipe.pk, 'name': pipe.name, 'graph': pipe.graph})
+    return JsonResponse({'id': pipe.pk, 'name': pipe.name, 'graph': pipe.graph,
+                         'mode': user_pipelines.mode_of(request.user, pipe),
+                         'lent': user_pipelines.lent_nodes(request.user, pipe)})
 
 
 # ── Pipelines DÉCLARÉS par les apps (registre de code) — les ouvrir au studio ─────────
@@ -282,12 +281,16 @@ def _node_app(node) -> str:
     return node_app(key) if node_kind(node) == 'app' else key
 
 
-def _offered_app(request, app):
+def _offered_app(request, app, pipeline=None):
     """Le nœud d'app que la palette du compte offre (la règle du lancement,
     `palette.palette_nodes`) et qui crée une card — une app, ou l'un de ses domaines
-    (`<app>.<domaine>`) —, ou None."""
+    (`<app>.<domaine>`) —, ou None. `pipeline` : le pipeline ouvert, dont le partage prête ses nœuds."""
     from .services.palette import palette_nodes
     node = palette_nodes(request.user).get(app or '')
+    if node is None and str(pipeline or '').isdecimal():
+        from .services.user_pipelines import lent_nodes, visible_pipelines
+        row = visible_pipelines(request.user).filter(pk=int(pipeline)).first()
+        node = lent_nodes(request.user, row)['nodes'].get(app or '') if row is not None else None
     return app if node is not None and node.get('kind') is None else None
 
 
@@ -301,7 +304,7 @@ def api_entry_card(request):
     from django.http import HttpResponse
     from django.template.loader import render_to_string
     from django.urls import NoReverseMatch, reverse
-    key = _offered_app(request, request.GET.get('app'))
+    key = _offered_app(request, request.GET.get('app'), request.GET.get('pipeline'))
     if key is None:
         return JsonResponse({'error': 'App inconnue ou non accessible'}, status=404)
     # Le nœud d'un DOMAINE montre la card de ce domaine (`card_domain`, ses ports restreints, la
@@ -342,7 +345,7 @@ def api_entry_lot(request):
     from .services.entries import element_settings, lot_lines
     from .services.node_params import node_schema
     data = _json_body(request)
-    app = _offered_app(request, data.get('app'))
+    app = _offered_app(request, data.get('app'), data.get('pipeline'))
     if app is None:
         return JsonResponse({'error': 'App inconnue ou non accessible'}, status=404)
     ports = (node_ports(app) or {}).get('inputs') or []
@@ -359,34 +362,46 @@ def api_entry_lot(request):
     return JsonResponse({'count': kept, 'warnings': warnings})
 
 
+# Deux LECTURES envoyées en POST (le graphe ne tient pas dans une adresse) : qui n'ouvre du Studio qu'un pipeline
+# partagé les garde (`AppAccessMiddleware`).
+api_node_context.only_reads = api_entry_lot.only_reads = True
+
+
 @login_required
-def api_run(request):
+def api_run(request, pk=None):
     """POST : lance l'exécution du graphe (Celery). Validation + dispatch = brique PARTAGÉE
-    `services.launch.launch_graph` (même contrat que l'outil assistant `run_studio_pipeline`)."""
+    `services.launch.launch_graph` (même contrat que l'outil assistant `run_studio_pipeline`). `pk` : le pipeline
+    enregistré qu'on a ouvert — reçu en modification, c'est SA version qui tourne, et la réponse la nomme."""
     if request.method != 'POST':
         return JsonResponse({'error': 'POST requis'}, status=405)
     from .services.launch import launch_graph
     data = _json_body(request)
     warnings = []
     run, err = launch_graph(request.user, data.get('graph') or {},
-                            pipeline_id=data.get('pipeline_id') or None, warnings=warnings)
+                            pipeline_id=pk or data.get('pipeline_id') or None, warnings=warnings)
     if err:
         return JsonResponse({'error': err}, status=400)
-    return JsonResponse({'run_id': run.pk, 'warnings': warnings})
+    pipe = run.pipeline
+    return JsonResponse({'run_id': run.pk, 'warnings': warnings,
+                         **({'pipeline': {'id': pipe.pk, 'name': pipe.name}} if pipe is not None else {})})
 
 
 @login_required
 def api_run_status(request, pk):
-    """GET : état d'un run (statuts par nœud pour colorer le canvas)."""
-    from .models import StudioRun
-    try:
-        run = StudioRun.objects.get(pk=pk, user=request.user)
-    except StudioRun.DoesNotExist:
+    """GET : état d'un run (statuts par nœud pour colorer le canvas) — le sien, ou celui d'un pipeline partagé
+    (`user_pipelines.readable_run`) ; reçu en lecture, ses résultats seuls."""
+    from .services.user_pipelines import may_open, readable_run, run_outcome, states_for
+    run = readable_run(request.user, pk)
+    if run is None:
         return JsonResponse({'error': 'Run introuvable'}, status=404)
+    if run.user_id != request.user.pk and not may_open(request.user, run.pipeline):
+        results, missing = run_outcome(run, request.user)
+        return JsonResponse({'id': run.pk, 'status': run.status, 'processing_display': run.processing_display,
+                             'results': {'count': len(results), 'missing': missing}})
     payload = {
         'id': run.pk,
         'status': run.status,
-        'node_states': run.node_states,
+        'node_states': states_for(run, request.user),
         'error': run.error_message,
         'processing_display': run.processing_display,
     }
@@ -403,8 +418,7 @@ def api_run_status(request, pk):
     from wama.common.models import JOB_STATUS_TERMINAL
     if run.status in JOB_STATUS_TERMINAL:
         # Ce que le ⬇ du run servira (`services/run_results.py`) — lu une fois le run terminé.
-        from .services.run_results import run_results
-        results, missing = run_results(run, request.user)
+        results, missing = run_outcome(run, request.user)
         payload['results'] = {'count': len(results), 'missing': missing}
     return JsonResponse(payload)
 
@@ -417,18 +431,29 @@ def api_run_download(request, pk):
     import datetime
 
     from django.http import FileResponse
-    from .models import StudioRun
     from .services.run_results import run_archive
+    from .services.user_pipelines import readable_run, run_outcome
     if request.method != 'GET':
         from django.http import HttpResponseNotAllowed
         return HttpResponseNotAllowed(['GET'])
-    try:
-        run = StudioRun.objects.get(pk=pk, user=request.user)
-    except StudioRun.DoesNotExist:
+    run = readable_run(request.user, pk)
+    if run is None:
         return JsonResponse({'error': 'Run introuvable'}, status=404)
-    archive, missing = run_archive(run, request.user, request)
+    archive, missing = run_archive(run_outcome(run, request.user), request)
     if not archive.entries:
         return JsonResponse({'error': 'Aucun résultat à télécharger', 'missing': missing},
                             status=404)
     name = '_'.join(['studio', f'run{run.pk}', str(datetime.date.today())]) + '.zip'
     return FileResponse(archive.zip(), as_attachment=True, filename=name)
+
+
+def _aimed_by_number() -> None:
+    """Ce que désigne le numéro de chaque adresse, pour la garde d'un élément REÇU (`AppAccessMiddleware`) ; retirer sa version
+    d'un pipeline ne se sert pas du Studio."""
+    from .models import StudioPipeline, StudioRun
+    api_pipeline_detail.element_model = api_run.element_model = StudioPipeline
+    api_run_status.element_model = api_run_download.element_model = StudioRun
+    api_pipeline_detail.needs_only_read = ('DELETE',)
+
+
+_aimed_by_number()

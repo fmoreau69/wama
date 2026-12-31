@@ -16,12 +16,16 @@ aperçu · Compact = la v2 ; l'ancien Détaillé (v1) est retiré. Les options s
 
 « Mon agencement » et « Organiser les cards » (2026-12-24, `utils/card_layout`, WAMA_VOLETS §3-ter marche 6) :
 une densité est un préréglage de l'agencement de la card ; celui du compte est un choix de plus.
-Les gestes : `wama-card-layout.js`.{% endcomment %}
-<div class="btn-group wama-design-select" data-design="{% firstof card_state.design card_design|default:'v3' %}">
+Les gestes : `wama-card-layout.js`.
+
+Une app PUBLIÉE garde les cards de qui l'a publiée (2026-12-30) : rien à choisir pour ses utilisateurs ; à qui la
+modifie, le seul rangement des cards — la densité est un choix de compte.{% endcomment %}
+{% if not published_app.frame %}<div class="btn-group wama-design-select" data-design="{% firstof card_state.design card_design|default:'v3' %}">
     <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle"
             data-bs-toggle="dropdown" aria-expanded="false"
             title="Densité d'affichage des cards"><i class="fas fa-text-height"></i></button>
     <ul class="dropdown-menu dropdown-menu-end">
+        {% if not published_app %}
         <li><h6 class="dropdown-header">Densité des cards</h6></li>
         <li><button class="dropdown-item wama-design-opt" data-value="v3" type="button">
             Détaillé <small class="text-muted d-block">sections alignées, aperçu compris</small></button></li>
@@ -31,15 +35,16 @@ Les gestes : `wama-card-layout.js`.{% endcomment %}
             Compact <small class="text-muted d-block">une ligne par élément</small></button></li>
         <li><button class="dropdown-item wama-design-opt" data-value="auto" type="button">
             Adaptatif <small class="text-muted d-block">selon la place et l'imbrication</small></button></li>
+        {% endif %}
         {% if user.is_authenticated and card_state %}
-        <li{% if not card_state.arranged %} hidden{% endif %} data-card-own><button class="dropdown-item wama-design-opt wama-design-own" data-value="own" type="button">
-            Mon agencement <small class="text-muted d-block">les parts rangées à ma façon</small></button></li>
+        {% if not published_app %}<li{% if not card_state.arranged %} hidden{% endif %} data-card-own><button class="dropdown-item wama-design-opt wama-design-own" data-value="own" type="button">
+            Mon agencement <small class="text-muted d-block">les parts rangées à ma façon</small></button></li>{% endif %}
         {% if card_state.config.may.move is not False %}
-        <li><hr class="dropdown-divider"></li>
+        {% if not published_app %}<li><hr class="dropdown-divider"></li>{% endif %}
         <li><button class="dropdown-item" data-card-organise type="button">
             <i class="fas fa-object-group me-1"></i> Organiser les cards
             <small class="text-muted d-block">sur une card, toutes suivent</small></button></li>
         {% endif %}
         {% endif %}
     </ul>
-</div>
+</div>{% endif %}

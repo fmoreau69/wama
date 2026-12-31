@@ -61,6 +61,28 @@
 
 ---
 
+## 🔴 RÈGLE OBLIGATOIRE : UNE DEMANDE SE TERMINE — PAS DE RESTES
+
+> Fabien, 2026-12-30 : *« On arrête de laisser des restes. […] La suite doit être faite dans la continuité, jusqu'à la
+> fin du travail. Seules les questions sont autorisées en cas de doute. […] ce n'est pas conditionnel ni optionnel. »*
+
+1. **Le travail demandé se fait en entier, dans la continuité** : le code, ses tests, ses gestes joués, sa doc, son
+   commit. Ce qu'on découvre en route et dont la demande a besoin — une limite de ce qu'on vient d'écrire, un cas rare, un
+   défaut qu'on a causé ou qui empêche le résultat — en fait partie : on le traite, on ne le note pas.
+2. **On ne finit pas par une suite.** Ni « reste à faire », ni « à reprendre dans une session neuve », ni proposition
+   d'amélioration. Un message de fin dit ce qui est fait et ce qui a été vérifié.
+3. **Seul arrêt admis : une QUESTION, quand le doute est réel** — un choix qui appartient à Fabien, que ni sa demande, ni
+   la doc, ni le code ne tranchent. Elle se pose avec ce qu'il faut pour répondre ; ce qui n'en dépend pas continue.
+4. **Un défaut étranger à la demande** se dit en une question (« je le corrige ? »), ou à la session qui le porte ; il ne
+   s'ajoute pas à une liste.
+5. **Terminer n'est pas maquiller.** Ce qui a échoué, ce qui n'a pas pu être vérifié et ce qui attend un geste de Fabien
+   (relancer WAMA) se dit tel quel.
+
+Cette règle l'emporte sur tout passage d'un skill ou d'une doc qui ferait lister un reste au lieu de le faire. Les ⏳ d'une
+feuille de route ne sont pas des restes : ce sont des chantiers que personne n'a encore demandés.
+
+---
+
 ## 🔴 RÈGLE OBLIGATOIRE : VÉRIFIER LA ROUTE AVANT DE **PROPOSER** (pas seulement avant d'écrire)
 
 > Demande de Fabien, 2026-09-07 : *« WAMA est très complexe et on cherche une cohérence globale

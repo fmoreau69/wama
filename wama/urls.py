@@ -7,6 +7,7 @@ from django.views.generic.base import RedirectView
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.http import HttpResponse
 from . import views
+from wama.common.published_views import published_app
 
 urlpatterns = [
     path('api/v1/', include(('wama.api.v1.urls', 'api_v1'), namespace='api_v1')),
@@ -43,6 +44,8 @@ urlpatterns = [
     path('api/tts-kokoro/', views.kokoro_tts, name='kokoro_tts'),
     path('api/stt/', views.speech_to_text, name='speech_to_text'),
     path('api/end-of-turn/', views.end_of_turn, name='end_of_turn'),
+    # Une app PUBLIÉE, seule à son adresse (`common/services/published_apps`, 2026-12-30).
+    path('app/<slug:slug>/', published_app, name='published_app'),
     path('accounts/', include(('wama.accounts.urls', 'accounts'), namespace='accounts')),
     path('common/', include(('wama.common.urls', 'common'), namespace='common')),
     path('anonymizer/', include(('wama.anonymizer.urls', 'anonymizer'), namespace='anonymizer')),

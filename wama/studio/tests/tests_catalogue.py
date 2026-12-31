@@ -43,7 +43,7 @@ class CatalogueContractTest(SimpleTestCase):
 
     def test_saved_and_declared_pipelines_open_from_the_catalogue_by_the_selector_path(self):
         js = _src('static/studio/js/wama-studio.js')
-        self.assertIn("paletteItem(p.value, p, openPipeline)", js)
+        self.assertIn("paletteItem(p.value, p, function (id) { openPipeline(id); })", js)
         self.assertIn("'declared:' + p.key", js, 'the declared pipelines of the apps are listed too')
         self.assertIn("if (sel && sel.value) openPipeline(sel.value);", js,
                       'the toolbar selector and the catalogue share ONE opener')

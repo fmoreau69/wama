@@ -420,6 +420,30 @@ class EveryAnnouncedToolCanRunTest(TestCase):
                                  accessible_tools(user, T.TOOL_REGISTRY))
         self.assertEqual(list(T.TOOL_REGISTRY), accessible_tools(self.admin, T.TOOL_REGISTRY))
 
+    def test_a_tool_that_opens_on_a_level_refusal_says_whom_it_is_reserved_to(self):
+        """2026-12-30: a tool refused by its first line was announced to everyone. The mark (`reserved_to`) is what the
+        announcement reads; this one compares it with the refusals the code opens on, both ways."""
+        import ast
+        import inspect
+
+        from wama.accounts.permissions import RESERVED_TO, accessible_tools
+        refusals = {'_account_admin_refusal': 'administrator', '_registry_management_refusal': 'registries',
+                    'subscription_allowed': 'developer'}
+        source, opened = inspect.getsource(T), {}
+        for fn in ast.parse(source).body:
+            if isinstance(fn, ast.FunctionDef) and fn.name in T.TOOL_REGISTRY:
+                for test in (node.test for node in fn.body[:6] if isinstance(node, ast.If)):
+                    called = {getattr(n.func, 'id', '') for n in ast.walk(test) if isinstance(n, ast.Call)}
+                    opened.update({fn.name: refusals[name] for name in called & set(refusals)})
+        self.assertGreater(len(opened), 20)
+        self.assertEqual(opened, {name: tool.wama_reserved_to for name, tool in T.TOOL_REGISTRY.items()
+                                  if hasattr(tool, 'wama_reserved_to')})
+        self.assertLessEqual(set(opened.values()), set(RESERVED_TO))
+        self.assertFalse(set(opened) & set(accessible_tools(self.plain, T.TOOL_REGISTRY)))
+        for name in opened:
+            with self.subTest(tool=name):
+                self.assertEqual('forbidden', T.execute_tool(name, {}, self.plain)['error'])
+
     def _system_prompt(self, user):
         from wama.common.services import assistant_engine
         seen = {}

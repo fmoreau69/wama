@@ -478,10 +478,10 @@ un aperçu dans la card de la médiathèque. Règle, briques et exceptions : `WA
   relecture à neuf : cinq écarts, corrigés ; ces corrections-là ne sont pas relues à neuf.
 - **Restes de la session, hors de cette liste** :
   - ✅ les trois choix de la revue d'un compte supprimé, tranchés par Fabien le 2026-12-30 (`7bdf34fd0`) ;
-  - ⏳ les outils de l'assistant réservés aux administrateurs se refusent à l'appel, mais restent annoncés à tous (assistant, MCP, API, page) :
+  - ✅ 2026-12-30 (`utils/tool_declarations.reserved_to`) — les outils de l'assistant réservés aux administrateurs se refusaient à l'appel, mais restent annoncés à tous (assistant, MCP, API, page) :
     `accessible_tools` ne filtre que par app, aucun outil ne déclare son niveau ;
-  - ⏳ `run_nightly_tests` ne garde que le DERNIER `--id` quand on en donne plusieurs, sans le dire ;
-  - ⏳ doute non prouvé : d'anciens fils d'un salon partagé, écrits avant la marque « partagé », pourraient se lire comme privés ;
+  - ✅ 2026-12-30 (tous gardés, un inconnu est dit) — `run_nightly_tests` ne gardait que le DERNIER `--id` quand on en donne plusieurs, sans le dire ;
+  - ✅ 2026-12-30, doute levé par la mesure (un seul fil concerné, d'un salon privé) — d'anciens fils d'un salon partagé, écrits avant la marque « partagé », pourraient se lire comme privés ;
   - 🔚 le domaine AUDIO de l'Anonymizer (`ROADMAP §16.4bis`) attend toujours sa session.
 - **Rouge d'avant, rejoué identique sur l'arbre principal** : `tests_ui_bricks_page.PageBrickTest` (`queue_front` trouvé dans un
   commentaire). Deux tests d'`EveryCreatorTakesAnAddressTest` ne rougissent que dans un arbre sans apps du bac à sable.
@@ -712,3 +712,22 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ✅ **Décidé** : l'ordre des reprises externes, montage et son (`ROADMAP §34.5`). ⏳ Plugins dans WAMA ou station audio pilotée depuis WAMA : à rediscuter après l'essai du pilotage.
 - 🔄 **Resolve** : son serveur MCP répond depuis WSL, sans relais, avant toute activation. 🔚 L'activation, puis un montage d'essai dans un projet VIDE (« Où en est l'essai », même section).
 - **Preuves** : onze tests, cinq contre-épreuves rouges. ⏳ Pas de relecture à neuf ; mesuré sur des sons fabriqués, pas sur deux vrais appareils.
+  autre session.
+## §PALIER — 2026-12-31 (nuit), « UN PARTAGE OUVRE CE QUE DIT SON MODE, UNE APP SE PUBLIE » — ✅ commité, 2 migrations additives (`accounts/0051`, `common/0091`)
+
+- ✅ **Une règle pour une app, un pipeline, une card** (décision de Fabien : « la surcharge des droits sur le cas spécifique que le partage permet ») : lecture,
+  l'utiliser ; modification, en faire sa version ; collaboration, la changer avec son auteur — pour cet élément-là, quel que soit le niveau du
+  compte. Domicile : `WAMA_COLLABORATION §3bis.5` ; briques `accounts/app_access.py`, `studio/services/user_pipelines.py`, `designations.py`.
+- ✅ **Fermé en route, présent avant les partages** : un nœud du Studio traitait la card ou la session d'un autre par son numéro, et un fichier écrit à la
+  place de son port ; les passes du Lab lancées depuis le Studio échouaient (un compte qu'elles ne prennent pas).
+- ✅ **L'app publiée** (`common.PublishedApp`, `/common/published/`) : seule à son adresse, agencement et thème figés pour ses utilisateurs, déverrouillés
+  par son auteur. `WAMA_VOLETS` « L'app publiée ».
+- ✅ **La revue d'un compte supprimé** décide aussi de ses apps, de ses projets et de ses exécutions du Studio (`accounts/closure_holdings.py`).
+- ✅ **Trois restes soldés** : outils réservés non annoncés, plusieurs `--id` gardés, le doute sur les anciens salons levé par la mesure.
+- ✅ **La règle « une demande se termine »** : `AGENTS.md` et cinq skills.
+- **Voulu** : une version personnelle d'une app s'ouvre à la relance de WAMA ; une app publiée demande un compte (décision du 27/12) ; l'étape d'un pipeline qui
+  traite une card de son auteur demande que cette card soit partagée aussi ; un fichier d'un dossier connecté ne se prête pas par un pipeline.
+- ✅ **Un nœud est ce qu'il montre** (`canvas_graph`) : un graphe envoyé à la main pouvait afficher un nœud et en exécuter un autre, ou
+  mettre en erreur le Studio de ceux qui recevaient le pipeline. Une seule forme, au lancement et en base.
+- **Preuves** : cinq relectures à neuf ; les corrections de la cinquième, gardées par des contre-épreuves toutes rouges, ne sont pas relues à neuf.
+  Au navigateur, sur un serveur isolé : partage d'une app, d'un pipeline, app publiée, suppression d'un compte.

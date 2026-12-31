@@ -578,6 +578,22 @@ def kept_unless_default(page: str, declared, kept: dict) -> bool:
     return bool(layout_changes(full, kept, base))
 
 
+def checked_layout(home: dict, raw: dict) -> dict:
+    """La disposition `raw` de la page `home`, validée : lisible (`clean_layout`), et dans ce que la page laisse faire.
+    Lue par ce qui la garde pour un compte (`keep_layout`) et sur une app publiée (`published_apps.keep_layout`)."""
+    from wama.common.surfaces import clean_layout
+    if _held(home, 'resize'):
+        raise ValueError(_held(home, 'resize'))
+    layout = clean_layout(home['declaration'], raw)
+    if getattr(home['declaration'], 'nests', None):
+        from wama.common.utils.card_layout import canonical
+        layout = canonical(home['declaration'], layout)
+    asked = beyond_level(home['page'], home['declaration'], layout)
+    if asked:
+        raise ValueError(_held(home, asked))
+    return layout
+
+
 def keep_layout(user, home: dict, raw: dict) -> dict:
     """GARDE pour `user` la disposition `raw` de la page `home` (`layout_home`) : validée par la
     règle commune (`clean_layout`, `ValueError` si elle est illisible), écrite à sa place — ou
@@ -585,17 +601,9 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
     Rend la disposition validée. UNE écriture (revérification du 2026-12-06) pour le volet d'une
     page, une surface, retirer ou poser une brique, et adopter un agencement — les deux routes
     d'enregistrement en portaient chacune une copie."""
-    from wama.common.surfaces import clean_layout
+    from wama.common.utils.card_layout import always_kept
     from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
-    if _held(home, 'resize'):
-        raise ValueError(_held(home, 'resize'))
-    layout = clean_layout(home['declaration'], raw)
-    if getattr(home['declaration'], 'nests', None):
-        from wama.common.utils.card_layout import always_kept, canonical
-        layout = canonical(home['declaration'], layout)
-    asked = beyond_level(home['page'], home['declaration'], layout)
-    if asked:
-        raise ValueError(_held(home, asked))
+    layout = checked_layout(home, raw)
     if (kept_unless_default(home['page'], home['declaration'], layout)
             or (getattr(home['declaration'], 'nests', None) and always_kept(user))):
         save_user_app_settings(user, home['app'], {home['setting']: layout})
@@ -680,15 +688,19 @@ def is_arranged(layout: dict) -> bool:
 
 
 def layout_config(request) -> dict | None:
-    """Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée."""
+    """Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée. Dans une app PUBLIÉE,
+    la disposition est celle de la publication (`published_apps`)."""
     from django.urls import reverse
+
+    from wama.common.services.published_apps import current
 
     from wama.common.surfaces import DOCK_EDGES, GRID_COLUMNS, MAX_LAYOUT_ROWS, ROW_HEIGHT
     user = getattr(request, 'user', None)
     key = page_key(request)
     if user is None or not user.is_authenticated or not key:
         return None
-    layout, declared = layout_of(user, key), declaration(key, user)
+    declared, shown = declaration(key, user), current(request)
+    layout = shown.layout(key, declared) if shown else layout_of(user, key)
     return {'page': key, 'url': reverse('common:panel_layout', args=[key]),
             'palette_url': reverse('common:brick_palette', args=[key]),
             'propose': {'url': reverse('common:page_layout_propose'), 'page': key},
@@ -696,7 +708,8 @@ def layout_config(request) -> dict | None:
             'key': f'wama.panel.{key}', 'layout': served_layout(declared, layout),
             'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
-            'row_height': ROW_HEIGHT, 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
+            'row_height': ROW_HEIGHT, 'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES),
+            **(shown.page_config(key, declared, layout) if shown else {})}
 
 
 #: La bulle du premier passage des contrôles de page : montrée UNE fois par compte, gardée au

@@ -1270,5 +1270,3 @@ def _deposit_settings(user, post, inputs=None):
     préférence de l'auteur. `inputs` : le fichier reçu, sous son port (`inputs_by_port`)."""
     _save_user_panel_values(user, post)
     return new_transcript_settings(user, post=post, inputs=inputs)
-
-

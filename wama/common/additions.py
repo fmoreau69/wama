@@ -58,6 +58,11 @@ def _may_create_app(user) -> bool:
     return is_developer(user)
 
 
+def _may_publish(user) -> bool:
+    from wama.common.services.published_apps import may_publish
+    return may_publish(user)
+
+
 def _register_all() -> None:
     from wama.common.services.binder_kinds import KINDS
     for row in (
@@ -80,6 +85,8 @@ def _register_all() -> None:
             Addition('theme', 'Importer une charte graphique', 'fa-palette', 'accounts:profile', group='workshop'),
             Addition('sandbox_app', 'Créer une application au bac à sable', 'fa-flask', 'common:apps_catalog',
                      group='workshop', when=_may_create_app),
+            Addition('published_app', 'Publier une application', 'fa-window-maximize', 'common:published_apps_catalog',
+                     group='workshop', when=_may_publish),
             Addition('access', "Demander un métier ou une application que vous n'avez pas", 'fa-key', 'common:apps_catalog',
                      when=_may_ask)):
         register(row)

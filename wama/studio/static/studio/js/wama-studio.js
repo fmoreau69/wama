@@ -23,6 +23,9 @@
     var canvas, world, svg, hint, paletteList, zoomLabel;
     var apps = {};
     var savedPipelines = [], declaredPipelines = [];   // la section « Pipelines » du catalogue
+    // Le pipeline ENREGISTRÉ ouvert — `{id, name, mode}` (`user_pipelines.mode_of`) —, ou null : on enregistre et on
+    // exécute à SON adresse, le serveur y applique le mode du partage (2026-12-30).
+    var opened = null;
 
     // Les nœuds INTÉGRÉS (cards d'entrée et de sortie) arrivent avec le catalogue
     // (`/studio/api/nodes/`, `kind` = 'source' | 'sink'), déclarés par leur monde au registre
@@ -175,6 +178,27 @@
         return item;
     }
 
+    // Ce qu'un pipeline REÇU permet, dit là où on le choisit et quand il s'ouvre.
+    function sharedText(p) {
+        if (p.mode === 'fork') return ' — partagé en modification : vos changements vont à votre version';
+        if (p.mode === 'collaborate') return ' — partagé en collaboration : vous le modifiez ensemble';
+        return '';
+    }
+
+    // Les nœuds qu'un pipeline partagé PRÊTE à ce compte, dans ce pipeline seul (`user_pipelines.lent_nodes`) : le
+    // canvas sait les dessiner et les régler, la palette ne les propose pas.
+    function lendNodes(lent) {
+        Object.keys(apps).forEach(function (id) {
+            if (apps[id].lent) { delete apps[id]; delete nodeSchemas[id]; }
+        });
+        var given = (lent && lent.nodes) || {}, schemas = (lent && lent.schemas) || {};
+        Object.keys(given).forEach(function (id) {
+            if (apps[id]) return;
+            apps[id] = Object.assign({}, given[id], { lent: true });
+            if (schemas[id]) nodeSchemas[id] = schemas[id];
+        });
+    }
+
     function paletteSection(key, label, count) {
         var section = el('details', 'studio-pal-section');
         section.dataset.section = key;
@@ -196,9 +220,9 @@
         var sinks = Object.keys(apps).filter(function (id) { return apps[id].kind === 'sink'; });
         // Un nœud PIPELINE n'a pas de section à lui : il se glisse depuis « Pipelines » (ci-dessous).
         var appIds = Object.keys(apps).filter(function (id) {
-            return apps[id].kind !== 'function' && apps[id].kind !== 'pipeline' && !isBuiltin(apps[id]);
+            return apps[id].kind !== 'function' && apps[id].kind !== 'pipeline' && !isBuiltin(apps[id]) && !apps[id].lent;
         });
-        var fnIds = Object.keys(apps).filter(function (id) { return apps[id].kind === 'function'; });
+        var fnIds = Object.keys(apps).filter(function (id) { return apps[id].kind === 'function' && !apps[id].lent; });
 
         // Les entrées PAR MONDE (2026-10-20, décision de Fabien) : on ne mélange pas les cards
         // d'entrée médias et données. Le monde et son libellé viennent du serveur
@@ -224,10 +248,11 @@
             var nodeId = apps['pipeline:' + p.id] ? 'pipeline:' + p.id : null;
             // La couleur du nœud qu'il pose (`pipeline_nodes.PIPELINE_COLOR`) ; la même pour un
             // pipeline que la palette n'offre pas comme nœud.
-            return { value: String(p.id), label: p.name, icon: 'fas fa-diagram-project',
+            return { value: String(p.id), label: p.name + (p.owner ? ' (' + p.owner + ')' : ''),
+                     icon: 'fas fa-diagram-project',
                      color: nodeId ? apps[nodeId].color : '#f7c46c',
                      nodeId: nodeId,
-                     title: 'Ouvrir « ' + p.name + ' » (' + p.nodes + ' nœuds · ' + p.updated_at + ')'
+                     title: 'Ouvrir « ' + p.name + ' » (' + p.nodes + ' nœuds · ' + p.updated_at + ')' + sharedText(p)
                             + (nodeId ? ' — ou le glisser sur le canvas pour l\'y poser comme nœud' : '') };
         }).concat(declaredPipelines.map(function (p) {
             return { value: 'declared:' + p.key, label: p.name, icon: 'fas fa-diagram-project', color: '#9ad0ec',
@@ -236,7 +261,7 @@
         }));
         var pipelines = paletteSection('pipelines', 'Pipelines', pipes.length);
         if (!pipes.length) pipelines.appendChild(el('div', 'studio-pal-empty', 'Aucun pipeline sauvegardé.'));
-        pipes.forEach(function (p) { pipelines.appendChild(paletteItem(p.value, p, openPipeline)); });
+        pipes.forEach(function (p) { pipelines.appendChild(paletteItem(p.value, p, function (id) { openPipeline(id); })); });
         paletteList.appendChild(pipelines);
 
         var appsSection = paletteSection('apps', 'Apps', appIds.length);
@@ -750,7 +775,7 @@
         }
         btn.addEventListener('click', function () {
             WamaStudioEntry.open({
-                app: app, mode: mode, port: target.port, entry: entry,
+                app: app, mode: mode, port: target.port, entry: entry, pipeline: opened ? opened.id : '',
                 title: (metaOf(node).label || node.app) + ' → ' + (a.label || app),
                 settings: function (host, rendered) {
                     mountNodeSettings(host, target.node, { always: true, onRender: rendered });
@@ -1196,17 +1221,27 @@
             localStorage.setItem(DRAFT_KEY, JSON.stringify({
                 graph: serializeGraph(),
                 name: nameEl ? nameEl.value : '',
+                opened: opened,
             }));
         } catch (e) { /* stockage privé/plein : non bloquant */ }
     }
     function clearDraft() {
         try { localStorage.removeItem(DRAFT_KEY); } catch (e) { /* idem */ }
     }
-    function restoreDraft() {
+    function restoreDraft(known) {
         try {
             var raw = localStorage.getItem(DRAFT_KEY);
             if (!raw) return;
             var d = JSON.parse(raw);
+            if (d && d.graph && d.graph.nodes && d.graph.nodes.length && d.opened && !known) {
+                // Son pipeline d'abord : le mode de son partage a pu changer, ou le partage finir — le brouillon,
+                // lui, revient dans tous les cas.
+                api('/studio/api/pipelines/' + encodeURIComponent(d.opened.id) + '/').then(function (p) {
+                    opened = { id: p.id, name: p.name, mode: p.mode };
+                    lendNodes(p.lent);
+                })['catch'](function () { opened = null; }).then(function () { restoreDraft(true); });
+                return;
+            }
             if (d && d.graph && d.graph.nodes && d.graph.nodes.length) {
                 // Chargement programmatique : on arrive sur la page, il n'y a rien à annuler
                 // AVANT. Sans `silence`, la restauration remplirait l'historique de son
@@ -1266,13 +1301,15 @@
         ]).then(function (res) {
             sel.innerHTML = '<option value="">Charger un pipeline…</option>';
             var mine = el('optgroup'); mine.label = 'Mes pipelines';
+            var shared = el('optgroup'); shared.label = 'Partagés avec moi';
             res[0].pipelines.forEach(function (p) {
                 var o = el('option');
                 o.value = p.id;
-                o.textContent = p.name + ' (' + p.nodes + ' nœuds · ' + p.updated_at + ')';
-                mine.appendChild(o);
+                o.textContent = p.name + ' (' + (p.owner ? p.owner + ' · ' : '') + p.nodes + ' nœuds · ' + p.updated_at + ')';
+                (p.owner ? shared : mine).appendChild(o);
             });
             if (mine.children.length) sel.appendChild(mine);
+            if (shared.children.length) sel.appendChild(shared);
             // Pipelines DÉCLARÉS par les apps (registre de code, ex. les passes du cam_analyzer) :
             // s'ouvrent ici pour être VUS ; les sauvegarder en fait un pipeline personnel.
             var declared = el('optgroup'); declared.label = 'Pipelines des apps';
@@ -1294,12 +1331,31 @@
         var nameEl = document.getElementById('studioPipelineName');
         var name = nameEl ? nameEl.value.trim() : '';
         if (!name) { toast('Donnez un nom au pipeline avant de sauvegarder.', 'warning'); return; }
-        api('/studio/api/pipelines/', { method: 'POST',
-            body: JSON.stringify({ name: name, graph: serializeGraph() }) })
+        // Le pipeline OUVERT s'enregistre à son adresse : le sien, celui où l'on collabore, ou SA version d'un pipeline
+        // reçu. Sous un autre nom, c'est un nouveau pipeline à soi.
+        var same = opened && opened.name === name;
+        api(same ? '/studio/api/pipelines/' + opened.id + '/' : '/studio/api/pipelines/', { method: 'POST',
+            body: JSON.stringify(same ? { graph: serializeGraph() } : { name: name, graph: serializeGraph() }) })
             .then(function (d) {
-                toast('Pipeline « ' + d.name + ' » sauvegardé.', 'success');
+                toast(d.version_of
+                    ? 'Enregistré dans votre version « ' + d.name + ' » : l’original ne bouge pas.'
+                    : 'Pipeline « ' + d.name + ' » sauvegardé.', 'success');
+                // Les fichiers qu'on y a ajoutés ont été copiés chez son auteur : le canvas les nomme à leur nouvelle place.
+                if (d.graph) {
+                    if (history) history.silence(function () { loadGraph(d.graph); });
+                    else loadGraph(d.graph);
+                }
+                nowOpened(d);
                 refreshPipelineList();
             })['catch'](function (e) { toast(e.message, 'error'); });
+    }
+
+    // Le pipeline sur lequel on travaille désormais (enregistré, exécuté) : son nom suit, le brouillon le retient.
+    function nowOpened(d) {
+        opened = { id: d.id, name: d.name, mode: d.mode || 'own' };
+        var nameEl = document.getElementById('studioPipelineName');
+        if (nameEl) nameEl.value = d.name;
+        persistDraft();
     }
 
     function loadSelectedPipeline() {
@@ -1309,7 +1365,7 @@
 
     // Ouvre un pipeline — `<id>` (le mien) ou `declared:<clé>` (déclaré par une app). Même
     // chemin pour le sélecteur de la barre et la section « Pipelines » du catalogue.
-    function openPipeline(value) {
+    function openPipeline(value, onError) {
         value = String(value || '');
         if (!value) return;
         var declared = value.indexOf('declared:') === 0;
@@ -1320,6 +1376,8 @@
             // Ouvrir un pipeline, c'est changer de DOCUMENT : on ne doit pas pouvoir
             // « annuler » jusqu'au graphe precedent, qui n'a plus rien a voir.
             var missing = [];
+            opened = d.declared ? null : { id: d.id, name: d.name, mode: d.mode || 'own' };
+            lendNodes(d.lent);
             if (history) { history.silence(function () { missing = loadGraph(d.graph); }); history.reset(); }
             else missing = loadGraph(d.graph);
             fitView();   // un autre document : on le montre en entier
@@ -1327,9 +1385,10 @@
             if (nameEl) nameEl.value = d.name;
             toast(d.declared
                 ? 'Pipeline « ' + d.name + ' » ouvert (déclaré par l\'app) — le sauvegarder en fait une copie personnelle.'
-                : 'Pipeline « ' + d.name + ' » chargé.', 'success');
+                : 'Pipeline « ' + d.name + ' » chargé' + sharedText(d) + '.', 'success');
             warnUnavailable(missing);
-        })['catch'](function (e) { toast(e.message, 'error'); });
+            persistDraft();
+        })['catch'](function (e) { toast(e.message, 'error'); if (onError) onError(); });
     }
 
     // ── Exécution (StudioRun) : POST puis polling + coloration des nœuds ──
@@ -1426,10 +1485,16 @@
         clearRunStates();
         setRunDownload(null, null);
         var btn = document.getElementById('studioRunBtn');
-        api('/studio/api/run/', { method: 'POST',
+        api(opened ? '/studio/api/pipelines/' + opened.id + '/run/' : '/studio/api/run/', { method: 'POST',
             body: JSON.stringify({ graph: serializeGraph() }) })
             .then(function (d) {
                 if (btn) btn.disabled = true;
+                // Reçu en modification : c'est SA version qui tourne, on continue sur elle.
+                if (opened && d.pipeline && d.pipeline.id !== opened.id) {
+                    toast('Votre version « ' + d.pipeline.name + ' » s’exécute : l’original ne bouge pas.', 'info');
+                    nowOpened(d.pipeline);
+                    refreshPipelineList();
+                }
                 // Ce que le lancement a laissé de côté (un réglage de ligne de lot inconnu de l'app).
                 if ((d.warnings || []).length) toast(d.warnings.join(' · '), 'warning');
                 setRunStatus('Exécution #' + d.run_id + ' en cours…', 'text-warning');
@@ -1635,6 +1700,7 @@
             } else {
                 nodes.slice().forEach(function (n) { removeNode(n.id); });
             }
+            opened = null;
             clearDraft();   // geste explicite : on repart de zéro
         });
 
@@ -1652,12 +1718,12 @@
                 nodeSchemas = d.schemas || {};
                 settingsState = 'ready';
                 renderPalette();
-                restoreDraft();   // le graphe en cours survit à la navigation (2026-07-15)
                 // Un pipeline DEMANDÉ par l'adresse (`?pipeline=<id>` ou `declared:<clé>`, la
                 // valeur du sélecteur de la barre — « Ouvrir au Studio » de la page des pipelines,
                 // 2026-12-08) passe devant le brouillon : c'est un autre document, ouvert exprès.
                 var asked = new URLSearchParams(global.location.search).get('pipeline');
-                if (asked) openPipeline(asked);
+                if (asked) openPipeline(asked, restoreDraft);
+                else restoreDraft();   // le graphe en cours survit à la navigation (2026-07-15)
                 if (selected) updateInspector();   // un nœud ouvert avant l'arrivée du catalogue
             })
             .catch(function (err) {

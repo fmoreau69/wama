@@ -424,7 +424,36 @@ def tool_accessible(user, tool_name):
     """
     from wama.tool_api import app_id_for_tool
     app_id = app_id_for_tool(tool_name)
-    return True if app_id is None else accessible(user, 'app', app_id)
+    return not reserved_from(user, tool_name) and (app_id is None or accessible(user, 'app', app_id))
+
+
+#: À qui un outil se RÉSERVE (`tool_declarations.reserved_to`) : le prédicat, et la phrase du refus.
+RESERVED_TO = {
+    'administrator': (lambda user: is_admin_tier(user), "Outil réservé aux administrateurs."),
+    'developer': (lambda user: is_developer(user), "Outil réservé aux développeurs et administrateurs."),
+    'registries': (lambda user: can_manage_registries(user), "Gérer les modèles et les librairies est réservé aux développeurs."),
+}
+
+
+def reserved_from(user, tool_name) -> str:
+    """Pourquoi cet outil est fermé au NIVEAU de `user`, '' s'il ne l'est pas — quelle que soit l'app qui le garde."""
+    from wama.tool_api import TOOL_REGISTRY
+    allows, refusal = RESERVED_TO.get(getattr(TOOL_REGISTRY.get(tool_name), 'wama_reserved_to', ''), (None, ''))
+    return '' if allows is None or allows(user) else refusal
+
+
+def open_by_received(user, app_id, change: bool, kwargs, model=None) -> bool:
+    """Cette requête, vers une app FERMÉE à `user`, vise-t-elle ce qu'on y a partagé avec lui ? (2026-12-30, *« la
+    surcharge des droits sur le cas spécifique que le partage permet »*.) Une adresse qui porte un numéro : celui d'un
+    élément reçu, que le mode du partage permet de changer si la requête le fait (`change`). Une lecture sans numéro :
+    la page de l'app, qui ne montre que ce qu'il peut voir. Une écriture sans numéro (déposer, tout lancer) : jamais,
+    l'app elle-même lui reste fermée."""
+    from wama.accounts.app_access import opens_received
+    kwargs = kwargs or {}
+    # L'élément se dit `pk` ; ce qui l'accompagne (un rang, un numéro de version) est à la vue de le juger.
+    named = [kwargs['pk']] if str(kwargs.get('pk', '')).isdigit() else kwargs.values()
+    ids = {int(v) for v in named if str(v).isdigit()}
+    return opens_received(user, app_id, ids or None, change=change, model=model if ids else None)
 
 
 # ── LE RÔLE DU COMPTE : UNE source, le NIVEAU du profil (décision de Fabien, 2026-10-21) ─────────
@@ -708,24 +737,33 @@ def _provenance_accessible(user, kind, element_id):
 
 def _app_accessible(user, app_id, policies=None, sandbox=None):
     """
-    Décision pour la famille `app` :
-      bac à sable → min_tier → bypass dev/admin → visiteur (jamais) → app commune
-      → intersection rôles.
+    Décision pour la famille `app` : ce que la politique ouvre, OU ce qu'un PARTAGE ouvre.
+
+    Un partage (`AccessGrant`, dans un des modes de `sharing.SHARE_MODES`) ouvre CETTE app à la personne qui le
+    reçoit, quel que soit son niveau ou son métier (décision de Fabien, 2026-12-30 : *« la surcharge des droits sur le cas
+    spécifique que le partage permet »* ; c'est l'« accès sans rôle » de `PROFILES_PERMISSIONS §8.7`). Ce qu'elle
+    peut y faire se lit au mode (`app_access.can_develop`, `can_fork`).
     `policies` / `sandbox` : lectures GROUPÉES faites par `accessible_apps` (même décision) —
-    `sandbox` = `(propriétaires, apps accordées)` d'`app_access.sandbox_facts`.
+    `sandbox` = `(propriétaires, apps partagées)` d'`app_access.sandbox_facts`.
     """
+    from wama.accounts import app_access
+    owners, granted = sandbox if sandbox is not None else (app_access.sandbox_owners(), None)
+    if _app_open_by_policy(user, app_id, policies, owners):
+        return True
+    return app_id in (app_access.granted_apps(user) if granted is None else granted)
+
+
+def _app_open_by_policy(user, app_id, policies, owners) -> bool:
+    """L'app sans aucun partage : bac à sable → min_tier → bypass dev/admin → visiteur (jamais) → app commune
+    → intersection rôles."""
     # Le BAC À SABLE a UNE règle, partout — pages, menu, assistant, API, MCP, Studio (décisions de
     # Fabien, 2026-11-02) : un administrateur voit toutes ses apps ; un DÉVELOPPEUR, celles qu'il
-    # a créées et celles qu'on lui a ouvertes (`AccessGrant`, accordé par le créateur ou un
-    # administrateur) ; un utilisateur simple, aucune — il demande à devenir développeur. Avant
+    # a créées ; toute personne, sa propre version d'une app partagée en modification. Avant
     # la politique de l'app : une politique éditée en base ne l'élargit pas. Remplace la
     # dérogation du 2026-09-03 (le créateur y entrait quel que soit son niveau, R202).
     from wama.accounts import app_access
-    owners, granted = sandbox if sandbox is not None else (app_access.sandbox_owners(), None)
     if app_id in owners:
-        if granted is None:
-            granted = app_access.granted_apps(user) if is_developer(user) else set()
-        return app_access.sandbox_decision(user, app_id, owners, granted)
+        return app_access.sandbox_decision(user, app_id, owners, {})
     pol = _policy_for(app_id, policies)
     tier = user_tier(user)
     if pol['min_tier'] and tier_rank(tier) < tier_rank(pol['min_tier']):
@@ -751,9 +789,10 @@ def accessible_apps(user, app_ids):
         return [a for a in app_ids if accessible(user, 'app', a)]
     policies = _all_policies()
     owners = app_access.sandbox_owners()
-    granted = (app_access.granted_apps(user)
-               if is_developer(user) and set(app_ids) & set(owners) else set())
-    return [a for a in app_ids if _app_accessible(user, a, policies, (owners, granted))]
+    allowed = {a for a in dict.fromkeys(app_ids) if _app_open_by_policy(user, a, policies, owners)}
+    if set(app_ids) - allowed:                  # les partages ne se lisent que s'il reste une app fermée
+        allowed |= set(app_access.granted_apps(user))
+    return [a for a in app_ids if a in allowed]
 
 
 def accessible_tools(user, tool_names):
@@ -769,7 +808,7 @@ def accessible_tools(user, tool_names):
     names = list(tool_names)
     gates = {name: app_id_for_tool(name) for name in names}
     allowed = set(accessible_apps(user, sorted({g for g in gates.values() if g})))
-    return [name for name in names if gates[name] is None or gates[name] in allowed]
+    return [name for name in names if (gates[name] is None or gates[name] in allowed) and not reserved_from(user, name)]
 
 
 class _CaseUser:

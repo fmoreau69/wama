@@ -31,8 +31,8 @@ class Command(BaseCommand):
         # Un scénario NOMMÉ : c'est ce qui manquait pour rejouer un cas précis après
         # correction, sans relancer toute la série. Accepte plusieurs ids séparés par des
         # virgules, et un préfixe (`--id converter_01.` joue tous ceux de la jumelle).
-        parser.add_argument("--id", dest="ids",
-                            help="Scénario(s) par id, séparés par des virgules. Un id terminé "
+        parser.add_argument("--id", dest="ids", action="append",
+                            help="Scénario(s) par id, séparés par des virgules ou par un --id chacun. Un id terminé "
                                  "par '.' vaut PRÉFIXE (converter_01. = toute la jumelle) ; "
                                  "commencé par '.', SUFFIXE (.import = la famille import)")
         parser.add_argument("--list", action="store_true", dest="lister",
@@ -74,15 +74,15 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         if opts.get("plan"):
             return self._print_plan(max(1, opts.get("nights") or 7), int(opts.get("verbosity", 1)))
-        voulus = [i.strip() for i in (opts.get("ids") or "").split(",") if i.strip()]
+        asked = opts.get("ids") or []
+        voulus = [i.strip() for i in ",".join([asked] if isinstance(asked, str) else asked).split(",") if i.strip()]
+
+        def _designates(v, s):
+            return (s.id == v or (v.endswith('.') and s.id.startswith(v))
+                    or (v.startswith('.') and s.id.endswith(v)))
 
         def _retenu(s):
-            if not voulus:
-                return True
-            return any(s.id == v
-                       or (v.endswith('.') and s.id.startswith(v))
-                       or (v.startswith('.') and s.id.endswith(v))
-                       for v in voulus)
+            return not voulus or any(_designates(v, s) for v in voulus)
 
         # Plafond de VRAM effectif : 0 = aucun scénario déclarant de la VRAM (défaut).
         max_vram = opts.get("max_vram")
@@ -107,8 +107,10 @@ class Command(BaseCommand):
         if voulus and not scenarios:
             connus = ", ".join(sorted(s.id for s in REGISTRY)[:12])
             self.stdout.write(self.style.WARNING(
-                f"Aucun scénario pour --id {opts['ids']}. Connus (extrait) : {connus}…"))
+                f"Aucun scénario pour --id {', '.join(voulus)}. Connus (extrait) : {connus}…"))
             return
+        if absent := [v for v in voulus if not any(_designates(v, s) for s in select_scenarios())]:
+            self.stdout.write(self.style.WARNING(f"Ne désigne aucun scénario : {', '.join(absent)}."))
         if opts.get("lister"):
             opts["dry_run"] = True
 

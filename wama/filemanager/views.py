@@ -115,7 +115,7 @@ def _app_folders_config(user_id, user=None):
         from wama.accounts.app_access import sandbox_decision, sandbox_facts
         from wama.accounts.permissions import is_developer
         from wama.common.sandbox import SANDBOX_BADGE
-        facts = sandbox_facts(user) if is_developer(user) else ({}, set())
+        facts = sandbox_facts(user)
     for group in get_app_groups():
         nodes = by_world.setdefault(group['world'], [])
         for name, entry in group['apps']:

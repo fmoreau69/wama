@@ -704,5 +704,3 @@ def console_content(request):
     user = _get_user(request)
     lines = get_console_lines(user.id)
     return JsonResponse({'lines': lines})
-
-

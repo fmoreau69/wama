@@ -356,7 +356,7 @@ JS_CLOSURE = """() => { const f = document.getElementById('closeAccountForm');
 
 def check_account_closure(screenshot=None, page_hook=None):
     """(ok, détail) de la SUPPRESSION d'un compte, avec ses choix (2026-12-29), sur un compte créé pour l'occasion :
-    trois skills, l'un partagé avec un autre compte de test.
+    trois skills, l'un partagé avec un autre compte de test ; un projet dont il est seul membre ; une exécution du Studio.
 
     1. « Supprimer » ouvre la fenêtre : elle COMPTE ce que contient le compte, dit ce qui est partagé, ne nomme rien, et
        propose de faire EXAMINER, par quelqu'un qu'elle nomme ;
@@ -365,7 +365,8 @@ def check_account_closure(screenshot=None, page_hook=None):
        mène à la page de revue ;
     4. la page de revue : une tuile par élément, pas le partagé ; un élément encore partagé se rejette à part, en disant
        qu'il part chez tous ; « Rejeter… » demande, Annuler ne fait rien, confirmé
-       l'élément est effacé ; « Garder… » demande qui le verra, l'élément est à qui examine ;
+       l'élément est effacé ; « Garder… » demande qui le verra, l'élément est à qui examine ; le projet gardé a son nouveau
+       responsable, l'exécution rejetée n'est plus ;
     5. la personne accepte, le geste refait finit : le compte n'est plus, le skill partagé est à elle ;
     et zéro erreur JS. Les étapes 3 et 5 passent par le worker (`common.close_account`)."""
     import time
@@ -375,14 +376,17 @@ def check_account_closure(screenshot=None, page_hook=None):
     from playwright.sync_api import sync_playwright
 
     from wama.accounts.closure_review import waiting
-    from wama.common.models import ObjectGrant, PromptSkill
+    from wama.common.models import Manifest, ObjectGrant, Project, PromptSkill
+    from wama.common.services import projects
     from wama.common.services.access_requests import answer_any
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.services.sharing import share_with_person
+    from wama.studio.models import StudioRun
 
     from .ui_smoke import console_text
     User = get_user_model()
     names = {'kept': 'wama_temoin_closure_kept', 'rejected': 'wama_temoin_closure_rejected', 'shared': 'wama_temoin_closure_shared'}
+    project_name = 'wama_temoin_closure_project'
     reader = User.objects.filter(username=LEAVING_READER, is_active=True).first()
     if reader is None:
         raise SkipScenario(f"compte de test `{LEAVING_READER}` absent")
@@ -390,6 +394,9 @@ def check_account_closure(screenshot=None, page_hook=None):
 
     def clean():
         PromptSkill.objects.filter(name__in=names.values()).delete()
+        born = Project.objects.filter(name=project_name)
+        Manifest.objects.filter(manifest_kind='project', key__in=list(born.values_list('code', flat=True))).delete()
+        born.delete()
         User.objects.filter(username=LEAVING_ACCOUNT).delete()
 
     def until(condition, seconds=60):
@@ -412,6 +419,8 @@ def check_account_closure(screenshot=None, page_hook=None):
         leaving = User.objects.create_user(LEAVING_ACCOUNT)
         skills = {key: PromptSkill.objects.create(owner=leaving, name=name) for key, name in names.items()}
         share_with_person(leaving, skills['shared'], None, reader, 'read')
+        project = projects.create(leaving, project_name)
+        run = StudioRun.objects.create(user=leaving, graph={'nodes': [], 'links': []}, status='SUCCESS')
         with sync_playwright() as p:
             browser = p.chromium.launch()
             try:
@@ -471,26 +480,28 @@ def check_account_closure(screenshot=None, page_hook=None):
                 offers = lambda: ObjectGrant.objects.filter(                                   # noqa: E731
                     granted_by=leaving, level=ObjectGrant.LEVEL_OWN, offered=True, state=ObjectGrant.STATE_OFFERED)
                 left = lambda: [w['count'] for w in waiting(user) if w['account'] == LEAVING_ACCOUNT]   # noqa: E731
-                if not until(lambda: offers().exists() and left() == [2]):
+                if not until(lambda: offers().exists() and left() == [4]):
                     return False, ' · '.join(faults + ["60 s après, la suppression n'a pas avancé : le worker sert-il "
                                                        "`common.close_account` ?"])
                 if _in_plain_thread(lambda: PromptSkill.objects.filter(owner=leaving).count()) != 3:
                     faults.append("un élément a bougé avant toute décision")
                 page.wait_for_timeout(1500)
                 seen = window()
-                if not all(part in seen['said'] for part in ('en cours', '1 élément partagé attend', '2 éléments attendent')):
+                if not all(part in seen['said'] for part in ('en cours', '1 élément partagé attend', '4 éléments attendent')):
                     faults.append(f"la fenêtre rouverte ne dit pas ce qui attend : « {seen['said'][:200]} »")
-                steps.append('« Suppression en cours », deux éléments à examiner, le partagé proposé')
+                steps.append('« Suppression en cours », quatre éléments à examiner, le partagé proposé')
 
                 # 4. La page de revue, par le lien de la fenêtre.
                 with page.expect_navigation(timeout=PAGE_TIMEOUT_MS):
                     page.click('#closeAccountForm [data-contents] a')
-                shown = page.eval_on_selector_all('[data-review-key]', 'tiles => tiles.map(t => t.dataset.id)')
-                if sorted(shown) != sorted([names['kept'], names['rejected']]):
+                shown = page.eval_on_selector_all('[data-review-key]', 'tiles => tiles.map(t => t.dataset.reviewKey)')
+                keys = {'kept': f"common.promptskill:{skills['kept'].pk}", 'rejected': f"common.promptskill:{skills['rejected'].pk}",
+                        'project': f'common.project:{project.pk}', 'run': f'studio.studiorun:{run.pk}'}
+                if sorted(shown) != sorted(keys.values()):
                     faults.append(f"tuiles de la revue : {shown}")
 
                 def decide(key, gesture, confirm=True):
-                    page.click(f'[data-id="{names[key]}"] .wama-cat-actions [data-decide="{gesture}"]')
+                    page.click(f'[data-review-key="{keys[key]}"] .wama-cat-actions [data-decide="{gesture}"]')
                     page.wait_for_selector('.wama-confirm.show', timeout=10000)
                     page.wait_for_timeout(400)
                     asked = page.inner_text('.wama-confirm.show')
@@ -527,7 +538,13 @@ def check_account_closure(screenshot=None, page_hook=None):
                     faults.append(f"« Garder… » n'offre que {scopes} portée(s)")
                 if not until(lambda: PromptSkill.objects.filter(pk=skills['kept'].pk, owner=user).exists(), 20):
                     faults.append("gardé, l'élément n'est pas à qui l'examine")
-                steps.append('la revue : rejeter après confirmation, garder en choisissant qui verra')
+                decide('project', 'keep')
+                if not until(lambda: Project.objects.filter(pk=project.pk, owner=user, lead=user).exists(), 20):
+                    faults.append("gardé, le projet n'a pas son nouveau responsable")
+                decide('run', 'reject')
+                if not until(lambda: not StudioRun.objects.filter(pk=run.pk).exists(), 20):
+                    faults.append("rejetée, l'exécution du Studio est toujours là")
+                steps.append('la revue : rejeter après confirmation, garder en choisissant qui verra ; un projet, une exécution du Studio')
 
                 # 5. La reprise acceptée, le geste refait finit.
                 page.goto(users_url, wait_until='load', timeout=PAGE_TIMEOUT_MS)
@@ -995,7 +1012,8 @@ def register_account_scenarios():
         id="accounts.closure.ui", app="accounts", stage="ui",
         description=("Suppression d'un compte : la fenêtre compte ce qu'il contient sans rien nommer, un transfert "
                      "demande sa personne, Annuler n'envoie rien ; supprimé, le privé part et le partagé attend son "
-                     "héritier ; accepté, le compte n'est plus — zéro erreur JS (compte créé pour l'occasion)"),
+                     "héritier ; accepté, le compte n'est plus ; en examen, ses cards, un projet et une exécution "
+                     "du Studio se gardent ou se rejettent sur la page de revue — zéro erreur JS (compte créé pour l'occasion)"),
         run=lambda ctx: check_account_closure(),
         timeout_s=240, vram_gb=0.0,
     )

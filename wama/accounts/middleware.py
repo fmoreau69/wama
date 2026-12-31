@@ -167,14 +167,51 @@ class AppAccessMiddleware:
             from wama.accounts.permissions import refused_app
             app_id = refused_app(user, request.path_info)
             if app_id:
-                return self._deny(request, app_id)
+                if not self._received(request, user, app_id):
+                    # Une écriture refusée se lirait-elle ? Une lecture refusée, non.
+                    return self._deny(request, app_id, request.method not in READ_METHODS
+                                      and self._received(request, user, app_id, change=False))
+                # La page le dit (`base.html`) : seul ce qu'on lui a partagé y est ouvert.
+                request.opened_by_share = app_id
+            # Qui n'a une app que PUBLIÉE la trouve à son adresse, d'où qu'il vienne (un lien, une notification).
+            if request.method in READ_METHODS and request.headers.get('sec-fetch-mode', 'navigate') == 'navigate':
+                from wama.common.services.published_apps import entrance
+                address = entrance(user, request.path_info)
+                if address:
+                    asked = request.META.get('QUERY_STRING')
+                    return redirect(f'{address}?{asked}' if asked else address)
         return self.get_response(request)
 
     @staticmethod
-    def _deny(request, app_id):
+    def _received(request, user, app_id, change=None) -> bool:
+        """Un partage ouvre-t-il ce que vise la requête (`change=False` : au moins pour le lire) ?"""
+        from django.urls import Resolver404, resolve
+
+        from wama.accounts.app_access import aimed_model
+        from wama.accounts.permissions import open_by_received
+        try:
+            route = resolve(request.path_info)
+        except Resolver404:
+            return False
+        # Une LECTURE dont la question ne tient pas dans une adresse part en POST, un élément reçu en lecture se copie et se
+        # retire de sa file : la vue le déclare. Elle dit aussi le modèle que désigne son numéro.
+        view = route.func
+        reads = request.method in READ_METHODS or getattr(view, 'only_reads', False)
+        if not route.kwargs and not reads:
+            return False
+        if change is None:
+            change = not (reads or request.method in getattr(view, 'needs_only_read', ()))
+        return open_by_received(user, app_id, change, route.kwargs,
+                                aimed_model(view, app_id))
+
+    @staticmethod
+    def _deny(request, app_id, readable: bool = False):
         detail = f"Accès non autorisé à l'application « {app_id} »."
+        if readable:
+            detail = (f"Vous pouvez lire et copier cet élément. Le changer ou le relancer demande l'accès à l'application "
+                      f"« {app_id} », ou un partage en modification.")
         if wants_json(request):
-            return JsonResponse({'error': 'forbidden', 'detail': detail}, status=403)
+            return JsonResponse({'error': detail if readable else 'forbidden', 'detail': detail}, status=403)
         try:
             messages.warning(request, detail)
         except Exception:

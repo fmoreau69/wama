@@ -284,6 +284,12 @@ class CommonConfig(AppConfig):
                  centre=CATALOG_BRICKS,
                  description="Les thèmes de WAMA et ceux tirés d'une charte graphique — les vôtres, "
                              "ceux qu'on vous partage et ceux rendus système, à partager.")
+            # Les apps PUBLIÉES (registre `published_apps`, 2026-12-30) : une app finalisée, seule à son adresse.
+            page('published_apps', section='workshop', label='Applications publiées', icon='fa-window-maximize',
+                 tone='success', access='account', url_name='common:published_apps_catalog', order=90,
+                 centre=catalog_bricks('catalog_addition'),
+                 description="Les applications que vous avez publiées, et celles qu'on vous partage : chacune s'ouvre "
+                             "seule, à son adresse, agencement et thème figés.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
                  access='account', url_name='common:notifications', menu=False,
                  description="Vos notifications dans WAMA, lues et non lues.")

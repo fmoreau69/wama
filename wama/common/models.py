@@ -1311,6 +1311,35 @@ class PageLayout(ScopedVisibility):
         return f'{self.name} ({self.owner_id or "système"})'
 
 
+class PublishedApp(ScopedVisibility):
+    """Une app PUBLIÉE (`services/published_apps`, 2026-12-30) : sa page seule, à l'adresse `/app/<slug>/`, l'agencement
+    et le thème qu'elle avait à la publication FIGÉS pour ses utilisateurs. Privée à sa naissance ; la partager ouvre
+    l'app, comme un partage en lecture. Rien n'y est recopié de l'app elle-même."""
+    #: L'app du catalogue, ou du bac à sable (`APP_CATALOG`, `sandbox`).
+    app = models.CharField(max_length=64, db_index=True)
+    slug = models.SlugField(max_length=64, unique=True)
+    name = models.CharField(max_length=96)
+    #: `{clé de page: disposition}` (`surfaces.clean_layout`), les cards sous `card_layout.CARD_PAGE`.
+    layouts = models.JSONField(default=dict, blank=True)
+    #: Le thème résolu (`themes.frozen_theme`) : retirer la charte dont il vient ne le change pas.
+    theme = models.JSONField(default=dict, blank=True)
+    owner = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.CASCADE,
+                              related_name='wama_published_apps')
+    source = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ScopedManager()
+
+    class Meta:
+        ordering = ['name', 'pk']
+        verbose_name = 'Application publiée'
+        verbose_name_plural = 'Applications publiées'
+
+    def __str__(self):
+        return self.name
+
+
 class Binder(ScopedVisibility):
     """Un CLASSEUR (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24) : il
     RANGE et ne traite rien, là où un lot traite et ne range rien. Ce qu'il contient reste où il vit :
@@ -2713,6 +2742,10 @@ class RagDocument(ScopedVisibility):
 
     def chunks(self):
         return RagChunk.objects.filter(user_id=self.user_id, source_id=self.source_id)
+
+    #: Dit à qui examine ce que laisse un compte supprimé (`accounts/closure_review`), avant qu'il ne le garde.
+    KEPT_NOTE = ("Gardé, il entre dans vos documents : votre assistant s'en servira pour vous répondre. Pour le retirer "
+                 "ensuite, « Mon RAG ».")
 
     def review_text(self) -> str:
         """Son début, pour qui examine ce que laisse un compte supprimé."""

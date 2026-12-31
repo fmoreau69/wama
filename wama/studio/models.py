@@ -46,6 +46,26 @@ class StudioPipeline(ScopedVisibility):
 
     objects = ScopedManager()
 
+    def save(self, *args, **kwargs):
+        """Quel que soit l'écrivain, la base ne garde que la forme CANVAS (`canvas_graph`) : ce qu'un nœud montre est ce qu'il
+        exécute, et ses lecteurs, chez ceux qui reçoivent le pipeline, n'ont pas à s'en méfier. Illisible : `ValueError`."""
+        from wama.common.manifests.builtin.pipeline import canvas_graph
+        if self.graph:
+            self.graph = canvas_graph(self.graph)
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def lends_file(cls, user, rel) -> bool:
+        """Un pipeline reçu pour l'exécuter prête-t-il ce fichier à `user` (`media_paths.readable_by`) ?"""
+        from .services.user_pipelines import designates_for
+        return designates_for(user, rel)
+
+    def change_hands(self, new_owner):
+        """Il change de propriétaire (`card_transfer._make_theirs`) : les fichiers de l'ancien que son graphe nomme viennent
+        avec lui, sinon le nouveau ne pourrait pas le lancer."""
+        from .services.user_pipelines import graph_for
+        self.graph = graph_for(self.graph, self.user_id, new_owner)
+
     class Meta:
         ordering = ['-updated_at']
         constraints = [
@@ -60,6 +80,10 @@ class StudioRun(ProcessingTimeMixin, models.Model):
     """Une exécution de pipeline (graphe figé au lancement + états par nœud)."""
     #: Vocabulaire COMMUN (wama.common.models) — plus de copie par app.
     STATUS_CHOICES = JOB_STATUS_CHOICES
+    #: Une exécution se lit par son PIPELINE : partagé, ses résultats se voient (`user_pipelines.visible_runs`).
+    REACHED_THROUGH = 'pipeline'
+    #: L'exécution d'un ÉLÉMENT de lot est une part de celle du lot : elle la suit (`accounts/closure`).
+    PART_OF = 'parent'
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='studio_runs')
     pipeline = models.ForeignKey(StudioPipeline, on_delete=models.SET_NULL,
                                  null=True, blank=True, related_name='runs')
@@ -74,6 +98,17 @@ class StudioRun(ProcessingTimeMixin, models.Model):
     #: une fois par élément — une card mère et ses filles. Vide pour un run ordinaire.
     parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True,
                                related_name='elements')
+
+    def change_hands(self, new_owner):
+        """Elle change de propriétaire (`card_transfer._make_theirs`), avec celles de ses éléments et les fichiers qu'elles
+        nomment. Ses résultats qui sont des cards se cèdent comme des cards."""
+        from .services.user_pipelines import run_files_for
+        former = self.user_id
+        for run in (self, *self.elements.all()):
+            run_files_for(run, former, new_owner)
+            if run.pk != self.pk:
+                run.user = new_owner
+                run.save(update_fields=['user', 'graph'])
 
     class Meta:
         ordering = ['-created_at']

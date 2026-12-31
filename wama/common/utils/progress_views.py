@@ -351,6 +351,7 @@ def make_progress_views(*, work_model, app_id: str, get_user=request_user,
     # Un décorateur (`require_GET`, `login_required`) recopie l'attribut (`functools.wraps`).
     for view in (progress, global_progress, download_all):
         view.work_model = work_model
+    progress.element_model = work_model           # ce que désigne son numéro, pour la garde d'un élément REÇU
     return {'progress': progress, 'global_progress': global_progress, 'download_all': download_all}
 
 

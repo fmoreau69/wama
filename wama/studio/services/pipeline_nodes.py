@@ -19,22 +19,47 @@ fournit le RÉSOLVEUR d'un compte. Périmètre de la 1ʳᵉ marche :
 PIPELINE_COLOR = '#f7c46c'
 
 
-def resolver(user):
+def resolver(user, row=None):
     """`resolve(clé) -> (nom, graphe canvas)` pour `user` — lève `ValueError` en nommant la clé
-    pour une référence qui n'est pas un pipeline enregistré, supprimé ou non visible du compte."""
-    from wama.common.manifests.builtin.pipeline import body_to_graph, extract_pipeline
+    pour une référence qui n'est pas un pipeline enregistré, supprimé, non visible du compte ou partagé avec lui en
+    lecture seule. Un pipeline reçu se déploie EN ENTIER : ce qu'il contient d'autres pipelines de son auteur se lit
+    en son nom. `row` : le pipeline lancé, quand il est lui-même reçu, ou la version d'un pipeline reçu."""
+    from wama.common.manifests.builtin.pipeline import (body_to_graph, extract_pipeline, node_kind,
+                                                        pipeline_key)
     from wama.common.utils.scoping import listable_by
     from wama.studio.models import StudioPipeline
+    from .user_pipelines import READ_ONLY, _received_source, may_open
+    held = {}                # `{clé: auteur}` — les pipelines qu'un pipeline reçu contient, et au nom de qui les lire
+
+    def nested(source, reader):
+        for node in (source.graph or {}).get('nodes') or []:
+            if node_kind(node) == 'pipeline':
+                held.setdefault(pipeline_key(node), reader)
 
     def resolve(key):
-        if not str(key).isdigit():
+        if not str(key).isdecimal():
             raise ValueError(f"« {key} » n'est pas un pipeline enregistré du Studio — seul un "
                              f"pipeline enregistré se pose comme nœud.")
-        row = listable_by(StudioPipeline.objects.filter(pk=int(key)), user).first()
-        manifest = extract_pipeline(str(key)) if row is not None else None
+        found = StudioPipeline.objects.filter(pk=int(key))
+        got = listable_by(found, user).first()
+        if (got is None or not may_open(user, got)) and str(key) in held:
+            reader = held[str(key)]
+            lent = listable_by(found, reader).first()
+            if lent is not None and may_open(reader, lent):
+                nested(lent, reader)
+                return lent.name, body_to_graph((extract_pipeline(str(key)) or {}).get('body') or {})
+        manifest = extract_pipeline(str(key)) if got is not None else None
         if manifest is None:
             raise ValueError(f"pipeline {key} introuvable ou non visible pour ce compte.")
-        return row.name, body_to_graph(manifest.get('body') or {})
+        if not may_open(user, got):
+            raise ValueError(f"« {got.name} » : {READ_ONLY}")
+        source = _received_source(user, got)
+        if source is not None:
+            nested(source, source.user)
+        return got.name, body_to_graph(manifest.get('body') or {})
+    source = _received_source(user, row) if row is not None else None
+    if source is not None:
+        nested(source, source.user)
     return resolve
 
 
@@ -52,16 +77,22 @@ def pipeline_palette_nodes(user, offered: dict) -> dict:
                                                         expand_pipeline_nodes, node_kind)
     from wama.common.utils.scoping import listable_by
     from wama.studio.models import StudioPipeline
+    from .palette import base_nodes
+    from .user_pipelines import _received_source, lent_keys
     resolve = resolver(user)
-    nodes = {}
-    for row in listable_by(StudioPipeline.objects.all(), user).order_by('name'):
+    nodes, base = {}, offered
+    for row in listable_by(StudioPipeline.objects.select_related('user'), user).order_by('name'):
         key = str(row.pk)
         try:
             graph = expand_pipeline_nodes(resolve(key)[1], resolve, (key,))
         except ValueError:
             continue
         inner = graph['nodes']
-        if not inner or any(n.get('app') not in offered for n in inner):
+        offered, closed = base, {n.get('app') for n in inner} - set(base)
+        if closed and closed <= lent_keys(user, row, base):     # reçu : il se pose en entier, ses nœuds compris
+            offered = {**base, **{k: v for k, v in base_nodes(_received_source(user, row).user).items() if k in closed}}
+            closed = set()
+        if not inner or closed:
             continue
         sinks = {n['id'] for n in inner if node_kind(n) == 'sink'}
         feeders = list(dict.fromkeys(l['from'] for l in graph['links'] if l['to'] in sinks))
@@ -133,4 +164,4 @@ def folded_states(graph: dict, node_states: dict, run_status: str) -> dict:
 def pipeline_exists(key) -> bool:
     """La référence désigne-t-elle un pipeline enregistré, quel que soit le compte ?"""
     from wama.studio.models import StudioPipeline
-    return str(key).isdigit() and StudioPipeline.objects.filter(pk=int(key)).exists()
+    return str(key).isdecimal() and StudioPipeline.objects.filter(pk=int(key)).exists()

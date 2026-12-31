@@ -24,7 +24,18 @@ _FUNCTION_ICONS = {
 def palette_nodes(user) -> dict:
     """`{identifiant de palette: description du nœud}` offerts à `user` — label/icône/couleur,
     description, PORTS typés, `kind`. Nœuds intégrés, nœuds d'app, nœuds fonction (D13), nœuds
-    pipeline (les pipelines enregistrés que le compte voit, 2026-11-02)."""
+    pipeline (les pipelines enregistrés que le compte peut exécuter, 2026-11-02)."""
+    # Nœuds PIPELINE (ROUTE §10.6 3.1, 2026-11-02) : leurs ports dérivés du sous-graphe — lus sur la
+    # palette de base, donc APRÈS elle. Le canvas les pose depuis la section « Pipelines » ; leur
+    # état est replié par le serveur (`pipeline_nodes.folded_states`).
+    from .pipeline_nodes import pipeline_palette_nodes
+    nodes = base_nodes(user)
+    nodes.update(pipeline_palette_nodes(user, nodes))
+    return nodes
+
+
+def base_nodes(user) -> dict:
+    """La palette sans les pipelines enregistrés : ce dont un pipeline est fait."""
     from wama.common.app_registry import APP_CATALOG, app_identity, node_ports
     from wama.common.manifests.builtin.pipeline import builtin_nodes
     from wama.common.utils.app_modes import domain_names
@@ -103,12 +114,6 @@ def palette_nodes(user) -> dict:
             'app_label': app_identity(spec.app)['label'] if spec.app else '',
             'category': spec.category,
         }
-    # Nœuds PIPELINE (ROUTE §10.6 3.1, 2026-11-02) : les pipelines enregistrés que le compte voit,
-    # leurs ports dérivés du sous-graphe — lus sur la palette ci-dessus, donc APRÈS elle. Le
-    # canvas les pose depuis la section « Pipelines » ; leur état est replié par le serveur
-    # (`pipeline_nodes.folded_states`).
-    from .pipeline_nodes import pipeline_palette_nodes
-    nodes.update(pipeline_palette_nodes(user, nodes))
     return nodes
 
 

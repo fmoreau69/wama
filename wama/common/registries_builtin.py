@@ -311,10 +311,10 @@ register(Registry(
     # un pipeline système est déclaré en code. Pas de `manifest_kind` : ses lignes ne sont pas la
     # projection d'un manifeste (le kind `pipeline` est celui des pipelines déclarés).
     provenance=MIXED, owner_model='studio.StudioPipeline', owner_key='name',
-    gestures='wama.studio.services.user_pipelines', share_modes=('read',),
+    # Les trois modes des cards (Fabien, 2026-12-30) : lire ses résultats, l'exécuter dans sa version, l'exécuter et le
+    # changer ensemble (`user_pipelines`).
+    gestures='wama.studio.services.user_pipelines', share_modes=('read', 'fork', 'collaborate'),
     protection=('locked',),
-    missing=("Il ne se partage encore qu'en lecture, et qui le reçoit ne voit pas le résultat de son auteur : la modification et la "
-             "collaboration, qui donnent aussi le droit de l'exécuter, sont décidées, pas construites (ROADMAP §29).",),
     doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
     description="Les chaînes de traitement de WAMA, tous mondes confondus : celles que les apps "
                 "déclarent (système, ouvertes au Studio pour être vues) et celles qu'un compte "
@@ -866,6 +866,28 @@ register(Registry(
                 "celui que le code déclare, sauf si un agencement proposé par un compte a été "
                 "validé par un administrateur : il devient le défaut de la page pour tous ceux qui "
                 "ne l'ont pas agencée eux-mêmes.",
+))
+
+
+def _published_apps():
+    from wama.common.models import PublishedApp
+    return PublishedApp.objects.all()
+
+
+register(Registry(
+    key='published_apps', label='Applications publiées', nature=DERIVED, adds=('published_app',),
+    source="Lignes `PublishedApp` : l'app, l'adresse, les agencements et le thème relevés à la publication",
+    count=lambda: _published_apps().count(),
+    entries=lambda: {row.slug: {'name': row.name, 'app': row.app} for row in _published_apps()},
+    url_name='common:published_apps_catalog', permission='auth', account_page=True,
+    # À son auteur, jamais système (`published_apps.promote`) ; la partager ouvre l'app en lecture, donc un seul mode.
+    provenance=OWNED, owner_model='common.PublishedApp', owner_key='slug',
+    gestures='wama.common.services.published_apps', share_modes=('read',),
+    when_account_closes=FOLLOWS,
+    doc='docs/construction/ui/WAMA_VOLETS.md §3-ter',
+    description="Une application finalisée, seule à sa propre adresse, sans les menus de WAMA : son agencement et son "
+                "thème sont figés pour ses utilisateurs, son auteur les déverrouille. La partager donne le droit de "
+                "l'utiliser, quel que soit le profil de qui la reçoit.",
 ))
 
 

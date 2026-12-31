@@ -5742,6 +5742,7 @@ MECHANISMS = (
               symbol='ScopedVisibility',
               annexes=('wama/common/services/user_functions.py',
                        'wama/studio/services/user_pipelines.py',
+                       'wama/studio/services/designations.py',
                        'wama/model_manager/tests/tests_model_provenance.py',
                        'wama/common/tests/tests_function_provenance.py',
                        'wama/common/tests/tests_pipeline_provenance.py')),
@@ -5843,14 +5844,18 @@ MECHANISMS = (
               "(`accounts.constellation.ui`) ; les deux vues montrent les mêmes outils "
               "(`presented_apps`). Depuis le 2026-11-02, le BAC À SABLE a UNE règle (un "
               "administrateur toutes ses apps, un développeur les siennes et celles qu'on lui "
-              "OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3) : le "
-              "créateur ou un administrateur ouvre une app à un développeur, pour l'utiliser — "
-              "`accounts/app_access.py`. Ce qui reste à DEMANDER, métier ou app, se lit en un point "
+              "OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3). Depuis le "
+              "2026-12-30, une app se PARTAGE avec tout compte, dans les trois modes des cards : le "
+              "partage surcharge les droits, pour cette app seule (`accounts/app_access.py`, "
+              "`WAMA_COLLABORATION §3bis.5`) ; une app PUBLIÉE s'ouvre par le même chemin "
+              "(`services/published_apps.py`). Ce qui reste à DEMANDER, métier ou app, se lit en un point "
               "(`accounts/access_options.py`) et se demande d'une fenêtre, où qu'on soit (`wama-access.js`, 2026-12-28)",
               'wama/accounts/permissions.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/accounts/tests/tests_anonymous_closure.py', 'wama/accounts/tests/tests_access_points.py',
                        'wama/accounts/constellation.py', 'wama/common/services/ui_smoke_accounts.py',
                        'wama/accounts/app_access.py', 'wama/accounts/tests/tests_app_access.py',
+                       'wama/common/services/published_apps.py', 'wama/common/published_views.py',
+                       'wama/common/tests/tests_published_apps.py', 'wama/common/services/ui_smoke_shares.py',
                        'wama/accounts/access_options.py', 'wama/common/static/common/js/wama-access.js'),
               symbol='accessible'),
     # Ajouté le 2026-10-21 (GO de Fabien : « une brique commune réutilisable pour différents

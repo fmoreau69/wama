@@ -472,6 +472,7 @@ def make_card_view(*, work_model, template: str, decorate=None, get_user=request
         return HttpResponse(render_to_string('common/_cards.html', {
             'card_template': template, 'cards': [shown(found[k]) for k in asked if k in found]},
             request=request))
+    card_html.element_model = work_model
     return card_html
 
 
@@ -932,6 +933,12 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         return JsonResponse({**saved, 'success': True, 'updated': updated, **_state(item)})
 
     from wama.common.utils.settings_order import in_order
+    update_settings = in_order(update_settings)
+    # Ce que lit la garde des apps d'un élément REÇU (`accounts.middleware`) : son modèle, et le geste qui ne se sert pas de
+    # l'app.
+    for view in (start, stop, delete, duplicate, download, update_settings):
+        view.element_model, view.needs_only_read = work_model, ()
+    delete.needs_only_read = duplicate.needs_only_read = ('POST',)
     return {'start': start, 'start_all': start_all, 'clear_all': clear_all,
             'stop': stop, 'delete': delete, 'duplicate': duplicate, 'download': download,
-            'update_settings': in_order(update_settings)}
+            'update_settings': update_settings}

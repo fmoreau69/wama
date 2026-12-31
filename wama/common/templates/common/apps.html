@@ -52,6 +52,7 @@
         {% if t.sandbox %}<span class="wama-cat-badge tone-ochre">Bac à sable</span>{% endif %}
         {% if t.measured %}<span class="wama-cat-badge tone-{{ t.tone }}" title="{{ t.conformity.score }} critères sur {{ t.conformity.total }}">Conformité {{ t.conformity.pct }}&nbsp;%</span>{% endif %}
         {% if t.state == 'fermees' %}<span class="wama-cat-badge tone-red" title="Votre profil n'y donne pas accès"><i class="fas fa-lock me-1"></i>Sans accès</span>{% endif %}
+        {% if t.shared.mode %}<span class="wama-cat-badge tone-blue" data-app-shared="{{ t.shared.mode.key }}" title="Partagée avec vous : {{ t.shared.mode.may }}">{{ t.shared.mode.icon }} {{ t.shared.mode.label }}</span>{% endif %}
         {% if can_subscribe and t.toggle %}
         <span class="form-check form-switch m-0 ms-auto" title="Montrer dans le menu Applications">
           <input class="form-check-input" type="checkbox" role="switch" id="abo-{{ t.toggle }}" aria-label="{{ t.label }} dans le menu Applications"
@@ -70,7 +71,7 @@
       {% endif %}
       {% if t.conformity.issues %}<div class="wama-cat-warn"><i class="fas fa-exclamation-triangle me-1"></i>{{ t.conformity.issues|join:", " }}</div>{% endif %}
       {% if not t.url %}<div class="wama-cat-error" title="Voir le journal du serveur"><i class="fas fa-triangle-exclamation me-1"></i>{{ t.label }} indisponible&nbsp;: ses adresses n'ont pas pu se monter.</div>{% endif %}
-      {% if can_subscribe and t.access_request or can_subscribe and t.can_grant %}
+      {% if can_subscribe and t.access_request or can_subscribe and t.can_grant or t.shared.mode %}
       <div class="wama-cat-actions btn-group-actions">
         {% if t.access_request.pending %}
         <a class="btn btn-sm btn-outline-secondary" href="{% url 'accounts:app-access-page' t.access_request.pending %}"
@@ -79,9 +80,19 @@
         <button type="button" class="btn btn-sm btn-outline-emphasis" data-app-access-request="{{ t.id }}"
                 title="App du bac à sable : demander à l'utiliser et la tester (le créateur et les administrateurs sont prévenus)"><i class="fas fa-hand me-1"></i>Demander l'accès</button>
         {% endif %}
+        {% if t.shared.own_version_url %}
+        <a class="btn btn-sm btn-outline-emphasis" href="{{ t.shared.own_version_url }}" data-app-own-version>Ma version</a>
+        {% elif t.shared.own_version %}
+        <span class="wama-cat-quiet" data-app-own-version title="Elle s'ouvrira à la prochaine relance de WAMA par un administrateur">Ma version arrive</span>
+        {% elif t.shared.may_fork %}
+        <button type="button" class="btn btn-sm btn-outline-emphasis" data-app-fork="{{ t.id }}"
+                title="Créer votre propre version de cette application, à modifier : l'originale ne bouge pas">Créer ma version</button>
+        {% endif %}
         {% if t.can_grant %}
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-app-access-grant="{{ t.id }}"
-                title="Ouvrir cette app du bac à sable à un développeur (utiliser / tester) — les accès accordés se retirent depuis « Partages »"><i class="fas fa-user-plus me-1"></i>Ouvrir l'accès</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-app-access-grant="{{ t.id }}" data-share-modes="{{ t.share_modes }}"
+                title="Partager cette application avec une personne — un partage se retire depuis « Partages »"><i class="fas fa-user-plus me-1"></i>Partager</button>
+        <a class="btn btn-sm btn-outline-secondary" data-app-publish href="{% url 'common:published_apps_catalog' %}?app={{ t.id }}#add=published_app"
+           title="Publier cette application : seule à sa propre adresse, agencement et thème figés"><i class="fas fa-window-maximize me-1"></i>Publier</a>
         {% endif %}
       </div>
       {% endif %}
@@ -89,7 +100,7 @@
     {% endfor %}
 {% endblock %}
 
-{% block page_data %}{{ tile_details|json_script:"apps-data" }}{% endblock %}
+{% block page_data %}{{ tile_details|json_script:"apps-data" }}{{ app_share_modes|json_script:"app-share-modes" }}{% endblock %}
 
 {% block right_panel_settings %}
 {% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-cube text-primary' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
@@ -112,8 +123,10 @@
 qu'il ne connaît pas encore ne doit pas faire tomber la page avant sa relance.{% endcomment %}
 {% url 'accounts:app-access-request' as app_access_request_url %}{% url 'accounts:app-access-grant' as app_access_grant_url %}
 <script>
-// L'accès aux apps du BAC À SABLE (2026-11-02, `accounts.app_access`) : demander, ouvrir.
+// Le PARTAGE d'une app (2026-11-02, par mode depuis le 2026-12-30, `accounts.app_access`) : demander, partager, se
+// faire sa version. Les modes et leur sens viennent de la déclaration (`sharing.SHARE_MODES`, `app_access.MAY`).
 (function () {
+  const MODES = JSON.parse(document.getElementById('app-share-modes').textContent);
   const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
   function post(url, fields) {
     const fd = new FormData();
@@ -143,16 +156,35 @@ qu'il ne connaît pas encore ne doit pas faire tomber la page avant sa relance.{
     b.addEventListener('click', function (ev) {
       ev.stopPropagation();
       WamaApp.ask({
-        text: "Ouvrir cette app du bac à sable à un développeur, pour qu'il l'utilise et la teste ? L'accès se retire depuis « Partages ».",
-        okLabel: "Ouvrir l'accès", danger: false,
-        input: { label: 'Développeur', placeholder: 'identifiant' },
+        text: "Partager cette application avec une personne, quel que soit son niveau. Le partage se retire depuis « Partages ».",
+        okLabel: "Partager", danger: false,
+        choice: { label: 'Ce qu’elle pourra faire', options: MODES.filter(function (m) {
+          return b.dataset.shareModes.split(',').indexOf(m.key) >= 0;
+        }).map(function (m) { return { value: m.key, label: m.label + ' — ' + m.may }; }) },
+        input: { label: 'Personne', placeholder: 'identifiant ou adresse e-mail' },
       }).then(function (answer) {
         if (!answer.ok || !answer.value) return;
-        post("{{ app_access_grant_url }}", { app: b.dataset.appAccessGrant, username: answer.value })
+        post("{{ app_access_grant_url }}", { app: b.dataset.appAccessGrant, username: answer.value, mode: answer.choice })
           .then(function (res) {
-            say(res.done ? 'Accès ouvert à ' + answer.value + '.' : 'Impossible — ' + (res.reason || 'refusé'),
+            say(res.done ? 'Partagée avec ' + answer.value + '.' : 'Impossible — ' + (res.reason || 'refusé'),
                 res.done ? 'success' : 'error');
           });
+      });
+    });
+  });
+  document.querySelectorAll('[data-app-fork]').forEach(function (b) {
+    b.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      WamaApp.ask({
+        text: "Créer votre propre version de cette application ? Elle part de l'application telle qu'elle est ; l'originale ne bouge pas.",
+        okLabel: "Créer ma version", danger: false,
+      }).then(function (answer) {
+        if (!answer.ok) return;
+        post("{% url 'common:api_sandbox_create' %}", { fork: b.dataset.appFork }).then(function (res) {
+          if (res.error) { say('Impossible — ' + (res.detail || res.error), 'error'); return; }
+          b.disabled = true;
+          say('Votre version se prépare : une notification dira quand elle est prête.', 'success');
+        });
       });
     });
   });

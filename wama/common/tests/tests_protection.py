@@ -686,10 +686,10 @@ class WhatCanBeProtectedTest(_People):
 
     def test_every_shareable_family_says_what_it_offers(self):
         """Une famille qui se partage sans dire sa protection passerait à côté du verrou. Restent sans
-        protection : un agencement et un thème — ni donnée, ni savoir-faire."""
+        protection : un agencement, un thème et une app publiée — ni donnée, ni savoir-faire."""
         from wama.common.services.sharing import instance_registries
         silent = {key for key, r in instance_registries().items() if not r.protection}
-        self.assertEqual({'page_layouts', 'themes'}, silent)
+        self.assertEqual({'page_layouts', 'themes', 'published_apps'}, silent)
 
     def test_know_how_has_the_lock_only(self):
         from wama.common.models import PromptSkill

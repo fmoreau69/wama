@@ -129,8 +129,9 @@
   lise dès le premier rendu, sans clignotement et sans qu'aucune des pages de registre ne la
   porte ; l'outil `disposition` la bascule (`wama-queue.js`).{% endcomment %}
   {% comment %}`data-hides` : ce que la page masque du CADRE (`volet(header=…, left=…, footer=…)`, 2026-12-24) —
-  la feuille rend sa place à la page (wama-panel-toggle.css). Absent : le cadre entier.{% endcomment %}
-  <body{% if not volet.actif %} class="wama-sans-volet"{% endif %}{% if volet.hides %} data-hides="{{ volet.hides|join:' ' }}"{% endif %} data-registry-layout="{{ registry_layout|default:'grid' }}">
+  la feuille rend sa place à la page (wama-panel-toggle.css). Absent : le cadre entier. Une app PUBLIÉE
+  (`published_app.frame`, 2026-12-30) n'a ni la barre du haut ni l'explorateur.{% endcomment %}
+  <body{% if not volet.actif %} class="wama-sans-volet"{% endif %}{% if published_app.frame %} data-hides="header left"{% elif volet.hides %} data-hides="{{ volet.hides|join:' ' }}"{% endif %} data-registry-layout="{{ registry_layout|default:'grid' }}">
     {# Avant tout rendu : les volets repliés (WamaPanels), sans clignotement. #}
     <script>
       (function() {
@@ -207,7 +208,7 @@
       })();
     </script>
     {% block top_navigation %}
-      {% if not volet.hides.header %}<div class="top_nav">
+      {% if not volet.hides.header and not published_app.frame %}<div class="top_nav">
         {% include 'includes/header.html' %}
       </div>{% endif %}
     {% if messages %}
@@ -221,6 +222,8 @@
     {% endif %}
     {% endblock top_navigation %}
     <div class="container">
+      {% if published_app.editing %}{% include 'common/_published_bar.html' %}{% endif %}
+      {% if request.opened_by_share %}<p class="small text-body-secondary mb-2" data-opened-by-share><i class="fas fa-user-group me-1" aria-hidden="true"></i>Votre profil n'ouvre pas cette application : vous y voyez ce qu'on y a partagé avec vous, sans pouvoir y déposer.</p>{% endif %}
       {% block content %}
       {% endblock %}
     </div>
@@ -241,13 +244,14 @@
             {% comment %}Un `span`, pas un `small` : la règle `small` d'app_modern.css impose sa couleur
             (`!important`), et le pied d'un thème de charte peut être sombre sous un thème clair.{% endcomment %}
             <span class="wama-footer-text">
+                {% if published_app.frame %}{{ published_app.row.name }} — application développée dans WAMA{% else %}
                 {% block footer_text %}
                 WAMA - Web App for Multimodal Automation
-                {% endblock %}
+                {% endblock %}{% endif %}
             </span>
 
             <!-- Right: System Stats -->
-            {% if user.is_authenticated %}
+            {% if user.is_authenticated and not published_app.frame %}
             <div id="systemStats" class="d-flex align-items-center justify-content-end gap-3" style="font-size: 0.75rem;">
                 <!-- CPU -->
                 <div class="d-flex align-items-center gap-1" title="CPU">
@@ -291,7 +295,7 @@
     {% include 'accounts/login_modal.html' %}
 
     {# FileManager Sidebar (left) #}
-    {% if not volet.hides.left %}{% include 'filemanager/sidebar.html' %}{% endif %}
+    {% if not volet.hides.left and not published_app.frame %}{% include 'filemanager/sidebar.html' %}{% endif %}
 
     {% comment %}
       WAMA Right Panel (settings & preview) — DÉCLARATIF depuis le 2026-08-22.

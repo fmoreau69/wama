@@ -985,6 +985,22 @@ class RemovalLeavesNothingInTheTestDatabaseTest(SimpleTestCase):
         self.assertEqual(1, manage.call_count)
         self.assertIn('jumelle_00_item', message)
 
+    def test_once_removed_the_closed_account_it_held_back_sets_off_again(self):
+        import io
+        with TemporaryDirectory() as d, patch.object(cmd_sandbox, 'WAMA_DIR', Path(d)), \
+                patch.object(cmd_sandbox, 'BASE_DIR', Path(d)), \
+                patch.object(cmd_sandbox, 'load_registry', return_value=[{'label': 'jumelle_00'}]), \
+                patch.object(cmd_sandbox, 'app_contributors', return_value=['someone']), \
+                patch.object(cmd_sandbox, '_drop_entry') as drop, \
+                patch('wama.accounts.closure.resume') as resume:
+            cmd = cmd_sandbox.Command()
+            cmd.stdout = cmd.stderr = io.StringIO()
+            with patch('wama.common.models.ItemRevision.objects.filter') as rows:
+                rows.return_value.delete.return_value = (0, {})
+                cmd._remove('jumelle_00')
+        drop.assert_called_once_with('jumelle_00')
+        resume.assert_called_once_with(['someone'])
+
 
 class TwinLeftoversTest(TestCase):
     """What a database still carries of ONE twin: its tables and its recorded migrations."""

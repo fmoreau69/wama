@@ -33,12 +33,22 @@ def volet_defaut(request):
     # (2026-10-29) : une fonction aussi, lue par la page de base. Lue deux fois (la largeur des volets
     # avant le premier rendu, la grille ensuite), la disposition ne se calcule qu'une.
     page = account_page_of(url_name)
+    from wama.common.services import published_apps
+    shown = published_apps.current(request)
+    if shown is None:
+        published_apps.leave(request)
     return {'volet': VOLET_AUCUN if page else VOLET_DEFAUT,
+            # L'app PUBLIÉE dans laquelle s'affiche la page (2026-12-30) : le cadre de WAMA n'y est pas, sauf à qui la
+            # modifie, qui y choisit son thème.
+            'published_app': shown,
+            'published_themes': partial(published_apps.theme_choices, getattr(request, 'user', None)),
             # Ce que la zone centrale d'une page contient (2026-12-30) : ses pièces communes s'y marquent
             # (`common/_brick_mark.html`). Les pièces d'une file, elles, se marquent d'elles-mêmes.
             'page_contains': (page_entry(url_name) or {}).get('centre') or (),
             # L'allure des briques, cadenas fermé (2026-12-26) : posée sur `<html>` par la page de base.
-            'brick_opacity': brick_opacity(getattr(request, 'user', None)), 'default_brick_opacity': DEFAULT_OPACITY,
+            'brick_opacity': (shown.row.theme.get('brick_opacity', DEFAULT_OPACITY) if shown
+                              else brick_opacity(getattr(request, 'user', None))),
+            'default_brick_opacity': DEFAULT_OPACITY,
             'panel_layout': lru_cache(maxsize=1)(partial(layout_config, request)),
             # Ce que ce compte peut AJOUTER (2026-12-29) : lu par les titres, l'en-tête et `wama-additions.js`.
             'wama_additions': lru_cache(maxsize=1)(partial(offered, getattr(request, 'user', None))),
@@ -75,7 +85,10 @@ def theme(request):
     from wama.common import themes as declared
     from wama.common.themes import THEMES, declared_for_pages, resolve, theme_choice
     user = getattr(request, 'user', None)
-    choice = theme_choice(user)
+    # Une app PUBLIÉE montre le thème figé avec elle, pas celui du compte.
+    from wama.common.services.published_apps import current
+    shown = current(request)
+    choice, frozen_css = declared.frozen_choice(shown.row.theme) if shown else (theme_choice(user), None)
     generated = getattr(declared, 'account_generated_css', None)
     identity = getattr(derived, 'model_type_css', None)
     return {'theme': resolve(choice), 'theme_choice': choice,
@@ -84,7 +97,7 @@ def theme(request):
             # d'avant `Theme.logo` (vécu le 2026-10-19 : toutes les pages en 500 jusqu'au rechargement)
             'theme_logos': [t for t in THEMES if getattr(t, 'logo', '')],
             'theme_font_sheets': getattr(declared, 'font_stylesheets', list)(),
-            'theme_generated_css': generated(user, choice) if generated else '',
+            'theme_generated_css': frozen_css if shown else generated(user, choice) if generated else '',
             'identity_css': identity() if identity else ''}
 
 

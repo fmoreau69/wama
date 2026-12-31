@@ -117,7 +117,8 @@ class AccountMenuTest(TestCase):
         # 2026-12-06 : « Mes pages » (Mon espace) and « Interfaces » merged into « Agencements ».
         # 2026-12-07 : « Thèmes », the page of the `themes` registry (`WAMA_COLLABORATION §4.8`, gap 3).
         # 2026-12-08 : « Pipelines », the page of the `pipelines` registry (§4.8, step 3).
-        self.assertEqual(['Fonctions', 'Pipelines', 'Skills', 'Prononciations', 'Agencements', 'Thèmes'],
+        self.assertEqual(['Fonctions', 'Pipelines', 'Skills', 'Prononciations', 'Agencements', 'Thèmes',
+                          'Applications publiées'],
                          [p['label'] for p in menu[1]['pages']])
         # 2026-12-23 (Fabien) : « Seuils et limites » joins the Admin sub-menu — it carries more and
         # more INSTANCE settings; the users page keeps its button for the limits per subject.

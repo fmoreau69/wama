@@ -1,0 +1,108 @@
+{% extends 'common/catalog_page.html' %}
+
+{% comment %}
+APPLICATIONS PUBLIÉES — la page du registre `published_apps` (2026-12-30, `WAMA_VOLETS` « L'app publiée ») : une app
+finalisée, seule à sa propre adresse, son agencement et son thème figés pour ses utilisateurs.
+
+Données : `services/published_apps.as_dict`, rangées par provenance. Gestes d'auteur : ceux de toute famille
+(`_owned_row_gestures.html`) ; les siens (publier, renommer, thème, reprendre) : `published_manage`, par la porte commune.
+{% endcomment %}
+
+{% block page_attributes %} id="paPage" data-manage="{% url 'common:published_manage' %}"{% endblock %}
+
+{% block catalog_stats %}
+    <span class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</span>
+    {% if counts.shared %}<span class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</span>{% endif %}
+{% endblock %}
+
+{% block catalog_intro %}
+    <p>Une <b>application publiée</b> s'ouvre seule, à sa propre adresse, sans les menus de WAMA. La partager — à
+      une unité, un projet, tous, ou une personne — donne le droit de l'utiliser, quel que soit le profil de qui la reçoit.
+      Son agencement et son thème sont
+      <b>figés</b> pour ses utilisateurs&nbsp;: vous seul, ou un administrateur, la déverrouillez par «&nbsp;Modifier&nbsp;».</p>
+{% endblock %}
+
+{% block addition_attributes %} data-addition-form="published_app"{% endblock %}
+{% block addition_title %}Publier une application{% endblock %}
+{% block catalog_addition %}
+    {% if publishable %}
+    <form id="paNew" class="d-flex flex-wrap gap-1 align-items-center">
+      <select name="app" class="form-select form-select-sm w-auto" aria-label="Application à publier" required>
+        {% for a in publishable %}<option value="{{ a.app }}"{% if a.app == asked_app %} selected{% endif %}>{{ a.label }}</option>{% endfor %}
+      </select>
+      <input name="name" class="form-control form-control-sm w-auto" maxlength="96" placeholder="nom affiché (facultatif)" aria-label="Nom affiché">
+      <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Publier</button>
+      <span class="small text-body-secondary">Elle prend l'agencement que vous donnez à ses pages, et votre thème.</span>
+    </form>
+    {% else %}
+    <p class="mb-0">On publie une application dont on est l'auteur&nbsp;: vous n'en avez pas pour l'instant.</p>
+    {% endif %}
+{% endblock %}
+
+{% block grid_attributes %} id="publishedGrid"{% endblock %}
+
+{% block catalog_tiles %}
+    {% for row in rows %}
+    <div class="wama-cat-card" data-id="published:{{ row.pk }}" data-pk="{{ row.pk }}" data-name="{{ row.name }}"
+         data-f-provenance="{{ row.group }}" data-f-app="{{ row.app_label }}" data-f-portée="{{ row.scope_label|default:'privée' }}">
+      <h4>{{ row.name }}
+        <span class="wama-cat-badge">{{ row.scope_label|default:row.provenance|capfirst }}</span>
+        {% if not row.serves %}<span class="wama-cat-badge" title="Son auteur ne peut plus partager cette application, ou elle a été retirée">Fermée</span>{% endif %}</h4>
+      <div class="wama-cat-desc">{{ row.app_label }}, {{ row.provenance }}{% if row.theme_label %} — thème {{ row.theme_label }}{% endif %}.</div>
+      <div class="wama-cat-meta">{{ row.url }} · mise à jour le {{ row.updated_at|date:"d/m/Y H:i" }}</div>
+      <div class="wama-cat-actions btn-group-actions">
+        {% if row.serves %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ row.url }}">Ouvrir</a>{% endif %}
+        {% if row.can_edit %}
+        <a class="btn btn-sm btn-outline-primary py-0" href="{{ row.edit_url }}" title="La déverrouiller : son agencement et son thème">Modifier</a>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="rename">Renommer</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="retake"
+                title="Lui donner l'agencement et le thème que vous avez aujourd'hui dans WAMA">Reprendre les miens</button>
+        {% endif %}
+        {% include 'common/_owned_row_gestures.html' with row=row registry='published_apps' delete_confirm="Retirer cette publication ? Son adresse se ferme, et ceux qui n'avaient l'application que par elle ne l'ont plus. L'application, elle, ne bouge pas." %}
+      </div>
+    </div>
+    {% empty %}
+    <div class="wama-cat-empty">Aucune application publiée.</div>
+    {% endfor %}
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script>
+// Les gestes PROPRES d'une publication ; partager et retirer sont communs (`_owned_row_gestures.html`).
+document.addEventListener('DOMContentLoaded', function () {
+    const page = document.getElementById('paPage');
+    if (!page) return;
+    function send(body) {
+        return WamaApp.csrfFetch(page.dataset.manage, WamaApp.csrfToken(), {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+            .then((r) => r.json()).then(function (data) {
+                if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
+                location.reload();
+            }).catch((e) => WamaApp.toast('Échec : ' + e, 'danger'));
+    }
+    const born = document.getElementById('paNew');
+    if (born) born.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        send({action: 'publish', app: born.elements.app.value, name: born.elements.name.value});
+    });
+    document.getElementById('publishedGrid').addEventListener('click', function (ev) {
+        const b = ev.target.closest('button[data-action]');
+        if (!b) return;
+        ev.stopPropagation();
+        const card = b.closest('.wama-cat-card'), pk = card.dataset.pk;
+        if (b.dataset.action === 'rename') {
+            WamaApp.ask({text: 'Son nouveau nom ? Son adresse ne change pas.', okLabel: 'Renommer', danger: false,
+                         input: {label: 'Nom', value: card.dataset.name}}).then(function (answer) {
+                if (answer.ok && answer.value) send({action: 'rename', pk: pk, name: answer.value});
+            });
+        } else if (b.dataset.action === 'retake') {
+            WamaApp.ask({text: "Remplacer son agencement et son thème par ceux que vous avez aujourd'hui dans WAMA ?",
+                         okLabel: 'Remplacer', danger: false}).then(function (answer) {
+                if (answer.ok) send({action: 'retake', pk: pk});
+            });
+        }
+    });
+});
+</script>
+{% endblock %}

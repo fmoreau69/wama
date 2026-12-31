@@ -465,7 +465,7 @@ class WhatWaitsInTheSubstrateTest(TestCase):
                 marks = {name: json.loads((Path(root) / name).read_text(encoding='utf-8'))
                          for name in ('codegen_a.json', 'codegen_b.json')}
         self.assertFalse(stranger['done'])
-        self.assertIn('seuls ses développeurs et les administrateurs', stranger['reason'])
+        self.assertIn('seuls ses auteurs, ses collaborateurs et les administrateurs', stranger['reason'])
         self.assertTrue(turned_down['done'])
         self.assertEqual(('REJECTED', self.admin.username),
                          (marks['codegen_b.json']['status'], marks['codegen_b.json']['rejected_by']))

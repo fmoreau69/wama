@@ -47,6 +47,15 @@ def _element_app(node):
     return pipeline.app if process is not None else None
 
 
+def redone(run, node, card) -> bool:
+    """Cette card a-t-elle été relancée depuis que ce nœud l'a rendue ? Lu sur les lignes d'exécution, celle du nœud et celles
+    de la card."""
+    from wama.common.services import process_runs
+    given = process_runs.line(run, node['id'])
+    return (given is not None and given.finished_at is not None
+            and process_runs.lines(card).filter(started_at__gt=given.finished_at).exists())
+
+
 def run_results(run, user) -> tuple:
     """`(résultats, non_conservés)` : chaque résultat `{'node', 'label', 'model', 'item'}` (une
     card) ou `{'node', 'label', 'path'}` (un fichier), plus `name` quand la ligne de lot de son
@@ -90,7 +99,7 @@ def run_results(run, user) -> tuple:
                                 'reason': 'card introuvable (supprimée, ou non visible)'})
                 continue
             results.append({'node': node['id'], 'label': label, 'model': entry['model'],
-                            'item': item})
+                            'item': item, 'redone': redone(run, node, item)})
             continue
         # La sortie FICHIER du nœud est celle de sa LIGNE d'exécution (`output_ref`, posé par
         # l'exécuteur quand la sortie est un fichier sous MEDIA_ROOT) — la table que le moteur
@@ -115,12 +124,12 @@ def run_results(run, user) -> tuple:
     return results, missing
 
 
-def run_archive(run, user, request):
+def run_archive(outcome, request):
     """Le ZIP des résultats d'un run — `(archive, non_conservés)` ; l'archive est vide quand
-    aucun bout n'a de fichier à servir."""
+    aucun bout n'a de fichier à servir. `outcome` : ce qu'on en lit (`user_pipelines.run_outcome`)."""
     from wama.common.utils.batch_views import ResultArchive
     archive = ResultArchive()
-    results, missing = run_results(run, user)
+    results, missing = outcome
     for result in results:
         if 'item' in result:
             archive.add_elements(result['model'], [result['item']], request,

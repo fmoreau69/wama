@@ -4,6 +4,7 @@ What the account shared goes to those who received it, the rest follows the admi
 nothing disappears without having been said. The contract is tested on the FAMILIES as they are declared
 (journal sources, registries, scoped models) : a new app, a new catalogue enters without a line here."""
 import json
+import re
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -31,7 +32,28 @@ from wama.common.tests.tests_person_sharing import _batch, _job, _job_model, _us
 User = get_user_model()
 
 
-class EveryFamilyIsCoveredTest(SimpleTestCase):
+class RemovedAppTest(TestCase):
+
+    def test_an_app_removed_since_the_start_holds_nothing_and_the_account_waits_for_the_restart(self):
+        """Its code is still loaded, its tables are gone : asking them would stop every closure until WAMA restarts."""
+        model = _job_model()
+        with mock.patch.object(sandbox, 'LABEL_RE', re.compile(rf'^{model._meta.app_label}$')):
+            self.assertEqual(set(), closure.removed_apps())
+            self.assertIn(model, closure.element_models())
+            tables = closure._tables() - {model._meta.db_table}
+            with mock.patch.object(closure, '_tables', return_value=tables):
+                self.assertEqual({model._meta.app_label}, closure.removed_apps())
+                self.assertNotIn(model, closure.element_models())
+        admin, leaver = (User.objects.create_user(name, password='x') for name in ('ra_admin', 'ra_leaver'))
+        set_account_tier(admin, 'admin')
+        with mock.patch.object(closure, 'removed_apps', return_value={'gone_01'}), mock.patch.object(closure, '_launch'):
+            closure.close(admin, leaver, closure.ERASE)
+            self.assertEqual({'restart': 1}, closure.advance(User.objects.get(pk=leaver.pk))['left'])
+        self.assertTrue(User.objects.filter(pk=leaver.pk).exists())
+        self.assertTrue(closure.advance(User.objects.get(pk=leaver.pk))['deleted'], 'once restarted')
+
+
+class EveryFamilyIsCoveredTest(TestCase):
 
     def test_no_family_with_an_owner_escapes_the_deletion_of_an_account(self):
         """A scoped model is a work element, its lot, or a declared family — else its rows would go by cascade."""
@@ -337,7 +359,9 @@ class ClosingAnAccountTest(ClosingScene):
         with mock.patch('wama.common.services.card_transfer._stages', return_value=[]):
             self.assertTrue(self._close(closure.TRANSFER, 'cl_heir')['deleted'])
         self.assertIn('2 élément(s)', Notification.objects.get(recipient=self.heir, kind='card_transferred').title)
-        self.assertFalse(ObjectGrant.in_force().filter(object_id=job.pk, beneficiary=self.heir).exists())
+        # Its share is gone; the only line left is the memory of the handover (`card_transfer.keep_handover`).
+        self.assertEqual([ObjectGrant.LEVEL_OWN], list(ObjectGrant.in_force().filter(
+            object_id=job.pk, object_type=job._meta.label, beneficiary=self.heir).values_list('level', flat=True)))
         self.assertEqual({self.reader.pk}, set(Notification.objects.filter(
             kind='ownership_changed').values_list('recipient_id', flat=True)))
 
@@ -381,7 +405,7 @@ class ClosingAnAccountTest(ClosingScene):
         from wama.studio.models import StudioPipeline
         path = self._file('cited.txt')
         StudioPipeline.objects.create(user=self.reader, name='cl', graph={'nodes': [
-            {'params': {'file': path.relative_to(settings.MEDIA_ROOT).as_posix()}}]})
+            {'id': 'a', 'app': 'text_input', 'params': {'file': path.relative_to(settings.MEDIA_ROOT).as_posix()}}]})
         self.assertTrue(self._close()['deleted'])
         self.assertTrue(path.exists())
 
@@ -454,13 +478,26 @@ class ClosingAnAccountTest(ClosingScene):
         self.assertEqual({PromptSkill, Manifest}, {type(row) for row in closure.catalogue_rows(self.leaver)})
         self.assertIn('skills', [r.key for r in closure._families(MIXED)])
 
-    def test_its_memories_leave_with_it_and_its_project_stays(self):
+    def test_its_memories_leave_with_it_and_a_project_follows_the_choice_only_when_nobody_else_is_in(self):
+        from wama.common.models import ProjectMembership
         memory = MemoryItem.objects.create(user=self.leaver, content='x', kind=MemoryItem._meta.get_field('kind').choices[0][0])
-        project = Project.objects.create(code='CLP', name='clp', owner=self.leaver)
+        alone, common = (Project.objects.create(code=code, name=code, owner=self.leaver) for code in ('CLP', 'CLQ'))
+        ProjectMembership.objects.create(project=common, user=self.reader, role='member')
+        found = closure.inventory(self.leaver)
+        self.assertEqual((2, 1), (found['projects'], found['projects_alone']))
         self.assertTrue(self._close(closure.TRANSFER, 'cl_heir')['deleted'])
         self.assertFalse(self._exists(memory))
-        project.refresh_from_db()
-        self.assertIsNone(project.owner_id)
+        for project, owner in ((alone, self.heir.pk), (common, None)):
+            project.refresh_from_db()
+            self.assertEqual((owner, owner), (project.owner_id, project.lead_id))
+        self.assertEqual('lead', alone.memberships.get(user=self.heir).role)
+
+    def test_erased_with_the_account_a_project_goes_only_when_nobody_else_is_in(self):
+        from wama.common.models import ProjectMembership
+        alone, common = (Project.objects.create(code=code, name=code, owner=self.leaver) for code in ('CLP', 'CLQ'))
+        ProjectMembership.objects.create(project=common, user=self.reader, role='member')
+        self.assertTrue(self._close()['deleted'])
+        self.assertEqual([False, True], [self._exists(p) for p in (alone, common)])
 
     # ── The gesture ──────────────────────────────────────────────────────────────────────────
 
@@ -1095,6 +1132,150 @@ class AnotherPersonReviewsTest(ClosingScene):
         patch.start()
         self.addCleanup(patch.stop)
 
+    # ── What is neither a card nor a catalogue row (`closure_holdings`) ───────────────────────
+
+    def test_an_app_and_a_project_that_nobody_else_answers_for_are_reviewed_like_the_rest(self):
+        from wama.common.models import ProjectMembership
+        self._twins({'label': 'cl_alone_01', 'created_by': 'cl_leaver'},
+                    {'label': 'cl_shared_01', 'created_by': 'cl_leaver', 'contributors': ['cl_reader']})
+        alone, common, led = (Project.objects.create(code=code, name=code, owner=self.leaver) for code in ('CLP', 'CLQ', 'CLR'))
+        ProjectMembership.objects.create(project=common, user=self.reader, role='member')
+        Project.objects.filter(pk=led.pk).update(lead=self.reader)
+        self._responsible()
+        report = self._review()
+        self.assertEqual((4, False), (report['to_review'], report['deleted']))      # the lot, the app, two projects
+        app = 'sandbox:cl_alone_01'
+        tiles = self._tiles()
+        self.assertEqual({self._key(self.lot), app, self._key(alone), self._key(common)}, set(tiles))
+        self.assertEqual({'Applications du bac à sable', 'Projets'},
+                         {tiles[key]['family'] for key in (app, self._key(alone), self._key(common))})
+        self.assertIn('proposez-en la propriété', tiles[self._key(common)]['cannot_keep'])
+        # A manager of the unit decides what touches nobody else; the app and the common project are an administrator's.
+        seen = closure_review.board(self.heir, self.leaver.pk)
+        self.assertEqual(({self._key(self.lot), self._key(alone)}, 2), ({t['key'] for t in seen['tiles']}, seen['reserved']))
+        self.assertFalse(closure_review.decide(self.heir, self.leaver.pk, [app], True)['results'][0]['done'])
+
+        self.assertTrue(self._decide([alone], True, person=self.heir)['results'][0]['done'])
+        alone.refresh_from_db()
+        self.assertEqual((self.heir.pk, self.heir.pk), (alone.owner_id, alone.lead_id))
+        self.assertFalse(self._decide([common], True)['results'][0]['done'])
+        self.assertFalse(self._decide([common], False)['results'][0]['done'], 'its members are asked for first')
+        self.assertTrue(self._exists(common))
+        self.assertTrue(self._decide([common], False, everywhere=True)['results'][0]['done'])
+        self.assertFalse(self._exists(common))
+        with mock.patch.object(closure, '_launch'):
+            said = closure_review.decide(self.admin, self.leaver.pk, [app], True)
+        self.assertTrue(said['results'][0]['done'], said)
+        self.assertEqual((['cl_admin'], ['cl_leaver', 'cl_reader']),
+                         tuple(sandbox.app_contributors(label) for label in ('cl_alone_01', 'cl_shared_01')))
+        self.assertTrue(self._decide([self.lot], False)['finished'])
+        self.assertTrue(self._advance()['deleted'])
+        self.assertEqual(['cl_reader'], sandbox.app_contributors('cl_shared_01'))
+        self.assertTrue(self._exists(led))
+
+    def test_a_rejected_app_is_removed_by_its_route_and_only_by_an_administrator(self):
+        from wama.common.services import dev_tools
+        self._twins({'label': 'cl_alone_01', 'created_by': 'cl_leaver'})
+        self._review()
+        with mock.patch.object(dev_tools, 'dev_sandbox', return_value={'error': 'x', 'detail': 'busy'}), \
+                mock.patch.object(closure, '_launch'):
+            refused = closure_review.decide(self.admin, self.leaver.pk, ['sandbox:cl_alone_01'], False)
+        self.assertEqual((False, 'busy'), (refused['results'][0]['done'], refused['results'][0]['reason']))
+        self.assertEqual(['cl_leaver'], sandbox.app_contributors('cl_alone_01'))
+        with mock.patch.object(dev_tools, 'dev_sandbox', return_value={'job': 'j'}) as asked, mock.patch.object(closure, '_launch'):
+            said = closure_review.decide(self.admin, self.leaver.pk, ['sandbox:cl_alone_01'], False)
+        self.assertTrue(said['results'][0]['done'], said)
+        asked.assert_called_once_with(self.admin, 'remove', app='cl_alone_01', confirm=True)
+        # It goes in the background : theirs until it is gone, decided once, and its end sets the account off again.
+        self.assertEqual((['cl_leaver'], False), (sandbox.app_contributors('cl_alone_01'), said['finished']))
+        running = [{'tool': 'sandbox:remove', 'command': ['manage.py', 'app_sandbox', 'remove', 'cl_alone_01']}]
+        with mock.patch.object(dev_tools, 'running_jobs', return_value=running), mock.patch.object(dev_tools, 'dev_sandbox') as again:
+            self.assertIn('en cours', self._tiles()['sandbox:cl_alone_01']['cannot_reject'])
+            for keep in (True, False):
+                self.assertFalse(closure_review.decide(self.admin, self.leaver.pk, ['sandbox:cl_alone_01'], keep)['results'][0]['done'])
+            again.assert_not_called()
+        with mock.patch.object(closure, '_launch') as launched:
+            closure.resume(['cl_reader'])
+            launched.assert_not_called()
+            closure.resume(['cl_leaver'])
+            launched.assert_called_once_with(self.leaver.pk)
+
+    def test_the_version_someone_made_of_a_shared_app_goes_to_any_reviewer(self):
+        self._twins({'label': 'cl_mine_01', 'created_by': 'cl_leaver', 'fork_of': 'cl_origin_01'})
+        self._responsible()
+        self._review()
+        tile = self._tiles(self.heir)['sandbox:cl_mine_01']
+        self.assertEqual('', tile['cannot_keep'])
+        self.assertIn('administrateur', tile['cannot_reject'])
+        with mock.patch.object(closure, '_launch'):
+            self.assertTrue(closure_review.decide(self.heir, self.leaver.pk, ['sandbox:cl_mine_01'], True)['results'][0]['done'])
+        self.assertEqual(['cl_heir'], sandbox.app_contributors('cl_mine_01'))
+
+    def test_a_version_others_use_is_for_an_administrator(self):
+        self._twins({'label': 'cl_mine_01', 'created_by': 'cl_leaver', 'fork_of': 'cl_origin_01'})
+        self._responsible()
+        with mock.patch('wama.accounts.app_access.share_count', return_value=1):
+            self._review()
+            self.assertNotIn('sandbox:cl_mine_01', self._tiles(self.heir))
+            self.assertEqual(1, closure_review.board(self.heir, self.leaver.pk)['reserved'])
+            self.assertIn('sandbox:cl_mine_01', self._tiles())
+
+    def test_a_project_whose_ownership_is_offered_waits_for_its_answer(self):
+        from wama.common.models import ProjectMembership
+        from wama.common.services import projects
+        common = Project.objects.create(code='CLQ', name='CLQ', owner=self.leaver)
+        ProjectMembership.objects.create(project=common, user=self.reader, role='member')
+        self._review()
+        projects.transfer(self.admin, 'CLQ', 'cl_reader', agreed=True)
+        self._decide([self.lot], False)
+        self.assertFalse(self._advance()['deleted'])
+        self.assertNotIn(self._key(common), self._tiles())
+        with self.captureOnCommitCallbacks(execute=True):
+            projects.answer_transfer(self.reader, ObjectGrant.objects.get(object_type=Project._meta.label, object_id=common.pk), True)
+        self.assertTrue(self._advance()['deleted'])
+        common.refresh_from_db()
+        self.assertEqual(self.reader.pk, common.owner_id)
+
+    def test_a_studio_run_is_kept_whole_with_what_it_names_and_what_it_produced(self):
+        from wama.common.models import ProcessRun
+        from wama.common.services import process_runs
+        from wama.studio.models import StudioRun
+        given, made = self._file('given.txt'), self._file('made.txt')
+        rel = {path: str(path.relative_to(settings.MEDIA_ROOT)).replace('\\', '/') for path in (given, made)}
+        graph = {'nodes': [{'id': 'n1', 'app': 'media_input', 'params': {'file': rel[given], 'note': 'a/b'}}], 'edges': []}
+        run = StudioRun.objects.create(user=self.leaver, graph=graph)
+        part = StudioRun.objects.create(user=self.leaver, graph=graph, parent=run)
+        line = ProcessRun.objects.create(**process_runs.address(run), node_id='n1', output_ref=rel[made])
+        self._review()
+        self.assertIn(self._key(run), self._tiles())
+        self.assertNotIn(self._key(part), self._tiles(), 'the part follows its whole')
+        self.assertTrue(self._decide([run], True)['results'][0]['done'])
+        for row in (run, part, line):
+            row.refresh_from_db()
+        self.assertEqual([self.admin.pk] * 2, [run.user_id, part.user_id])
+        home = f'users/{self.admin.pk}/'
+        for found in (run.graph['nodes'][0]['params']['file'], part.graph['nodes'][0]['params']['file'], line.output_ref):
+            self.assertTrue(found.startswith(home), found)
+            self.addCleanup((Path(settings.MEDIA_ROOT) / found).unlink, missing_ok=True)
+            self.assertTrue((Path(settings.MEDIA_ROOT) / found).is_file())
+        self.assertEqual('a/b', run.graph['nodes'][0]['params']['note'])
+
+    def test_a_card_kept_from_a_closed_app_opens_for_who_kept_it_and_only_that_one(self):
+        from wama.accounts.app_access import received_ids
+        self._responsible()
+        other = _job(self.heir)
+        self._review()
+        self.assertEqual({}, received_ids(self.heir, 'converter'))
+        self.assertTrue(self._decide([self.lot], True, person=self.heir)['results'][0]['done'])
+        opened = received_ids(self.heir, 'converter')
+        self.assertEqual({self.private.pk}, opened[_job_model()])
+        self.assertNotIn(other.pk, opened[_job_model()])
+
+    def test_what_a_kept_document_becomes_is_said_before_the_decision(self):
+        document = RagDocument.objects.create(user=self.leaver, source_id='adhoc:cl', source_ref='note')
+        self._review()
+        self.assertIn('votre assistant', self._tiles()[self._key(document)]['note'])
+
     def test_its_sandbox_apps_never_keep_a_name_that_someone_could_take_again(self):
         alone = {'label': 'cl_alone_01', 'created_by': 'cl_leaver'}
         shared = {'label': 'cl_shared_01', 'created_by': 'cl_leaver', 'contributors': ['cl_reader']}
@@ -1122,10 +1303,13 @@ class TheWindowSaysWhatWillHappenTest(SimpleTestCase):
         engine = MiniRacer()
         engine.eval('var window = this;' + source)
         said = engine.eval("""WamaAccountClosure.describe({total: 3, shared: 1, held: 0, projects: 2, files: 4, size_mb: 1.5,
-            families: [{label: 'Converter', total: 3, shared: 1}], apps: 2,
+            families: [{label: 'Converter', total: 3, shared: 1}], apps: 2, projects_alone: 0,
             personal: [{label: 'Discussions', total: 5, examined: 5, becomes: 'asked'}, {label: 'Classeurs', total: 4, held: 1, becomes: 'follows'},
                        {label: 'Souvenirs', total: 9, examined: 2, becomes: 'examined'}]})
             .map(function (line) { return line.text; }).join('\\n')""")
+        alone = engine.eval("WamaAccountClosure.describe({projects: 3, projects_alone: 1}).map(function (l) { return l.text; }).join()")
+        self.assertIn('2 projets restent', alone)
+        self.assertIn('1 projet n’a pas d’autre membre', alone)
         for part in ('Converter : 3 (dont 1 partagé)', '1 élément est partagé', 'Discussions (5), Souvenirs (9, dont 2 à examiner) : examinés avec le reste',
                      'Classeurs (4, dont 1 protégé) : examinés ou remis à la personne désignée', 'n’est transféré à personne', '2 apps du bac à sable passent',
                      '2 projets restent', '4 (1.5 Mo)'):

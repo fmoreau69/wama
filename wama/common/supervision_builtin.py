@@ -142,8 +142,10 @@ def _role_output_rows(user, decided_here: bool) -> list:
     Une sortie que sa commande REFUSERAIT n'attend plus de décision : elle n'est pas montrée
     (2026-12-03, Fabien : « comment je sais ce que ça fait concrètement ? » — trois lignes
     disaient un nom de fichier et `<app>`, dont deux écrites pour des apps réelles, inapplicables)."""
+    from wama.accounts.app_access import develops_by_share
     from wama.accounts.permissions import is_admin_tier, is_developer
-    if not (is_admin_tier(user) or is_developer(user)):
+    developer = is_admin_tier(user) or is_developer(user)
+    if not (developer or develops_by_share(user)):
         return []
     import json
 
@@ -173,6 +175,8 @@ def _role_output_rows(user, decided_here: bool) -> list:
             plan, line, _ = role_output_reading({**data, 'role': role}, path.name)
             if plan and not plan.get('applicable', True):
                 continue                         # sa commande la refuserait : plus rien à décider
+            if not developer and not (plan.get('app') and can_develop(user, plan['app'])):
+                continue                         # un partage ne montre que ce qui touche SON app
             rows.append({'id': path.name,
                          # Qui tranche ICI : un administrateur, ou un développeur de l'app visée
                          # (la règle de `dev_sandbox`) ; le geste déclaré le revérifie.

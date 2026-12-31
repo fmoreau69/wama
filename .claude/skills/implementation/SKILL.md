@@ -19,6 +19,9 @@ description: La discipline de TOUT travail de développement dans WAMA, du premi
 revérification est `/reverif`. Ici, seulement QUAND chaque exigence s'applique, et la preuve à
 produire à ce moment-là.
 
+> 🔴 **On termine** (`AGENTS.md` § UNE DEMANDE SE TERMINE, 2026-12-30, sans condition) : la demande se déroule jusqu'à sa
+> fin, d'une traite. Aucun reste écrit, aucune suite proposée ; seule une question arrête, quand le doute est réel.
+
 ## 0. Avant la première ligne — ce qui existe
 
 Pour chaque livrable de la demande (une ligne chacun, dite à Fabien avant d'écrire) :
@@ -147,8 +150,8 @@ Une frontière voulue de la route se lit comme une réponse, jamais comme un tro
   `centre_layout` seul, cassait la palette du volet du journal — `panel_layout` — vue au livrable
   SUIVANT, qui rejouait les sept). Le contexte que le livrable ne vise pas (page sans grille,
   téléphone, figé) est celui qu'il casse.
-- Ce qu'on découvre en route et qui n'est PAS dans la demande : le DIRE à Fabien, ne pas
-  l'élargir en silence.
+- Ce qu'on découvre en route : la demande en a besoin (une limite de ce qu'on écrit, un cas rare, un défaut qu'on
+  cause) → on le fait, dans le même travail. Il lui est étranger → une question à Fabien, sans élargir en silence.
 
 ## 4. À la fin de CHAQUE livrable — la revérification courte, intégrée
 
@@ -161,7 +164,8 @@ Pas une passe à part : une table dans le message de fin, chaque case une DONNÉ
 | rien cassé | rouges AVANT/APRÈS, par NOM (périmètre + gardes transverses de `/reverif §2`) ; photo avant/après si décision partagée |
 | rien perdu | ce qui est remplacé : le neuf fait-il tout ce que faisait l'ancien ? (comparer, `/reverif §1` vécu du 2026-11-06) |
 | prouvé | gardes → tests ; chaque geste ou rendu neuf → son geste navigateur (scénario nommé, N/N) ; contre-épreuves rouges |
-| consigné | passe courte `/doc-sync §1` (doc-domicile, statut ROADMAP, marque de vision, `check_docs --closes` : les lignes ouvertes refermées, `doc:ligne`) ; un écart non corrigé écrit à son DOMICILE |
+| consigné | passe courte `/doc-sync §1` (doc-domicile, statut ROADMAP, marque de vision, `check_docs --closes` : les lignes ouvertes refermées, `doc:ligne`) |
+| terminé | chaque point de la demande → fait et prouvé, ou la QUESTION posée ; aucun « reste » dans le message ni dans la doc |
 | commité | par chemins explicites (`/commit-partiel` si fichier co-édité), sans ligne d'attribution |
 
 `/reverif` reste la passe APPROFONDIE (relecteur à contexte neuf, `/reverif §0 bis`) : à la fin

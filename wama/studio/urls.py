@@ -17,6 +17,8 @@ urlpatterns = [
     # Persistance + exécution (2026-07-11)
     path('api/pipelines/', views.api_pipelines, name='api_pipelines'),
     path('api/pipelines/<int:pk>/', views.api_pipeline_detail, name='api_pipeline_detail'),
+    # Exécuter un pipeline enregistré, le sien ou un partagé (2026-12-30)
+    path('api/pipelines/<int:pk>/run/', views.api_run, name='api_pipeline_run'),
     path('api/declared-pipelines/', views.api_declared_pipelines, name='api_declared_pipelines'),
     path('api/declared-pipelines/<str:key>/', views.api_declared_pipeline_detail,
          name='api_declared_pipeline_detail'),

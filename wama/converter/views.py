@@ -1032,3 +1032,6 @@ reorder_queue     = _qm['reorder_queue']
 merge             = _qm['merge']
 move_to_batch     = _qm['move_to_batch']
 consolidate       = _qm['consolidate']
+
+# Ce que désigne son numéro, pour la garde d'un élément REÇU (`accounts.middleware`) : pas une card.
+profile_delete.element_model = ConversionProfile

@@ -19,9 +19,10 @@ Aucun geste neuf ici : chaque élément part par CELUI de sa famille, comme si s
     classeur — avec ce qu'il range — et un document du RAG suivent le choix ; une discussion s'examine, et ne se
     transfère que sur un accord exprès (`personal`) ; un souvenir s'examine et ne se transfère jamais. Le reste part
     avec le compte, comme ses réglages, ses profils et ses clés. Ceux à qui c'était partagé en personne sont prévenus ;
-  • ses apps du bac à sable passent à cette personne, sinon à leurs autres développeurs, sinon aux administrateurs
-    (`sandbox.replace_contributor`) ;
-  • un projet reste à ses membres : un administrateur en propose la propriété (`services/projects`).
+  • ses apps du bac à sable et ses projets S'EXAMINENT avec le reste quand plus personne n'en répond (`closure_holdings`) ;
+    sans examen, une app passe à cette personne, sinon à ses autres développeurs, sinon aux administrateurs
+    (`sandbox.replace_contributor`) ; un projet dont il était le seul membre suit le choix, tout autre reste à ses membres
+    et un administrateur en propose la propriété.
 
 L'état vit dans les réglages durables du compte (`user_settings`, clé `accounts.closure`) : aucune table. `advance`
 est REJOUABLE — la tâche lancée par le geste, puis chaque nuit après les délais des reprises — et ne traite que
@@ -59,11 +60,12 @@ CLOSED_KIND, BLOCKED_KIND = 'account_closed', 'account_closing_blocked'
 LEFT_REASONS = {
     'person': "contiennent la voix ou le visage d'une personne : ils ne changent pas de propriétaire sans l'accord du leur",
     'protected': "sont protégés : ils ne changent pas de propriétaire sans l'accord du leur",
-    'unmovable': "ne se transfèrent pas d'un compte à l'autre (une session du Lab, une exécution du Studio)",
+    'unmovable': "ne se transfèrent pas d'un compte à l'autre (une session du Lab)",
     'nobody': "sont partagés, et personne ne les a repris",
     'twin': "existent déjà à l'identique chez la personne désignée",
     'installed': "sont des modèles installés : désinstallez-les d'abord, ou transférez-les",
     'running': "sont en cours de traitement : ils seront repris cette nuit, une fois finis",
+    'restart': "attend la relance de WAMA : une application retirée y est encore chargée",
     'recipient': "attendent un destinataire : la personne désignée n'a plus de compte actif",
     'failed': "n'ont pas pu être traités (le détail est au journal du serveur)",
 }
@@ -103,8 +105,26 @@ def element_models() -> list:
 
     from wama.common.services.journal import sources
     found = [s.model for s in sources() if s.champ_user == 'user']
-    return found + [m for m in apps.get_models()
-                    if hasattr(m, 'discard') and any(f.name == 'user' for f in m._meta.concrete_fields) and m not in found]
+    found += [m for m in apps.get_models()
+              if hasattr(m, 'discard') and any(f.name == 'user' for f in m._meta.concrete_fields) and m not in found]
+    gone = removed_apps()
+    return [m for m in found if m._meta.app_label not in gone]
+
+
+def _tables() -> set:
+    from django.db import connection
+    return set(connection.introspection.table_names())
+
+
+def removed_apps() -> set:
+    """Les apps RETIRÉES depuis que ce processus a démarré (`app_sandbox remove`) : leur code y est encore chargé, leurs tables
+    et leurs données ne sont plus. Rien à y céder ni à y supprimer — et aucun compte ne se supprime avant la relance, la
+    cascade de Django cherchant encore ses lignes dans ces tables."""
+    from django.apps import apps
+    from wama.common.sandbox import LABEL_RE
+    twins = [m for m in apps.get_models() if LABEL_RE.match(m._meta.app_label) and m._meta.managed]
+    tables = _tables() if twins else set()
+    return {m._meta.app_label for m in twins if m._meta.db_table not in tables}
 
 
 def _families(provenance: str) -> list:
@@ -192,15 +212,23 @@ def entries(account, plan: dict) -> list:
         for lot in lots:
             inside |= {e.pk for e in batch_elements(lot, model)}
             found.append(Entry(lot, model, is_lot=True))
-        found += [Entry(e, model) for e in model._default_manager.filter(user=account).exclude(pk__in=inside)]
+        found += [Entry(e, model) for e in _alone(model, account).exclude(pk__in=inside)]
     return found + [Entry(row, type(row), is_row=True) for row in catalogue_rows(account) + personal_rows(account, plan)]
 
 
+def _alone(model, account):
+    """Les lignes de `model` à `account` qui sont un élément à elles seules : pas la part d'une autre ligne du même modèle
+    (`PART_OF`, une exécution de lot du Studio et celles de ses éléments), qui la suit."""
+    rows, whole = model._default_manager.filter(user=account), getattr(model, 'PART_OF', '')
+    return rows.filter(**{f'{whole}__isnull': True}) if whole else rows
+
+
 def movable(model) -> bool:
-    """Un élément d'un modèle que le transfert connaît : il porte une portée (`ScopedVisibility`). Les fichiers
-    d'une session du Lab vivent dans des lignes que le transfert ne suit pas."""
+    """Un élément d'un modèle que le transfert connaît : il porte une portée (`ScopedVisibility`), ou dit lui-même ce qui le
+    suit (`change_hands` : une exécution du Studio). Les fichiers d'une session du Lab vivent dans des lignes que le
+    transfert ne suit pas."""
     from wama.common.models import Manifest, ScopedVisibility
-    return issubclass(model, (ScopedVisibility, Manifest))
+    return issubclass(model, (ScopedVisibility, Manifest)) or hasattr(model, 'change_hands')
 
 
 def _family_name(model) -> str:
@@ -242,9 +270,10 @@ def inventory(account, admin=None) -> dict:
     from wama.common.services.card_transfer import _shared_among
     from wama.common.services.protection import protected_elements
 
+    from .closure_holdings import alone_in
     from .closure_review import review_url, suggested
     families = [_tally(_family_name(model), rows) for model in element_models()
-                if (rows := list(model._default_manager.filter(user=account)))]
+                if (rows := list(_alone(model, account)))]
     by_label = {}
     for row in catalogue_rows(account):
         by_label.setdefault(_row_family(row), []).append(row)
@@ -263,7 +292,7 @@ def inventory(account, admin=None) -> dict:
                           'held': len(protected_elements(rows)), 'becomes': r.when_account_closes,
                           **({'examined': len(_examined(r, account))} if r.when_account_closes in (ASKED, EXAMINED) else {})}
                          for r in _families(OWNED) if (rows := list(_family_owned(r, account)))],
-            'projects': Project.objects.filter(owner=account).count(),
+            'projects': Project.objects.filter(owner=account).count(), 'projects_alone': alone_in(account),
             'apps': len(apps_developed_by(account.get_username())), 'reviewer': suggested(account, admin),
             'files': files, 'size_mb': round(size / 1024 ** 2, 1),
             'closing': bool(plan), 'choice': plan.get('choice', ''), 'waiting': plan.get('waiting', 0),
@@ -364,6 +393,13 @@ def close(admin, account, choice: str, recipient: str = '', force: bool = False,
 def _launch(account_id) -> None:
     from wama.common.tasks import close_account_task
     close_account_task.delay(account_id)
+
+
+def resume(usernames) -> None:
+    """Ce qui retenait le départ de ces comptes vient d'aboutir (le retrait d'une de leurs apps) : il reprend."""
+    for account in closing_accounts():
+        if account.get_username() in usernames:
+            _launch(account.pk)
 
 
 def cancel(account) -> bool:
@@ -595,9 +631,15 @@ def advance(account, again: bool = True) -> dict:
     _tell_recipients(account, given)                           # même si le compte est rouvert : c'est à eux
     if not plan:
         return {}
+    if plan_of(account).get('choice') == REVIEW:
+        from .closure_holdings import counts
+        to_decide, _reserved, offered = counts(account)
+        done += Counter({TO_REVIEW: to_decide, WAITING: offered})
     left = {why: n for why, n in done.items() if why in LEFT_REASONS}
     summary = {'gone': done[GONE] + done[GIVEN], 'waiting': done[WAITING], 'to_review': done[TO_REVIEW],
                'left': left, 'deleted': False}
+    if not (done[WAITING] or done[TO_REVIEW] or left) and removed_apps():
+        summary['left'] = left = {'restart': 1}
     if not (done[WAITING] or done[TO_REVIEW] or left):
         try:
             if _finish(account):
@@ -648,15 +690,20 @@ def _finish(account) -> bool:
     """Plus rien à céder ni à supprimer : le compte part, puis ses fichiers. Faux s'il a été rouvert, supprimé par un
     autre passage, ou s'il lui reste quelque chose."""
     from wama.common.utils.notifications import notify_in_app
+
+    from .closure_holdings import counts, settle as settle_projects
     username = account.get_username()
     with transaction.atomic():
         plan = _plan_held(account)
-        if not plan or entries(account, plan):
+        if not plan or entries(account, plan) or (plan['choice'] == REVIEW and any(counts(account))):
             return False
+        if plan['choice'] != REVIEW:
+            settle_projects(account, _heir(plan) if plan['choice'] == TRANSFER else None)
         settle = _leave(account)
     settle()
     kept, stuck = forget_home(account.pk)
-    apps = _hand_over_apps(username, _heir(plan))
+    # Examinées, ses apps ont déjà trouvé preneur : restent celles d'autres développeurs, où personne n'entre à sa place.
+    apps = _hand_over_apps(username, _heir(plan) if plan['choice'] == TRANSFER else None)
     logger.info('[comptes] %s supprimé (%d fichier(s) gardé(s), %d en échec)', username, kept, stuck)
     admin = _asker(plan)
     if admin is not None:
@@ -682,21 +729,25 @@ def _is_personal(entry: Entry) -> bool:
 
 
 def _hand_over_apps(username: str, heir) -> str:
-    """Ses apps du bac à sable changent de développeur ; rend la phrase qui le dit, '' s'il n'en avait pas. Seul un
-    développeur ouvre le bac à sable : quelqu'un d'autre ne les reçoit pas."""
-    from wama.common.sandbox import app_contributors, replace_contributor
+    """Ses apps du bac à sable changent de développeur ; rend la phrase qui le dit, '' s'il n'en avait pas. Un
+    héritier qui n'est pas développeur ne reçoit que les versions qu'il s'était faites d'apps partagées
+    (`app_access` : une version est à la personne, développeur ou non)."""
+    from wama.common.sandbox import replace_contributor
 
+    from .app_access import sandbox_owners
     from .permissions import is_developer
-    name = heir.get_username() if heir is not None and is_developer(heir) else ''
+    name = heir.get_username() if heir is not None else ''
     try:
-        labels = replace_contributor(username, name)
+        labels = replace_contributor(username, name, develops=bool(name and is_developer(heir)))
     except OSError:
         logger.exception('[comptes] apps du bac à sable de %s : registre non écrit', username)
         return f"Ses apps du bac à sable portent encore son nom : le registre n'a pas pu être écrit."
     if not labels:
         return ''
-    alone = [label for label in labels if not app_contributors(label)]
-    said = f"Ses apps du bac à sable ({', '.join(labels)}) sont à leurs autres développeurs" + (f", dont {name}." if name else '.')
+    owners = sandbox_owners()
+    alone = [label for label in labels if not owners.get(label)]
+    received = any(name in owners.get(label, ()) for label in labels)
+    said = f"Ses apps du bac à sable ({', '.join(labels)}) sont à leurs autres développeurs" + (f", dont {name}." if received else '.')
     return said if not alone else (f"Ses apps du bac à sable sans autre développeur ({', '.join(alone)}) sont aux "
                                    "administrateurs : à promouvoir ou à retirer.")
 

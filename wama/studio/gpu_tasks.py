@@ -42,6 +42,7 @@ def _new_output(user_id: int, name: str) -> tuple:
     from django.conf import settings
 
     from wama.common.utils.media_paths import app_media_dir
+    name = os.path.basename(name.replace('\\', '/'))          # un nom demandé au nœud, jamais un dossier
     folder, (stem, extension) = app_media_dir('studio', user_id, 'output'), os.path.splitext(name)
     rel, k = f'{folder}/{name}', 2
     while os.path.exists(os.path.join(settings.MEDIA_ROOT, rel)):

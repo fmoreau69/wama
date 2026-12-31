@@ -42,6 +42,8 @@ body.wama-sans-volet.wama-right-collapsed { --wama-right-room: 0px; }
 /* Le CADRE que la page masque (`volet(header=…, left=…, footer=…)`, 2026-12-24) rend sa place : rien ne se
    cale plus sur une barre absente. */
 body[data-hides~="header"] { --fm-header-height: 0px; }
+/* Le titre d'un volet a la hauteur de l'en-tête de WAMA : sans en-tête, il garde la sienne (2026-12-30, app publiée). */
+body[data-hides~="header"] .right-panel-header { height: 50px; min-height: 50px; max-height: 50px; }
 body[data-hides~="footer"] { --fm-footer-height: 0px; }
 body[data-hides~="left"],
 body[data-left-tab], body[data-left-window] { --wama-left-room: 0px; }

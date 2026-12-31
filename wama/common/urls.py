@@ -20,6 +20,7 @@ from . import mcp_views
 from . import oauth_views
 from . import views
 from . import panel_views
+from . import published_views
 from .vectors import views as vector_views
 from . import url_converters  # noqa: F401 — enregistre `<item:…>` (un numéro OU un UUID)
 
@@ -337,6 +338,10 @@ urlpatterns = [
     path('page-layouts/', views.page_layouts_view, name='page_layouts_catalog'),
     # Les THÈMES (registre `themes`, 2026-12-07 — écart 3 de `WAMA_COLLABORATION §4.8`).
     path('themes/', views.themes_catalog_view, name='themes_catalog'),
+    # Les apps PUBLIÉES (registre `published_apps`, 2026-12-30) ; leur adresse est à la racine (`/app/<adresse>/`).
+    path('published/', published_views.published_apps_catalog, name='published_apps_catalog'),
+    path('api/published/manage/', published_views.published_manage, name='published_manage'),
+    path('api/published/<slug:slug>/layout/<str:page>/', published_views.published_layout, name='published_layout'),
     # Les DISCUSSIONS avec l'assistant (registre `discussions`, 2026-12-23) : la page, leurs gestes
     # propres (renommer, reprendre) et la lecture d'une discussion — la sienne ou une partagée.
     path('discussions/', views.discussions_catalog_view, name='discussions_catalog'),

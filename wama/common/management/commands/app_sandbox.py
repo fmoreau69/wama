@@ -42,7 +42,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from wama.common.sandbox import (
-    LABEL_RE, REGISTRY_PATH, exposed_names, is_test_module, load_registry, save_registry,
+    LABEL_RE, REGISTRY_PATH, app_contributors, exposed_names, is_test_module, load_registry, manifest_key, save_registry,
 )
 # Le bilan d'une suite : une seule lecture, celle que la preuve d'une proposition prend aussi.
 from wama.common.services.dev_write_rules import parse_test_run
@@ -924,8 +924,12 @@ def apply_glue(label: str, data: dict, out_file: Path, applied_by: str = '') -> 
     # Qui applique la glu prend part à l'app : il rejoint ses développeurs (2026-11-02) — ici,
     # pour la commande ET pour le bouton (la commande seule le faisait).
     if applied_by:
-        from wama.common.sandbox import record_contributor
-        record_contributor(label, applied_by)
+        from django.contrib.auth import get_user_model
+
+        from wama.accounts.app_access import record_participation
+        account = get_user_model().objects.filter(username=applied_by).first()
+        if account is not None:
+            record_participation(account, label)
     return {'function': plan['function'], 'written': data['written'], 'model': data.get('model')}
 
 
@@ -934,8 +938,8 @@ def decide_glue(user, name: str, accept: bool) -> dict:
     APPLIQUER (`apply_glue`) ou REFUSER (la sortie passe `REJECTED`) — `{done, reason?, written?,
     note?}`. Décision de Fabien, 2026-12-03 : une glu du bac à sable s'applique d'un bouton, après
     inspection ; elle n'écrit que dans une app du BAC À SABLE, jamais dans une app réelle, et
-    jamais par-dessus une glu déjà écrite. Qui : un administrateur, ou un développeur de cette app
-    (`accounts.app_access.can_develop`, la règle de `dev_sandbox`)."""
+    jamais par-dessus une glu déjà écrite. Qui : un administrateur, un auteur de cette app, ou qui la
+    reçoit en collaboration (`accounts.app_access.can_develop`, la règle de `dev_sandbox`)."""
     import json
 
     from wama.accounts.app_access import can_develop
@@ -947,7 +951,7 @@ def decide_glue(user, name: str, accept: bool) -> dict:
     data = json.loads(out_file.read_text(encoding='utf-8'))
     label = str(data.get('app') or '')
     if not (is_admin_tier(user) or can_develop(user, label)):
-        return {'done': False, 'reason': f"« {label} » : seuls ses développeurs et les "
+        return {'done': False, 'reason': f"« {label} » : seuls ses auteurs, ses collaborateurs et les "
                                          "administrateurs appliquent une glu"}
     who = getattr(user, 'username', '') or ''
     if not accept:
@@ -962,6 +966,27 @@ def decide_glue(user, name: str, accept: bool) -> dict:
         return {'done': False, 'reason': str(exc)}
     return {'done': True, 'written': done['written'],
             'note': "relancer les workers pour qu'ils chargent la glu appliquée"}
+
+
+def tell_version_born(src: str, label: str, owner: str) -> None:
+    """La version de `owner` est née : lui, l'auteur de l'app et les administrateurs (elle attend leur relance du
+    service pour s'ouvrir) l'apprennent dans WAMA."""
+    from django.contrib.auth import get_user_model
+
+    from wama.accounts.app_access import app_title, developers_of
+    from wama.accounts.permissions import administrators
+    from wama.common.utils.notifications import notify_in_app
+    person = get_user_model().objects.filter(username=owner).first()
+    if person is None:
+        return
+    title = app_title(src)
+    notify_in_app([person], 'app_version', f'Votre version de « {title} » est prête',
+                  body=f"Elle s'appelle {label} et s'ouvrira à la prochaine relance de WAMA par un administrateur. L'app "
+                       "d'origine n'a pas bougé.", app=src)
+    others = {u.pk: u for u in [*developers_of(src), *administrators(like=person)] if u.pk != person.pk}
+    notify_in_app(list(others.values()), 'app_version', f'{owner} a sa version de « {title} »',
+                  body=f"Elle s'appelle {label}. L'app d'origine n'a pas bougé. Il faut relancer WAMA pour qu'elle s'ouvre.",
+                  app=src)
 
 
 #: Le JUGE d'un paquet, en UN sous-processus frais (le boot relit le registre) : `check`, la page,
@@ -1074,7 +1099,7 @@ class Command(BaseCommand):
     requires_system_checks = []
 
     def add_arguments(self, parser):
-        parser.add_argument('action', choices=['create', 'remove', 'list', 'substitute', 'revert',
+        parser.add_argument('action', choices=['create', 'fork', 'remove', 'list', 'substitute', 'revert',
                                                'glue', 'converge'])
         parser.add_argument('app', nargs='?', help='app source (create) ou label jumeau (remove/substitute)')
         # Options et arguments en ANGLAIS (AGENTS.md, décision du 2026-09-14 : une option de ligne
@@ -1126,6 +1151,8 @@ class Command(BaseCommand):
             self._apply_glue(app, opts.get('target'), applied_by=opts.get('owner') or '')
         elif action == 'create':
             self._create(app, owner=opts.get('owner') or '')
+        elif action == 'fork':
+            self._fork(app, opts.get('owner') or '', opts.get('target') or '')
         elif action == 'substitute' and ',' in (opts.get('target') or ''):
             self._substitute_chain(app, opts['target'])
         elif action == 'substitute' and opts.get('target') == 'tests':
@@ -1149,7 +1176,7 @@ class Command(BaseCommand):
         if src not in APP_CATALOG:
             raise CommandError(f"App inconnue au catalogue : {src}")
         if (APP_CATALOG[src] or {}).get('sandbox'):
-            raise CommandError('On ne clone pas une jumelle.')
+            raise CommandError("On ne clone pas une jumelle : la VERSION d'une personne naît par `fork`.")
         if not (WAMA_DIR / src / 'apps.py').exists():
             raise CommandError(f'Package wama/{src} introuvable.')
 
@@ -1162,8 +1189,14 @@ class Command(BaseCommand):
                      'created': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                      'created_by': owner,
                      'stage': 'S1-temoin'})
+        if not self._fresh_tables(label):
+            return
+        self.stdout.write(self.style.SUCCESS(
+            f'Jumelle {label} prête : /{label}/ (dev-only). '
+            '⚠ Redémarrer gunicorn/workers pour la servir.'))
 
-        # Migrations FRAÎCHES en sous-process (boot avec la jumelle enregistrée).
+    def _fresh_tables(self, label: str) -> bool:
+        """Les migrations FRAÎCHES d'une app copiée, en sous-process (boot avec l'app enregistrée)."""
         for step in (['makemigrations', label], ['migrate', label]):
             r = _manage(step)
             tail = (r.stdout or r.stderr).strip().splitlines()[-3:]
@@ -1174,11 +1207,47 @@ class Command(BaseCommand):
                 self.stderr.write(self.style.ERROR(
                     '  ÉCHEC — la jumelle reste enregistrée pour diagnostic ; '
                     f'`app_sandbox remove {label}` pour tout retirer.'))
-                return
+                return False
+        return True
 
-        self.stdout.write(self.style.SUCCESS(
-            f'Jumelle {label} prête : /{label}/ (dev-only). '
-            '⚠ Redémarrer gunicorn/workers pour la servir.'))
+    # ── fork : la VERSION d'une personne (partage en modification, 2026-12-30) ────────────────
+    def _fork(self, src: str, owner: str, target: str = ''):
+        """La version de `owner` de l'app `src` qu'on lui partage en MODIFICATION (décision de Fabien, 2026-12-30 : « il
+        peut modifier l'app sous sa propre version ») : le code de l'app tel qu'il est, au bac à sable, avec ses propres
+        tables, vides. Une par personne et par app ; l'originale n'est jamais touchée. `target` : la partie à
+        régénérer aussitôt SUR CETTE VERSION (la modification qui l'a fait naître)."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.sandbox import own_version_entry, version_of
+        if not owner:
+            raise CommandError('fork exige --owner : la version appartient à une personne.')
+        if src not in APP_CATALOG or not (WAMA_DIR / src / 'apps.py').exists():
+            raise CommandError(f'App inconnue, ou sans paquet dans wama/ : {src}')
+        label = version_of(owner, src)
+        if label:
+            self.stdout.write(f'{owner} a déjà sa version de {src} : {label}')
+        else:
+            label = _next_label(manifest_key(src) or src)        # `describer` → describer_02, `writer_01` → writer_02
+            self.stdout.write(f'Version de {owner} : wama/{src} → wama/{label}')
+            written = _copy_package(src, label)
+            self.stdout.write(f'  {len(written)} fichiers copiés/renommés.')
+            entry = own_version_entry(src, label, owner, rename=lambda text: _rename_text(text, src, label))
+            _save_entry(entry)
+            if not self._fresh_tables(label):
+                raise CommandError(f'la version {label} n\'a pas ses tables')
+            judged = _judge(label, run_check=True)
+            if judged.returncode not in (0, 2):
+                entry['failure'] = _last_cause(judged.stdout, judged.stderr)
+                _save_entry(entry)
+                raise CommandError(f"la version {label} ne tient pas ({entry['failure']}) — elle reste enregistrée ; "
+                                   f'`app_sandbox remove {label}` pour la retirer.')
+            tell_version_born(src, label, owner)
+            self.stdout.write(self.style.SUCCESS(
+                f'Version {label} prête : /{label}/. ⚠ Redémarrer gunicorn/workers pour la servir.'))
+        if target:
+            r = _manage(['app_sandbox', 'substitute', label, target])
+            self.stdout.write((r.stdout or '') + (r.stderr or ''))
+            if r.returncode != 0:
+                raise CommandError(f'{label} : {target} non régénéré ({_last_cause(r.stdout, r.stderr)})')
 
     # ── create DE ZÉRO depuis un manifeste fichier (route §10.5) ──────────────
     def _create_from_manifest(self, path: str, owner: str = ''):
@@ -2035,6 +2104,7 @@ class Command(BaseCommand):
 
         # 2. Registre puis package (l'ordre inverse laisserait une entrée orpheline,
         #    inoffensive grâce à la garde sandbox_labels(), mais sale).
+        developers = app_contributors(label)
         _drop_entry(label)
         target = WAMA_DIR / label
         if target.exists():
@@ -2047,3 +2117,9 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'Jumelle {label} retirée (tables, registre, package). '
             '⚠ Redémarrer gunicorn/workers.'))
+        # Un compte supprimé qui n'attendait plus qu'elle peut partir. Sans quoi, le passage de la nuit le fera.
+        try:
+            from wama.accounts.closure import resume
+            resume(developers)
+        except Exception as exc:
+            self.stdout.write(f'  départ de {", ".join(developers)} : repris cette nuit ({exc!r})')

@@ -1872,7 +1872,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     ci-dessus, du 2026-12-05), au plus un pied de page « développée dans WAMA ».
   - **L'accès suit les niveaux de partage** (Fabien, 2026-12-08 : « Oui pour les niveaux de
     partage ») : publique, elle s'ouvre sans compte ; partagée à une unité, un projet ou des
-    personnes, elle demande la connexion. Aucune règle d'accès propre.
+    personnes, elle demande la connexion. Aucune règle d'accès propre. *(Depuis : « aucune app accessible sans compte », Fabien, 2026-12-27.
+    Même publique, elle demande donc la connexion.)*
   - **Les cas qui la fondent** : **Teacher** publié — un avatar de discussion, des thèmes, des
     langues, des programmes d'études, et d'autres briques au besoin (un instrument pour la
     musique) ; le **Prompteur** de texte — une entrée document et le texte qui défile à
@@ -1881,12 +1882,18 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   - **Figée pour ses utilisateurs** (Fabien, 2026-12-30) : *« uniquement dans des cas précis, comme une app finalisée et publiée
     (page web dédiée à une app figée) et uniquement pour les utilisateurs. Le développeur peut déverrouiller et remodifier
     l'agencement »*, et le thème qui suit cet agencement est figé avec lui. Ailleurs, ni un thème ni un agencement ne se
-    verrouille. ⏳ à construire avec la publication (`ROADMAP §29`, relevé du 2026-12-30, point 15).
+    verrouille. ✅ 2026-12-30, avec la publication (ci-dessous).
   - **Complément** : dans l'app générale, une card peut porter les fichiers et l'adresse de l'app
     simplifiée qu'elle sert.
-  - ⏳ Reste à construire : la route d'une app publiée et l'interface d'application qui regroupe les
-    agencements de ses pages. ✅ Le gabarit sans cadre est là (2026-12-24) : `volet(header=False, left=False,
-    footer=False)`, que les scènes intégrées emploient déjà.
+  - ✅ **Construite le 2026-12-30** (`common/services/published_apps.py`, modèle `PublishedApp`, page « Applications publiées » de Mon atelier) :
+    - à l'adresse `/app/<nom>/`, la page de l'app ELLE-MÊME, sans la barre du haut ni l'explorateur ; au pied, « développée dans WAMA » ;
+    - elle porte, relevés à la publication, les agencements que son auteur donne à ses pages, ses cards et son thème : figés pour ses
+      utilisateurs, dont les réglages dans WAMA ne la touchent pas ;
+    - « Modifier » (`?edit=1`), pour son auteur et un administrateur : le cadre de WAMA revient, le cadenas range la PUBLICATION, le thème se
+      choisit sur place ; « Reprendre les miens » lui redonne ceux d'aujourd'hui ;
+    - publie qui peut partager l'app ; elle naît privée et se partage par la modale commune. Qui n'a l'app que publiée est mené à cette
+      adresse ; l'auteur ne peut plus partager l'app, l'adresse se ferme ;
+    - l'assistant a les mêmes gestes (`manage_published_app`, `manage_registry_entry`).
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux

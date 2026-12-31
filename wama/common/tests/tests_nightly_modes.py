@@ -44,6 +44,14 @@ class ModeSansGpuTest(SimpleTestCase):
         call_command('run_nightly_tests', '--dry-run', *args, stdout=sortie)
         return sortie.getvalue()
 
+    def test_every_id_given_is_played_and_one_that_names_nothing_is_said(self):
+        """2026-12-30: with several `--id`, only the last one was kept, silently."""
+        text = self._lister('--with-gpu', '--id', 't.cpu', '--id', 't.leger,t.absent')
+        self.assertIn('t.cpu (cible', text)
+        self.assertIn('t.leger (cible', text)
+        self.assertNotIn('t.lourd (cible', text)
+        self.assertIn('aucun scénario : t.absent', text)
+
     def test_par_defaut_les_scenarios_a_vram_sont_ecartes(self):
         """Le défaut est l'EXCLUSION — décision Fabien : le passage nocturne est sans GPU."""
         texte = self._lister()
@@ -990,6 +998,13 @@ class ConsoleErrorTest(SimpleTestCase):
         self.assertEqual(f'{lost} http://x/media/a.png', console_text(said))
         self.assertEqual('boom', console_text(SimpleNamespace(text='boom', location={'url': 'http://x/a.js'})))
         self.assertEqual(lost, console_text(SimpleNamespace(text=lost, location=None)))
+
+    def test_leaving_while_the_avatar_decodes_is_no_error_but_a_missing_file_is(self):
+        from wama.common.services.ui_smoke_menus import _console
+        left = "THREE.GLTFLoader: Couldn't load texture blob:http://x/1"
+        self.assertTrue(_console([left])[0])
+        for lost in ("THREE.GLTFLoader: Couldn't load texture http://x/skin.png", 'Failed to load resource: 404 http://x/avatar.glb'):
+            self.assertFalse(_console([left, lost])[0], lost)
 
     def test_every_scenario_reads_the_console_through_it(self):
         import re

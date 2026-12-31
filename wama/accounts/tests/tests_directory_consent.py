@@ -431,7 +431,7 @@ class DirectoryConsentTests(TestCase):
                                            subject_id=self.admin.pk, kind=app_access.KIND_APP,
                                            element_id='writer_99')
         summary = app_access.request_summary(grant)
-        self.assertIn("l'app du bac à sable", summary['what'])
+        self.assertIn("Lecture seule de l'app", summary['what'])
         self.assertIn('writer_99', summary['what'])
         from wama.accounts.views import _grant_family
         self.assertIs(app_access, _grant_family(grant))

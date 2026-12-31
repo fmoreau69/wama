@@ -245,7 +245,7 @@ def role_output_view(request, name):
     """Ce qu'une SORTIE DE RÔLE ferait si on l'appliquait, et ce qu'elle contient — le lien
     « Inspecter » de sa ligne de supervision (2026-12-03). Lecture seule : ce que sa commande
     écrirait (`ROLES[…]['explains']`), les avertissements de ses contrôles, son code ou son diff.
-    Administrateurs et développeurs, comme la file elle-même."""
+    Administrateurs et développeurs, et qui fait évoluer par un partage l'app concernée — comme la file elle-même."""
     import json
 
     from django.http import Http404
@@ -256,8 +256,6 @@ def role_output_view(request, name):
     from wama.common.services.backend_proposals import outputs_dir
 
     from .supervision_builtin import role_output_reading
-    if not (is_admin_tier(request.user) or is_developer(request.user)):
-        raise Http404
     # Jamais un chemin hors d'outputs/ : le seul NOM du fichier (`Path(...).name`, la règle de
     # `backend_proposals._load` et de `app_sandbox.decide_glue`).
     path = outputs_dir() / Path(str(name)).name
@@ -270,6 +268,10 @@ def role_output_view(request, name):
     if not isinstance(data, dict):
         raise Http404
     plan, command, shown_path = role_output_reading(data, path.name)
+    if not (is_admin_tier(request.user) or is_developer(request.user)):
+        from wama.accounts.app_access import can_develop
+        if not (plan.get('app') and can_develop(request.user, plan['app'])):
+            raise Http404
     checks = data.get('checks') or data.get('mechanical_checks') or {}
     return render(request, 'common/role_output.html', {
         'name': path.name, 'shown_path': shown_path,
@@ -301,14 +303,21 @@ def api_operations_run(request):
 def api_sandbox_create(request):
     """Créer une app au BAC À SABLE (2026-12-28, le « + » de son niveau dans l'explorateur et de son menu) : GET, d'où
     elle peut naître (`sandbox.creation_choices`) ; POST `app` ou `manifest`, l'outil `dev_sandbox` au serveur de
-    développement — la même tâche de fond que l'assistant. Réservé à qui développe, comme l'outil."""
+    développement — la même tâche de fond que l'assistant. Réservé à qui développe, comme l'outil. POST `fork` : SA
+    version d'une app partagée en modification, développeur ou non (`app_access.can_fork`, 2026-12-30)."""
+    from wama.accounts.app_access import can_fork
     from wama.accounts.permissions import is_developer
+    from .services import mcp_client
+    if request.method == 'POST' and request.POST.get('fork'):
+        if not can_fork(request.user, request.POST['fork']):
+            return JsonResponse({'error': "Cette application n'est pas partagée avec vous en modification."}, status=403)
+        result = mcp_client.call_dev_tool(request.user, 'dev_sandbox', {'action': 'fork', 'app': request.POST['fork']})
+        return JsonResponse(result, status=400 if result.get('error') else 200)
     if not is_developer(request.user):
         return JsonResponse({'error': 'Réservé aux développeurs et aux administrateurs.'}, status=403)
     if request.method == 'GET':
         from .sandbox import creation_choices
         return JsonResponse(creation_choices())
-    from .services import mcp_client
     source = {key: request.POST[key] for key in ('app', 'manifest') if request.POST.get(key)}
     if len(source) != 1:
         return JsonResponse({'error': "Choisissez une application ou un manifeste."}, status=400)
@@ -545,7 +554,8 @@ def _app_tiles(groups) -> list:
                 'conformity': conf, 'measured': measured, 'sandbox': conf.get('sandbox'),
                 'tone': 'green' if pct >= 80 else 'ochre' if pct >= 50 else 'red',
                 'generated_from': spec.get('generated_from', ''),
-                'access_request': app['access_request'], 'can_grant': app['can_grant']})
+                'access_request': app['access_request'], 'can_grant': app['can_grant'],
+                'share_modes': app['share_modes'], 'shared': app['shared']})
         for link in group['links']:
             icon = link['icon'] if ' ' in link['icon'] else f"fas {link['icon']}"
             out.append({
@@ -570,26 +580,29 @@ def apps_catalog_view(request):
     # seul endroit où retrouver ce qu'il a lui-même masqué (et, plus tard, où DEMANDER un accès
     # qu'il n'a pas). Chaque card porte donc son état, jamais son absence.
     from wama.accounts import app_access
-    from wama.accounts.permissions import accessible, is_developer
+    from wama.accounts.permissions import accessible, accessible_apps, is_developer
+    from .services.sharing import SHARE_MODES
     from .services.subscriptions import masques as _masques, resume as _resume_abo
     apps_masquees = _masques(request.user, 'app')
-    # Le BAC À SABLE (2026-11-02, décisions de Fabien) : un utilisateur simple ne le voit PAS,
-    # même ici ; un développeur y voit aussi les apps qu'il n'a pas, avec « Demander l'accès » ;
-    # le créateur d'une app et les administrateurs l'ouvrent à un développeur.
+    # Le BAC À SABLE (2026-11-02, décisions de Fabien) : un développeur y voit aussi les apps qu'il
+    # n'a pas, avec « Demander l'accès » ; toute autre personne n'y voit que ce qui lui est ouvert — une app qu'on lui
+    # partage, sa propre version (2026-12-30). L'auteur d'une app et les administrateurs la partagent.
     from .utils.volet import app_pages
     sandbox_owners = app_access.sandbox_owners()
     developer = is_developer(request.user)
     requestable = {r['app']: r for r in app_access.requestable_apps(request.user)}
 
+    opened = set(accessible_apps(request.user, list(APP_CATALOG)))
+    received = app_access.granted_apps(request.user)
     apps_list = []
     for name, spec in APP_CATALOG.items():
-        if name in sandbox_owners and not developer:
+        autorisee = name in opened
+        if name in sandbox_owners and not (developer or autorisee):
             continue
         try:
             url = reverse(spec['url_name']) if spec.get('url_name') else ''
         except NoReverseMatch:
             url = ''
-        autorisee = accessible(request.user, 'app', name)
         apps_list.append({
             'name':       name,
             'spec':       spec,
@@ -608,6 +621,9 @@ def apps_catalog_view(request):
             'abonne':     autorisee and name not in apps_masquees,
             'access_request': requestable.get(name),
             'can_grant':  app_access.can_grant(request.user, name),
+            'share_modes': ','.join(m['key'] for m in app_access.offered_modes(name)),
+            # Ce qu'on lui en partage (mode, et sa version d'une app reçue en modification).
+            'shared':     app_access.share_state(request.user, name) if name in received else None,
             # Ses PAGES, lues de ses déclarations (2026-11-15) : la file et ses domaines, ses
             # pages d'édition avec leur préréglage de touches — la fiche les montre.
             'pages':      app_pages(name),
@@ -770,6 +786,8 @@ def apps_catalog_view(request):
                    'grille_droits': grille_droits,
                    'abo': _resume_abo(request.user, 'app', autorisees),
                    'abo_ids': autorisees,
+                   'app_share_modes': [{'key': m['key'], 'label': m['label'], 'may': app_access.MAY[m['key']]}
+                                       for m in SHARE_MODES],
                    # Ce que la page REMPLIT : l'inspecteur de l'app et ses actions, pas de média.
                    'volet': volet(medias=False)})
 

@@ -411,4 +411,5 @@ def make_process_start_view(*, work_model, task_for, get_user=request_user,
         return JsonResponse({'success': True, 'id': item.pk, 'task_id': task.id,
                              'status': 'RUNNING', 'process': process})
 
+    start_process.element_model = work_model
     return start_process

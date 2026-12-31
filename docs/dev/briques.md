@@ -2119,7 +2119,7 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
 
 - **Domicile** : `wama/common/services/dev_tools.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Outils de DÉVELOPPEMENT de WAMA — la surface du serveur MCP « wama-dev » (ROADMAP §8d Phase 3, étape 3).
-- **API publique** (37) :
+- **API publique** (38) :
   - `class DevToolError(ValueError)` — Refus LISIBLE — rendu comme `{'error': …}`, jamais comme une trace.
   - `base_dir() -> Path`
   - `jobs_dir() -> Path`
@@ -2144,18 +2144,19 @@ Rôles wama-dev-ai (librarian, model, scout, integrator, codegen) et bac à sabl
   - `decide_task_output(user, name: str, accept: bool) -> dict` — Le geste de la supervision sur une proposition du rôle `task` (`ROLES['task']['decides']`) :
   - `dev_undo_task(user, output: str, confirm: bool=False) -> dict` — ANNULE une proposition du rôle `task` déjà APPLIQUÉE, ou dont l'application a été interrompue : rend à chaque fichier le texte d'avant, si aucun n'a bougé depuis l'application (sinon rien n'est rendu, et la raison le dit). ADMIN. À propose…
   - `catalog_argument(value: str) -> dict` — La clé de catalogue qu'un rôle reçoit, EXACTE : `{key, note?, remaining?}`, ou un refus
-  - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='', confirm: bool=False) -> dict` — Bac à sable d'apps en tâche de fond : create, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
+  - `may_use(user, name: str='') -> bool` — `user` a-t-il cet outil de développement — ou, sans nom, au moins un ?
+  - `dev_sandbox(user, action: str, app: str='', target: str='', manifest: str='', confirm: bool=False) -> dict` — Bac à sable d'apps en tâche de fond : create, fork, substitute, revert, remove, list — l'app d'origine n'est jamais modifiée.
   - `dev_regen_check(user, app: str) -> dict` — Harnais de régénération d'une app (app_regen_check) en tâche de fond — refusé sur dev/main par sa propre garde.
   - `running_jobs() -> list` — Les fiches des tâches EN COURS, tous développeurs confondus, les plus récentes d'abord — LA
   - `running_write_job()` — La tâche Claude Code EN ÉCRITURE qui tourne en ce moment (sa fiche), ou None — le dépôt est
   - `dev_claude_code(user, task: str, write: bool=False, model: str='', confirm: bool=False) -> dict` — Confie une tâche de développement à Claude Code (abonnement du demandeur) en TÂCHE DE FOND : audit, explication, ou modification du dépôt avec write=true. Réponds aussitôt à l'utilisateur ; la réponse de Claude Code arrive dans le fil à la…
   - `dev_job_status(user, job_id: str) -> dict` — État d'une tâche de développement : en cours, terminée, échouée ou interrompue ; fin du journal et propositions écrites.
   - `dev_read_report(user, job_id: str, offset: int=0) -> dict` — Le RAPPORT ENTIER d'une tâche de développement terminée (la réponse de Claude Code), par tranches : `offset` = où reprendre, `next_offset` = la tranche suivante (null à la fin). À appeler quand un rapport est dit « tronqué » — ne jamais en…
-  - `dev_list_jobs(user, limit: int=20) -> dict` — Dernières tâches de développement lancées (tous développeurs), la plus récente d'abord.
+  - `dev_list_jobs(user, limit: int=20) -> dict` — Dernières tâches de développement lancées (tous développeurs ; les siennes seules pour qui ne l'est pas), la plus récente d'abord.
   - `dev_read_output(user, path: str) -> dict` — Lit une proposition écrite par un rôle (fichier JSON de wama-dev-ai/outputs/) — lecture seule.
   - `dev_read_skill(user, name: str='') -> dict` — Les SKILLS de WAMA — ses procédures (diagnostiquer une réponse fausse : `diagnostic-assistant` ; revérifier : `reverif` ; prouver une garde : `contre-epreuve`…), ses compétences, ses consignes de rôle. Sans `name` : la LISTE (nom, famille,…
   - `integration_step(outputs) -> dict` — `{clé du modèle: {next_step, human_gesture}}` — l'étape suivante de la route d'intégration
-  - `tools_for(user) -> list` — Outils de développement visibles par `user` — aucun pour un non-développeur.
+  - `tools_for(user) -> list` — Outils de développement visibles par `user` (`may_use`) — aucun pour qui n'est pas développeur et ne reçoit
   - `call(user, name: str, arguments) -> dict` — Un appel d'outil de développement — droits vérifiés ICI, à chaque appel.
 
 ### Partage d'un élément ou d'un lot (1ʳᵉ interface)
@@ -3163,7 +3164,7 @@ Jumelle <app>_NN coexistante pour comparaison Playwright + diff par témoins (ro
 
 - **Domicile** : `wama/common/sandbox.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Bac à sable d'apps — jumelles EXÉCUTABLES (route §10.3, marche S, actée Fabien 2026-08-18).
-- **API publique** (29) :
+- **API publique** (33) :
   - `load_registry() -> list` — Liste des jumelles [{label, generated_from, created, created_by?}] — [] si registre
   - `twin_source(label: str) -> str` — App SOURCE d'une jumelle ('' si ce label n'en est pas une).
   - `declaring_app(app: str) -> str` — L'app dont la DÉCLARATION fait foi pour `app` : elle-même, ou sa SOURCE si c'est une
@@ -3177,10 +3178,14 @@ Jumelle <app>_NN coexistante pour comparaison Playwright + diff par témoins (ro
   - `born_declaration(label: str, facet: str)` — Facette DÉCLARÉE d'une app créée DE ZÉRO (`app_sandbox create --from-manifest`), telle que
   - `save_registry(entries: list) -> None` — Réécrit le registre. ⚠ Jamais le VRAI pendant `manage.py test` (2026-11-02, vécu) : un test qui
   - `entry_contributors(entry: dict) -> list` — Les développeurs d'une entrée du registre, sans doublon, le créateur d'abord.
-  - `app_contributors(label: str) -> list` — Les développeurs de l'app `label` — [] : app d'opérateur (ligne de commande) ou inconnue.
-  - `record_contributor(label: str, username: str) -> bool` — `username` prend part à l'app `label` : il rejoint ses développeurs (le premier devient son
+  - `entry_credits(entry: dict) -> list` — Tous ceux qui ont pris part à l'app : ses développeurs, puis ceux qui y ont travaillé par un PARTAGE en
+  - `app_contributors(label: str) -> list` — Ceux qui ont pris part à l'app `label` — [] : app d'opérateur (ligne de commande) ou inconnue.
+  - `own_versions() -> dict` — `{label: app d'origine}` des apps du bac à sable nées comme la VERSION d'une personne, d'une app qu'on lui
+  - `version_of(username: str, app: str) -> str` — La version de l'app `app` que `username` possède déjà, '' s'il n'en a pas : une par personne et par app.
+  - `own_version_entry(src: str, label: str, owner: str, rename) -> dict` — L'entrée de registre de la version `label` que `owner` se fait de l'app `src` : ce que l'originale déclare (née
+  - `record_contributor(label: str, username: str, shared: bool=False) -> bool` — `username` prend part à l'app `label` : il rejoint ses développeurs (le premier devient son
   - `apps_developed_by(username: str) -> list` — Les apps du bac à sable dont `username` est l'un des développeurs.
-  - `replace_contributor(username: str, heir: str='') -> list` — Le compte `username` est supprimé : `heir` prend sa place parmi les développeurs de ses apps, sinon elles
+  - `replace_contributor(username: str, heir: str='', develops: bool=True, only: str='') -> list` — Le compte `username` est supprimé : `heir` prend sa place parmi les développeurs de ses apps, sinon elles
   - `sandbox_labels() -> list` — Labels des jumelles dont le PACKAGE existe réellement (garde anti-registre orphelin :
   - `is_test_module(rel_parts) -> bool` — Le fichier (chemin RELATIF au paquet, en parties) est-il un module de TEST ?
   - `is_copied_twin_test(module_name: str, labels=None) -> bool` — Le module de test `module_name` (`wama.<jumelle>.tests_x`) est-il un test COPIÉ d'une
@@ -3420,7 +3425,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (254) :
+- **API publique** (255) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3475,11 +3480,11 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : le modèle que le tirage de la
   - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
-  - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
+  - `get_studio_run_status(user, run_id: int=None, pipeline_id: int=None) -> dict` — Return the status of a studio run, the last 5 runs of a pipeline the user sees (pipeline_id: also the
   - `list_studio_nodes(user, query: str='') -> dict` — The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
-  - `check_studio_pipeline(user, graph: dict=None) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
+  - `check_studio_pipeline(user, graph: dict=None, pipeline_id: int=0) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
   - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict` — The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
-  - `save_studio_pipeline(user, name: str, graph: dict=None, confirm: bool=False) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
+  - `save_studio_pipeline(user, name: str='', graph: dict=None, confirm: bool=False, pipeline_id: int=0) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
   - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict` — DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
@@ -3575,10 +3580,11 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_batch_state(user, app: str, batch_id: int) -> dict` — State of a batch: its overall status, the counts (success, running, pending, failure) and
   - `rename_batch(user, app: str, batch_id: int, label: str='') -> dict` — Name one of the user's batches — the title of its card in the queue. An empty label removes the
   - `get_batch_result(user, app: str, batch_id: int) -> dict` — The results of a whole batch: its state and the address of the ZIP of its outputs — the
-  - `list_app_access(user) -> dict` — Sandbox apps and who may use them: the ones you open to developers (creator or
-  - `request_app_access(user, app: str, reason: str='') -> dict` — Ask to use and test a sandbox app you did not create (developers only). Its creator and the
-  - `grant_app_access(user, app: str, username: str) -> dict` — Open a sandbox app to a developer so they can use and test it — for its creator or an
-  - `revoke_app_access(user, grant_id: int) -> dict` — Withdraw a developer's access to a sandbox app — for its creator or an administrator.
+  - `list_app_access(user) -> dict` — Apps shared with a person: the ones you share (their author, or an administrator) with whom and in
+  - `request_app_access(user, app: str, reason: str='', mode: str='read') -> dict` — Ask for a sandbox app you did not create (developers only). Its author and the
+  - `grant_app_access(user, app: str, username: str, mode: str='read') -> dict` — Share an app with a person, whatever their account level or trade: the share opens that app only.
+  - `manage_published_app(user, action: str, app: str='', name: str='', publication: str='', theme: str='') -> dict` — PUBLISHED apps: a finished app alone at its own address, without WAMA's menus, its layout and theme frozen for its
+  - `revoke_app_access(user, grant_id: int) -> dict` — Withdraw the share of an app — for its author or an administrator.
   - `list_directory_accounts(user, unit: str) -> dict` — List the people of a unit of the institution's directory (a laboratory, a department, a team
   - `preregister_accounts(user, unit: str='', usernames: list=None, confirm: bool=False) -> dict` — Prepare the WAMA accounts of people who have none, from the institution's directory: every
   - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
@@ -3673,7 +3679,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `build_tools_list(names=None) -> str` — Génère la liste des outils (nom + args + description) pour le prompt de l'assistant.
   - `index_line(name: str, args, description: str, mark: str='') -> str` — La ligne d'index d'UN outil — la même forme pour ceux de WAMA, ceux de la surface de
   - `build_tools_index(names=None) -> str` — Le pendant COURT de `build_tools_list` : l'existence de chaque outil, une ligne chacun.
-  - `callable_tools(user) -> list` — Les outils du registre que ce compte peut appeler, par ordre alphabétique.
+  - `callable_tools(user) -> list` — Les outils du registre que ce compte peut appeler, par ordre alphabétique — ceux d'une app qui lui est fermée compris,
   - `tool_instructions(user, names, relayed=(), allowed=None) -> dict` — Les modes d'emploi demandés par `describe_tools`. `relayed` : les outils que le tour relaie
 
 ### Les pages d'un PDF en images
@@ -4228,7 +4234,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (70) :
+- **API publique** (71) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -4268,6 +4274,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class UserFunction(ScopedVisibility)` — Fonction de traitement CRÉÉE PAR UN UTILISATEUR (WAMA Data), stockée en BDD, avec
   - `class UserTheme(ScopedVisibility)` — Un thème tiré d'une CHARTE graphique (PDF) — pour un labo, une équipe, un établissement
   - `class PageLayout(ScopedVisibility)` — L'AGENCEMENT d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le niveau
+  - `class PublishedApp(ScopedVisibility)` — Une app PUBLIÉE (`services/published_apps`, 2026-12-30) : sa page seule, à l'adresse `/app/<slug>/`, l'agencement
   - `class Binder(ScopedVisibility)` — Un CLASSEUR (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24) : il
   - `class BinderEntry(models.Model)` — L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
@@ -4432,13 +4439,15 @@ La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Acti
 
 - **Domicile** : `wama/common/utils/card_layout.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
 - **Module** : L'agencement des CARDS d'une file (`WAMA_VOLETS §3-ter`, marche 6 — 2026-12-24).
-- **API publique** (8) :
+- **API publique** (10) :
   - `card_tree(layout: dict) -> dict` — L'arbre des parts d'une disposition gardée (`{'rows': [part, …]}`) : UNE card, donc une seule
   - `canonical(declared, layout: dict) -> dict` — La disposition `layout` de la card, sous sa forme unique : UNE composition, toutes ses parts dedans — une
   - `card_css(layout: dict) -> str` — Les règles qui rendent l'agencement `layout` à toutes les cards d'une file. Large : une grille dont les
+  - `reading(user) -> dict` — Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu), `arranged`
+  - `default_density() -> str`
   - `starting_layout(user) -> dict` — D'où part un geste sur les cards de `user`, à l'écran (`starting`, `wama-card-layout.js`) comme par
   - `always_kept(user) -> bool` — Un agencement de cards égal au défaut se garde-t-il ? Oui pour un compte d'une autre densité que celle par
-  - `card_state(user, page: str | None=None) -> dict` — Ce que la page d'une file lit de ses cards : `design` — la densité du compte, ou `OWN_DESIGN` quand son
+  - `card_state(user, page: str | None=None, seen: dict | None=None) -> dict` — Ce que la page d'une file lit de ses cards : `design` — la densité du compte, ou `OWN_DESIGN` quand son
   - `prefer_density(user, on: bool) -> None` — `user` choisit une DENSITÉ (`on`) ou son agencement, dans le sélecteur de la file. Rien ne se perd :
   - `save_density(profile, value: str) -> str` — La densité que `profile` choisit pour ses files, ou `OWN_DESIGN` (son agencement passe devant) : le geste du
 
@@ -4644,7 +4653,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (57) :
+- **API publique** (58) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True, header: bool=True, left: bool=True, footer: bo…` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
@@ -4671,6 +4680,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `choice_of(user, home: dict)` — Le pk de l'agencement que `user` a choisi pour la page `home`, ou None.
   - `kept_or_default(page: str, declared, kept: dict) -> dict` — La disposition gardée `kept`, sauf quand elle ne change RIEN à ce que la page déclare et
   - `kept_unless_default(page: str, declared, kept: dict) -> bool` — Faut-il GARDER la disposition `kept` qu'un compte enregistre (`clean_layout` fait) ? Non
+  - `checked_layout(home: dict, raw: dict) -> dict` — La disposition `raw` de la page `home`, validée : lisible (`clean_layout`), et dans ce que la page laisse faire.
   - `keep_layout(user, home: dict, raw: dict) -> dict` — GARDE pour `user` la disposition `raw` de la page `home` (`layout_home`) : validée par la
   - `layout_mark(layout: dict) -> str` — L'EMPREINTE de la disposition qu'un compte garde, telle qu'on vient de la lire ; '' quand il n'en garde
   - `keep_sent(user, home: dict, raw: dict) -> dict` — L'enregistrement d'une PAGE ouverte (`home` lue pour `user`) : elle envoie sa disposition entière, qui
@@ -4678,7 +4688,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `declared_layout_of(declared) -> dict` — La disposition que la page `declared` DÉCLARE (`surfaces.declared_layout`), avec la composition dont
   - `served_layout(declared, layout: dict) -> dict` — La disposition `layout` telle que la PAGE la reçoit : avec ce que la page laisse faire de ses briques, son
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
-  - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
+  - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée. Dans une app PUBLIÉE,
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
   - `own_pages(brick) -> tuple` — Les clés des pages d'une brique qui a SA page (`found_by`, 2026-12-08), lues des routes qu'elle
   - `page_groups() -> list` — Les PAGES où des briques de page se retrouvent ensemble, `[(où, [clés])]` (2026-12-08) — ce
@@ -5110,7 +5120,7 @@ Les thèmes DÉCLARÉS (`THEMES` : clé, libellé, mode natif de Bootstrap), pas
 
 - **Domicile** : `wama/common/themes.py` · **doc** : [docs/construction/suivi/ROADMAP.md §28](../construction/suivi/ROADMAP.md)
 - **Module** : Thèmes de WAMA — LA déclaration (chantier ouvert le 2026-10-17, demande de Fabien : « ça fonctionnera aussi quand on aura mis en place plusieurs thèmes/modes (sombre/clair/UGE/etc) »).
-- **API publique** (17) :
+- **API publique** (19) :
   - `class Theme`
   - `font_stylesheets() -> list[str]` — Les feuilles des polices que WAMA SERT (`CHARTERS[…]['font']['stylesheet']`), une fois
   - `theme(key: str) -> Theme` — Le thème déclaré sous `key`, sinon le thème par défaut (jamais une page sans thème).
@@ -5123,6 +5133,8 @@ Les thèmes DÉCLARÉS (`THEMES` : clé, libellé, mode natif de Bootstrap), pas
   - `theme_charter(user)` — Le thème de charte choisi par le compte, s'il le voit encore ; None sinon. Fail-safe.
   - `profile_choice(user) -> str` — Ce que le Profil montre choisi : `charter:<pk>` sous un thème de charte, sinon le choix.
   - `account_generated_css(user, choice: str) -> str` — Le bloc GÉNÉRÉ que `base.html` pose pour le compte : les graines de sa charte s'il en a
+  - `frozen_theme(user, choice: str | None=None) -> dict` — Le thème `choice` (celui de `user` par défaut), RÉSOLU : ses graines avec lui, pour ce qui le montre à d'autres
+  - `frozen_choice(frozen: dict) -> tuple[str, str]` — `(choix, bloc généré)` d'un thème figé — ce que la page de base pose à la place de ceux du compte.
   - `charter_choices(user) -> list[dict]` — Les thèmes de charte que le Profil propose, avec leur provenance comme partout dans WAMA
   - `palette_previews() -> list[dict]` — Ce que montre le Profil pour chaque couleur proposée : la graine, et l'accent qu'elle
   - `resolve(choice: str) -> Theme` — Le thème que le SERVEUR pose pour un choix. « Automatique » rend le défaut : le script de
@@ -5230,11 +5242,11 @@ La fenêtre à étapes de la première connexion : une étape = une entrée de `
 
 ### Accès aux éléments (apps aujourd'hui)
 
-Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du compte (anonymous < utilisateur < developpeur < admin, tranche en premier) et les RÔLES métier (groupes `role:*`, intersection avec la politique de l'app). Le compte de service `anonymous` y est FERMÉ par code, pas par état de base. Signature GÉNÉRALE depuis S2 — accessible(user, kind, element_id) : chaque FAMILLE d'élément déclare dans KIND_DECISION qui décide pour elle, un kind inconnu LÈVE, et une décision unique ne garde que ce que ses POINTS D'APPLICATION lisent réellement (§8.9). Un outil gardé est une PAGE (card ou `register_surface`) ou, depuis le 2026-10-13, un OUTIL SANS PAGE (`register_pageless_tool` : gestionnaire de fichiers, assistant — routes résolues comme celles de toute app, l'assistant gardé aussi dans `conversation_turn`). `access_cases()` énumère tous les cas pour la présentation ; depuis le 2026-10-20, la CONSTELLATION des utilisateurs (`accounts/constellation.py`) montre ces décisions compte par compte, avec unités, projets, partages, apports et activité — page admin, intégrée à la présentation, jouée chaque nuit (`accounts.constellation.ui`) ; les deux vues montrent les mêmes outils (`presented_apps`). Depuis le 2026-11-02, le BAC À SABLE a UNE règle (un administrateur toutes ses apps, un développeur les siennes et celles qu'on lui OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3) : le créateur ou un administrateur ouvre une app à un développeur, pour l'utiliser — `accounts/app_access.py`. Ce qui reste à DEMANDER, métier ou app, se lit en un point (`accounts/access_options.py`) et se demande d'une fenêtre, où qu'on soit (`wama-access.js`, 2026-12-28)
+Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du compte (anonymous < utilisateur < developpeur < admin, tranche en premier) et les RÔLES métier (groupes `role:*`, intersection avec la politique de l'app). Le compte de service `anonymous` y est FERMÉ par code, pas par état de base. Signature GÉNÉRALE depuis S2 — accessible(user, kind, element_id) : chaque FAMILLE d'élément déclare dans KIND_DECISION qui décide pour elle, un kind inconnu LÈVE, et une décision unique ne garde que ce que ses POINTS D'APPLICATION lisent réellement (§8.9). Un outil gardé est une PAGE (card ou `register_surface`) ou, depuis le 2026-10-13, un OUTIL SANS PAGE (`register_pageless_tool` : gestionnaire de fichiers, assistant — routes résolues comme celles de toute app, l'assistant gardé aussi dans `conversation_turn`). `access_cases()` énumère tous les cas pour la présentation ; depuis le 2026-10-20, la CONSTELLATION des utilisateurs (`accounts/constellation.py`) montre ces décisions compte par compte, avec unités, projets, partages, apports et activité — page admin, intégrée à la présentation, jouée chaque nuit (`accounts.constellation.ui`) ; les deux vues montrent les mêmes outils (`presented_apps`). Depuis le 2026-11-02, le BAC À SABLE a UNE règle (un administrateur toutes ses apps, un développeur les siennes et celles qu'on lui OUVRE, un utilisateur simple aucune) et la 1ʳᵉ ligne d'`AccessGrant` (S3). Depuis le 2026-12-30, une app se PARTAGE avec tout compte, dans les trois modes des cards : le partage surcharge les droits, pour cette app seule (`accounts/app_access.py`, `WAMA_COLLABORATION §3bis.5`) ; une app PUBLIÉE s'ouvre par le même chemin (`services/published_apps.py`). Ce qui reste à DEMANDER, métier ou app, se lit en un point (`accounts/access_options.py`) et se demande d'une fenêtre, où qu'on soit (`wama-access.js`, 2026-12-28)
 
 - **Domicile** : `wama/accounts/permissions.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Modèle d'accès WAMA à DEUX AXES (voir PROFILES_PERMISSIONS.md) : - PROFIL DE COMPTE (tier, unique, hiérarchique) : anonymous < utilisateur < developpeur < admin. - RÔLES MÉTIER (cumulatifs, = Django Groups préfixés 'role:') : communication / recherche / …
-- **API publique** (29) :
+- **API publique** (31) :
   - `is_guest_account(user) -> bool` — Ce compte est-il un compte de SERVICE pour visiteur non connecté — le compte `anonymous`
   - `account_kind(user) -> str` — 'test' pour un compte de test (préfixe `wama_`) ou le compte système anonyme, 'person'
   - `is_directory_account(user) -> bool` — Ce compte est-il celui d'une personne que l'ANNUAIRE authentifie ? Un compte de personne
@@ -5246,6 +5258,8 @@ Décide seul qui voit quel élément, sur DEUX axes qui se cumulent : le TIER du
   - `refused_app(user, path, allowed_apps=None)` — L'app gardée que `path` désigne et que `user` (connecté) n'a PAS le droit d'ouvrir, sinon
   - `can_open_page(user, access, path, allowed_apps=None) -> bool` — `user` peut-il ouvrir la page servie à `path` ? La MÊME décision que la requête réelle,
   - `tool_accessible(user, tool_name)` — Un user peut-il exécuter cet outil `tool_api` ? MÊME décision que `accessible()` : la
+  - `reserved_from(user, tool_name) -> str` — Pourquoi cet outil est fermé au NIVEAU de `user`, '' s'il ne l'est pas — quelle que soit l'app qui le garde.
+  - `open_by_received(user, app_id, change: bool, kwargs, model=None) -> bool` — Cette requête, vers une app FERMÉE à `user`, vise-t-elle ce qu'on y a partagé avec lui ? (2026-12-30, *« la
   - `can_manage_registries(user)` — GÉRER un registre — l'actualiser, et pour le registre des modèles : installer, supprimer,
   - `is_developer(user)` — Développeur ou administrateur — DOMICILE UNIQUE du prédicat (2026-09-15).
   - `all_gated_apps()` — Ensemble des app_ids soumis au contrôle d'accès (pour calculer accessible_apps).
@@ -6499,20 +6513,22 @@ Vide un compte par les gestes d'un élément, jamais par la cascade de la base :
 
 - **Domicile** : `wama/accounts/closure.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : SUPPRIMER UN COMPTE, avec des choix — ce qu'il contient ne part plus d'un seul coup (2026-12-29).
-- **API publique** (19) :
+- **API publique** (21) :
   - `class ClosureRefused(ValueError)` — La suppression d'un compte ne se fait pas : le motif, pour l'administrateur.
   - `class Entry(NamedTuple)` — Ce qui part d'un bloc : un lot, une card seule, un asset — ou une ligne de catalogue (`row`).
   - `element_models() -> list` — Chaque modèle dont une ligne est un ÉLÉMENT de travail à son `user` : les sources du journal (cards de
+  - `removed_apps() -> set` — Les apps RETIRÉES depuis que ce processus a démarré (`app_sandbox remove`) : leur code y est encore chargé, leurs tables
   - `catalogue_rows(account) -> list` — Les lignes de catalogue dont il est l'AUTEUR (familles « système et auteurs » : skills, thèmes, modèles…), et
   - `personal_rows(account, plan: dict) -> list` — Les éléments « à leur auteur » que le choix concerne (`Registry.when_account_closes`) : examinés avec le reste, ou
   - `entries(account, plan: dict) -> list` — Tout ce qui se cède, se transfère ou se supprime : les lots, les éléments seuls, les lignes de catalogue, et ce
-  - `movable(model) -> bool` — Un élément d'un modèle que le transfert connaît : il porte une portée (`ScopedVisibility`). Les fichiers
+  - `movable(model) -> bool` — Un élément d'un modèle que le transfert connaît : il porte une portée (`ScopedVisibility`), ou dit lui-même ce qui le
   - `home_of(account_id) -> Path`
   - `inventory(account, admin=None) -> dict` — Ce que contient `account`, en COMPTES par famille — la fenêtre de suppression et l'outil de l'assistant. `admin` :
   - `plan_of(account) -> dict` — Ce qui a été choisi pour un compte en cours de suppression ; {} pour tout autre.
   - `closing_accounts() -> list`
   - `refusal(admin, account) -> str` — Pourquoi `admin` ne supprime pas `account`, ou ''.
   - `close(admin, account, choice: str, recipient: str='', force: bool=False, personal: bool=False) -> dict` — Le geste de l'administrateur : le compte est FERMÉ aussitôt, son choix est gardé, et le travail part en
+  - `resume(usernames) -> None` — Ce qui retenait le départ de ces comptes vient d'aboutir (le retrait d'une de leurs apps) : il reprend.
   - `cancel(account) -> bool` — Le compte est RÉACTIVÉ : sa suppression s'arrête là. Les reprises qu'ELLE proposait et qui sont encore sans
   - `settle_reviewed(account, entry: Entry, person, keep: bool, once_theirs) -> tuple` — La décision de `person`, qui examine, sur UNE entrée, dans sa transaction : gardée, elle passe à cette personne puis
   - `advance(account, again: bool=True) -> dict` — Traite tout ce qui reste de `account`, et le supprime quand plus rien n'attend. Rejouable : ce qui est parti
@@ -6675,7 +6691,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (70) :
+- **API publique** (71) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -6715,6 +6731,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class UserFunction(ScopedVisibility)` — Fonction de traitement CRÉÉE PAR UN UTILISATEUR (WAMA Data), stockée en BDD, avec
   - `class UserTheme(ScopedVisibility)` — Un thème tiré d'une CHARTE graphique (PDF) — pour un labo, une équipe, un établissement
   - `class PageLayout(ScopedVisibility)` — L'AGENCEMENT d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le niveau
+  - `class PublishedApp(ScopedVisibility)` — Une app PUBLIÉE (`services/published_apps`, 2026-12-30) : sa page seule, à l'adresse `/app/<slug>/`, l'agencement
   - `class Binder(ScopedVisibility)` — Un CLASSEUR (`WAMA_COLLABORATION §4.9`, décisions de Fabien des 2026-12-21 et 2026-12-24) : il
   - `class BinderEntry(models.Model)` — L'APPARTENANCE d'un élément à un classeur — un lien, jamais un stockage ni un droit : classer
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
@@ -6840,7 +6857,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (254) :
+- **API publique** (255) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6895,11 +6912,11 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : le modèle que le tirage de la
   - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
-  - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
+  - `get_studio_run_status(user, run_id: int=None, pipeline_id: int=None) -> dict` — Return the status of a studio run, the last 5 runs of a pipeline the user sees (pipeline_id: also the
   - `list_studio_nodes(user, query: str='') -> dict` — The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
-  - `check_studio_pipeline(user, graph: dict=None) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
+  - `check_studio_pipeline(user, graph: dict=None, pipeline_id: int=0) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
   - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict` — The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
-  - `save_studio_pipeline(user, name: str, graph: dict=None, confirm: bool=False) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
+  - `save_studio_pipeline(user, name: str='', graph: dict=None, confirm: bool=False, pipeline_id: int=0) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
   - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict` — DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
@@ -6995,10 +7012,11 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_batch_state(user, app: str, batch_id: int) -> dict` — State of a batch: its overall status, the counts (success, running, pending, failure) and
   - `rename_batch(user, app: str, batch_id: int, label: str='') -> dict` — Name one of the user's batches — the title of its card in the queue. An empty label removes the
   - `get_batch_result(user, app: str, batch_id: int) -> dict` — The results of a whole batch: its state and the address of the ZIP of its outputs — the
-  - `list_app_access(user) -> dict` — Sandbox apps and who may use them: the ones you open to developers (creator or
-  - `request_app_access(user, app: str, reason: str='') -> dict` — Ask to use and test a sandbox app you did not create (developers only). Its creator and the
-  - `grant_app_access(user, app: str, username: str) -> dict` — Open a sandbox app to a developer so they can use and test it — for its creator or an
-  - `revoke_app_access(user, grant_id: int) -> dict` — Withdraw a developer's access to a sandbox app — for its creator or an administrator.
+  - `list_app_access(user) -> dict` — Apps shared with a person: the ones you share (their author, or an administrator) with whom and in
+  - `request_app_access(user, app: str, reason: str='', mode: str='read') -> dict` — Ask for a sandbox app you did not create (developers only). Its author and the
+  - `grant_app_access(user, app: str, username: str, mode: str='read') -> dict` — Share an app with a person, whatever their account level or trade: the share opens that app only.
+  - `manage_published_app(user, action: str, app: str='', name: str='', publication: str='', theme: str='') -> dict` — PUBLISHED apps: a finished app alone at its own address, without WAMA's menus, its layout and theme frozen for its
+  - `revoke_app_access(user, grant_id: int) -> dict` — Withdraw the share of an app — for its author or an administrator.
   - `list_directory_accounts(user, unit: str) -> dict` — List the people of a unit of the institution's directory (a laboratory, a department, a team
   - `preregister_accounts(user, unit: str='', usernames: list=None, confirm: bool=False) -> dict` — Prepare the WAMA accounts of people who have none, from the institution's directory: every
   - `set_account_managed_units(user, username: str, units: list=None) -> dict` — Set the units (laboratory, team…) a WAMA account is MANAGER of: it then answers, for each unit
@@ -7093,5 +7111,5 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `build_tools_list(names=None) -> str` — Génère la liste des outils (nom + args + description) pour le prompt de l'assistant.
   - `index_line(name: str, args, description: str, mark: str='') -> str` — La ligne d'index d'UN outil — la même forme pour ceux de WAMA, ceux de la surface de
   - `build_tools_index(names=None) -> str` — Le pendant COURT de `build_tools_list` : l'existence de chaque outil, une ligne chacun.
-  - `callable_tools(user) -> list` — Les outils du registre que ce compte peut appeler, par ordre alphabétique.
+  - `callable_tools(user) -> list` — Les outils du registre que ce compte peut appeler, par ordre alphabétique — ceux d'une app qui lui est fermée compris,
   - `tool_instructions(user, names, relayed=(), allowed=None) -> dict` — Les modes d'emploi demandés par `describe_tools`. `relayed` : les outils que le tour relaie

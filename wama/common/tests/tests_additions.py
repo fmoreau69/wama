@@ -113,7 +113,7 @@ class AdditionsTest(TestCase):
                 served = json.loads(re.search(r'id="wama-additions"[^>]*>(.*?)</script>', html, re.S)[1])
                 self.assertEqual(list(offers), [row['key'] for row in served], route)
         plain, admin = ({row['key'] for row in additions.offered(who)} for who in (self.plain, self.admin))
-        self.assertEqual({'sandbox_app'}, admin - plain, 'who develops only')
+        self.assertEqual({'sandbox_app', 'published_app'}, admin - plain, 'who develops only')
 
     def test_a_visitor_adds_nothing_and_the_menu_follows_its_groups(self):
         from django.contrib.auth.models import AnonymousUser

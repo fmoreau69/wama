@@ -576,7 +576,14 @@ def readable_by(rel_path, user) -> bool:
     from wama.accounts.permissions import is_admin_tier
     return (in_user_home(rel, user_id) or is_admin_tier(user) or is_system_asset_file(rel)
             or _is_shared_asset_file(rel, user) or _is_shared_item_file(rel, user)
-            or _is_demo_file(rel))
+            or _is_demo_file(rel) or _is_lent_file(rel, user))
+
+
+def _is_lent_file(rel, user) -> bool:
+    """Un fichier que PRÊTE un élément partagé hors des files — l'entrée d'un pipeline reçu pour l'exécuter : *« ce qui est
+    commun, c'est l'entrée, le pipeline, la sortie »* (Fabien, 2026-12-30). Le modèle de sa famille le dit (`lends_file`)."""
+    from wama.common.services.sharing import instance_models
+    return any(model.lends_file(user, rel) for model in instance_models().values() if hasattr(model, 'lends_file'))
 
 
 def _is_demo_file(rel) -> bool:

@@ -192,6 +192,44 @@ class LExecuteurDispatcheSurLeKindTest(TestCase):
         (params,) = received
         self.assertEqual(self.user.pk, params[EXECUTOR_ARG])
 
+    def test_a_task_receives_what_it_takes_and_only_what_its_node_offers(self):
+        """2026-12-30 : the passes of the Lab, which take no account, were sent one (`TypeError`) ; and a setting written by
+        hand in the graph reached any optional argument of the task — an absolute path of the disk."""
+        import inspect
+
+        from wama.common.catalog import function_catalog as fc
+        from wama.common.services.process_pipeline import process_of_function
+        from wama.studio.services.node_params import node_schema
+        from wama.studio.tasks import EXECUTOR_ARG, _impl_callable
+        fc.load_all()
+        tried, hidden = 0, 0
+        for key, spec in list(fc.FUNCTION_CATALOG.items()):
+            if spec.binding != fc.Binding.APP or not spec.impl or process_of_function(key)[1] is not None:
+                continue
+            try:
+                task = _impl_callable(spec.impl)
+            except ValueError:
+                continue
+            if not hasattr(task, 'apply_async'):
+                continue
+            takes = set(inspect.signature(task.run).parameters)
+            asked = {p['name'] for p in node_schema(f'function:{key}')['params']}
+            ports = {port.key for port in spec.inputs}
+            by_hand = takes - asked - ports - {EXECUTOR_ARG}
+            sent = []
+            done = mock.Mock(id='t', result='ok', ready=lambda: True, failed=lambda: False)
+            with self.subTest(function=key), mock.patch.object(
+                    type(task._get_current_object()), 'apply_async', lambda _task, kwargs=None, **_k: sent.append(kwargs) or done):
+                run = self._run({'nodes': [{'id': 'n1', 'app': f'function:{key}', 'params': {
+                    **{name: '/etc/hostname' for name in by_hand}, **{name: 'x' for name in ports},
+                    **{name: 'x' for name in (asked & takes) - set(spec.defaults())}}}], 'links': []})
+                self.assertEqual('SUCCESS', run.status, run.error_message)
+                self.assertEqual((set(), set()), (set(sent[0]) - takes, set(sent[0]) & by_hand))
+                self.assertEqual(EXECUTOR_ARG in takes, sent[0].get(EXECUTOR_ARG) == self.user.pk)
+            tried, hidden = tried + 1, hidden + len(by_hand)
+        self.assertGreater(tried, 10)
+        self.assertGreater(hidden, 0, 'the witness : some task has an argument its node does not offer')
+
     def test_un_lien_SANS_to_port_alimente_le_PREMIER_port(self):
         """Le repli de `to_port`, et il a deux raisons d'exister — donc de se garder.
 

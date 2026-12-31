@@ -9,6 +9,11 @@ Objectif : qu'une session se ferme comme /reprise l'ouvre — depuis l'état RÉ
 perdre. La question à laquelle tout répond : *« si la prochaine session démarre à froid,
 retrouve-t-elle TOUT ? »*
 
+> 🔴 **On ne clôt pas un travail inachevé** (`AGENTS.md` § UNE DEMANDE SE TERMINE, 2026-12-30, sans condition). Ce que ce
+> rituel retrouve — promesse à moitié tenue, limite, garde manquante, rouge à soi — se FAIT avant de clore ; ce qui demande
+> un choix devient une question à Fabien. « Pendings » n'y désigne plus que ses gestes à lui (relancer WAMA) et les questions
+> posées ; un handoff décrit l'état, il ne lègue pas une liste.
+
 ## 0. Périmètre multi-instances (avant tout)
 - `git status` : identifier ce qui est à TOI vs à l'autre instance (voir partition du handoff).
   Ne JAMAIS commiter les fichiers de l'autre ; si un commit de l'autre a absorbé ta
@@ -431,12 +436,12 @@ commit de code, citer son verdict ; sinon le refaire.
   git show -s --format=%B <sha> | grep -n -i -E "⚠|TODO|à trancher|restes?\b|non fait|pas encore|⏳"
   git diff HEAD~<n> -- '*.md' | grep "^+" | grep "⚠\|⇒ \*\*D[0-9]"
   ```
-  Chacun est soit **RÉGLÉ**, soit dans la liste des pendings du handoff. **Aucun troisième état.**
+  Chacun est soit **RÉGLÉ** — maintenant s'il ne l'est pas —, soit une QUESTION posée à Fabien. **Aucun troisième état.**
   ⚠ **Le MESSAGE de commit est une source à part entière, et le motif doit être LARGE** (vécu le
   2026-10-04) : `3624a1f2` écrivait « ⚠ Restes : le repli de durée à 10 s… » — le motif d'alors
   (`reste à`, sensible à la casse) ne l'attrapait pas, et le reste a attendu une journée, soldé
   seulement parce qu'un balayage élargi l'a trouvé. *Un reste annoncé dans un commit se solde à
-  la clôture ou se nomme au handoff — jamais il ne vit seul dans `git log`.*
+  la clôture — jamais il ne vit seul dans `git log`.*
 - **Les promesses tenues à moitié** — chercher ce qu'on a annoncé « à faire maintenant » puis
   laissé : `grep -n "gratuit maintenant\|à faire maintenant\|quick win\|⏳" <docs touchées>`.
   ⚠ Vécu 26/08 : `A2`/`A3`/`A4` annoncés « gratuits maintenant, irrattrapables ensuite » dans un
@@ -492,9 +497,8 @@ commit de code, citer son verdict ; sinon le refaire.
   `PROJECT_STATUS.md` et les fichiers du journal touchés. Un 🔚 encore vivant qui partirait se RECOPIE en
   une ligne dans son propre bloc du jour, avec le renvoi au journal.
 - Compléter le §REPRISE du jour dans PROJECT_STATUS avec un bloc final :
-  **🔚 POINT D'ENTRÉE SESSION SUIVANTE** (une ligne actionnable) + **file des chantiers
-  ouverts** (ordre, bloquants marqués) + **pendings système** (restart workers/gunicorn,
-  push N commits, validations navigateur en attente).
+  **l'état de fin** (ce qui sert, ce qui est prouvé), les **gestes de Fabien** attendus (relancer web, workers), les
+  **questions** sans réponse. Un **🔚** ne s'y écrit que si Fabien a lui-même demandé une suite, dans ses mots.
 - **Multi-sessions (plusieurs clôtures le même jour) : APPEND-only.** Chaque session ajoute
   SON bloc « SUITE … » (ou son §REPRISE) avec son périmètre — on n'édite JAMAIS le bloc
   d'une autre session, on ne « fusionne » pas les 🔚 : /reprise lit TOUS les 🔚 du jour.
@@ -526,7 +530,7 @@ commit de code, citer son verdict ; sinon le refaire.
     COMMIT** — même règle que « créer un `.md` de référence = ajouter sa ligne à la table de
     AGENTS.md dans le même commit ». Un critère périmé fait passer une vraie dérive pour du
     normal (vécu 10/08), et le rattrapage différé n'arrive jamais.
-- **Un reste dont le domaine est porté par une AUTRE session vivante se TRANSMET** (geste vécu le
+- **Un point dont le domaine est porté par une AUTRE session vivante se TRANSMET** (geste vécu le
   2026-10-14, à la demande de Fabien : les restes du gouverneur au grain du process confiés à la
   session du routage des modèles cloud, qui en a livré un dans l'heure).
   1. Trouver la session par son dernier commit, jamais par son nom (les noms sont dérivés) :
@@ -556,9 +560,8 @@ commit de code, citer son verdict ; sinon le refaire.
   supprimer une entrée d'index sans le dire — c'est un index partagé entre instances.
 
 ## 6. Sortie
-- Message final : ce qui ATTEND l'utilisateur (restart ? push ? décision ?), le point
-  d'entrée de la prochaine session, et la liste des pendings — RIEN d'autre à retenir de
-  tête. Ne JAMAIS écrire « tout est consigné » sans avoir déroulé le §3.
+- Message final : ce qui est fait et vérifié, puis ce qui ATTEND l'utilisateur (relancer ? une question ?) — RIEN
+  d'autre à retenir de tête, aucune suite proposée. Ne JAMAIS écrire « tout est consigné » sans avoir déroulé le §3.
 - 🔴 **LA TABLE DE COCHE — la preuve que la séquence est EXHAUSTIVE** (ajoutée le 02/09,
   demande Fabien : « parfois la clôture ne suffit pas à faire la séquence de façon
   exhaustive »). Le message final PORTE une ligne par section de ce skill :
@@ -572,17 +575,15 @@ commit de code, citer son verdict ; sinon le refaire.
   | 2a ter réinvention | ✓/✗ | `check_redundancy` : le total, **et** le nombre de trouvailles dans TES fichiers (attendu : zéro, ou la brique adoptée). ⚠ « je n'ai rien réinventé » ne coche pas cette case — on ne réinvente que ce qu'on ignore |
   | 2a quater aligné | ✓/✗ | par livrable : la section de ROUTE qui le porte, sa déclaration lue par le commun (et la jumelle régénérée si le générateur a bougé), et ce que `/reverif §1` a trouvé (écart ramené / consigné / aucun, avec la lecture qui l'établit) |
   | 2b/2c contrôles | ✓/–/N-A | chiffres (corpus N, cibles distinctes N) OU « aucun registre n'a bougé » |
-  | 3 balayage | ✓/✗ | nb de ⚠ balayés → réglés/pendings ; artefacts+effets de bord déclarés |
+  | 3 balayage | ✓/✗ | nb de ⚠ balayés → réglés / questions posées ; artefacts+effets de bord déclarés |
   | 4 handoff | ✓/✗ | l'ancre du bloc écrit |
   | 5 mémoire | ✓/✗ | fichiers touchés + taille de MEMORY.md |
   | skill | ✓/– | une étape n'a pas tenu ? corrigée ICI (pas consignée ailleurs) |
 
-  **Une case sans preuve n'est pas cochée** — elle se fait maintenant, ou elle passe en
-  pendings NOMMÉE. C'est cette table qui rend le « rien laissé de côté » vérifiable par
+  **Une case sans preuve n'est pas cochée** — elle se fait maintenant. C'est cette table qui rend le « rien laissé de côté » vérifiable par
   l'utilisateur au lieu d'être affirmé.
-- **Dire aussi ce qu'on a laissé de côté, nommément.** Une clôture qui n'énonce que le livré
-  laisse croire que le reste est fait. Ce qui a été *annoncé puis non fait* passe en tête de
-  cette liste, avant les décisions ouvertes.
+- **Ce qui a été *annoncé puis non fait* se fait avant ce message.** S'il n'a pas pu l'être (un échec, une réponse
+  attendue), il se dit en tête, avec sa cause : une clôture qui n'énonce que le livré laisse croire que tout l'est.
   ⚠ **Et dire À QUI chaque reste appartient** (vécu le 2026-10-14 : Fabien a pris les restes du
   palier pour « des restes d'autres sessions »). Deux familles, jamais mêlées : les LIMITES de ce
   que la session a construit (elles sont à elle, avec leur domicile) et les pendings HÉRITÉS
