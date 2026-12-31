@@ -2449,35 +2449,36 @@ class ModelRegistry:
                               'reconstruction': 'plausible'},
             )
             from wama.common.backends import pixal3d_backend, trellis2_backend
-            for module, backend, code, pin, said in (
-                (trellis2_backend, trellis2_backend.Trellis2Backend, 'microsoft/TRELLIS.2', '75fbf018',
+            # La ligne PORTE son moteur (ROUTE §10.3) : le module donne ses fichiers et ses bornes, jamais sa classe.
+            for module, name, engine, vram, files, code, pin, said in (
+                (trellis2_backend, 'TRELLIS.2', 'trellis2', 14.0, trellis2_backend.TRELLIS2_FILES, 'microsoft/TRELLIS.2', '75fbf018',
                  'Single cut-out photo → 3D object with physically based materials (4B flow transformers, sparse '
                  'voxels), MIT.'),
-                (pixal3d_backend, pixal3d_backend.Pixal3DBackend, 'TencentARC/Pixal3D', 'f7cf3842',
+                (pixal3d_backend, 'Pixal3D', 'pixal3d', 18.0, pixal3d_backend.PIXAL3D_FILES, 'TencentARC/Pixal3D', 'f7cf3842',
                  'Single cut-out photo → 3D object with physically based materials, each voxel reading the pixel it '
                  'projects onto (built on TRELLIS.2), MIT.'),
             ):
-                self._models[backend.KEY] = ModelInfo(
-                    id=backend.KEY,
-                    name=backend.NAME,
+                self._models[module.MODEL_KEY] = ModelInfo(
+                    id=module.MODEL_KEY,
+                    name=name,
                     model_type=ModelType.VISION,
                     source=ModelSource.HUGGINGFACE,
                     description=said + ' Its texture is baked by nvdiffrast (NVIDIA licence: research and evaluation '
                                        'only). ⚠ A PLAUSIBLE reconstruction, not a metric one: hidden faces are '
                                        'hallucinated (§17ter).',
                     platform_ref=f'huggingface:{module.HF_REPO}',
-                    composition={'runtime': {'engine': backend.ENGINE},
+                    composition={'runtime': {'engine': engine},
                                  'components': [{'repo': f'https://github.com/{code}', 'role': 'code', 'pin': pin}]},
-                    vram_gb=backend.recommended_vram_gb,
-                    is_downloaded=declared_files_present(backend.WEIGHTS, backend.FILES),
-                    extra_info={'install_dir': str(backend.WEIGHTS), 'declared_files': backend.FILES,
-                                'size_bytes': sum(f['size'] for f in backend.FILES)},
+                    vram_gb=vram,
+                    is_downloaded=declared_files_present(module.MODEL_DIR, files),
+                    extra_info={'install_dir': str(module.MODEL_DIR), 'declared_files': files,
+                                'size_bytes': sum(f['size'] for f in files)},
                     capabilities={'task': 'image-to-3d', 'modalities': ['image'],
                                   'inputs_required': ['work_image'],
                                   'params': ['resolution', 'seed'],
-                                  'recommended_mesh_resolution': backend.RESOLUTION,
-                                  'min_mesh_resolution': min(backend.PIPELINES),
-                                  'max_mesh_resolution': max(backend.PIPELINES),
+                                  'recommended_mesh_resolution': module.RESOLUTION,
+                                  'min_mesh_resolution': min(module.PIPELINES),
+                                  'max_mesh_resolution': max(module.PIPELINES),
                                   'reconstruction': 'plausible'},
                 )
         except Exception as e:
@@ -2488,7 +2489,7 @@ class ModelRegistry:
         par ligne, consommée par la fonction `studio.add_skeleton`."""
         try:
             from wama.common.backends.skintokens_backend import (
-                CODE_COMMIT, HF_REPO, MODEL_DIR, MODEL_KEY, SKINTOKENS_FILES, SkinTokensBackend)
+                CODE_COMMIT, HF_REPO, MODEL_DIR, MODEL_KEY, SKINTOKENS_FILES)
             from wama.model_manager.services.model_installer import declared_files_present
             self._models[MODEL_KEY] = ModelInfo(
                 id=MODEL_KEY,
@@ -2499,10 +2500,10 @@ class ModelRegistry:
                             'creatures): an autoregressive transformer that writes the bones, then each bone\'s hold on the '
                             'skin. MIT.',
                 platform_ref=f'huggingface:{HF_REPO}',
-                composition={'runtime': {'engine': SkinTokensBackend.ENGINE},
+                composition={'runtime': {'engine': 'skintokens'},
                              'components': [{'repo': 'https://github.com/VAST-AI-Research/SkinTokens', 'role': 'code',
                                              'pin': CODE_COMMIT[:8]}]},
-                vram_gb=SkinTokensBackend.recommended_vram_gb,
+                vram_gb=4.0,
                 is_downloaded=declared_files_present(MODEL_DIR, SKINTOKENS_FILES),
                 extra_info={'install_dir': str(MODEL_DIR), 'declared_files': SKINTOKENS_FILES,
                             'size_bytes': sum(f['size'] for f in SKINTOKENS_FILES)},
@@ -2517,7 +2518,7 @@ class ModelRegistry:
         connue par ligne, consommée par la fonction `studio.photos_to_place`."""
         try:
             from wama.common.backends.mapanything_backend import (
-                CODE_COMMIT, HF_REPO, MAPANYTHING_FILES, MODEL_DIR, MODEL_KEY, MapAnythingBackend)
+                CODE_COMMIT, HF_REPO, MAPANYTHING_FILES, MODEL_DIR, MODEL_KEY)
             from wama.model_manager.services.model_installer import declared_files_present
             self._models[MODEL_KEY] = ModelInfo(
                 id=MODEL_KEY,
@@ -2527,10 +2528,10 @@ class ModelRegistry:
                 description='Photos of a place → its 3D shape in metres and where each camera stood, in one pass (feed-forward '
                             'metric reconstruction). Nothing is invented: what no photo shows stays empty. Apache-2.0 weights.',
                 platform_ref=f'huggingface:{HF_REPO}',
-                composition={'runtime': {'engine': MapAnythingBackend.ENGINE},
+                composition={'runtime': {'engine': 'mapanything'},
                              'components': [{'repo': 'https://github.com/facebookresearch/map-anything', 'role': 'code',
                                              'pin': CODE_COMMIT[:8]}]},
-                vram_gb=MapAnythingBackend.recommended_vram_gb,
+                vram_gb=16.5,
                 is_downloaded=declared_files_present(MODEL_DIR, MAPANYTHING_FILES),
                 extra_info={'install_dir': str(MODEL_DIR), 'declared_files': MAPANYTHING_FILES,
                             'size_bytes': sum(f['size'] for f in MAPANYTHING_FILES)},
