@@ -1478,6 +1478,7 @@
         "huggingface:kyutai/stt-1b-en_fr-trfs",
         "huggingface:linagora/linto_stt_fr_fastconformer_pc",
         "huggingface:microsoft/VibeVoice-ASR-HF",
+        "huggingface:moondream/parakeet-ultra",
         "huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b",
         "ollama:gemma4:12b",
         "ollama:gemma4:e4b",
@@ -4092,6 +4093,10 @@
     },
     {
       "key": "huggingface:microsoft/VibeVoice-ASR-HF",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:moondream/parakeet-ultra",
       "kind": "model"
     },
     {
