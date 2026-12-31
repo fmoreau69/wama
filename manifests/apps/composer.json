@@ -2544,7 +2544,7 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire (« Pistes à retirer », ou la card d'une piste désactivée : par exemple sans la batterie, sans la voix). Le morceau d'origine sert de base : ce qu'on garde n'est pas abîmé par la séparation. Le résultat s'écoute dans l'onglet « Refusion des pistes » de l'aperçu de la card.",
+            "help": "Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire (« Pistes à retirer », ou la card d'une piste désactivée : par exemple sans la batterie, sans la voix), et avec celles qu'on y ajoute (« Éléments d'entrée » de la card). Le morceau d'origine sert de base : ce qu'on garde n'est pas abîmé par la séparation. Le résultat s'écoute dans l'onglet « Refusion des pistes » de l'aperçu de la card.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
@@ -4068,7 +4068,8 @@
         "key": "score",
         "label": "Éditer la partition",
         "opens_with": [
-          "stems_index"
+          "stems_index",
+          "added_parts"
         ],
         "reads": {
           "audio": "audio_output",
@@ -4254,7 +4255,7 @@
             "h": 36,
             "id": "mixer",
             "options": {
-              "empty": "Pas de pistes séparées : cocher « Séparation des pistes » dans les réglages de la card, puis la lancer.",
+              "empty": "Rien à mixer : cocher « Séparation des pistes » dans les réglages de la card, puis la lancer, ou ajouter une piste dans ses « Éléments d'entrée ».",
               "levels": "remix_levels",
               "process": "remix",
               "role": "audio",
@@ -4309,7 +4310,7 @@
             "prompt": "textarea — Prompt",
             "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si model = \"auto:text-to-music\" | \"auto:text-to-audio\" ou (separate_stems est posé et separation_model = \"auto\") ou ((extract_reduced_score est posé ou extract_rendered_score est posé) et score_model = \"auto\") ou ((extract_parts est posé ou extract_rendered_parts est posé) et parts_model = \"auto\") ou ((extract_input_lyrics est posé ou extract_rendered_lyrics est posé) et lyrics_model = \"auto\") ou llm_model = \"auto\") (défaut : 50)",
             "remix_levels": "mapping — Le niveau de chaque piste dans la refusion (1 = telle quelle, 0,5 = à moitié, 1,5 = plus fort, 2 au plus) — réglé à l'oreille dans la page d'édition ; une piste à 0 reste un niveau : on la RETIRE par « Pistes à retirer » ou en désactivant sa card. [0.0–2.0]",
-            "remix_stems": "toggle — Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire (« Pistes à retirer », ou la card d'une piste désactivée : par exemple sans la batterie, sans la voix). Le morceau d'origine sert de base : ce qu'on garde n'est pas abîmé par la séparation. Le résultat s'écoute dans l'onglet « Refusion des pistes » de l'aperçu de la card.",
+            "remix_stems": "toggle — Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire (« Pistes à retirer », ou la card d'une piste désactivée : par exemple sans la batterie, sans la voix), et avec celles qu'on y ajoute (« Éléments d'entrée » de la card). Le morceau d'origine sert de base : ce qu'on garde n'est pas abîmé par la séparation. Le résultat s'écoute dans l'onglet « Refusion des pistes » de l'aperçu de la card.",
             "remix_without": "text — Les pistes à retirer de la refusion, séparées par des virgules (ex. « Batterie, Voix ») — les noms des pistes séparées. Se règle avant la séparation ; ensuite, désactiver la card d'une piste (menu « … ») l'ajoute ici, la réactiver l'en retire. Vide : le morceau d'origine, intact.",
             "score_model": "select — Modèle des partitions réduites (défaut : 'auto')",
             "seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
