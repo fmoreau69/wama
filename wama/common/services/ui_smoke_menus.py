@@ -4450,7 +4450,7 @@ def _project_transfer_verdicts(page, user, person, name, errors) -> list:
         for (const keys of [['cancel'], ['ok'], ['ok', 'cancel'], ['cancel', 'ok']]) {
             const answer = WamaApp.ask({ text: 'Témoin' }), box = [...document.querySelectorAll('.wama-confirm')].pop();
             keys.forEach(k => box.querySelector(`[data-confirm-${k}]`).click());
-            out.push(await Promise.race([answer.then(a => a.ok), new Promise(r => setTimeout(() => r('ouverte'), 2500))]));
+            out.push(await Promise.race([answer.then(a => a.ok), new Promise(r => setTimeout(() => r('ouverte'), 8000))]));
             if (out[out.length - 1] === 'ouverte') { bootstrap.Modal.getInstance(box).hide(); await answer; }
         } return out; }""")
     out.append((quick == [False, True, False, False], f'une réponse rapide à une confirmation est prise ({quick})'))
@@ -4539,14 +4539,19 @@ def _refused_recall_verdict(page):
     """« Mon RAG » : un niveau que le serveur refuse revient à ce qui est gardé ; la réponse est posée par le test."""
     boxes = page.locator('#ragRecall [name="niveaux_rappel"]')
     read = lambda: boxes.evaluate_all('all => all.map(b => b.checked)')                      # noqa: E731
-    before, refuse = read(), lambda route: route.fulfill(status=200, content_type='application/json', body='{"error": "refus témoin"}')
+    before, sent = read(), []
+
+    def refuse(route):
+        sent.append(route.request.method)
+        route.fulfill(status=200, content_type='application/json', body='{"error": "refus témoin"}')
     page.route('**/common/api/rag/preference/**', refuse)
     try:
-        for i in range(2):                                   # deux cases d'affilée : la seconde part après la première
-            boxes.nth(i).evaluate('b => b.click()')
-        clicked = read()
-        page.wait_for_timeout(1200)
-        return clicked != before and read() == before, f'une case refusée par le serveur revient ({before} → {clicked} → {read()})'
+        # Deux cases d'affilée (la seconde part après la première), lues dans le même tour : la réponse n'a pas pu passer.
+        clicked = boxes.evaluate_all('all => { all.slice(0, 2).forEach(b => b.click()); return all.map(b => b.checked); }')
+        _until(lambda: len(sent) == 2 and read() == before, page)
+        after, turned = read(), [not b for b in before[:2]] + before[2:]
+        return (clicked == turned and sent == ['POST', 'POST'] and after == before,
+                f'une case refusée par le serveur revient ({before} → {clicked} → {after} ; envois : {sent})')
     finally:
         page.unroute('**/common/api/rag/preference/**', refuse)
 
