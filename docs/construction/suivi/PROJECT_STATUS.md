@@ -83,7 +83,6 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:cam-repli-des-ancres` — Fabien : cocher ou non abeam_front_fallback sur 4da52df3. ⚠ Le tracking relit sa propre sortie (revu le 2026-12-26 : une relance sans autre…
   - `decision:cam-deux-bascules-de-calibration` — Fabien : cocher aussi marking_pitch sur 4da52df3
   - `decision:cam-peremption-amont-plus-recent` — Fabien : marquer périmée une passe dont un amont déclaré a été recalculé après elle (sur 4da52df3 : « Cap visuel »)
-  - `decision:cam-relief-du-sol` — Fabien : écrire la bascule (éteinte par défaut) ? Il faut une brique de terrain dans wama_data/functions/geo/, une passe qui range le…
   - `decision:cam-filtre-reflets-fixes` — Fabien : revoir ou retirer ce critère
 - **[Transcriber — correction assistée](../../../wama/transcriber/TRANSCRIBER_CORRECTION.md)**
   - `decision:duree-max-d-une-ecoute-decoupee` — chaque passage FINI doit-il reculer la durée max d'une étape ? Elle vaut 400 % de la durée prévue, 15 min au moins (règle de Fabien,…
@@ -639,16 +638,16 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
     `tests_preview_navigation.TimeZoneScenarioTest` ;
   - ⏳ `docs/dev/briques.md` et cinq autres blocs générés sont périmés par le travail en cours d'autres sessions.
 
-## §PALIER — 2026-12-30 (soir), « CAM ANALYZER : LE PLAN DE SOL GARDÉ, QUATRE LEVIERS ESSAYÉS SUR LA COPIE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 Fabien : `decision:cam-relief-du-sol`
+## §PALIER — 2026-12-30 (soir), « CAM ANALYZER : LE PLAN DE SOL GARDÉ, QUATRE LEVIERS ESSAYÉS SUR LA COPIE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers) — ✅ suite livrée le 31/12
 
 - ✅ **« Calculs profondeur » garde le plan de sol** quand ⚑ `stable_ground_calib` est cochée (`d9f9b8f03`). Tant que WAMA n'est pas relancé : ni
   « Calculs profondeur », ni « ▶ Calculs », ni « Tout relancer » sur ces sessions. La passe n'a pas été rejouée sur une session réelle.
-- ✅ **Profils d'analyse 6 et 7 supprimés** (copies sans session ; sauvegarde relue dans `backups/db/`). Les profils 2 et 3, réglages nommés à la main, sont gardés
-  en attendant la réponse de Fabien.
+- ✅ **Profils d'analyse 6 et 7 supprimés** (copies sans session ; sauvegarde relue dans `backups/db/`). Les profils 2 et 3, réglages de Fabien, sont gardés
+  (sa réponse, le 31/12).
 - ✅ **Quatre leviers essayés en mémoire sur `bb74ef6f`**, rien d'écrit : le relief du sol gagne (hors chaussée 11,50 → 9,62 %), avec un indicateur contraire
   sur les garés ; la couleur en veto dégrade les relais ; les dimensions ne distinguent pas deux véhicules d'une caméra à l'autre ; pondérer
   par la distance ne change rien. Détail et limites : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Les leviers sans bascule ».
-- ⏳ **Vu en route** : la caméra de référence qui règle l'inclinaison des autres change pour peu de chose, et tout bouge avec elle (même endroit, levier 2).
+- ✅ *Traité le 31/12.* **Vu en route** : la caméra de référence qui règle l'inclinaison des autres change pour peu de chose, et tout bouge avec elle (même endroit, levier 2).
 - **Preuves** : 152 tests du périmètre et trois contre-épreuves rouges pour le plan de sol ; essai neutre identique à la référence, quatre témoins négatifs pour les
   leviers. Pas de relecture à neuf.
 
@@ -745,3 +744,16 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ⏳ `media_library.thumbnails` et le lancement d'une conversion depuis un classeur : à rejouer après la relance (le serveur d'essai écrit ses médias ailleurs).
 - ⏳ **Rouges étrangers à ce travail** : `tests_binders…test_every_family_of_a_registry_follows_by_its_own_rule` (pipelines) depuis `f8ac71441`, rouge aussi sans ces commits ;
   `NoDecisionReadsADjangoFlagTest`, pour `model_manager/services/draw_snapshot.py:265`.
+
+## §PALIER — 2026-12-31 (petit matin), « CAM ANALYZER : LE RELIEF DU SOL ET LA CAMÉRA DE RÉFÉRENCE, DEUX BASCULES ÉTEINTES » — ✅ commité (`7ff2dc152`), non poussé, sans migration — 🔴 relancer WAMA (web + workers) — 🔚 Fabien essaie ⚑ `steady_reference_camera` sur la copie
+
+- ✅ **⚑ `steady_reference_camera`** : la caméra sur laquelle les autres règlent leur inclinaison était tirée presque au hasard, puis verrouillée (`4da52df3` sur la
+  gauche, `bb74ef6f` sur l'avant, 3,5° d'écart à droite). Choisie avec sa marge d'erreur, c'est l'avant à chaque calcul. Sur `4da52df3`, en mémoire : rayons hors
+  chaussée 32,3 → 23,6 % (confirmé) ; contre : identités mêlées 3,44 → 3,84 %, 17 % de positions jugées en moins.
+- ✅ **⚑ `ground_relief`** et passe « Relief du sol » (altitudes IGN) : livrée, **sans gain établi** (hors chaussée 11,45 → 10,74 %, dans la marge). Le 9,62 % du 30/12
+  venait d'un script d'essai, pas de ce code. Reste éteinte.
+- ✅ **La couleur en confirmation** : va dans le bon sens, dans le bruit ; pas de bascule. Le tracker du modèle ne compare PAS l'apparence (`with_reid: False`).
+  Suite possible, sur carte graphique : la signature du détecteur. Détail : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Les leviers sans bascule ».
+- ✅ **Profils 2 et 3** : réglages de Fabien, gardés ; la question est refermée.
+- **Preuves** : bascules éteintes, calcul identique à celui d'avant (rejeu complet de la copie) ; trois relectures à neuf, la dernière sans écart bloquant (ses corrections n'ont
+  pas été relues) ; contre-épreuves rouges. ⚠ Rien n'est écrit dans une session, rien n'a été vu à l'écran, la passe « Relief du sol » n'a pas été lancée en service.
