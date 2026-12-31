@@ -96,6 +96,8 @@ class OneRuleTest(SimpleTestCase):
                              r"(?:personne|propriétaire|membre|un compte|utilisateur)[^']*'[^%]*%}")
         bars = [(path.name, bar) for root in ('wama', 'wama_lab', 'wama_data')
                 for path in (BASE / root).rglob('*.html') for bar in invites.findall(path.read_text(encoding='utf-8'))]
+        # No template writes one any more (step ④) : the pattern is proved on a bar written here.
+        self.assertTrue(invites.search("{% include 'common/_filter_bar.html' with placeholder='Chercher une personne' %}"))
         self.assertEqual([], [name for name, bar in bars if "translate='0'" not in bar])
         # The pages of the common form (`catalog_page.html`, 2026-12-30) say theirs in their VIEW, `translate` beside it.
         told = re.compile(r"""^(?=.*placeholder)(?=.*(?:personne|propriétaire|membre|un compte|utilisateur)).*(?:\n.*){0,3}""", re.M)

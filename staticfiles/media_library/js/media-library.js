@@ -401,7 +401,12 @@
     // Une banque ne cherche que les mots qu'on lui dit, et la plupart ne parlent qu'anglais (mesuré le 2026-12-29 :
     // « banc » ne rend rien chez Freesound, « bench » 311 sons). Les mots tapés d'abord, puis leur traduction, que la
     // barre annonce (`also`) : ses résultats S'AJOUTENT, sans doublon ; chacun a ses pages.
-    let banks = null, bankSearch = null;
+    // Une banque est un service TIERS, sur la clé de la personne : elle ne cherche que ce qu'on lui DEMANDE (Entrée,
+    // « Rechercher »), jamais les mots à moitié tapés que la barre annonce à chaque pause (2026-12-31).
+    let banks = null, bankSearch = null, bankAsked = '';
+    const typed = barEl.querySelector('[data-f-role="recherche"]');
+    function askBanks() { bankAsked = typed.value.trim(); reload(); }
+    typed.addEventListener('keydown', ev => { if (ev.key === 'Enter' && list === 'search') { ev.preventDefault(); askBanks(); } });
 
     async function showBank(asked, mine) {
         if (!banks) {
@@ -423,7 +428,13 @@
             grid.replaceChildren(bankLine(bank));
         }
         if (!bank) { grid.replaceChildren(say('Aucune banque ne propose cette nature.')); return; }
-        if (!asked.q) { grid.append(say('Tapez un mot dans la barre pour chercher dans cette banque.')); return; }
+        if (!asked.q) { grid.replaceChildren(bankLine(bank), say('Tapez un mot dans la barre pour chercher dans cette banque.')); return; }
+        if (asked.q !== bankAsked) {
+            const go = say(`<button type="button" class="btn btn-outline-secondary btn-sm" data-bank-ask><i class="fas fa-search me-1"></i>Rechercher « ${esc(asked.q)} »</button>`);
+            go.firstElementChild.addEventListener('click', askBanks);
+            grid.replaceChildren(bankLine(bank), go);
+            return;
+        }
         const known = bankSearch.asks.map(ask => ask.text);
         const added = [asked.q, ...(asked.also || [])].filter(text => !known.includes(text))
             .map(text => ({ text, page: 0, more: true, total: 0, error: '' }));

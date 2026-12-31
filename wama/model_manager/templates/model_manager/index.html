@@ -213,7 +213,7 @@
             <input class="form-check-input" type="checkbox" id="select-all-visible">
             <label class="form-check-label" for="select-all-visible">Cocher les modèles affichés</label>
         </span>
-        <span class="d-contents" data-when-checked hidden>
+        <span style="display:contents" data-when-checked hidden>
             <span class="wama-cat-quiet"><b id="selected-count">0</b> coché(s)</span>
             <button type="button" class="btn btn-sm btn-outline-success" id="btn-convert-selected"><i class="fas fa-exchange-alt me-1"></i>Convertir en safetensors</button>
             <button type="button" class="btn btn-sm btn-outline-warning" id="btn-convert-onnx-selected"><i class="fas fa-cogs me-1"></i>Convertir en ONNX</button>
@@ -740,7 +740,7 @@ document.addEventListener('DOMContentLoaded', function() {
             + 'différents non plus) ; le rang centile est un rang, pas une note.';
         return `<span class="wama-cat-chip bench-badge"`
             + ` title="${titre.replace(/"/g, '&quot;')}">bench ${benchVal(model.benchmark_index)}`
-            + `<span class="opacity-75 ms-1" style="font-size:.85em">${echelle}</span></span>`;
+            + `<span class="opacity-75 ms-1" style="font-size:.85em">${WamaApp.escapeHtml(echelle)}</span></span>`;
     }
 
     {% comment %} Clés de TRI (la barre commune, 2026-09-23). La performance se
@@ -838,7 +838,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         // quand le digest distant est identique ; ici on qualifie le reste.
                         const pr = (model.extra_info || {}).prospect || {};
                         if (model.proposal_kind === 'update' && pr.cible) {
-                            return `<div class="wama-cat-warn" title="Ce modèle installé est retiré puis remplacé par le successeur, à l'installation"><i class="fas fa-rotate me-1"></i>Remplace ${(pr.origin_key || '').replace(/^ollama:/, '')}</div>`;
+                            return `<div class="wama-cat-warn" title="Ce modèle installé est retiré puis remplacé par le successeur, à l'installation"><i class="fas fa-rotate me-1"></i>Remplace ${esc((pr.origin_key || '').replace(/^ollama:/, ''))}</div>`;
                         }
                         if (model.proposal_kind === 'update' && pr.maj === 'republication') {
                             return `<div class="wama-cat-ok" title="Même tag, contenu republié en amont (digests différents) — mise à jour en place"><i class="fas fa-arrows-rotate me-1"></i>Nouvelle version du même tag</div>`;
@@ -847,7 +847,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             return `<div class="wama-cat-quiet" title="Signal d'ancienneté d'installation ; aucun successeur identifié et contenu distant non confirmé différent"><i class="fas fa-clock me-1"></i>Ancienneté d'installation</div>`;
                         }
                         if (pr.concurrence && pr.concurrence.length) {
-                            return `<div class="wama-cat-quiet" title="Meilleurs modèles installés du même type — le référentiel que ce candidat devrait surpasser"><i class="fas fa-scale-balanced me-1"></i>Concurrence : ${pr.concurrence.join(', ')}</div>`;
+                            return `<div class="wama-cat-quiet" title="Meilleurs modèles installés du même type — le référentiel que ce candidat devrait surpasser"><i class="fas fa-scale-balanced me-1"></i>Concurrence : ${esc(pr.concurrence.join(', '))}</div>`;
                         }
                         return '';
                     })()}
@@ -859,9 +859,9 @@ document.addEventListener('DOMContentLoaded', function() {
                         const lf = ((model.extra_info || {}).prospect || {}).license_flag;
                         if (!lf) return '';
                         if (lf.verdict === 'exclusion_ue' || lf.verdict === 'restriction_territoriale') {
-                            return `<div class="wama-cat-error" title="${(lf.detail || '').replace(/"/g, '&quot;')}"><i class="fas fa-ban me-1"></i>⚠ ${lf.label} — installation déconseillée, le choix vous appartient</div>`;
+                            return `<div class="wama-cat-error" title="${(lf.detail || '').replace(/"/g, '&quot;')}"><i class="fas fa-ban me-1"></i>⚠ ${esc(lf.label)} — installation déconseillée, le choix vous appartient</div>`;
                         }
-                        return `<div class="wama-cat-quiet" title="${(lf.detail || '').replace(/"/g, '&quot;')}"><i class="fas fa-file-contract me-1"></i>${lf.label} (${model.license || 'non standard'})</div>`;
+                        return `<div class="wama-cat-quiet" title="${(lf.detail || '').replace(/"/g, '&quot;')}"><i class="fas fa-file-contract me-1"></i>${esc(lf.label)} (${esc(model.license || 'non standard')})</div>`;
                     })()}
                 ` : `
                     <div class="wama-cat-meta">
@@ -1186,7 +1186,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 <div class="modal-dialog">
                   <div class="modal-content bg-body text-body-emphasis">
                     <div class="modal-header">
-                      <h5 class="modal-title"><i class="fas fa-trash-can me-2"></i>Désinstaller « ${m.name} »${poids} ?</h5>
+                      <h5 class="modal-title"><i class="fas fa-trash-can me-2"></i>Désinstaller « ${WamaApp.escapeHtml(m.name)} »${poids} ?</h5>
                       <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">

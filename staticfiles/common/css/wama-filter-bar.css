@@ -148,6 +148,7 @@
     color: var(--wama-text-label);
     text-align: center;
     padding: 2rem 0;
+    grid-column: 1 / -1;      /* dans la grille d'une page de liste (`catalog_page.html`) */
 }
 /* Un outil qui naît caché (la disposition d'un registre, montrée seulement au-dessus de tuiles —
    `wama-queue.js`) ne laisse pas de colonne vide dans la barre de registre (2026-12-08). */

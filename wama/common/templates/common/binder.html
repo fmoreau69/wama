@@ -18,11 +18,13 @@ supprimé. Un classeur REÇU se lit, sans geste. La liste des classeurs est `bin
     <span class="wama-cat-stat"><i class="wama-binder-dot"></i> {% if opened.kind_label %}<i class="fas {{ opened.icon }}"></i> {{ opened.kind_label }}{% else %}Classeur{% endif %}</span>
     <span class="wama-cat-stat"><b>{{ items|length }}</b> élément{{ items|length|pluralize }}</span>
     {% if inside %}<span class="wama-cat-stat"><b>{{ inside|length }}</b> sous-classeur{{ inside|length|pluralize }}</span>{% endif %}
-    {% if not mine %}<span class="wama-cat-stat" data-binder-received title="Vous voyez ce qu'il contient ; le ranger reste à son propriétaire.">Partagé par {{ opened.owner }}</span>
-    {% elif opened.shared %}<span class="wama-cat-stat" data-binder-shared title="Ce que vous y classez l'est aussi."><i class="fas fa-user-group"></i> Visible par {{ opened.shared }}</span>{% endif %}
+    {% if not mine %}<span class="wama-cat-stat" data-binder-received>Partagé par {{ opened.owner }}. Vous voyez ce qu'il contient ; le ranger reste à son propriétaire.</span>
+    {% elif opened.shared %}<span class="wama-cat-stat" data-binder-shared><i class="fas fa-user-group"></i> Visible par {{ opened.shared }}. Ce que vous y classez l'est aussi.</span>{% endif %}
 {% endif %}{% endblock %}
 
 {% block page_brick %}{% if sheet %}{% include 'common/_binder_sheet.html' %}{% endif %}{% endblock %}
+
+{% block list_part %}{% if missing %}<div {% include 'common/_catalog_grid.html' %}><div class="wama-cat-empty">{{ missing }}</div></div>{% else %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block catalog_tiles %}
     {% for b in inside %}
@@ -43,8 +45,7 @@ supprimé. Un classeur REÇU se lit, sans geste. La liste des classeurs est `bin
       </div>
     </div>
     {% endfor %}
-    {% if missing %}<div class="wama-cat-empty">{{ missing }}</div>
-    {% elif not items and not inside %}<div class="wama-cat-empty">Ce classeur est vide.</div>{% endif %}
+    {% if not items and not inside %}<div class="wama-cat-empty">Ce classeur est vide.</div>{% endif %}
 {% endblock %}
 
 {% block javascript %}

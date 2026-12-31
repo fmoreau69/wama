@@ -70,6 +70,11 @@
         ev.stopPropagation();
         offer(button);
     }, true);
+    // Un fichier amené sur l'ajout replié d'une page l'ouvre : la zone de dépôt est dedans (2026-12-31).
+    document.addEventListener('dragenter', function (ev) {
+        var folded = ev.target.closest && ev.target.closest('details[data-wama-brick="catalog_addition"]:not([open])');
+        if (folded && ev.dataTransfer && Array.prototype.indexOf.call(ev.dataTransfer.types, 'Files') >= 0) folded.open = true;
+    });
     global.addEventListener('hashchange', function () { wanted = ''; followAddress(); });   // une demande restée sans page s'oublie
     global.addEventListener('load', function () { loaded = true; followAddress(); });
 

@@ -1,5 +1,5 @@
 {% comment %}Les pages qui administrent les COMPTES, chacune menant aux autres, dans l'en-tête de toutes ; et, sur la gestion des
-comptes, ses deux façons d'en ajouter. Les adresses en forme `as` : une route absente ne rend rien, au lieu d'échouer.{% endcomment %}
+comptes, ses deux façons d'en ajouter.{% endcomment %}
 {% with here=request.resolver_match.view_name %}
 {% if here != 'accounts:user-management' %}{% url 'accounts:user-management' as users_url %}<a href="{{ users_url }}" class="btn btn-sm btn-outline-secondary"><i class="fas fa-users me-1"></i> Utilisateurs</a>{% endif %}
 {% url 'accounts:user-constellation' as scene_url %}<a href="{{ scene_url }}" class="btn btn-sm btn-outline-secondary" title="Les comptes en 3D : droits, rôles, unités, projets, partages, apports et activité"><i class="fas fa-circle-nodes me-1"></i> Constellation</a>

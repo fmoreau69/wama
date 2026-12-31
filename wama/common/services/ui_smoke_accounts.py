@@ -128,7 +128,7 @@ def check_constellation():
                     return False, (f"la scène ne s'est pas formée en {SCENE_TIMEOUT_MS // 1000} s "
                                    f"(mesures : « {stats} ») — erreurs JS : {js_errors[:3]}")
                 page.wait_for_timeout(1500)
-                steps.append('lien suivi depuis « Users »')
+                steps.append('lien suivi depuis « Utilisateurs »')
 
                 # 2. La scène est formée.
                 s = page.evaluate(JS_SCENE, data_path)
@@ -1019,7 +1019,7 @@ def register_account_scenarios():
     )
     register(
         id="accounts.constellation.ui", app="accounts", stage="ui",
-        description=("Constellation des utilisateurs : lien depuis « Users », scène formée (une étoile "
+        description=("Constellation des utilisateurs : lien depuis « Utilisateurs », scène formée (une étoile "
                      "par compte), recherche → volet de la personne, Échap, couche des comptes de "
                      "test, poids, frame de la présentation (noms masqués), téléphone — zéro erreur "
                      "JS, aucun POST"),

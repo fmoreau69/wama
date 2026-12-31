@@ -1,6 +1,6 @@
 """La CONSTELLATION des utilisateurs — tout ce que WAMA sait d'un compte, et ce qui relie les comptes.
 
-Demande de Fabien (2026-10-20) : une vue 3D, ouverte depuis la page « Users », où chaque personne
+Demande de Fabien (2026-10-20) : une vue 3D, ouverte depuis la page « Utilisateurs », où chaque personne
 est une étoile — ses droits, ses rôles, ses partages, ce qu'elle fait entrer dans WAMA — et où la
 DISTANCE entre deux personnes dit ce qui les lie : un partage les rapproche, un projet commun aussi,
 et des sphères translucides regroupent les membres d'une même unité (équipe, labo, service…) ou
@@ -42,7 +42,7 @@ def register_scene():
         description="Les personnes, leurs droits, rôles, partages et apports ; la distance dit ce qui les lie.",
         permission='admin', module='accounts/js/user-constellation.js',
         page_url_name='accounts:user-constellation', data_url_name='accounts:user-constellation-data',
-        back_url_name='accounts:user-management', back_label='Gestion des utilisateurs',
+        back_url_name='accounts:user-management', back_label='Utilisateurs',
         loading='Chargement des comptes…', search_placeholder='Trouver une personne…',
         layers=(
             {'key': 'units', 'role': 'groups', 'label': 'Unités', 'dot': 'unit-labo', 'on': True},

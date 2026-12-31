@@ -4706,6 +4706,21 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       `tests_catalog_heading` (le titre et le chemin) ; au navigateur `common.catalog_layout`, qui ouvre chacune par le lien de la page d'où
       elle s'ouvre et NOMME celles que le compte de test n'a pas (aucun classeur, aucune discussion).
 
+  🔎 **Relecture à neuf des étapes ③ et ④ (2026-12-31, deux relecteurs)** — rendu :
+    - **Un filtre qui ne trouve rien le dit** (« Aucun résultat. »), sur toute page de liste : le gabarit commun le porte.
+    - **Un élément se cherche par ce qu'il MONTRE** : d'une liste de choix, le choix fait seul (chercher « admin » gardait tous les comptes) ;
+      le code et les notes d'une ligne de registre se cherchent aussi.
+    - **Une banque de médias ne cherche que ce qu'on lui demande** (Entrée, « Rechercher ») : la barre lui envoyait les mots à moitié tapés,
+      à un service tiers et sur la clé de la personne.
+    - Tuiles d'un modèle : licence, référentiel et nom échappés. Licences d'une app : toutes montrées, sans coupe à douze.
+    - Un fichier amené sur un ajout replié l'ouvre ; un niveau du RAG refusé par le serveur revient à ce qui est gardé.
+    - Classeur partagé : ce que le partage implique se lit à l'écran, plus dans une infobulle. Activer plusieurs comptes dit combien sont de test.
+    - ⏳ `decision:actualiser-les-modeles` Un développeur peut-il actualiser le catalogue des modèles depuis sa page ? Le registre le réserve à
+      l'administration (une entrée sans fichier est supprimée), la route et l'assistant l'ouvrent aux développeurs ; l'ancien bouton de la page
+      suivait la route, l'en-tête commun suit le registre.
+    - Constat, sans fuite de donnée : l'assistant décrit les briques d'une page (`get_page_bricks`) sans dire qu'elle est fermée au compte ;
+      vrai des pages d’administration du menu comme des pages ouvertes déclarées à l'étape ④ (la vue, elle, refuse).
+
   **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② ✅ la pièce commune de la grille sur
   les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages à une grille, un seul scénario
   (2026-12-30) ; ③ ✅ les catalogues à plusieurs parties, puis les six à leur façon (2026-12-30) ; ④ ✅ les pages uniques (2026-12-30) ; ⑤ 🔚 le Lab, session à part (Fabien), le face_analyzer d'abord ;
@@ -4870,7 +4885,7 @@ le 2026-10-20 avec `#preview-media`, R31 — §6 ; `base.html` ne le contient pl
 |---|---|---|
 | ~~`window.WAMA_RIGHT_PANEL`~~ | `base.html:203-256` | API complète (`showPreview`/`updateSettings`/…) — **0 appelant** · ✅ **retirée le 2026-10-20** avec son hôte `#preview-media` (`REMOVAL_LEDGER R31`) |
 | ~~Copie de l'`<aside>`~~ | `filemanager/templates/filemanager/right_panel.html` (118 l.) | **jamais incluse** · ✅ **supprimée le 2026-10-20** (R31) |
-| Gabarits intermédiaires | `common/app_base.html`, `accounts/base_form.html` | **rien ne les étend** — ✅ le second supprimé le 2026-12-30 (R337) |
+| Gabarits intermédiaires | `common/app_base.html`, `accounts/base_form.html` | **rien ne les étend** — ✅ le second supprimé le 2026-12-30 (R338) |
 
 ---
 

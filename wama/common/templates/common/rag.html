@@ -171,7 +171,11 @@ document.addEventListener('DOMContentLoaded', function () {
   document.addEventListener('wama:rag-level', relist);      // un document a changé de niveau (menu « Niveau », clic droit)
 
   const recall = document.getElementById('ragRecall');
-  recall.addEventListener('change', function () { app.postSettings(recall.action, new FormData(recall)); });
+  recall.addEventListener('change', function (ev) {      // refusé, la case revient à ce qui est gardé
+    app.postSettings(recall.action, new FormData(recall)).then(function (kept) {
+      if (!kept) { ev.target.checked = !ev.target.checked; }
+    });
+  });
 
   // AJOUTER : l'envoi d'une card (`WamaApp.addToQueue`, ports lus par la card) vers la porte d'écriture du RAG — tous les
   // fichiers en une requête (`together`), chacun devient un document.

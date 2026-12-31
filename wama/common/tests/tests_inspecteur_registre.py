@@ -66,7 +66,9 @@ def _source(page):
     parent = re.search(r"\{% extends 'common/([\w/]+\.html)' %\}", text)
     if parent:
         given = _source(COMMUN / parent.group(1))
-        for block in re.findall(r"\{% block (\w+) %\}", text):              # what the page writes instead of its parent
+        for block, own in re.findall(r"\{% block (\w+) %\}(.*?)\{% endblock %\}", text, flags=re.S):
+            if 'block.super' in own:                       # the page ADDS to its parent there, it keeps what it gives
+                continue
             given = re.sub(r"\{% block " + block + r" %\}.*?\{% endblock %\}", '', given, flags=re.S)
         text += given
     return re.sub(r"\{% include 'common/_catalog_grid\.html'[^%]*%\}",
@@ -174,7 +176,7 @@ class CablageDeLInspecteurDeRegistreTest(SimpleTestCase):
         import re
         own = page.parents[2] / 'static'
         scripts = [own / name for name in re.findall(r"static_v? '([\w/.-]+\.js)'", page.read_text(encoding='utf-8'))]
-        return any(re.search(r"data-id|dataset\.id\s*=", script.read_text(encoding='utf-8')) for script in scripts if script.exists())
+        return any(re.search(r"data-id=\"\$\{|dataset\.id\s*=[^=]", script.read_text(encoding='utf-8')) for script in scripts if script.exists())
 
     def test_every_page_declaring_a_container_includes_the_host(self):
         """L'inverse : un conteneur sans hôte pose la surbrillance et ne montre rien."""

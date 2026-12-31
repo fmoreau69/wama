@@ -59,7 +59,7 @@ class Scene:
     every_registry: bool = False
     #: Adaptateur JS (chemin statique) : il met les faits au contrat et peut rendre son volet.
     module: str = ''
-    #: Une scène peut garder ses propres adresses (celle des utilisateurs, ouverte depuis « Users »).
+    #: Une scène peut garder ses propres adresses (celle des utilisateurs, ouverte depuis « Utilisateurs »).
     page_url_name: str = ''
     data_url_name: str = ''
     back_url_name: str = ''

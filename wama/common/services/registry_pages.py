@@ -254,8 +254,8 @@ def entries_context(rows, *, facets=(), sorts=(), placeholder: str = 'Rechercher
         lines = [(title, [_padded(c, 3) for c in chips]) for title, chips in row.get('lines') or () if chips]
         notes = [_padded(n, 2) for n in row.get('notes') or ()]
         row['index'] = ' '.join(filter(None, [
-            row['id'], row['name'], row.get('native'), row.get('text'), row.get('meta'), row.get('search'),
-            *(b[0] for b in badges), *(n[0] for n in notes), *(c[0] for _title, chips in lines for c in chips)]))
+            row['id'], row['name'], row.get('native'), row.get('code'), row.get('text'), row.get('meta'), row.get('search'),
+            *(b[0] for b in badges), *(n[0] for n in notes), *(part for _title, chips in lines for c in chips for part in c[:2])]))
         row['badges'] = [{'text': text, 'cls': _tone(tone), 'title': title} for text, tone, title in badges]
         row['notes'] = [{'text': text, 'cls': f'wama-cat-{level or "quiet"}'} for text, level in notes]
         row['lines'] = [{'title': title, 'more': max(0, len(chips) - shown),

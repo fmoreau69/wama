@@ -14,7 +14,6 @@
 
 {% block catalog_tiles %}
     <div id="aamMsg" class="mb-2" style="display:none;"></div>
-    <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
 
     <div class="table-responsive">
         <table class="table table-hover align-middle border-secondary">
@@ -35,7 +34,7 @@
                     </td>
                 </tr>
                 {% for row in group.rows %}
-                <tr class="aam-row">
+                <tr class="aam-row" data-f-text="{{ row.label }} {{ row.app_id }} {{ row.description }}">
                     <td class="fw-semibold ps-4" title="{{ row.description }}" style="cursor:help;">
                         {{ row.label }} <code class="small text-muted fw-normal">{{ row.app_id }}</code>
                         {% if row.description %}<i class="fas fa-circle-info text-muted ms-1" style="font-size:.7rem;"></i>{% endif %}

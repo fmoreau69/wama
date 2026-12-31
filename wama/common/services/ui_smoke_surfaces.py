@@ -6156,9 +6156,11 @@ _CATALOGUE_JS = """() => {
     const cut = order.filter(k => { const b = lay.elementOf(k).querySelector('.wama-brick-body');
                                     return b && b.scrollHeight > b.clientHeight + 2; });
     const wrap = document.querySelector('.wama-cat-wrap, .wama-home'), grid = document.querySelector('[data-wama-brick="catalog_grid"]');
+    const bar = document.querySelector('[data-wama-brick="toolbar"] [data-cible], [data-wama-brick="toolbar"][data-cible]');
     return {order, cut, tall: Math.max(0, ...order.map(k => at[k].h)),
             left: wrap ? [...wrap.children].filter(e => seen(e) && !e.matches('.wama-centre-grid')).map(e => e.id || e.className || e.tagName) : [],
-            tiles: grid ? [...grid.querySelectorAll('.wama-cat-card')].filter(seen).length : 0,
+            tiles: grid ? [...grid.querySelectorAll('.wama-cat-card')].filter(seen).length
+                        : bar ? [...document.querySelectorAll(bar.dataset.cible)].filter(seen).length : 0,
             height: grid ? grid.offsetHeight : 0}; }"""
 
 

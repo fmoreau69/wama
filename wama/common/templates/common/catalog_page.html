@@ -74,6 +74,7 @@ Le registre de la page — son bouton d'actualisation, sa constellation — se l
   {% endif %}
 
   <div {% block grid_container %}{% include 'common/_catalog_grid.html' with inspecte=True %}{% endblock %}{% block grid_attributes %}{% endblock %}>
+    <div class="wama-filter-empty">Aucun résultat.</div>
     {% block catalog_tiles %}{% endblock %}
   </div>
   {% endblock %}

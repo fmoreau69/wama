@@ -478,8 +478,11 @@ class AccountPagesHaveNoDefaultTest(TestCase):
         from django.urls import reverse
         notifications = self.client.get(reverse('common:notifications'))
         self.assertEqual(volet(medias=False, actions=False), notifications.context['volet'], 'what it declares')
-        limits = self.client.get(reverse('accounts:usage-limits'))
-        self.assertEqual(VOLET_AUCUN, limits.context['volet'])
+        from types import SimpleNamespace
+        # The default itself, read of the ROUTE : every page declares now, none shows it any more (2026-12-31).
+        said = {route: volet_defaut(SimpleNamespace(resolver_match=SimpleNamespace(view_name=route)))['volet']
+                for route in ('accounts:usage-limits', 'imager:index')}
+        self.assertEqual({'accounts:usage-limits': VOLET_AUCUN, 'imager:index': VOLET_DEFAUT}, said)
         self.assertEqual(VOLET_DEFAUT, volet_defaut(None)['volet'])
 
 
@@ -1824,7 +1827,7 @@ class CentreBricksTest(TestCase):
         self.assertEqual(self.KINDS, list(QUEUE_BRICKS))
         for app in APP_CATALOG:
             self.assertEqual(QUEUE_BRICKS, centre_kinds(app), app)
-        for page in ('', 'cam_analyzer', 'nowhere'):
+        for page in ('', 'cam_analyzer', 'common-scene', 'nowhere'):
             self.assertEqual((), centre_kinds(page), page)
         with self.assertRaises(ValueError):
             register_account_page('probe', section='mine', label='x', icon='x', access='account',
@@ -1855,6 +1858,7 @@ class CentreBricksTest(TestCase):
                     beside = [part.get('id') or part.get('class') or part.tag for part in wrap[0]
                               if isinstance(part.tag, str) and not part.get('data-wama-brick')]
                     self.assertEqual([], beside, 'a part of the page that is no brick')
+                    self.assertEqual(1, text.count('class="wama-filter-empty"'), 'a search that finds nothing says so')
                     catalogues += 1
         self.assertGreater(opened, 30)
         self.assertGreaterEqual(catalogues, 32, 'the catalogues ported by steps 2 and 3')

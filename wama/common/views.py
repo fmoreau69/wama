@@ -926,8 +926,8 @@ def licenses_catalog_view(request):
                          'registre': REGISTRES.get(l['registre'], l['registre'])},
               'sorts': {'order': 3, 'rank': l['q']['rang']}} for l in audit['lignes']]
     return render(request, 'common/licenses.html', {
-        **entries_context(rows, placeholder='Rechercher (nom, licence, auteur, app…)', facets=(
-            ('nature', 'Montrer', 'Tout', (ELEMENT, LICENCE, APP, DEPENDENCY)),
+        **entries_context(rows, shown=200, placeholder='Rechercher (nom, licence, auteur, app…)', facets=(
+            ('nature', 'Nature', 'Tout', (ELEMENT, LICENCE, APP, DEPENDENCY)),
             ('famille', 'Famille', 'Toutes les familles', [name for name, _why in FAMILLES.values()]),
             ('registre', 'Registre', 'Tous les registres', list(REGISTRES.values()))),
             sorts=(('order:asc', "Vue d'ensemble d'abord"), ('rank:desc', 'La plus contraignante'), ('name:asc', 'Nom'))),

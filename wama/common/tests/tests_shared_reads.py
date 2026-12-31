@@ -146,8 +146,10 @@ class ScriptInjectionTest(TestCase):
         base = Path(settings.BASE_DIR) / 'wama'
         library = (base / 'media_library/static/media_library/js/media-library.js').read_text('utf-8')
         studio = (base / 'studio/static/studio/js/wama-studio.js').read_text('utf-8')
-        self.assertIn('${esc(asset.license)}', library)
-        self.assertNotIn('${asset.license}', library)
+        self.assertRegex(library, r'\[[^\]]*\basset\.license\b[^\]]*\]\.filter\(Boolean\)\.map\(esc\)')
+        self.assertIn('${esc(r.license)}', library)
+        for bare in ('${asset.license}', '${r.license}'):
+            self.assertNotIn(bare, library)
         self.assertIn("esc(a.label) + '</span>'", studio)
         self.assertNotIn("+ a.label + '</span>'", studio)
 

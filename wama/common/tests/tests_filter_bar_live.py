@@ -97,6 +97,38 @@ class LiveTargetFilterTest(SimpleTestCase):
         self.assertEqual(self._redraw_and_refresh(ctx), [True, False],
                          'le « describer » redessiné doit être masqué, « imager » gardé')
 
+    def test_a_choice_list_is_searched_by_what_it_shows(self):
+        """2026-12-31 — the text of an element holds every OPTION of its lists : looking for « admin » kept every
+        account of the users page. Only the choice made counts ; a word of the element is still found."""
+        import json
+        ctx = self._mount(live=True)
+        ctx.eval("""select.value = 'all';
+          var field = { value: '', addEventListener: function () {}, setAttribute: function () {}, getAttribute: function () { return null; } };
+          function account(name, chosen) {
+            var kinds = ['admin', 'user'];
+            function options(gone) { return kinds.map(function (k) {
+              return { selected: k === chosen, remove: function () { gone[k] = true; } }; }); }
+            var el = event(name);
+            el.getAttribute = function () { return null; };
+            el.textContent = name + ' ' + kinds.join(' ');
+            el.querySelectorAll = function (sel) { return sel === 'option' ? options({}) : []; };
+            el.cloneNode = function () {
+              var gone = {}, all = options(gone);
+              return { querySelectorAll: function () { return all; },
+                       get textContent() { return name + ' ' + kinds.filter(function (k) { return !gone[k]; }).join(' '); } }; };
+            return el;
+          }
+          listed = [account('ada', 'admin'), account('bob', 'user')];""")
+        ctx.eval("""bar.querySelector = function (sel) { return sel === '[data-f-role="recherche"]' ? field : null; };
+                    bar.attrs['data-f-translate'] = '0';
+                    WamaFilterBar.init({ bar: bar });""")
+        shown = {}
+        for word in ('admin', 'user', 'bob'):
+            ctx.eval(f"field.value = {json.dumps(word)}; WamaFilterBar.refresh(bar);")
+            shown[word] = json.loads(ctx.eval("JSON.stringify(listed.map(function (e) {"
+                                              " return !e.classList.contains('wama-f-hors-filtre'); }))"))
+        self.assertEqual({'admin': [True, False], 'user': [False, True], 'bob': [False, True]}, shown)
+
     def test_counter_proof_without_the_option_the_snapshot_is_stale(self):
         ctx = self._mount(live=False)
         self.assertEqual(self._redraw_and_refresh(ctx), [False, False],

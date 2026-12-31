@@ -1700,7 +1700,15 @@ def check_media_library_bank_picture(url_path: str = '/media-library/'):
                 return v
             page.select_option('[data-f-facette="bank_type"]', 'object3d')
             page.wait_for_selector('[data-f-facette="provider"] option[value="witness"]', state='attached', timeout=10000)
+            asked = []
+            page.on('request', lambda r: asked.append(r.url) if '/media-library/api/search/?' in r.url else None)
+            # Une banque est un tiers : les mots à moitié tapés ne lui sont pas envoyés (2026-12-31).
+            page.fill('.wama-cat-wrap [data-f-role="recherche"]', 'ban')
+            page.wait_for_selector('#assetGrid [data-bank-ask]', timeout=10000)
+            page.wait_for_timeout(800)
+            verdicts.append((not asked, f'rien ne part avant qu’on le demande ({asked})'))
             page.fill('.wama-cat-wrap [data-f-role="recherche"]', 'banc')
+            page.press('.wama-cat-wrap [data-f-role="recherche"]', 'Enter')
             page.wait_for_selector('#assetGrid .sr-card >> nth=2', timeout=10000)
             cards = page.query_selector_all('#assetGrid .sr-card')
             titles = [c.query_selector('h4 > span').inner_text().strip() for c in cards]

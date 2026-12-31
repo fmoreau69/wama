@@ -61,10 +61,17 @@
     function $(sel, racine) { return (racine || document).querySelector(sel); }
     function $$(sel, racine) { return Array.prototype.slice.call((racine || document).querySelectorAll(sel)); }
 
-    /** Texte cherchable d'un élément : `data-f-text` s'il est fourni, sinon son texte rendu. */
+    /** Texte cherchable d'un élément : `data-f-text` s'il est fourni, sinon son texte rendu — d'une liste de choix, le
+     *  choix FAIT seul : `textContent` rend toutes ses options, et chercher « admin » gardait tous les comptes
+     *  (2026-12-31). */
     function texteDe(el) {
         var t = el.getAttribute('data-f-text');
-        return t !== null ? t : el.textContent || '';
+        if (t !== null) { return t; }
+        var options = el.querySelectorAll ? $$('option', el) : [];
+        if (!options.length) { return el.textContent || ''; }
+        var copy = el.cloneNode(true);
+        $$('option', copy).forEach(function (option, i) { if (!options[i].selected) { option.remove(); } });
+        return copy.textContent || '';
     }
 
     /**

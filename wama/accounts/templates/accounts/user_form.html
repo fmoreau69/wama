@@ -1,9 +1,7 @@
 {% extends 'common/catalog_page.html' %}
-{% comment %}Modifier son identité (`UserEdit`) : le titre est la personne, le formulaire est sa fiche.{% endcomment %}
+{% comment %}Modifier son identité (`UserEdit`) : le formulaire est la fiche de la page.{% endcomment %}
 
 {% block right_panel_settings %}{% endblock %}
-
-{% block catalog_header %}{% include 'common/_catalog_header.html' with titre=title %}{% endblock %}
 
 {% block list_part %}
   <form method="POST" enctype="multipart/form-data" {% include 'common/_record_sheet.html' %}>

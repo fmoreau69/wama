@@ -110,7 +110,7 @@ class EverySurfaceDrawsItsThumbnailThroughTheBrickTest(SimpleTestCase):
     def test_the_three_surfaces_call_the_brick(self):
         self.assertIn('tileHtml(f, {', _source(PREVIEW))                  # grille d'une sortie multiple
         self.assertIn('WamaMediaPreview.tileHtml(data, {', _source(PICKER))
-        self.assertIn('WamaMediaPreview.tileHtml(tile, tileOpts)', _source(LIBRARY))
+        self.assertIn('WamaMediaPreview.tileHtml(tileData, {', _source(LIBRARY))
 
     def test_the_first_frame_rule_lives_in_the_brick_only(self):
         for rel in (PICKER, LIBRARY):

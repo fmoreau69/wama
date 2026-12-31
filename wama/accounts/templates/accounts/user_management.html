@@ -66,7 +66,7 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
       <h4>
         {% if not item.user.is_active and item.user.username != 'anonymous' %}<input class="form-check-input mt-0 select-account" type="checkbox" value="{{ item.user.id }}" aria-label="Sélectionner {{ item.user.username }}">{% endif %}
         <span><i class="fas fa-user me-1"></i>{{ item.user.username }}</span>
-        {% if item.kind != 'person' %}<span class="wama-cat-badge">test</span>{% endif %}
+        {% if item.kind != 'person' and item.user.username != 'anonymous' %}<span class="wama-cat-badge">test</span>{% endif %}
         {% if item.user == request.user %}<span class="badge bg-info">Vous</span>{% endif %}
         {% if item.user.username == 'anonymous' %}
         <span class="badge bg-secondary">Système</span>
@@ -542,7 +542,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('.select-account').forEach(box => box.addEventListener('change', refreshSelection));
     document.querySelectorAll('.select-all-accounts').forEach(all => {
         all.addEventListener('change', function() {
-            // Les seules lignes AFFICHÉES de la section : un filtre en cours borne la sélection.
+            // Les seuls comptes AFFICHÉS : la recherche et les facettes bornent la sélection.
             document.querySelectorAll('.select-account').forEach(box => {
                 if (box.closest('.user-row').offsetParent !== null) { box.checked = all.checked; }
             });
@@ -555,7 +555,9 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     document.getElementById('activateSelection').addEventListener('click', function() {
         const ids = selectedBoxes().map(box => parseInt(box.value, 10));
-        if (!ids.length || !confirm(`Activer ${ids.length} compte(s) ? Chacun recevra un message de bienvenue.`)) { return; }
+        const tests = selectedBoxes().filter(box => box.closest('.user-row').dataset.accountSection !== 'person').length;
+        const said = tests ? `, dont ${tests} de test` : '';
+        if (!ids.length || !confirm(`Activer ${ids.length} compte(s)${said} ? Chacun recevra un message de bienvenue.`)) { return; }
         fetch(selectionBar.dataset.activateUrl, {
             method: 'POST',
             headers: {'X-CSRFToken': csrfToken, 'Content-Type': 'application/json'},
