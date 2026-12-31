@@ -4720,6 +4720,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       suivait la route, l'en-tête commun suit le registre.
     - Constat, sans fuite de donnée : l'assistant décrit les briques d'une page (`get_page_bricks`) sans dire qu'elle est fermée au compte ;
       vrai des pages d’administration du menu comme des pages ouvertes déclarées à l'étape ④ (la vue, elle, refuse).
+    - ⏳ Relevé, non corrigé : l'option neutre d'une liste (« Tous ») compte comme un choix fait quand une tuile se cherche par son texte ;
+      un envoi de réglages reçu après la fin de la session est lu comme accepté (`WamaApp.postSettings` prend la page de connexion pour une
+      réponse vide) — antérieur au portage, et commun à toutes les pages.
 
   **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② ✅ la pièce commune de la grille sur
   les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages à une grille, un seul scénario
