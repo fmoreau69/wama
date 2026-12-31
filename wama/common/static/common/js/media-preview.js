@@ -877,9 +877,10 @@
         container.querySelectorAll('[data-wama-3d]').forEach(function (h) { h._gone = true; if (h._dispose) h._dispose(); });
     }
 
-    /** L'extension d'un fichier montré, sans point — ce qui choisit le lecteur d'un objet 3D. */
+    /** L'extension d'un fichier montré, sans point — ce qui choisit le lecteur d'un objet 3D. Lue sur le
+     *  FICHIER d'abord : le nom est un titre (« Renard - TRELLIS.2 » se lisait comme un format « 2 »). */
     function _formatOf(data) {
-        const m = String(data.name || '').match(/\.([a-z0-9]+)$/i) || String(data.url || '').match(/\.([a-z0-9]+)(?:[?#]|$)/i);
+        const m = String(data.url || '').match(/\.([a-z0-9]+)(?:[?#]|$)/i) || String(data.name || '').match(/\.([a-z0-9]+)$/i);
         return m ? m[1].toLowerCase() : '';
     }
 

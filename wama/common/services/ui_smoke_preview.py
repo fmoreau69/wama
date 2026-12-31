@@ -3191,7 +3191,9 @@ def check_face_bricks(surface, faces, page_hook=None):
 
 
 #: Les objets témoins du geste 3D : nom de fichier → type. Trois sont lus par la visionneuse, le
-#: quatrième (USD) ne l'est pas — il garde le lien « Ouvrir ».
+#: quatrième (USD) ne l'est pas — il garde le lien « Ouvrir ». Le premier porte un TITRE qui finit par un point et
+#: un chiffre : « Renard - TRELLIS.2 » ne s'ouvrait pas (2026-12-31).
+_OBJECT_TITLES = {1: 'Cube - TRELLIS.2'}
 _OBJECT_FILES = {1: ('cube.glb', 'model/gltf-binary'), 2: ('cube.stl', 'model/stl'),
                  3: ('nuage.ply', 'model/ply'), 4: ('objet.usdz', 'model/vnd.usdz+zip')}
 _OBJECT_ITEM = '/common/preview/object_probe/'
@@ -3273,9 +3275,10 @@ def check_preview_object3d(shot: str = ''):
             out.write(data)
 
     def served(route):
-        name, mime = _OBJECT_FILES[int(re.search(r'object_probe/(\d+)/', route.request.url).group(1))]
+        pk = int(re.search(r'object_probe/(\d+)/', route.request.url).group(1))
+        name, mime = _OBJECT_FILES[pk]
         route.fulfill(content_type='application/json', body=json.dumps(
-            {'url': base + name, 'mime_type': mime, 'name': name, 'side': 'output',
+            {'url': base + name, 'mime_type': mime, 'name': _OBJECT_TITLES.get(pk, name), 'side': 'output',
              'sides': {'has_input': False, 'has_output': True}}))
 
     faults = []

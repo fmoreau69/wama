@@ -288,6 +288,16 @@ class MenuSearchTest(TestCase):
 
 class QuickPreviewTest(SimpleTestCase):
 
+    def test_the_reader_of_an_object_is_chosen_by_its_file_not_by_its_title(self):
+        """Fabien, 2026-12-31 : « Renard - TRELLIS.2 » opened nothing, its title was read as a format named « 2 »."""
+        brick = (JS / 'media-preview.js').read_text(encoding='utf-8')
+        ctx = _v8()
+        ctx.eval(re.search(r'function _formatOf\(data\) \{.*?\n    \}', brick, re.S).group(0))
+        for name, url, expected in (('Renard - TRELLIS.2', '/media/a/fox_35.glb', 'glb'), ('maison v1.3', '/m/b.obj?x=1', 'obj'),
+                                    ('scan.stl', '/api/item/3/', 'stl'), ('sans rien', '/api/item/3/', '')):
+            with self.subTest(name=name):
+                self.assertEqual(expected, ctx.eval(f'_formatOf({{name: {name!r}, url: {url!r}}})'))
+
     def test_a_card_offers_to_play_turn_or_read_and_an_image_needs_nothing(self):
         """Fabien, 2026-12-29 : the quick preview IN the card. The page builds its cards from the common brick,
         and holds no player of its own."""
