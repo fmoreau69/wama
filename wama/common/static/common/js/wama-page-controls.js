@@ -254,7 +254,7 @@
     // ── L'allure des briques, cadenas fermé (2026-12-26, `_brick_opacity.html`) : le réglage du compte se voit
     // pendant qu'on le glisse, et se garde quand on le lâche. Refusé, il revient à ce qui est gardé.
     function setOpacity(box, value) {
-        document.documentElement.style.setProperty('--wama-brick-opacity', value + '%');
+        document.documentElement.style.setProperty('--wama-account-opacity', value + '%');
         box.querySelector('input').value = value;
         box.querySelector('output').textContent = value;
     }

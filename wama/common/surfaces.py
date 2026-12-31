@@ -790,6 +790,11 @@ class UIBrick:
     #: énormément de texte se met en mode slide »). La règle vit dans l'interface d'agencement
     #: (`wama-layout.js`, `fitLimit`), quel que soit le moteur.
     height: str = 'content'
+    #: L'OPACITÉ de son cadre et de son fond, cadenas fermé, quand elle en déclare une (2026-12-31, décision de
+    #: Fabien : « opacité à 0 par défaut sur les pages de catalogues ») : 0 pour une brique dont le contenu dessine
+    #: déjà le sien (un bandeau, des tuiles, une card). `None` : le réglage du compte (`volet.brick_opacity`). Un
+    #: agencement passe devant, brique par brique (`clean_layout`, `opacity`).
+    opacity: Optional[int] = None
 
     @property
     def is_page(self) -> bool:
@@ -871,7 +876,7 @@ class UIBrick:
                 'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
                 'contains': list(self.contains), 'composition': self.composition,
                 'removable': self.removable, 'movable': self.movable, 'resizable': self.resizable,
-                'dockable': self.dockable, 'height': self.height,
+                'dockable': self.dockable, 'height': self.height, 'opacity': self.opacity,
                 # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
                 'shortcuts': [s.to_dict() for s in keys_of(self)]}
 
@@ -907,6 +912,13 @@ def brick_height(key: str) -> str:
     envoyés à la page, à côté de `brick_limits`."""
     brick = BRICKS.get(key or '')
     return brick.height if brick is not None else BRICK_HEIGHTS[0]
+
+
+def brick_opacity_default(key: str) -> dict:
+    """L'opacité que DÉCLARE la brique `key` (`{'opacity': 0}`, `UIBrick.opacity`) — rien quand elle suit le réglage du
+    compte. Ce que portent les emplacements envoyés à la page, à côté de `brick_limits`."""
+    brick = BRICKS.get(key or '')
+    return {} if brick is None or brick.opacity is None else {'opacity': brick.opacity}
 
 #: La brique qui montre les PROPOSITIONS faites sur le texte édité (`services/text_proposals`) : sa
 #: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
@@ -958,7 +970,7 @@ class BrickSlot:
                 **({'face': self.face} if self.face else {}),
                 **({'added': True} if self.added else {}),
                 **({'collapsed': self.collapsed} if self.collapsed is not None else {}),
-                'height': brick_height(self.brick), **brick_limits(self.brick)}
+                'height': brick_height(self.brick), **brick_opacity_default(self.brick), **brick_limits(self.brick)}
 
 
 #: Ce qu'un emplacement DÉCLARE — les champs de `BrickSlot`, ceux qu'un manifeste d'app écrit. Le
@@ -1611,8 +1623,9 @@ def clean_layout(surface: Surface, payload) -> dict:
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
     'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool},
+    'opacity': {id: 0 à 100},
     'side_panels': {volet: {width, height, edge, inner, front}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
-    (`collapsed` le 2026-12-23, `_clean_collapsed` ; `docked` le
+    (`collapsed` le 2026-12-23, `_clean_collapsed` ; `opacity` le 2026-12-31, `_clean_opacity` ; `docked` le
     2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
     `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
     place des piles `stacks` du 2026-10-26, relues dans la même forme).
@@ -1748,7 +1761,9 @@ def clean_layout(surface: Surface, payload) -> dict:
             'side_panels': side_panels,
             'collapsed': _clean_collapsed(payload.get('collapsed'), {
                 **{s.id: getattr(s, 'collapsed', None) is True for s in slots_here},
-                **{f'{ADDED_PREFIX}{key}': False for key in added}})}
+                **{f'{ADDED_PREFIX}{key}': False for key in added}}),
+            'opacity': _clean_opacity(payload.get('opacity'), {
+                i: brick_opacity_default(brick_of.get(i)).get('opacity') for i in declared})}
 
 
 def _before_nest(slots: dict, node: dict):
@@ -1800,7 +1815,7 @@ def declared_layout() -> dict:
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
     return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
             'docked': {}, 'nests': {}, 'tabs': {}, 'removed': [], 'added': [], 'collapsed': {},
-            'side_panels': {}, 'stored': False}
+            'opacity': {}, 'side_panels': {}, 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1851,6 +1866,19 @@ def _clean_collapsed(raw, declared: dict) -> dict:
     if not isinstance(raw, dict) or not all(isinstance(on, bool) for on in raw.values()):
         raise ValueError('replis illisibles')
     return {i: on for i, on in raw.items() if i in declared and on != declared[i]}
+
+
+def _clean_opacity(raw, declared: dict) -> dict:
+    """L'OPACITÉ que le compte a donnée à des briques de CETTE page (2026-12-31, décision de Fabien : « permettre une
+    surcharge par brique UI dans son agencement […] qui s'applique à toutes les sous-briques ») : `{emplacement: 0 à
+    100}`, seulement là où elle s'écarte de ce que la brique déclare (`declared`, None : elle suit le réglage du compte).
+    Régler une brique MÈRE règle ses filles, chacune sur sa ligne : une fille qui en sort garde ce qu'on lui a donné. Un
+    emplacement que la page ne porte plus est oublié."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict) or not all(type(said) is int and 0 <= said <= 100 for said in raw.values()):
+        raise ValueError('opacités illisibles')
+    return {i: said for i, said in raw.items() if i in declared and said != declared[i]}
 
 
 def _clean_side_panels(raw, declared=(), docked=None) -> dict:
@@ -2918,6 +2946,7 @@ register_brick(UIBrick(
                 "file, celle des registres et des catalogues. Au-dessus d'une file, ses actions "
                 "suivent les routes que l'app déclare et sa recherche ne filtre que SA file.",
     mount='common/_toolbar.html',
+    opacity=0,
     declarations=('app.processing',)))
 
 register_brick(UIBrick(
@@ -2935,6 +2964,7 @@ register_brick(UIBrick(
                 "les modalités du port actif — importer, URL, médiathèque —, qui bascule sur les "
                 "fichiers attachés.",
     mount='common/_new_item_card_v4.html',
+    opacity=0,                                      # la card dessine son cadre
     declarations=('app.ports', 'app.modes', 'app.capabilities')))
 
 # 2026-12-30 (`WAMA_VOLETS §3-ter`, portage des pages, étape ①) : les deux pièces d'un CATALOGUE que
@@ -2944,6 +2974,7 @@ register_brick(UIBrick(
     description="Le titre et l'icône de la page, ceux de son entrée du menu, son « + » quand elle ajoute "
                 "quelque chose, et, pour un registre, son actualisation et sa constellation.",
     mount='common/_catalog_header.html',
+    opacity=0,
     declarations=('app',)))
 
 # Étape ② du portage, le même jour : UNE BRIQUE PAR PARTIE (décision de Fabien, 2026-12-26), pas de brique
@@ -2952,12 +2983,14 @@ register_brick(UIBrick(
     key='catalog_intro', name='Présentation',
     description="Le bandeau d'une page catalogue : ce qu'elle montre, d'où cela vient et comment s'en servir.",
     mount='common/_catalog_intro.html',
+    opacity=0,
     declarations=('app',)))
 
 register_brick(UIBrick(
     key='catalog_stats', name='Compteurs',
     description="Les totaux d'une page catalogue : combien d'éléments, de quelle provenance, dans quel état.",
     mount='common/_catalog_stats.html',
+    opacity=0,
     declarations=('app',)))
 
 register_brick(UIBrick(
@@ -2965,6 +2998,7 @@ register_brick(UIBrick(
     description="Le formulaire par lequel une page catalogue ajoute un élément (un serveur MCP…). Il n'est sur "
                 "la page que pour un compte qui a le droit d'ajouter.",
     mount='common/_catalog_addition.html',
+    opacity=0,
     declarations=('app',)))
 
 register_brick(UIBrick(
@@ -2972,6 +3006,7 @@ register_brick(UIBrick(
     description="Les mesures faites sur les éléments d'une page catalogue (conformité, essais, droits), en tableaux "
                 "repliés sous leur titre.",
     mount='common/_catalog_reports.html',
+    opacity=0,
     declarations=('app',)))
 
 register_brick(UIBrick(
@@ -2979,6 +3014,7 @@ register_brick(UIBrick(
     description="Le curseur de l'opacité des briques, cadenas fermé : un réglage du compte, le même sur toutes "
                 "ses pages.",
     mount='common/_brick_opacity.html',
+    opacity=0,
     declarations=('app',)))
 
 # Sa hauteur suit son contenu, comme la card d'entrée : c'est la page qui défile. Celle de la file
@@ -2988,11 +3024,13 @@ register_brick(UIBrick(
     description="Les tuiles d'une page catalogue, en mosaïque ou en ligne selon le réglage du compte ; un "
                 "clic montre la fiche de la tuile dans le volet droit.",
     mount='common/_catalog_grid.html',
+    opacity=0,
     declarations=('app',)))
 
 # Étape ④ (2026-12-30) — ce que portent les pages qui ne sont ni une file ni une liste. Une brique par NATURE de
 # contenu quand plusieurs pages l'ont (lire, une fiche, un tableau de réglages), une par partie pour les deux pages qui
 # n'ont pas de semblable : l'accueil et le profil.
+_OWN_FRAME = ('record_sheet', 'settings_table', 'bulk_actions')
 for _key, _name, _mount, _what in (
         ('reading', 'Lecture', 'common/_reading.html',
          "Ce qu'une page donne à lire en entier : un document, une discussion, ce qu'un rôle a écrit."),
@@ -3038,7 +3076,9 @@ for _key, _name, _mount, _what in (
          "Quand WAMA peut employer un modèle distant, et ce qui en a été consommé."),
         ('profile_password', 'Mot de passe', 'accounts/profile.html',
          "Changer le mot de passe d'un compte propre à WAMA ; celui de l'établissement se change là-bas.")):
-    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=_mount, declarations=('app',)))
+    # Une fiche du Profil est déjà une card, les autres pièces de liste ont leur cadre : le leur suffit.
+    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=_mount, declarations=('app',),
+                           opacity=0 if _key.startswith('profile_') or _key in _OWN_FRAME else None))
 
 register_brick(UIBrick(
     key='inspector_panel', name='Inspecteur',

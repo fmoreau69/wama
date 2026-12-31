@@ -1455,6 +1455,8 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
     if side not in ('', *(DOCK_EDGE_NAMES if gesture == 'pin' else DOCK_EDGES)) or zone not in ('', 'centre', 'panel', 'left'):
         return {'error': "side : top, bottom, left ou right (pour pin, aussi left_panel ou right_panel) ; "
                          "zone : centre, panel ou left."}
+    if gesture == 'setOpacity':
+        return {'error': "L'opacité d'une brique se règle par set_brick_opacity (page, brick)."}
     done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
                          width=max(float(width or 0), 0), title=str(title or ''),
                          rows=int(rows or 0) or (0 if width else 'content'))
@@ -1468,21 +1470,35 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
 
 
 @tool_effect(WRITE)
-def set_brick_opacity(user, opacity: int = None) -> dict:
+def set_brick_opacity(user, opacity: int = None, page: str = '', brick: str = '') -> dict:
     """
-    Set how visible the frame and the background of the bricks are on every page of this user while the
-    layout is locked: 0 (no frame, no background) to 100 (a full background). One value for all the pages.
+    Set how visible the frame and the background of the bricks are while the layout is locked: 0 (no frame, no
+    background) to 100 (a full background). Without `page` and `brick`: the setting of this user for all the pages,
+    which the bricks that declare their own (catalogues, Profile, new item card) do not follow. With both: these
+    bricks of that page only, which then keep their own value.
 
     Args:
-        opacity: 0 to 100, in percent. Omitted: back to the default of WAMA.
+        opacity: 0 to 100, in percent. Omitted: back to the default (of WAMA, or of the brick).
+        page:    the page key (as for get_page_bricks), together with `brick`.
+        brick:   a panel id of that page, or a brick key it shows once; several separated by commas: all of them
+                 (the bricks of a group take the value one by one).
 
     Returns:
         {"opacity", "message"} or {"error"}.
     """
     if refusal := _signed_in_refusal(user, "Modification"):
         return refusal
-    from wama.common.utils.volet import save_brick_opacity
+    from wama.common.utils.volet import arrange_brick, opacity_percent, save_brick_opacity
+    if bool(page) != bool(brick):
+        return {'error': "Pour régler des briques d'une page, donnez `page` ET `brick` (get_page_bricks les nomme)."}
     try:
+        if page:
+            said = None if opacity in (None, '') else opacity_percent(opacity)
+            done = arrange_brick(user, page, 'setOpacity', brick, opacity=said)
+            return done if 'error' in done else {
+                'page': page, 'opacity': said,
+                'message': (f"Cadre à {said} %, cadenas fermé" if said is not None else "Cadre rendu à son défaut")
+                + f", pour « {brick} » — rechargez la page pour le voir."}
         kept = save_brick_opacity(user, opacity)
     except ValueError as exc:
         return {'error': str(exc)}

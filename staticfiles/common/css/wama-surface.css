@@ -40,6 +40,9 @@
 .wama-surface-page.is-frozen .grid-stack-item-content, .wama-centre-grid.is-frozen .grid-stack-item-content,
 .wama-surface-panel.is-frozen .grid-stack-item-content {
   border-color: var(--wama-brick-edge, transparent); background: var(--wama-brick-ground, transparent); border-radius: .6rem; }
+/* Une brique plus marquée que ses voisines du même panneau dessine le sien (`WamaLayout.paintOpacity`). */
+.is-frozen .wama-brick-section.has-own-opacity {
+  outline: 1px solid var(--wama-brick-edge); outline-offset: -1px; background: var(--wama-brick-ground); border-radius: .6rem; }
 .wama-surface-panel.is-frozen > .grid-stack-item > .grid-stack-item-content,
 .wama-centre-grid.is-frozen > .grid-stack-item > .grid-stack-item-content { inset: 3px 1px; }
 .wama-surface-page.is-frozen .wama-brick-head, .wama-surface-panel.is-frozen .wama-brick-head,

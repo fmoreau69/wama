@@ -53,6 +53,7 @@
         // Les briques repliées à leur titre. Rien ne se mesure ici : les panneaux y ont leur hauteur
         // DÉPLIÉE, la page replie et déplie à l'ouverture.
         var folds = Layout.folds(layout, function (id) { return byId[id]; });
+        var opacities = Layout.opacities(layout, function (id) { return byId[id]; });
         function handSized(key) { return contentsOf(key).some(function (id) { return handSizes[id]; }); }
         function containers() {
             return slots.map(function (s) { return s.id; }).filter(function (id) { return panelOf(id) === id; });
@@ -154,7 +155,7 @@
         var tabbing = Layout.superposing(Object.assign({}, placer, { shown: function () {}, retabbed: sync }));
         function canArrange(key, gesture) { return !!key && Layout.may(layout, gesture || 'move') && membersOf(key).some(isShown); }
         var api = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, keyOf: keyOf, canArrange: canArrange, isShown: isShown,
-                                     folds: folds, refolded: function () {},
+                                     folds: folds, refolded: function () {}, opacities: opacities, repainted: function () {},
                                      pin: function (id, edge, beside, before) { return api.pin(id, edge, beside, before); },
                                      showSide: function (side, key) {
                                          var row = (layout.docked[side] || [])[0] || [], open = ((layout.side_panels || {})[side] || {}).front;
@@ -309,7 +310,7 @@
             }, 0) };
         }
         /** Joue le geste `name` (`CONTRACT`) sur `id` ; `how` : `{target, side, index, zone, width (part
-         *  de la largeur, 0 à 1 ; d'un volet, en px), rows (rangées, ou 'content'), title}`. Vrai s'il a eu lieu. */
+         *  de la largeur, 0 à 1 ; d'un volet, en px), rows (rangées, ou 'content'), title, opacity}`. Vrai s'il a eu lieu. */
         function play(name, id, how) {
             var key = keyOf([].concat(id)[0]), target = how.target;
             if (!Layout.may(layout, name)) return false;
@@ -326,6 +327,7 @@
             }
             if (name === 'superpose') return api.superpose(target, id, how.index);
             if (name === 'rename') return api.rename(id, how.title);
+            if (name === 'setOpacity') return api.setOpacity(id, how.opacity);
             if (name === 'pin') return api.pin(id, how.side, target, how.index === 0);
             if (name === 'shift' || name === 'reorderTab') return api[name](id, how.index);
             if (name === 'resize' && Layout.SIDE_PANELS[id]) {
@@ -380,6 +382,7 @@
             return { slots: Object.keys(out).length ? out : null, columns: COLUMNS, row_height: Layout.ROW_HEIGHT,
                      frozen: !!layout.frozen, docked: layout.docked, nests: layout.nests, tabs: layout.tabs,
                      removed: layout.removed, added: layout.added || [], collapsed: layout.collapsed,
+                     opacity: layout.opacity,
                      side_panels: layout.side_panels || {} };
         }
         /** La disposition en une phrase par endroit, au vocabulaire de l'interface (`show`). */

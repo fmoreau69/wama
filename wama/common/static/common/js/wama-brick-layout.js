@@ -256,6 +256,8 @@
         /** Les briques REPLIÉES à leur titre (`WamaLayout.folds`), et la hauteur, en rangées, qu'un panneau
          *  replié reprendra DÉPLIÉ — gardée avec sa place (`open`). */
         var folds = Layout.folds(layout, function (id) { return frames[id] && frames[id].slot; });
+        /** L'opacité de chacune, cadenas fermé (`WamaLayout.opacities`). */
+        var opacities = Layout.opacities(layout, function (id) { return frames[id] && frames[id].slot; });
         var openRows = {};
         Object.keys(saved).forEach(function (id) { if (saved[id] && saved[id].open) openRows[id] = saved[id].open; });
 
@@ -505,6 +507,33 @@
                 if (on !== section.classList.contains('is-collapsed')) section.classList.toggle('is-reduced', on);
                 section.classList.toggle('is-collapsed', on);
                 paintFoldBtn(frames[id], on);
+            });
+        }
+        /** L'opacité de chaque panneau, et des briques qui s'en distinguent (`WamaLayout.paintOpacity`). */
+        function paintOpacities() {
+            containers().forEach(function (key) {
+                Layout.paintOpacity(containerEl(key), membersOf(key).filter(isShown).map(function (id) {
+                    return { el: frames[id].section, value: opacities.of(id) };
+                }));
+            });
+        }
+        function repainted() { paintOpacities(); persistLayout(); }
+        /** « Cadre… » : l'opacité des briques `ids` — une seule, ou toutes celles d'une brique mère. */
+        var OPACITY_STEPS = [0, 20, 35, 50, 75, 100];
+        function opacityTool(ids) {
+            return toolButton('fa-circle-half-stroke', 'Cadre et fond, cadenas fermé…', function (btn) {
+                var values = ids.map(opacities.of), homes = ids.map(opacities.declared);
+                var alike = function (list) { return list.every(function (one) { return one === list[0]; }); };
+                var own = ids.some(function (id) { return layout.opacity[id] !== undefined; });
+                var entry = function (label, value, on) {
+                    return { icone: on ? 'fas fa-check wama-cm-coche' : 'fas fa-circle-half-stroke', libelle: label,
+                             agir: function () { arranging.setOpacity(ids, value); } };
+                };
+                var home = !alike(homes) ? '' : homes[0] === null
+                    ? ' (votre réglage, ' + Layout.accountOpacity() + ' %)' : ' (' + homes[0] + ' %)';
+                Layout.menuAt(btn, [entry('Par défaut' + home, null, !own)].concat(OPACITY_STEPS.map(function (step) {
+                    return entry(step ? step + ' %' : '0 % : ni cadre ni fond', step, own && alike(values) && values[0] === step);
+                })), 'Cadre, cadenas fermé');
             });
         }
         /** La brique `id` se replie-t-elle, disposition figée ? Celle que la page déclare, ou déjà repliée. */
@@ -1713,6 +1742,7 @@
             if (again) again.focus({ preventScroll: true });
         }
         function poseLayoutTools() {
+            paintOpacities();
             // Le titre d'une brique mère tire son panneau ; dans un groupe d'onglets, son onglet.
             Object.keys(shells).forEach(function (key) {
                 Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
@@ -1727,12 +1757,13 @@
             if (wide) Object.keys(shells).forEach(function (key) {
                 Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
                     var ids = JSON.parse(bar.dataset.nestIds);
-                    if (!bar.dataset.nestTitle || !ids.every(function (id) { return lets(id, 'rename'); })) return;
                     var box = document.createElement('span');
                     box.className = 'wama-brick-layout-tools';
+                    if (may('setOpacity')) box.appendChild(opacityTool(ids));      // le titre d'un groupe : toutes ses briques
+                    bar.appendChild(box);
+                    if (!bar.dataset.nestTitle || !ids.every(function (id) { return lets(id, 'rename'); })) return;
                     box.appendChild(toolButton('fa-pen', 'Renommer « ' + bar.dataset.nestTitle + ' »',
                         function () { askGroupName(ids, bar.dataset.nestTitle); })).classList.add('wama-nest-rename');
-                    bar.appendChild(box);
                 });
             });
             Object.keys(frames).forEach(function (id) {
@@ -1791,6 +1822,7 @@
                     tabbed ? 'Imbriquer un autre panneau dans cet onglet'
                            : 'Imbriquer un autre panneau dans celui-ci (une seule brique, déplacée ensemble)',
                     function (b) { openNestMenu(key, b); }));
+                if (wide && may('setOpacity')) box.appendChild(opacityTool([id]));
                 // Le clavier : ce que la souris tire de ce titre (sa touche se lit au registre, `layout_placing`).
                 if (takeable(id).length) box.appendChild(toolButton('fa-up-down-left-right', 'Placer au clavier…',
                     function (b) { placeFrom(id, b); })).classList.add('wama-brick-place');
@@ -2193,7 +2225,7 @@
                                         nests: withAway('nests') || {},
                                         tabs: withAway('tabs') || {},
                                         removed: layout.removed || [],
-                                        added: addedNow(), collapsed: layout.collapsed,
+                                        added: addedNow(), collapsed: layout.collapsed, opacity: layout.opacity,
                                         side_panels: layout.side_panels || {} });
             return App.csrfFetch(opts.url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wama-Order': order },
@@ -2244,6 +2276,7 @@
             syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             folds.clear();                       // repliée ou non : ce que la page en déclare
+            opacities.clear();                   // … et l'opacité de chacune
             // Chaque volet, son bord et sa taille de la page, ni en onglet ni dans une autre fenêtre.
             layout.side_panels = {};
             Object.keys(Layout.SIDE_PANELS).forEach(function (id) { layout.docked = Docks.without(layout.docked, id); });
@@ -2705,7 +2738,8 @@
         // Imbriquer, sortir, ranger, superposer et les onglets : les gestes communs à tout moteur.
         var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, isShown: isShown,
                                            keyOf: keyOf, canArrange: canArrange,
-                                           folds: folds, refolded: refolded, mayFold: mayFold, showSide: pins.showSide, pin: pinGesture });
+                                           folds: folds, refolded: refolded, mayFold: mayFold,
+                                           opacities: opacities, repainted: repainted, showSide: pins.showSide, pin: pinGesture });
         /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le
          *  donne (après lui, avant si `before`) ; `edge` vide : il revient dans la page. Une
          *  préférence de LECTURE : vaut aussi disposition figée (le menu de l'épingle le permet), pas
@@ -2804,7 +2838,7 @@
                 return {
                     layout: { slots: layout.slots, frozen: !!layout.frozen, docked: layout.docked || {},
                               nests: layout.nests || {}, tabs: layout.tabs || {}, removed: layout.removed || [],
-                              collapsed: layout.collapsed, side_panels: layout.side_panels || {} },
+                              collapsed: layout.collapsed, opacity: layout.opacity, side_panels: layout.side_panels || {} },
                     slots: slots.map(function (s) {
                         return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone, dock: s.dock };
                     }),
@@ -2845,7 +2879,7 @@
             move: moveGesture, nest: arranging.nest, unnest: arranging.unnest, pin: pinGesture,
             remove: removeGesture, superpose: arranging.superpose, showTab: arranging.showTab, leaveTab: arranging.leaveTab,
             resize: resizeGesture, resizeBy: resizeBy, resizePart: resizePartGesture, insert: insertGesture, shift: arranging.shift, reorderTab: arranging.reorderTab,
-            collapse: arranging.collapse, expand: arranging.expand, rename: arranging.rename,
+            collapse: arranging.collapse, expand: arranging.expand, rename: arranging.rename, setOpacity: arranging.setOpacity,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

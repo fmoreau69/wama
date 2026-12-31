@@ -125,7 +125,7 @@ class PanelSlot:
     dock: str = ''
 
     def to_dict(self) -> dict:
-        from wama.common.surfaces import brick_height, brick_limits
+        from wama.common.surfaces import brick_height, brick_limits, brick_opacity_default
         return {'id': self.id, 'element': self.element, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'zone': self.zone, 'kind': self.kind, 'domain': self.domain,
                 'title': self.title, 'fit': self.fit, 'brick': self.brick,
@@ -134,6 +134,7 @@ class PanelSlot:
                 # Sa nature de hauteur (`surfaces.brick_height`, 2026-12-19) et ce que la brique du
                 # registre refuse (`surfaces.brick_limits`, 2026-12-16).
                 'height': brick_height(self.brick or self.kind),
+                **brick_opacity_default(self.brick or self.kind),
                 **brick_limits(self.brick or self.kind)}
 
 
@@ -356,8 +357,9 @@ CHOICE_SETTING_PREFIX = 'layout_choice.'
 #: devant, son agencement reste gardé (`card_layout.card_state`). Agencer, ou choisir un agencement, le retire.
 DENSITY_FIRST = 'density_first'
 #: Réglage du compte (2026-12-26, décision de Fabien : « un cadre léger partout », modifiable à la main) :
-#: l'opacité du cadre et du fond des briques, cadenas fermé, en pour cent — UNE valeur pour toutes les pages et
-#: toutes les briques, lue par `wama-brick-rest.css` (`--wama-brick-opacity`).
+#: l'opacité du cadre et du fond des briques, cadenas fermé, en pour cent — UNE valeur pour toutes les pages, lue par
+#: `wama-brick-rest.css` (`--wama-account-opacity`). Une brique peut en DÉCLARER une (`UIBrick.opacity`), et un
+#: agencement en donner une à chacune des siennes (`clean_layout`, `opacity`) : elles passent devant (2026-12-31).
 OPACITY_SETTING, DEFAULT_OPACITY = 'brick_opacity', 35
 
 
@@ -374,18 +376,37 @@ def brick_opacity(user) -> int:
         return DEFAULT_OPACITY
 
 
-def save_brick_opacity(user, value) -> int:
-    """Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100."""
-    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
-    if value is None:
-        clear_user_app_settings(user, 'common', [OPACITY_SETTING])
-        return DEFAULT_OPACITY
+def declared_opacity_css() -> str:
+    """Les opacités que DÉCLARENT les briques, en CSS : une page qui n'est pas montée en grille les lit de là
+    (`base.html`), par la marque d'une brique du centre ou l'identifiant d'une section du volet droit. Montée, le moteur
+    les pose lui-même, avec celles de l'agencement (`WamaLayout.paintOpacity`)."""
+    from wama.common.surfaces import BRICKS
+    marks = {}
+    for key, brick in BRICKS.items():
+        if brick.opacity is not None:
+            marks.setdefault(brick.opacity, []).append(f'[data-wama-brick={key}]')
+            marks[brick.opacity] += [f'#{slot.element}' for slot in PANEL_SLOTS if slot.brick == key]
+    return ''.join(f"{','.join(names)}{{--wama-brick-opacity:{said}%}}" for said, names in sorted(marks.items()))
+
+
+def opacity_percent(value) -> int:
+    """`value` lu comme une opacité, de 0 à 100 ; `ValueError` sinon. UNE règle : le réglage du compte, l'assistant."""
     try:
         percent = round(float(value))
     except (TypeError, ValueError, OverflowError):
         percent = -1
     if isinstance(value, bool) or not 0 <= percent <= 100:
         raise ValueError("L'opacité des briques va de 0 à 100 %.")
+    return percent
+
+
+def save_brick_opacity(user, value) -> int:
+    """Garde l'opacité choisie, `None` revient au défaut ; `ValueError` pour ce qui n'est pas de 0 à 100."""
+    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    if value is None:
+        clear_user_app_settings(user, 'common', [OPACITY_SETTING])
+        return DEFAULT_OPACITY
+    percent = opacity_percent(value)
     save_user_app_settings(user, 'common', {OPACITY_SETTING: percent})
     return percent
 
@@ -648,6 +669,8 @@ def layout_mark(layout: dict) -> str:
     kept['side_panels'] = {panel: said for panel, said in (
         (panel, {k: v for k, v in said.items() if k != 'front'})
         for panel, said in (layout.get('side_panels') or {}).items()) if said} or None
+    if layout.get('opacity'):           # dite seulement quand elle l'est : l'empreinte d'avant reste la même
+        kept['opacity'] = layout['opacity']
     kept['nests'] = [nest_shape(node) for node in (layout.get('nests') or {}).values()]
     kept['tabs'] = [group['ids'] for group in (layout.get('tabs') or {}).values()]
     return hashlib.sha1(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
@@ -725,7 +748,7 @@ def is_arranged(layout: dict) -> bool:
                 # Ce que la page range d'elle-même, le gabarit le montre déjà.
                 and all(nest_shape(node) == own.get(head) for head, node in (layout.get('nests') or {}).items())
                 and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
-                and not layout.get('added') and not layout.get('collapsed')
+                and not layout.get('added') and not layout.get('collapsed') and not layout.get('opacity')
                 # Un volet en bande range ses sections côte à côte : c'est la grille qui le fait.
                 and all(panel_columns(layout.get('side_panels'), zone) == PANEL_COLUMNS for zone in SIDE_ZONES))
 
@@ -1144,7 +1167,7 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
     au centre, épinglées, désépinglées, imbriquées (une forme neuve), séparées (une brique composée du
     défaut défaite), superposées en onglets, repliées à leur titre, dépliées, les volets déplacés ou
-    retaillés, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne d'un volet, une brique suit son contenu : seul
+    retaillés, les opacités données à des briques, et le cadenas laissé ouvert. Vide : rien ne change, la page n'est pas disposée. Dans la colonne d'un volet, une brique suit son contenu : seul
     l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
     from wama.common.surfaces import (ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, SIDE_PANELS, SIDE_ZONES, ZONES, nest_ids,
                                       inner_side_panel, nest_label, nest_shape, page_slots, side_panel_edge,
@@ -1245,6 +1268,11 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                            else 'la hauteur de la page')
         return [f"{name} : {', '.join(out)}"] if out else []
 
+    def said(kept, slot_id):
+        """L'opacité d'une brique : la sienne dans l'agencement, sinon celle qu'elle déclare, sinon le réglage du compte."""
+        own = (kept.get('opacity') or {}).get(slot_id, slots[slot_id].to_dict().get('opacity'))
+        return 'celle de votre compte' if own is None else f'{own} %'
+
     added_now, added_was = layout.get('added') or [], base.get('added') or []
     removed_now, removed_was = layout.get('removed') or [], base.get('removed') or []
     found = (('added', 'Ajoutées', [BRICKS[k].name for k in added_now
@@ -1265,6 +1293,8 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
              ('expanded', 'Dépliées', [title(i) for i in slots if i in folded(base) - folded(layout)]),
              ('side_panels', 'Volets', [
                  said for p, name in SIDE_PANELS.items() for said in side_panel_said(p, name)]),
+             ('opacity', 'Opacité', [
+                 f'{title(i)} : {said(layout, i)}' for i in slots if said(layout, i) != said(base, i)]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
               if layout.get('frozen') is False else []))
     # `facet` : la facette de la tuile (`data-f-<facet>`), dont l'inspecteur de registre redit le
@@ -1378,7 +1408,7 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
     # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
     payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'nests',
-                                           'tabs', 'removed', 'added', 'collapsed', 'side_panels')}
+                                           'tabs', 'removed', 'added', 'collapsed', 'opacity', 'side_panels')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:
@@ -1446,6 +1476,7 @@ GESTURE_NEEDS = {
     'expand': "la brique doit être sur la page, et repliée",
     'rename': "les briques doivent former un groupe imbriqué — pas des onglets, ni une brique qui a déjà son nom, "
               "comme « Mes fichiers » — et le nom doit changer",
+    'setOpacity': "l'opacité doit changer (`set_brick_opacity` la donne, avec la page et la brique)",
 }
 
 
@@ -1462,7 +1493,8 @@ def _arranged_slots(home: dict, current: dict) -> list:
 
 def arrangement(page: str, user) -> dict:
     """Comment la page `page` est DISPOSÉE pour `user`, dite pour l'assistant (2026-12-23) : ses
-    `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre), ses
+    `panels` (l'id et le nom de chaque emplacement, `collapsed` quand il est replié à son titre, `opacity` quand la
+    sienne n'est pas le réglage du compte), ses
     `side_panels` (les volets : leur bord, `tab_of` quand l'un est un onglet de l'autre, `inner` pour celui
     qui, au même bord, est du côté du centre, et leur taille quand le compte l'a réglée), ses `groups` (les briques
     imbriquées qui ont un titre à elles : leur nom, leurs briques) et l'`arrangement` par endroit (le centre, le volet, les bords), au vocabulaire de l'interface
@@ -1481,7 +1513,9 @@ def arrangement(page: str, user) -> dict:
 
     played = play([s.to_dict() for s in slots], current)
     return {'panels': [{'id': s.id, 'name': name(s),
-                        **({'collapsed': True} if s.id in played['collapsed'] else {})} for s in slots],
+                        **({'collapsed': True} if s.id in played['collapsed'] else {}),
+                        **({'opacity': own} if (own := (current.get('opacity') or {}).get(
+                            s.id, s.to_dict().get('opacity'))) is not None else {})} for s in slots],
             'side_panels': [{'id': p, 'name': name, **((current.get('side_panels') or {}).get(p) or {}),
                              'edge': side_panel_edge(current.get('side_panels'), p, current.get('docked')),
                              **({'tab_of': host} if (host := side_panel_host(current.get('docked'), p)) else {})}
@@ -1499,7 +1533,7 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
     qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille,
     s'épingle à un autre bord, à côté de l'autre volet (`target`) ou en onglet de lui, et passe devant ses
-    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows, title}`. Rend
+    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows, title, opacity}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
     from wama.common.surfaces import SIDE_PANELS, arranging
     from wama.common.utils.layout_engine import GESTURES, play

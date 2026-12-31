@@ -2,9 +2,12 @@
    main) — UNE définition pour ses deux états : la brique d'une page jamais agencée, qui n'est pas encore montée
    (ce fichier), et celle que la grille tient figée (`wama-surface.css`, `.is-frozen`). Les deux se confondent :
    même cadre, même fond, même place du contenu — ouvrir puis refermer le cadenas ne change rien à l'écran.
-   `--wama-brick-opacity` est le réglage du COMPTE (`volet.brick_opacity`), posé par `base.html` sur `<html>` :
-   0 %, ni cadre ni fond ; 100 %, le fond plein. Sans lui (une page servie d'avant), rien, comme avant. */
-:root {
+   `--wama-account-opacity` est le réglage du COMPTE (`volet.brick_opacity`), posé par `base.html` sur `<html>` :
+   0 %, ni cadre ni fond ; 100 %, le fond plein. `--wama-brick-opacity`, celle qui se dessine, en part ; une brique a
+   la sienne quand elle la DÉCLARE (`UIBrick.opacity`, règles posées par `base.html`) ou que l'agencement la lui donne
+   (`WamaLayout.paintOpacity`) — d'où le cadre et le fond recalculés sur chaque élément qui en dessine un (2026-12-31). */
+:root { --wama-brick-opacity: var(--wama-account-opacity, 0%); }
+:root, .right-panel-section, .wama-brick-part, [data-wama-brick], .grid-stack-item-content, .wama-brick-section {
   --wama-brick-edge: color-mix(in srgb, rgb(var(--wama-overlay-rgb)) calc(var(--wama-brick-opacity, 0%) * .3), transparent);
   --wama-brick-ground: color-mix(in srgb, var(--wama-edit-grid) var(--wama-brick-opacity, 0%), transparent);
 }

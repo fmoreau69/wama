@@ -3175,7 +3175,7 @@
      *  le moteur sans écran (`wama-layout-headless.js`, l'assistant) joue les mêmes. `host` :
      *  `{layout, nesting, tabbing (les deux briques ci-dessus), keyOf(id) — le panneau de la brique,
      *  null si la page ne la porte pas —, canArrange(key), folds (`WamaLayout.folds`), refolded(ids) —
-     *  ces briques viennent de se replier ou de se déplier —, showSide(volet, key) — le volet montre cet
+     *  ces briques viennent de se replier ou de se déplier —, opacities (`WamaLayout.opacities`), repainted(ids) — leur opacité a changé —, showSide(volet, key) — le volet montre cet
      *  onglet, '' lui-même ; vrai s'il a changé —, pin(id, bord, à côté de?, avant?) — le geste nommé
      *  du moteur —, mayFold(id), facultatif}`. Chacun rend vrai
      *  s'il a eu lieu. */
@@ -3270,7 +3270,62 @@
             collapse: function (id) { return refold(id, true); },
             /** … et la DÉPLIER, à la hauteur qu'elle avait. */
             expand: function (id) { return refold(id, false); },
+            /** L'OPACITÉ, cadenas fermé, du cadre et du fond de la brique `id` (2026-12-31), en pour cent — une LISTE :
+             *  toutes, le geste d'une brique mère ; `null` : celle qu'elles déclarent, ou le réglage du compte. */
+            setOpacity: function (id, value) {
+                var ids = [].concat(id).filter(function (one) { return !!keyOf(one); });
+                if (!may(layout, 'setOpacity') || !host.opacities.set(ids, value)) return false;
+                host.repainted(ids);
+                return true;
+            },
         };
+    }
+
+    /** L'OPACITÉ des briques, cadenas fermé (2026-12-31, décision de Fabien : « permettre une surcharge par brique UI
+     *  dans son agencement […] à toutes les sous-briques »), pour tout moteur. `layout.opacity` (`{id: 0 à 100}`, gardé
+     *  avec la disposition) ne dit que ce qui s'écarte de l'emplacement : `slot.opacity`, ce que la brique DÉCLARE au
+     *  registre ; sans l'un ni l'autre, le réglage du COMPTE (`null`). Rend `{of(id), declared(id), set(ids, valeur ou
+     *  null) — vrai si l'une a changé —, clear()}`. Pure. */
+    function opacities(layout, slotOf) {
+        layout.opacity = layout.opacity || {};
+        function declared(id) { var said = (slotOf(id) || {}).opacity; return said === undefined ? null : said; }
+        function of(id) { var own = layout.opacity[id]; return own === undefined ? declared(id) : own; }
+        return {
+            of: of, declared: declared,
+            set: function (ids, value) {
+                if (value === undefined) value = null;
+                if (value !== null && !(value >= 0 && value <= 100)) return false;
+                return ids.filter(function (id) {
+                    var before = of(id);
+                    if (value === null || Math.round(value) === declared(id)) delete layout.opacity[id];
+                    else layout.opacity[id] = Math.round(value);
+                    return before !== of(id);
+                }).length > 0;
+            },
+            clear: function () { layout.opacity = {}; },
+        };
+    }
+    /** Le réglage du compte, posé sur `<html>` par la page de base. */
+    var ACCOUNT_OPACITY = '--wama-account-opacity';
+    function accountOpacity() {
+        return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(ACCOUNT_OPACITY)) || 0;
+    }
+    /** Pose l'opacité d'un PANNEAU `el` qui montre les briques `parts` (`[{el, value}]`, `value` de `opacities().of`) :
+     *  un seul cadre, celui du panneau, à la plus faible des leurs — la même pour toutes, d'ordinaire ; une brique plus
+     *  marquée que les autres dessine le sien dans ce cadre (`has-own-opacity`). La feuille lit la variable. */
+    function paintOpacity(el, parts) {
+        var account = accountOpacity();
+        function level(said) { return said === null ? account : said; }
+        function css(said) { return said === null ? 'var(' + ACCOUNT_OPACITY + ', 0%)' : said + '%'; }
+        if (!parts.length) return;
+        var low = parts.reduce(function (one, part) { return level(part.value) < level(one.value) ? part : one; }).value;
+        el.style.setProperty('--wama-brick-opacity', css(low));
+        parts.forEach(function (part) {
+            var own = level(part.value) > level(low);
+            part.el.classList.toggle('has-own-opacity', own);
+            if (own) part.el.style.setProperty('--wama-brick-opacity', css(part.value));
+            else part.el.style.removeProperty('--wama-brick-opacity');
+        });
     }
 
     /** Les briques REPLIÉES à leur titre (2026-12-23, `WAMA_VOLETS §3-ter`), pour tout moteur. `layout
@@ -3819,6 +3874,8 @@
      *                                      `right_panel` : en onglet de ce volet (2026-12-25) ;
      *    collapse(id) / expand(id)         replier la brique à son titre, la déplier (2026-12-23) ;
      *                                      une LISTE : toutes ;
+     *    setOpacity(id, valeur)            l'opacité de son cadre et de son fond, cadenas fermé, 0 à 100 (2026-12-31) ;
+     *                                      `null` : son défaut ; une LISTE : toutes ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
      *    openWindow(id) / closeWindow(id)  une autre fenêtre — un volet aussi (2026-12-25).
      *  Un geste vaut pour le PANNEAU de la brique. Tirer une PART — un onglet, une fille — se dit en
@@ -3827,7 +3884,7 @@
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
                     'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab',
-                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand', 'rename'];
+                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand', 'rename', 'setOpacity'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -3857,7 +3914,7 @@
     var ARRANGING = { locked: 'resize', open: 'all' };
     /** Le niveau que demande chaque geste ; ranger (`move`) pour celui qui n'est pas dit. Rendre la page à
      *  son défaut n'y range rien : permis dès qu'on y retaille, donc sans ouvrir le cadenas (2026-12-27). */
-    var NEEDS = { resize: 'resize', resizePart: 'resize', reset: 'resize',
+    var NEEDS = { resize: 'resize', resizePart: 'resize', reset: 'resize', setOpacity: 'resize',
                   remove: 'all', putBack: 'all', add: 'all', dragIn: 'all' };
     /** Le niveau de la disposition `layout` en ce moment. Pure. */
     function levelOf(layout) {
@@ -4475,7 +4532,7 @@
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
         composed: composed, openTabs: openTabs, reopenTabs: reopenTabs, ownAll: ownAll,
         headButton: headButton, brickSection: brickSection, foldButton: foldButton, paintFold: paintFold,
-        arranging: arranging, folds: folds, widthIn: widthIn, freeColumns: freeColumns,
+        arranging: arranging, folds: folds, opacities: opacities, paintOpacity: paintOpacity, accountOpacity: accountOpacity, widthIn: widthIn, freeColumns: freeColumns,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,
         guard: guard, adopt: function (layout) { current = guard(layout); return current; },

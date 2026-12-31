@@ -24,8 +24,8 @@ def volet_defaut(request):
 
     from wama.common.additions import offered
     from wama.common.app_registry import account_page_of, page_entry
-    from wama.common.utils.volet import (DEFAULT_OPACITY, VOLET_AUCUN, brick_opacity, layout_config,
-                                         page_controls_config)
+    from wama.common.utils.volet import (DEFAULT_OPACITY, VOLET_AUCUN, brick_opacity, declared_opacity_css,
+                                         layout_config, page_controls_config)
     match = getattr(request, 'resolver_match', None)
     url_name = getattr(match, 'view_name', '') if match is not None else ''
     # La disposition du volet en briques (2026-10-28) : une fonction, que le gabarit n'appelle
@@ -49,6 +49,8 @@ def volet_defaut(request):
             'brick_opacity': (shown.row.theme.get('brick_opacity', DEFAULT_OPACITY) if shown
                               else brick_opacity(getattr(request, 'user', None))),
             'default_brick_opacity': DEFAULT_OPACITY,
+            # … et celles que des briques déclarent, pour une page qui n'est pas montée (2026-12-31).
+            'declared_opacity_css': declared_opacity_css(),
             'panel_layout': lru_cache(maxsize=1)(partial(layout_config, request)),
             # Ce que ce compte peut AJOUTER (2026-12-29) : lu par les titres, l'en-tête et `wama-additions.js`.
             'wama_additions': lru_cache(maxsize=1)(partial(offered, getattr(request, 'user', None))),

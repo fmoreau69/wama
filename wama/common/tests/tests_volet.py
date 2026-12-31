@@ -2168,7 +2168,7 @@ class CentreBricksTest(TestCase):
         from wama.common.utils.volet import DEFAULT_OPACITY, brick_opacity
         from wama.tool_api import TOOL_REGISTRY
         route, tool = reverse('common:brick_opacity'), TOOL_REGISTRY['set_brick_opacity']
-        shown = lambda path: re.search(r'<html[^>]*--wama-brick-opacity: (\d+)%', self.client.get(path).content.decode())[1]  # noqa: E731
+        shown = lambda path: re.search(r'<html[^>]*--wama-account-opacity: (\d+)%', self.client.get(path).content.decode())[1]  # noqa: E731
         paths = [path for _app, path in self._apps()][:2] + [reverse('common:page_layouts_catalog'), reverse('accounts:profile')]
         self.assertEqual({str(DEFAULT_OPACITY)}, {shown(path) for path in paths})
         self.assertEqual({'ok': True, 'opacity': 0}, self.client.post(route, {'opacity': '0'}).json())
@@ -2188,6 +2188,57 @@ class CentreBricksTest(TestCase):
         for sheet in ('wama-brick-rest.css', 'wama-surface.css'):
             text = (sheets / sheet).read_text(encoding='utf-8')
             self.assertTrue('var(--wama-brick-edge' in text and 'var(--wama-brick-ground' in text, sheet)
+
+    def test_a_brick_has_its_own_opacity_declared_or_given_by_the_arrangement(self):
+        """2026-12-31 (Fabien : « permettre une surcharge par brique UI dans son agencement […] qui s'applique à toutes
+        les sous-briques. Et opacité à 0 par défaut sur les pages de catalogues ») : what the arrangement gives, else
+        what the brick DECLARES, else the setting of the account. Only what differs is kept ; the mother gives it to
+        each of her daughters. The page (mounted or not), the engine without a screen, the history and the assistant
+        read the same value."""
+        from wama.common.surfaces import BRICKS, clean_layout
+        from wama.common.utils.volet import (CATALOG_BRICKS, _arranged_slots, arrangement, declared_opacity_css,
+                                             is_arranged, layout_changes, layout_home, layout_mark)
+        from wama.tool_api import arrange_page_brick, reset_page_layout, set_brick_opacity
+        own_frame = {*CATALOG_BRICKS, 'entry_card'} | {key for key in BRICKS if key.startswith('profile_')}
+        self.assertEqual({0}, {BRICKS[key].opacity for key in own_frame})
+        self.assertIsNone(BRICKS['queue'].opacity, 'the queue follows the account')
+        css = declared_opacity_css()
+        for key in own_frame:
+            self.assertIn(f'[data-wama-brick={key}]', css)
+        page = self._apps()[0][0]
+        home = layout_home(page, self.account)
+        slots = {s.id: s for s in _arranged_slots(home, home['layout']())}
+        entry, queue = (next(i for i, s in slots.items() if s.kind == kind) for kind in ('entry_card', 'queue'))
+        self.assertEqual([0, None], [slots[i].to_dict().get('opacity') for i in (entry, queue)])
+        mark = layout_mark(home['layout']())
+        give = lambda brick, *said: set_brick_opacity(self.account, *said, page=page, brick=brick)    # noqa: E731
+        self.assertNotIn('error', give(f'{entry},{queue}', 60))
+        kept = home['layout']()
+        self.assertEqual({entry: 60, queue: 60}, kept['opacity'])
+        self.assertTrue(is_arranged(kept), 'only the mounted page knows how to draw it')
+        self.assertNotEqual(mark, layout_mark(kept))
+        said = {e['key']: e['names'] for e in layout_changes(home['declaration'], kept)}['opacity']
+        self.assertEqual(2, len(said))
+        self.assertTrue(all(line.endswith(' : 60 %') for line in said), said)
+        shown = {p['id']: p.get('opacity') for p in arrangement(page, self.account)['panels']}
+        self.assertEqual((60, 60), (shown[entry], shown[queue]))
+        # Its own value again is not kept ; the same value twice is no gesture ; a wrong one neither.
+        self.assertNotIn('error', give(entry, 0))
+        self.assertEqual({queue: 60}, home['layout']()['opacity'])
+        self.assertIn('error', give(entry, 0))
+        self.assertIn('error', give(queue, 101))
+        self.assertIn('error', give('', 20))
+        self.assertIn('set_brick_opacity', arrange_page_brick(self.account, page, 'setOpacity', queue)['error'])
+        self.assertNotIn('error', give(queue))
+        self.assertEqual({}, home['layout']()['opacity'])
+        self.assertEqual(mark, layout_mark(home['layout']()))
+        self.assertNotIn('error', give(queue, 75))
+        self.assertNotIn('error', reset_page_layout(self.account, page))
+        self.assertEqual({}, home['layout']()['opacity'])
+        for wrong in ({queue: 101}, {queue: '20'}, {queue: True}, [queue]):
+            with self.assertRaises(ValueError):
+                clean_layout(home['declaration'], {'slots': None, 'opacity': wrong})
+        self.assertEqual({}, clean_layout(home['declaration'], {'slots': None, 'opacity': {'nowhere': 20}})['opacity'])
 
     def test_a_brick_is_a_tab_of_a_side_panel_and_the_palette_starts_there(self):
         """2026-12-25 (Fabien : the palette « une vraie brique, en onglet avec l'explorateur par défaut et

@@ -4071,7 +4071,7 @@ def _opacity_gestures(page, verdict, frame, kept):
         page.keyboard.press('ArrowRight')
     saved = _in_plain_thread(kept)
     open_page(profile)
-    there = page.evaluate("() => [document.documentElement.style.getPropertyValue('--wama-brick-opacity').trim(), "
+    there = page.evaluate("() => [document.documentElement.style.getPropertyValue('--wama-account-opacity').trim(), "
                           "document.querySelector('[data-wama-brick-opacity] input').value]")
     verdict(saved == 5 and there == ['5%', '5'], f"lâché, il est gardé pour le compte : la page suivante s'ouvre ainsi ({saved}, {there})")
     with page.expect_response(lambda r: 'bricks/opacity' in r.url):
