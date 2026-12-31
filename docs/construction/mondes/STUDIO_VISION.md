@@ -72,8 +72,9 @@ Conséquences :
   (timeline beat-sync vs éditeur scénario/storyboard), déclarée via la capacité
   **`edit_page={route,label,icon}`** (par mode). **On ne scinde en deux apps que si/quand le noyau
   cesse d'être partagé** (anti-fragmentation prématurée).
-- **Mixage/Mastering** = **app dédiée** également (édition audio, page type station de mixage),
-  **dans un second temps**. Même logique : nœud studio + standalone.
+- ~~**Mixage/Mastering** = **app dédiée** également (édition audio, page type station de mixage),
+  **dans un second temps**. Même logique : nœud studio + standalone.~~ → le montage du son va au Composer (Fabien,
+  2026-12-30, `ROADMAP §34`) ; ce qui se ferait dehors, dans une station audio : proposition au `ROADMAP §34.5`.
 
 ## Quatre chaînes (mêmes briques studio)
 

@@ -692,3 +692,14 @@ Demande de Fabien : une seule session sur le Transcriber, ses modèles et sa qua
 - ⏳ Le banc à trente photos finit dans la nuit ; `decision:direct3d-v3-affinage`. Mesures et limites : `ROADMAP §17ter.1`, « Ajoutés par la route ».
 - ⏳ **Rouges sur l'arbre, étrangers à ce travail** : `tests_backend_contract_routing` (trois exemptions LaTeX devenues inutiles) ; les tests de `converter_01`, copie du 3 décembre des
   tests du Converter, jamais régénérée.
+
+## §PALIER — 2026-12-31 (nuit), « EDITOR ET ACQUISITION RELUS À NEUF, MONTAGE REPRIS AILLEURS : L'ÉTUDE » — ✅ commité, non poussé, sans migration — 🔴 relancer WAMA (web + workers)
+
+- ✅ **Relus deux fois à neuf, corrigés** (`b0c186260`, `6c0bee9fc`) : le son reste avec son image dans l'Editor et dans la coupe commune à toutes les apps ; un poste
+  n'est plus déplacé par le bruit d'un autre. Détail et ce qui reste à construire : `ROADMAP §34`. Le second commit de corrections n'a pas été relu à neuf.
+- ✅ **Étude** : reprendre un montage dans DaVinci Resolve, Shotcut ou Blender, un mixage dans openDAW (`ROADMAP §34.5`) ;
+  ⏳ `decision:montage-reprise-externe`, `decision:mixage-reprise-externe`. Rien d'essayé : Resolve n'est pas sur ce poste.
+- **Preuves** : tests du périmètre verts ; dix-neuf contre-épreuves rouges ; une vraie card à trois vidéos, la deuxième masquée, montée juste sur `editor_01` (régénéré).
+- ⏳ **Rouges sur l'arbre, étrangers à ce travail** : `EveryAppPipelineTest` (manifestes de l'Imager et du Converter en cours chez d'autres sessions),
+  `EveryCreatorTakesAnAddressTest`. `tests_port_fields` laisse le compte `wama_nightly_test` dans la base de test gardée, ce qui fait rougir `tests_media_tests_hygiene` ensuite.
+- Le geste `batch_actions`, rouge le 30/12 sur l'Editor et le Recorder, venait du serveur d'essai (cache en mémoire, que le scénario ne partage pas) ; à rejouer en service.

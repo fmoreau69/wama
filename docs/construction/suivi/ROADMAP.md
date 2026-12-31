@@ -12353,6 +12353,8 @@ formats et qualités.
     · *WAMA suit chaque poste* (`common/services/sending_computers.py`) : pas encore lancé, installe, écoute (avec les comptes par flux), arrêté,
       sans nouvelles ; et le geste qui lève ce qui bloque. L'assistant fait de même (compétence `prompt_skills/assistant-acquisition.md`,
       outils `find_lsl_streams`, `listen_to_lsl`, `list_acquisition_computers`, `stop_acquisition`, `list_devices`) ;
+    · ⏳ *à revoir* (relecture du 2026-12-30) : `/data/lsl/` s'ouvre à tout compte connecté, sans regarder le droit sur l'app qui l'emploie ; le nombre
+      d'écoutes à la fois est borné par compte, pas pour le serveur ;
     · *le registre* (`common/devices.py`, page « Périphériques et contrôleurs ») : un appareil est une LIGNE, une voie (navigateur, LSL, RTMaps,
       petit programme, fichier) est du code écrit une fois. Le pilote d'un appareil exotique reste sur son PC, WAMA ne reçoit que des mesures ;
       s'il n'a ni LSL ni RTMaps, une dizaine de lignes autour de `relay.py` suffisent. ⏳ Voies à écrire, dites « à écrire » sur la page : MIDI,
@@ -12809,10 +12811,26 @@ trouvée : mesure locale).
 > « image et vidéo ».
 >
 > 🔄 **Première marche le même jour** : l'app naît au bac à sable de `manifests/app_drafts/editor.json` avec UN process commun, « Montage »
-> (`common/services/montage_process.py`) : les images et les vidéos d'une card se suivent en une vidéo, au même cadre, avec un passage (fondu, noir,
+> (`common/services/montage_process.py`) : les images et les vidéos d'une card se suivent en une vidéo, au même cadre, avec une transition (fondu, noir,
 > glissement, volet), la durée d'une photo au choix, les coupes et l'ordre de la card suivis, le son des vidéos gardé. Une image seule est mise au
-> cadre et reste une image. ⏳ Ensuite, dans cet ordre : le process « Sortie » commun (format, qualité) ; incrustation (*picture in picture*) et
+> cadre et reste une image. ⏳ Ensuite, dans cet ordre : le process « Sortie » commun (format, qualité) ; **synchroniser deux sons** (avant
+> les effets, §34.1 ; oublié ici jusqu'au 2026-12-31) ; la reprise dans un logiciel de montage (§34.5) ; incrustation (*picture in picture*) et
 > plusieurs lignes de temps ; effets et couleurs (§34.2) ; mode régie (`§32.8`) ; mode clip musical (`STUDIO_VISION`).
+>
+> 🔄 **Relu à neuf le 2026-12-30** (Fabien : *« Tu as bien relu toutes les consignations […] et réutilisé l'existant ? »* — non, pas toutes : `ROUTE
+> §10.7`, `WAMA_QUALITE` D-g et D-h ne l'avaient pas été). ✅ Corrigé, mesuré avant et après : sur vingt plans le son dérivait de 513 ms sur
+> l'image (0) ; un son qui commence après l'image partait 1,5 s trop tôt (0), dans la coupe commune aussi (0,96 s, ramené à 20 ms) ; masquer un
+> passage ne rendait pas le montage « à refaire », et le deuxième fichier prenait la coupe du premier ; six plans fondus en 1920×1080 prenaient 2,4 Go
+> (0,9), et le nombre de plans permis suit le cadre (150 en 1920×1080, 37 en 4K). ⏳ Ce qui reste à construire :
+> - *synchroniser deux sons* (D-h : une caméra au son témoin et un enregistreur séparé). Décidé, PAS écrit : les resynchronisations qui
+>   existent servent ailleurs (reprise ↔ original par la courbe de vitesse, Composer ; texte ↔ son, Transcriber ; sources d'une prise à leur
+>   départ, Recorder). Le calcul d'écart entre deux sons existe dans un banc (`ui_smoke_audio_seek.heard_offset_ms`) : à remonter au commun ;
+> - *la transition vit à la JONCTION de deux plans* (`ROUTE §10.7.3 ③`) ; aujourd'hui une seule pour tout le montage, comme la durée des photos ;
+> - *des plans qui sont des CARDS* sous une card mère (`ROUTE §10.7.3 ①`), pour un film et pour le Movie Director ; une card à N fichiers (D-g)
+>   reste juste pour un montage simple, le passage de l'une à l'autre n'est pas écrit ;
+> - *un port son* (musique, voix off) : aucun ; ni mise à niveau du volume d'un plan à l'autre ;
+> - *l'encodage* est écrit dans le process (libx264) ; il partira avec le process « Sortie », qui a la table commune et l'encodeur de la carte ;
+> - les réglages du montage sont nommés à plusieurs endroits (process, fonction, brouillon de l'app) sans test qui les accorde.
 
 > Fabien : « on a le projet d'ajouter des plugins et librairies d'effets qui combleront les manques via
 > l'app Editor. Je veux bien que tu consignes tout ça pour ne rien oublier à la création de l'app Editor. »
@@ -12851,7 +12869,7 @@ trouvée : mesure locale).
 | transitions, fond vert, incrustation | filtres `xfade`, `chromakey` de ffmpeg | `STUDIO_VISION` |
 | sous-titres incrustés ou en piste | ffmpeg | §8 |
 | retoucher une vidéo par une consigne | LiveEdit et ses concurrents, à comparer | « LiveEdit — retouche VIDÉO par instruction » |
-| synchroniser deux sons | brique commune, par corrélation | `ROUTE` §10.7.6 |
+| synchroniser deux sons | brique commune, par corrélation, l'écart rangé à côté de la coupe et ajustable à la main | `ROUTE` §10.7.6, `WAMA_QUALITE` D-h |
 
 Les cinq premières lignes viennent de ce qu'imaginairy annonçait ; elle est retirée (`REMOVAL_LEDGER R287`) et ce n'est
 pas par elle qu'on les reprendra.
@@ -12905,8 +12923,61 @@ pas par elle qu'on les reprendra.
    *(relevé du 2026-12-26 : l'écran est livré le 06/12 (`5e9c1a9bc`), dans l'aperçu et sur la page
    d'édition ; la card d'effet reste à trancher.)* l'écran.
 3. ⏳ `decision:editor-librairies-effets` Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
-   vérifiée d'abord.
+   vérifiée d'abord. Proposition du 2026-12-31 : §34.5, « Les effets ».
 4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).
 5. Le relevé des traitements communs à inscrire au registre des fonctions, demandé le 2026-12-01.
 6. ✅ L'app est née au bac à sable le 2026-12-30 (`editor_01`) par la route d'une app de zéro (`ROUTE` §10.5) : sa mise en service demande la
    promotion d'une app, qui n'existe pas encore (§29, étape 5).
+
+### 34.5 Reprendre un montage de WAMA dans un logiciel de montage, un mixage dans une station audio (étude du 2026-12-31) ⏳
+
+> Fabien, 2026-12-30 : *« j'ai Davinci Resolve pro avec licence qui dispose d'un MCP. J'aimerais pouvoir utiliser wama avec Davinci Resolve et
+> permettre aussi d'installer le meilleur logiciel de montage open source avec MCP […] ça éviterait de reproduire un logiciel de montage complet
+> dans WAMA »* ; puis, pour l'audio : *« il y a ça https://github.com/vfalendysh/uDAW-public avec un bundle de plugins […] on pourrait chercher ce
+> qui existe comme meilleur logiciel de montage/mixage audio open source avec MCP »*. ⚠ Étude par lecture des dépôts et des docs : AUCUN aller-retour
+> n'a été essayé, et Resolve n'est pas installé sur le poste de WAMA.
+
+**Recommandation : WAMA fait le pré-montage et rend un PROJET ouvrable, pas seulement une vidéo.** Notre modèle (`ROUTE §10.7`) est déjà celui
+d'OpenTimelineIO : des plans à la suite, une coupe sur la source, une transition à la jonction. WAMA garde ce qu'aucun de ces logiciels ne fait
+(fabriquer les plans, les choisir, couper par le texte, caler sur la musique) ; le montage fin, l'étalonnage et le mixage détaillé se font dehors.
+
+| logiciel | ce qu'on en a lu | rôle proposé |
+|---|---|---|
+| **DaVinci Resolve Studio** (licence de Fabien) | serveur MCP officiel depuis la 21.1 (08/09/2026), qui ne parle qu'à un programme du MÊME PC ; lit et écrit `.otio`, `.otioz`, FCPXML | premier visé |
+| **Shotcut** (GPL-3.0) | MCP officiel dans la préversion de la 27.1 (stable annoncée fin janvier 2027), Shotcut ouvert, adresse locale ; son projet est un `.mlt` lisible, qui garde vitesse, transitions et filtres | le libre à proposer |
+| **Blender 5.3** (déjà relié à WAMA) | lit et écrit `.otio`, « premier support » (notes de version) | déjà là, mais peu commode pour monter |
+| Kdenlive (GPL-3.0) | `.otio` : coupes et fondus seulement, aucun MCP officiel | ouvre le même fichier |
+| OpenCut | MIT, en réécriture ; MCP annoncé, pas livré | à revoir |
+| ❌ OpenChatCut | s'appuie sur Remotion, dont la licence gratuite exclut nommément les organismes publics et d'enseignement (`remotion.dev/docs/terms`) | écarté : « Pas d'achat » |
+
+- **Marche 1, le fichier** : « Reprendre dans un logiciel de montage » sur la card, un `.otioz` (le montage et ses médias dans un seul fichier), écrit
+  à la forme que Resolve accepte (il refuse les autres sans rien dire). Coupes, ordre, fondus et vitesse passent ; les effets, non : ce qui ne passe
+  pas est dit, et la vidéo rendue est jointe. Librairie `opentimelineio` (Apache-2.0), par la route. Puis `.mlt` pour Shotcut.
+- **Marche 2, le retour** : le logiciel rend la vidéo finie, déposée sur la card. Relire l'ordre et les coupes est possible ; l'étalonnage et les
+  effets restent dans le logiciel.
+- **Marche 3, le pilotage** par l'assistant (« ouvre ce montage dans Resolve »), par le mécanisme MCP externe déjà écrit pour Blender. Le serveur de Resolve
+  n'écoute pas le réseau : il faut un petit relais sur le PC, comme pour LSL. En dernier : le fichier suffit à travailler.
+- **Essai avant de coder** (deux coupes, un fondu, un ralenti, une photo, une musique, en 25 puis 29,97 images/s) : ouvrir dans Resolve et Shotcut, réexporter, comparer
+  l'image au milieu du fondu — une transition peut s'afficher et ne rien faire au rendu.
+
+**Les effets** (répond à `decision:editor-librairies-effets`) : ces logiciels habillent presque tous les mêmes briques, que le ffmpeg de WAMA porte
+déjà (58 transitions, couleurs, LUT, fond vert, stabilisation, `frei0r`). Rien à installer pour commencer. ⭐ Le catalogue d'effets de Kdenlive (noms,
+réglages, bornes, défauts) est déclaré CC0 (`REUSE.toml`, vérifié) : il décrit 146 filtres de ffmpeg, donc de quoi écrire leurs fiches au registre des fonctions sans
+les inventer. ⚠ Ses traductions françaises sont en GPL-3.0, à garder à part. Ordre : ffmpeg, puis `frei0r`, puis le reste au besoin.
+
+**L'audio, même principe, côté Composer** (le montage du son y va, tête du §34) :
+- *dans WAMA* : placer des sons sur l'axe, fondu, volume, et les effets courants (égaliseur, compresseur, dé-esseur, limiteur, volume perçu), tous dans notre
+  ffmpeg avec leurs bornes ;
+- *dehors* : un `.dawproject` (format ouvert, MIT : pistes, positions, volumes, panoramique, automatisation, tempo, MIDI) avec les pistes en WAV et le MIDI,
+  que toute station audio ouvre à défaut ;
+- *la station* : **openDAW** (AGPL-3.0, dans le navigateur, rien à installer, lit et écrit `.dawproject`, MCP officiel avec relais local — vérifié).
+  Ardour est le plus mûr, mais son programme Windows est payant ; Audacity 4 n'a ni MIDI ni pilotage ; MAGDA est une bêta à suivre ;
+- *uDAW* (AGPL-3.0, 59 plugins) : ❌ pas maintenant. Publié le 26/12/2026, plugins Windows seulement (VST3), que notre serveur Linux ne peut pas charger ; les
+  mêmes traitements sont dans ffmpeg. À revoir s'il gagne une version Linux.
+
+Lu à la source : notes de version de Resolve 21.1 (Blackmagic, « Native MCP server »), `github.com/mltframework/shotcut/pull/1941`, notes de Blender 5.3
+(séquenceur), `REUSE.toml` de Kdenlive, manuel « Connect an AI Agent » d'openDAW, `github.com/bitwig/dawproject`.
+
+⏳ `decision:montage-reprise-externe` L'ordre proposé convient-il : le fichier pour Resolve d'abord, Shotcut ensuite, le pilotage en dernier ? Et l'Editor
+s'arrête-t-il au pré-montage (coupes, ordre, transitions, incrustation simple, effets courants), sans étalonnage avancé ni montage fin ?
+⏳ `decision:mixage-reprise-externe` Même question pour le son : effets courants et placement dans le Composer, `.dawproject` vers openDAW pour le reste ?

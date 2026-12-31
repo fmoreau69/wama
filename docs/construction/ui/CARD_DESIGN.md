@@ -1343,7 +1343,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     film entier (scénario, séquences, plans) : l'imbrication des lots y sert AUSSI au classement,
     avec un empilement vertical (superposition) et horizontal (temps) des pistes, vidéo et audio
     comprises. ⏳ Vérifier la compatibilité avec l'Editor, le Movie Director, le Movie Maker, etc.
-    (`ROUTE §10.7`, le temps et l'imbrication), avant d'écrire le partage.
+    (`ROUTE §10.7`, le temps et l'imbrication), avant d'écrire le partage. *(2026-12-31 : l'Editor né la veille monte les
+    fichiers d'UNE card ; des plans qui seraient des cards ne sont pas écrits, `ROADMAP §34`.)*
 - **Card d'entrée : NE PAS TOUCHER à l'existant** (elles vivent hors file volontairement ;
   réintégration en 1re card = chantier ultérieur). La maquette garde la proposition « card v3
   brouillon + mini-onglets de modalité » à titre d'étude ; en mosaïque elle devra avoir la MÊME
