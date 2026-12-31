@@ -130,7 +130,7 @@
                 var canDecide = data.can_decide !== false;
                 var total = items.length + backends.length;
                 if (count) { count.textContent = total; }
-                box.classList.toggle('d-none', total === 0);
+                box.hidden = total === 0;
                 var waiting = canDecide ? '' : '<div class="text-muted fst-italic">En attente de validation par un administrateur.</div>';
                 list.innerHTML = backends.map(function (b) { return backendHtml(b, waiting, !canDecide); }).join('')
                     + items.map(function (p) { return manifestHtml(p, waiting, !canDecide); }).join('');

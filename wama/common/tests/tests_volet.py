@@ -306,7 +306,8 @@ class PagesDeclarantesTest(TestCase):
                 heads_only.append(libelle)
                 self.assertIn(ASIDE, html, f"{libelle} : le bloc de tête déclaré n'a pas de volet")
                 self.assertNotIn(SANS_VOLET, html, f"{libelle} : le bloc de tête est masqué")
-                self.assertRegex(html, r'<div id="right-panel-top">\s*<(?!/div)',
+                # Its head block, or the tools of the page (2026-12-31, `volet.PANEL_TOOLS`) : the Profile, a document read.
+                self.assertRegex(html, r'<div id="right-panel-top">\s*<(?!/div)|<div class="right-panel-section" data-wama-brick=',
                                  f"{libelle} : bloc de tête déclaré et laissé vide")
                 continue
             vides.append(libelle)
@@ -353,8 +354,8 @@ class PagesDeclarantesTest(TestCase):
         sa place […] une section qui ne charge rien ». It is the PREVIEW (its title says so), and
         no page keeps it shown while nothing is selected: the journal and the calendar did
         (`keepMediaSection: true`), a 258 px frame holding an invitation. Only a page that lodges
-        PERMANENT content there declares it — the model manager's system resources, shown while
-        nothing is selected (`'no-selection'`)."""
+        PERMANENT content there declares it (the model manager did until 2026-12-31 : its system resources are a brick
+        of its own, `volet.PANEL_TOOLS`)."""
         import re
         from pathlib import Path
 
@@ -819,7 +820,7 @@ class PanelBricksTest(TestCase):
 
         from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import SURFACES, brick_limits, load_all, nest_ids
-        from wama.common.utils.volet import _arranged_slots, is_arranged, layout_changes, layout_home, left_nests
+        from wama.common.utils.volet import _arranged_slots, declared_nests, is_arranged, layout_changes, layout_home
         from wama.tool_api import TOOL_REGISTRY, arrange_page_brick, get_page_bricks, reset_page_layout
         self.assertIs(TOOL_REGISTRY['arrange_page_brick'], arrange_page_brick)
         load_all()
@@ -847,7 +848,7 @@ class PanelBricksTest(TestCase):
                         inserted.add(zone)
                 self.assertIn(f'nest(columns({a},{b}))', play('nest', a, target=b, side='left'))
                 self.assertIn(f'nest(columns({b},{a}))', play('shift', a, index=1))
-                self.assertEqual({b, *left_nests()}, set(home['layout']()['nests']), 'the head is the first')
+                self.assertEqual({b, *declared_nests(home['declaration'])}, set(home['layout']()['nests']), 'the head is the first')
                 self.assertTrue(home['layout']()['frozen'], 'the padlock stays as it was')
                 # A group takes a name, above its bricks side by side too, and gives it back (2026-12-29).
                 groups = lambda: [g for g in get_page_bricks(self.account, page)['groups'] if a in g['bricks']]    # noqa: E731
@@ -922,7 +923,7 @@ class PanelBricksTest(TestCase):
         self.assertEqual({'centre', 'panel'}, inserted)
         # The left panel starts composed (« Mes fichiers », 2026-12-28) : its daughters take the gestures of any part,
         # and so does the block, under the first of them.
-        (head, node), = left_nests().items()
+        (head, node), = declared_nests(layout_home(SIDE_PAGE, self.account)['declaration']).items()
         one, two, *_rest = nest_ids(node)
         left = lambda gesture, brick, **how: arrange_page_brick(                               # noqa: E731
             self.account, SIDE_PAGE, gesture, brick, **how)['arrangement']['left']
@@ -1828,17 +1829,17 @@ class CentreBricksTest(TestCase):
 
         from wama.common.app_registry import APP_CATALOG, account_pages, register_account_page
         from wama.common.utils.volet import (CATALOG_BRICKS, CENTRE_BRICKS, QUEUE_BRICKS, catalog_bricks,
-                                             centre_kinds, left_slots, page_key_of)
+                                             centre_kinds, left_slots, page_key_of, tool_slots)
         self.assertEqual(self.KINDS, list(QUEUE_BRICKS))
         for app in APP_CATALOG:
             self.assertEqual(QUEUE_BRICKS, centre_kinds(app), app)
         for page in ('', 'cam_analyzer', 'common-scene', 'nowhere'):
             self.assertEqual((), centre_kinds(page), page)
-        with self.assertRaises(ValueError):
-            register_account_page('probe', section='mine', label='x', icon='x', access='account',
-                                  url_name='x', centre=('item_preview',))
+        for wrong in ({'centre': ('item_preview',)}, {'panel': ('catalog_grid',)}, {'centre': ('api_token',)}):
+            with self.assertRaises(ValueError):
+                register_account_page('probe', section='mine', label='x', icon='x', access='account', url_name='x', **wrong)
         mark, left = re.compile(r'data-wama-brick="(\w+)"'), {slot.kind for slot in left_slots()}
-        opened, declaring, catalogues = 0, 0, 0
+        opened, declaring, catalogues, tools = 0, 0, 0, 0
         for page in account_pages():
             key = page_key_of(page['url_name'])
             if key in APP_CATALOG:
@@ -1849,7 +1850,10 @@ class CentreBricksTest(TestCase):
                 response = self.client.get(reverse(page['url_name']))
                 self.assertEqual(200, response.status_code)
                 text = response.content.decode()
-                self.assertEqual(list(page['centre']), [kind for kind in mark.findall(text) if kind not in left])
+                # What its right panel adds under the element (2026-12-31) is marked as what its centre contains is.
+                self.assertEqual([*page['centre'], *(slot.kind for slot in tool_slots(key))],
+                                 [kind for kind in mark.findall(text) if kind not in left])
+                tools += len(page['panel'])
                 opened += 1
                 declaring += bool(page['centre'])
                 if 'catalog_grid' in page['centre']:
@@ -1866,6 +1870,7 @@ class CentreBricksTest(TestCase):
                     self.assertEqual(1, text.count('class="wama-filter-empty"'), 'a search that finds nothing says so')
                     catalogues += 1
         self.assertGreater(opened, 30)
+        self.assertGreater(tools, 5)
         self.assertGreaterEqual(catalogues, 32, 'the catalogues ported by steps 2 and 3')
         self.assertGreaterEqual(declaring, 1, 'a page that declares its centre : else nothing is measured')
 
@@ -1920,7 +1925,7 @@ class CentreBricksTest(TestCase):
         from lxml import html as parser
 
         from wama.common.app_registry import account_page_of, account_pages, opened_pages, register_opened_page
-        from wama.common.utils.volet import centre_kinds, left_slots, page_bricks, page_key_of
+        from wama.common.utils.volet import centre_kinds, left_slots, page_bricks, page_key_of, tool_slots
         ways, left = self._ways_in(), {slot.kind for slot in left_slots()}
         self.assertEqual({page['url_name'] for page in opened_pages()}, set(ways))
         self.assertEqual(set(), {page['url_name'] for page in opened_pages()} & {p['url_name'] for p in account_pages()})
@@ -1942,8 +1947,8 @@ class CentreBricksTest(TestCase):
                 shown = [k for k in re.findall(r'data-wama-brick="(\w+)"', text) if k not in left]
                 # A sheet with nothing to say is not drawn (a binder that stands for no project).
                 bare = {'common:binder': {'record_sheet'}}.get(route, set())
-                self.assertEqual([k for k in page['centre'] if k not in bare], shown)
                 key = page_key_of(route)
+                self.assertEqual([*(k for k in page['centre'] if k not in bare), *(s.kind for s in tool_slots(key))], shown)
                 self.assertEqual(page['centre'], centre_kinds(key))
                 self.assertLessEqual(set(page['centre']), {b['key'] for b in page_bricks(key)['bricks']})
                 self.assertEqual(key, response.context['panel_layout']()['page'])
@@ -1967,12 +1972,12 @@ class CentreBricksTest(TestCase):
         from django.urls import reverse
         from wama.common.app_registry import account_page_of, account_pages, register_account_page
         from wama.common.utils.volet import (add_brick, arrange_brick, arrangement, centre_kinds, layout_home,
-                                             page_bricks, page_key_of, remove_brick)
+                                             page_bricks, page_key_of, remove_brick, tool_slots)
         plain = get_user_model().objects.create_user('volet_plain', password='x')
         opened = {}
         for account in (self.account, plain):
             self.client.force_login(account)
-            for page in [p for p in account_pages() if p['centre']]:
+            for page in [p for p in account_pages() if p['centre'] or p['panel']]:
                 key, shown = page_key_of(page['url_name']), []
                 with self.subTest(page=key, account=account.username):
                     response = self.client.get(reverse(page['url_name']))
@@ -1980,13 +1985,14 @@ class CentreBricksTest(TestCase):
                         continue
                     opened[account.username] = opened.get(account.username, 0) + 1
                     text = response.content.decode()
-                    shown = [k for k in page['centre'] if f'data-wama-brick="{k}"' in text]
-                    self.assertEqual(list(centre_kinds(key, account)), shown)
-                    self.assertEqual(account == plain and bool(page['centre_access']), len(shown) < len(page['centre']))
+                    declared = [*page['centre'], *(slot.kind for slot in tool_slots(key))]
+                    shown = [k for k in declared if f'data-wama-brick="{k}"' in text]
+                    self.assertEqual([*centre_kinds(key, account), *(s.kind for s in tool_slots(key, account))], shown)
+                    self.assertEqual(account == plain and bool(page['brick_access']), len(shown) < len(declared))
                     told = [b['key'] for b in page_bricks(key, account)['bricks']]
-                    self.assertEqual(shown, [k for k in page['centre'] if k in told])
+                    self.assertEqual(shown, [k for k in declared if k in told])
                     panels = [p['id'] for p in arrangement(key, account)['panels']]
-                    self.assertEqual(shown, [k for k in page['centre'] if k in panels])
+                    self.assertEqual(shown, [k for k in declared if k in panels])
         self.assertGreaterEqual(min(opened[self.account.username], opened[plain.username]), 15)
         self.assertIn('error', arrange_brick(plain, 'sources', 'move', 'catalog_addition', 'toolbar', side='bottom'))
         self.assertNotIn('error', arrange_brick(plain, 'sources', 'move', 'toolbar', 'catalog_header', side='top'))
@@ -2007,7 +2013,7 @@ class CentreBricksTest(TestCase):
         for wrong in ({'toolbar': 'admin'}, {'catalog_grid': 'everyone'}):
             with self.assertRaises(ValueError):
                 register_account_page('probe', section='mine', label='x', icon='x', access='account', url_name='x',
-                                      centre=('catalog_grid',), centre_access=wrong)
+                                      centre=('catalog_grid',), brick_access=wrong)
         self.client.force_login(plain)
         found = lambda name: re.findall(r'data-wama-brick="(catalog_\w+|toolbar|brick_opacity)"',        # noqa: E731
                                         self.client.get(reverse(name)).content.decode())
@@ -2064,7 +2070,7 @@ class CentreBricksTest(TestCase):
         and every one of its bricks is a brick of the registry with a starting height."""
         from wama.common.app_registry import APP_CATALOG
         from wama.common.surfaces import BRICKS, MOTHER_BRICKS, SIDE_ZONES
-        from wama.common.utils.volet import CENTRE_BRICKS, _why_not, centre_kinds, declaration
+        from wama.common.utils.volet import CENTRE_BRICKS, PANEL_TOOLS, _why_not, centre_kinds, declaration
         self.assertEqual({'grid', *SIDE_ZONES}, set(MOTHER_BRICKS))
         self.assertEqual(tuple(kind for kind, _h in CENTRE_BRICKS), BRICKS[MOTHER_BRICKS['grid']].contains)
         for kind, _h in CENTRE_BRICKS:
@@ -2076,11 +2082,54 @@ class CentreBricksTest(TestCase):
                                         if s.zone == zone and not getattr(s, 'dock', ''))
                 carried.pop('', None)                    # the head block, each page's own
                 # A mother INSIDE a zone (« Mes fichiers », 2026-12-28) is carried by its daughters.
-                contains = [k for k in BRICKS[mother].contains if zone != 'grid' or k in centre_kinds(page)]
+                # What the right panel MAY carry besides (2026-12-31) is there on the pages that declare it.
+                contains = [k for k in BRICKS[mother].contains if k not in PANEL_TOOLS and (zone != 'grid' or k in centre_kinds(page))]
                 parts = [key for part in contains for key in ((part,) if part in carried else BRICKS[part].contains or (part,))]
                 self.assertEqual(parts, list(carried), f'{page} : {zone}')
                 self.assertTrue(BRICKS[mother].is_page)
                 self.assertIn('Toujours là', _why_not(None, mother), 'nothing to add')
+        self.assertLessEqual(set(PANEL_TOOLS), set(BRICKS[MOTHER_BRICKS['panel']].contains))
+
+    def test_the_page_s_own_tools_stand_under_the_element_in_one_mother_brick(self):
+        """2026-12-31 (Fabien : « "Détail de l'élément" est censé être pour un élément de la liste, pas la brique de
+        gestion des modèles »). The panel of a list says the element first, under the common heading, on every page ;
+        what manages the page comes under it, a brick per part, titled by the registry — together under ONE title when
+        they have a mother, one frame. Arranging the page starts from that composition."""
+        from django.urls import reverse
+        from lxml import html as parser
+
+        from wama.common.app_registry import account_pages
+        from wama.common.surfaces import BRICKS, nest_ids
+        from wama.common.utils.volet import declared_nests, layout_home, page_key_of, tool_slots
+        sheets, mothers = 0, 0
+        for page in account_pages():
+            key = page_key_of(page['url_name'])
+            if not page['panel'] and 'catalog_grid' not in page['centre']:
+                continue
+            with self.subTest(page=key):
+                panel = parser.fromstring(self.client.get(reverse(page['url_name'])).content.decode()).get_element_by_id('wama-right-panel')
+                said = lambda el: ' '.join(el.xpath('string(./*[contains(@class, "right-panel-section-title")])').split())  # noqa: E731
+                order = [el.get('id') or el.get('data-wama-brick') or el.get('class')
+                         for el in panel.xpath('.//*[@id="settings-section" or @id="actions-section" or @data-wama-brick]')]
+                # An activity of the journal is a card : its record is the common « Infos », beside its preview.
+                if 'catalog_grid' in page['centre'] and key != 'common-journal':
+                    self.assertEqual("Détail de l'élément", said(panel.get_element_by_id('settings-section')))
+                    self.assertEqual('settings-section', order[0])
+                    sheets += 1
+                tools = [slot.kind for slot in tool_slots(key)]
+                marked = {el.get('data-wama-brick'): el for el in panel.xpath('.//*[@data-wama-brick]')}
+                self.assertEqual(tools, list(marked))
+                for kind, el in marked.items():
+                    self.assertTrue(said(el).startswith(BRICKS[kind].name), (kind, said(el)))
+                for mother in [k for k in page['panel'] if BRICKS[k].contains]:
+                    (box,) = {marked[kind].getparent() for kind in BRICKS[mother].contains}
+                    self.assertEqual(BRICKS[mother].name, said(box))
+                    self.assertIn('is-mother', box.get('class'))
+                    nests = declared_nests(layout_home(key, self.account)['declaration'])
+                    self.assertIn((mother, list(BRICKS[mother].contains)), [(n['name'], nest_ids(n)) for n in nests.values()])
+                    mothers += 1
+        self.assertGreater(sheets, 25)
+        self.assertGreater(mothers, 0)
 
     def test_the_left_panel_is_the_explorer_brick_and_every_piece_is_in_one_of_its_bricks(self):
         """2026-12-24 (`WAMA_VOLETS §3-ter`, step 4.4 ; Fabien, 2026-12-17 : each section of the explorer
@@ -2091,14 +2140,14 @@ class CentreBricksTest(TestCase):
         import re
 
         from wama.common.surfaces import BRICKS, EXPLORER_BRICK, nest_ids
-        from wama.common.utils.volet import declaration, left_nests, left_slots
+        from wama.common.utils.volet import declaration, declared_nests, left_slots
         slots = left_slots()
         parts = BRICKS[EXPLORER_BRICK].contains
         mothers = [key for key in parts if BRICKS[key].contains]
         sections = [key for part in parts for key in BRICKS[part].contains or (part,)]
         self.assertTrue(mothers, 'no mother brick: nothing below would measure one')
         self.assertEqual({BRICKS[key].contains[0]: (key, list(BRICKS[key].contains)) for key in mothers},
-                         {head: (node['name'], nest_ids(node)) for head, node in left_nests().items()})
+                         {head: (node['name'], nest_ids(node)) for head, node in declared_nests(declaration(SIDE_PAGE)).items()})
         # … and beside them, as a TAB of the panel, the palette of the bricks (2026-12-25).
         self.assertEqual((*sections, 'brick_palette'), tuple(s.id for s in slots))
         self.assertEqual({'brick_palette': 'left_panel'}, {s.id: s.dock for s in slots if s.dock})

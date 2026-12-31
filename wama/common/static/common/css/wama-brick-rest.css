@@ -21,11 +21,19 @@
    l'ordre où la grille les prendra. Vidée par elle, ou par la recherche, elle s'efface. */
 .wama-brick-part { margin: 0 -5px 6px; overflow-x: clip; }
 .wama-brick-part:not(:has(> :not([hidden], .is-unmatched))) { display: none; }
+/* Une brique MÈRE d'un volet : UN cadre, le sien ; ses filles n'ont que leur titre, un trait entre elles — celui de la
+   composition une fois agencée. Sans fille montrée, elle s'efface. Au volet droit depuis le 2026-12-31. */
+.wama-brick-part.is-mother > [data-wama-brick] { border-top: 1px solid var(--wama-brick-edge); }
+.wama-brick-part.is-mother:not(:has(> [data-wama-brick]:not([hidden], .is-unmatched))) { display: none; }
+.right-panel-content > .wama-brick-part { margin: 0 -8px 6px; }
+.wama-brick-part > .right-panel-section { margin: 0; padding: .45rem 0; }
+:is(.wama-brick-part, .wama-brick-nest) > .right-panel-section > .right-panel-section-title,
+.wama-brick-nest .wama-panel-body > .right-panel-section > .right-panel-section-title { font-size: .78rem; border-bottom: 0; margin-bottom: .3rem; padding-bottom: 0; }
 
 /* Le centre : ses briques gardent leur propre habillage, le cadre se pose autour. `:where` : une brique qui a sa
    position (une barre collante) la garde. */
-:where([data-wama-brick]:not(#filemanager-sidebar *, .wama-centre-body > *)) { position: relative; }
-[data-wama-brick]:not(#filemanager-sidebar *, .wama-centre-body > *)::before {
+:where([data-wama-brick]:not(#filemanager-sidebar *, #wama-right-panel *, .wama-centre-body > *, .wama-panel-body > *)) { position: relative; }
+[data-wama-brick]:not(#filemanager-sidebar *, #wama-right-panel *, .wama-centre-body > *, .wama-panel-body > *)::before {
   content: ''; position: absolute; inset: -4px -8px; z-index: -1; pointer-events: none;
   border: 1px solid var(--wama-brick-edge); border-radius: .6rem; background: var(--wama-brick-ground);
 }

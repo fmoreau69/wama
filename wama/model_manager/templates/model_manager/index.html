@@ -141,47 +141,24 @@
         white-space: nowrap;
         vertical-align: bottom;
     }
-    /* Le volet droit est étroit → empiler verticalement
-       UNIQUEMENT les cartes de 1er niveau (enfants directs de la rangée), pas
-       les stats internes (Total/Loaded/Downloaded restent en ligne). */
-    /* !important OBLIGATOIRE : le .mb-4 de Bootstrap est lui-même !important et
-       gagnait malgré la spécificité — d'où 1,5 rem entre GPU et Disque (deux
-       rangées) contre 0,75 rem entre cartes d'une même rangée. */
-    #mmResourceSlot > .row, #mmSystemSlot > .row { margin: 0 !important; }
-    #mmResourceSlot > .row > [class*="col-"],
-    #mmSystemSlot > .row > [class*="col-"] {
-        flex: 0 0 100%; max-width: 100%; padding: 0 0 .75rem 0;
-    }
-    /* Seule la TOUTE dernière carte du volet perd son espace bas : sur la dernière
-       carte de CHAQUE rangée, l'espace inter-cartes disparaissait au profit du
-       margin de rangée, ce qui rompait la régularité. */
-    #mmResourceSlot > .row:last-child > [class*="col-"]:last-child,
-    #mmSystemSlot > .row:last-child > [class*="col-"]:last-child { padding-bottom: 0; }
-    #mmResourceSlot .card, #mmSystemSlot .card { margin-bottom: 0; }
-
-    /* Volet droit compact (2026-11-10, demande de Fabien : le volet faisait 3 100 px). Portée limitée aux
-       emplacements du volet. Les identifiants lus par le script ne changent pas. */
-    #mmResourceSlot .memory-card, #mmSystemSlot .memory-card {
-        padding: 8px 10px; border-radius: 8px;
-    }
-    #mmResourceSlot h5, #mmSystemSlot h5 { font-size: .9rem; }
-    #mmSystemSlot .mm-card-head { margin-bottom: .4rem !important; }
-    #mmResourceSlot > .row > [class*="col-"],
-    #mmSystemSlot > .row > [class*="col-"] { padding-bottom: .4rem; }
+    /* Les outils du volet (`right_panel_tools`) : une brique par pièce, dont le titre est celui de la section. Compacts
+       (2026-11-10, demande de Fabien : le volet faisait 3 100 px). Les identifiants lus par le script ne changent pas. */
+    .mm-tools .memory-action-btn { min-width: 0; padding: 1px 4px; }
+    .mm-tools .idle-model-item { padding: 5px 8px; margin-bottom: 4px; font-size: .85rem; }
+    .mm-tools .mm-clean-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .mm-tools .right-panel-section-title { display: flex; align-items: center; gap: .3rem; }
+    .mm-tools .mm-title-end { margin-left: auto; display: flex; align-items: center; gap: .4rem; text-transform: none; }
     /* Une ressource = une ligne : son nom, sa barre, et ses valeurs dessous. */
     #mmResourceSlot .memory-card {
         display: grid; grid-template-columns: 3.1rem 1fr; column-gap: .4rem; align-items: center;
+        padding: 6px 10px; border-radius: 8px; margin-bottom: .4rem;
     }
-    #mmResourceSlot .memory-card > .d-flex:first-child { margin: 0 !important; grid-row: span 2; }
-    #mmResourceSlot .memory-card > .d-flex:first-child .badge { display: none; }
-    #mmResourceSlot h5 i { display: none; }
-    #mmResourceSlot .memory-bar { height: 14px; margin: 0 !important; }
+    #mmResourceSlot .memory-card:last-child { margin-bottom: 0; }
+    #mmResourceSlot h5 { font-size: .9rem; margin: 0; grid-row: span 2; }
+    #mmResourceSlot .memory-bar { height: 14px; margin: 0; }
     #mmResourceSlot .memory-bar-fill { font-size: .62rem; }
     #mmResourceSlot .memory-card small { font-size: .68rem; }
-    #mmResourceSlot .memory-card > .mt-2 { grid-column: 1 / -1; margin: 0 !important; }
-    #mmSystemSlot .idle-model-item { padding: 5px 8px; margin-bottom: 4px; font-size: .85rem; }
-    #mmSystemSlot .mm-clean-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-    #mmSystemSlot .memory-action-btn { min-width: 0; padding: 1px 4px; }
+    #mmResourceSlot .memory-card > .mm-whole { grid-column: 1 / -1; }
 </style>
 {% endblock %}
 
@@ -237,22 +214,36 @@
 </div>
 {% endblock %}
 
-{# Section Médias → ressources système : CPU, RAM, GPU, disque — l'ordre du pied de page (`base.html`). #}
-{% block right_panel_media_title %}{% if can_manage %}Ressources système{% endif %}{% endblock %}
-{% block right_panel_media %}
+{# La FICHE du modèle choisi, comme sur toute page de liste (`common/catalog_page.html`) ; ce qui GÈRE les modèles est dessous, dans ses propres briques. #}
+{% block right_panel_settings %}
+{% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-cube text-info' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
+<div id="inspectorActions">
+    <p class="text-muted small mb-0"><i class="fas fa-hand-pointer me-1"></i>Sélectionnez un modèle pour en voir la fiche.</p>
+</div>
+{% endblock %}
+
+{% block right_panel_actions_title %}Actions{% endblock %}
+{% block right_panel_actions %}
+<div id="inspectorActionButtons" class="d-flex flex-wrap gap-2">
+    <span class="text-muted small">—</span>
+</div>
+{% endblock %}
+
+{% comment %}Ce qui GÈRE les modèles et la machine qui les porte, pour qui les gère : une brique par pièce, réunies par leur mère
+« Gestion des modèles » (`surfaces.BRICKS['model_management']`, déclarée par `register_account_page('models', panel=…)`), sous la
+fiche du modèle choisi — qui s'intitule « Détail de l'élément » comme sur toute page de liste (2026-12-31, demande de Fabien). Les
+identifiants sont ceux que lisent le script de la page et l'ancre des propositions.{% endcomment %}
+{% block right_panel_tools %}
 {% if can_manage %}
-<div id="mmResourceSlot">
-    <div class="row mb-4" id="mmResourceRow">
-        <div class="col-md-4">
-            <div class="memory-card h-100">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="mb-0"><i class="fas fa-microchip me-2 text-info"></i>CPU</h5>
-                    {% if cpu_info.count %}
-                    <span class="badge bg-body">{{ cpu_info.count }} cœurs</span>
-                    {% endif %}
-                </div>
+<div class="wama-brick-part is-mother mm-tools">
+    <div class="right-panel-section-title"><i class="fas fa-screwdriver-wrench"></i>Gestion des modèles</div>
+    <div class="right-panel-section" data-wama-brick="model_resources">
+        <div class="right-panel-section-title"><i class="fas fa-gauge-high"></i>Ressources système</div>
+        <div id="mmResourceSlot">
+            <div class="memory-card">
+                <h5{% if cpu_info.count %} title="{{ cpu_info.count }} cœurs"{% endif %}>CPU</h5>
                 {% if cpu_info %}
-                <div class="memory-bar mb-2">
+                <div class="memory-bar">
                     <div class="memory-bar-fill cpu {% if cpu_info.percent > 80 %}high{% endif %}"
                          style="width: {{ cpu_info.percent }}%"
                          id="cpu-bar">
@@ -269,11 +260,9 @@
                 <p class="text-muted mb-0"><i class="fas fa-exclamation-circle me-2"></i>CPU indisponible</p>
                 {% endif %}
             </div>
-        </div>
-        <div class="col-md-4">
-            <div class="memory-card h-100">
-                <div class="d-flex justify-content-between align-items-center mb-3"><h5 class="mb-0"><i class="fas fa-memory me-2 text-success"></i>RAM</h5></div>
-                <div class="memory-bar mb-2">
+            <div class="memory-card">
+                <h5>RAM</h5>
+                <div class="memory-bar">
                     <div class="memory-bar-fill ram {% if system_info.percent > 80 %}high{% endif %}"
                          style="width: {{ system_info.percent }}%"
                          id="ram-bar">
@@ -286,17 +275,10 @@
                     <small class="text-muted">Total: {{ system_info.total_gb }} GB</small>
                 </div>
             </div>
-        </div>
-        <div class="col-md-4">
-            <div class="memory-card h-100">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="mb-0"><i class="fas fa-tv me-2 text-warning"></i>GPU</h5>
-                    {% if gpu_info %}
-                    <span class="badge bg-body">{{ gpu_info.device_name }}</span>
-                    {% endif %}
-                </div>
+            <div class="memory-card">
+                <h5{% if gpu_info %} title="{{ gpu_info.device_name }}"{% endif %}>GPU</h5>
                 {% if gpu_info %}
-                <div class="memory-bar mb-2">
+                <div class="memory-bar">
                     <div class="memory-bar-fill gpu {% if gpu_info.utilization_percent > 80 %}high{% endif %}"
                          style="width: {{ gpu_info.utilization_percent }}%"
                          id="gpu-bar">
@@ -309,20 +291,12 @@
                     <small class="text-muted">Total: {{ gpu_info.total_gb }} GB</small>
                 </div>
                 {% else %}
-                <p class="text-muted mb-0"><i class="fas fa-exclamation-circle me-2"></i>No GPU detected</p>
+                <p class="text-muted mb-0"><i class="fas fa-exclamation-circle me-2"></i>Aucune carte graphique</p>
                 {% endif %}
             </div>
-        </div>
-    </div>
-
-    <div class="row mb-4" id="mmDiskRow">
-        <div class="col-12">
             <div class="memory-card">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="mb-0"><i class="fas fa-hdd me-2 text-secondary"></i>Disque</h5>
-                    <span class="badge bg-body" id="disk-drive">-</span>
-                </div>
-                <div class="memory-bar mb-2">
+                <h5>Disque</h5>
+                <div class="memory-bar">
                     <div class="memory-bar-fill disk" id="disk-bar" style="width: 0%">0%</div>
                 </div>
                 <div class="d-flex justify-content-between">
@@ -330,7 +304,7 @@
                     <small class="text-muted">Free: <span id="disk-free">-</span> GB</small>
                     <small class="text-muted">Total: <span id="disk-total">-</span> GB</small>
                 </div>
-                <div class="mt-2">
+                <div class="mm-whole">
                     <small id="disk-warning" class="text-warning" style="display: none;">
                         <i class="fas fa-exclamation-triangle me-1"></i>
                         <span id="disk-warning-text"></span>
@@ -339,47 +313,16 @@
             </div>
         </div>
     </div>
-</div>
-{% endif %}
-{% endblock %}
-
-{# Section Paramètres → inspecteur du modèle (si card sélectionnée), sinon outils système. #}
-{% block right_panel_settings %}
-{% comment %}Bandeau = brique COMMUNE depuis le 2026-08-22 (ce markup dupliquait le partial à
-l'identique, aux icônes près). Paramètres = rendu de catalogue : pas de cadre utilitaire (le
-fond/bordure viennent de la règle #inspectorBanner), libellé seul sans « Réglages de ».{% endcomment %}
-{% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-cube text-info' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
-{% comment %} Volet « aucune sélection » = POSTE DE MAINTENANCE du catalogue, pas seulement la
-mémoire (le texte d'accueil ne parlait que de mémoire alors que le volet porte prospection,
-sauvegardes et suivi des modèles chargés — remarque Fabien 2026-08-19). Les IDs sont ceux
-qu'attendent WamaInspector (inspectorActions) et le JS de la page : ne pas renommer. {% endcomment %}
-<div id="inspectorActions">
-    {% if not can_manage %}
-    <p class="text-muted small mb-0"><i class="fas fa-hand-pointer me-1"></i>Sélectionnez un modèle pour en voir la fiche.</p>
-</div>
-    {% else %}
-    <p class="text-muted small mb-0"
-       title="Sans sélection, ce volet est le poste de maintenance du catalogue : prospection, mémoire et modèles chargés, services, sauvegardes.">
-        <i class="fas fa-hand-pointer me-1"></i>Sélectionnez un modèle pour en voir la fiche.
-    </p>
-</div>
-{# Prospection (proposés par IA) — visible quand aucune card n'est sélectionnée. #}
-<div id="mmProspectBar" class="mt-3 p-2 rounded" style="background:rgba(var(--wama-purple-rgb), 0.12);border:1px solid rgba(var(--wama-purple-rgb), 0.4);">
-    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-        <span class="small text-body-emphasis fw-semibold"><i class="fas fa-wand-magic-sparkles me-1" style="color:var(--wama-mm-prospect)"></i>Prospection de modèles</span>
-        <span class="d-flex gap-1 flex-wrap">
+    {% comment %}Prospection, passe de confiance, bancs tiers : TROIS gestes distincts. La confiance passe par un jury de modèles
+    locaux (charge la carte, action explicite depuis le crash du 2026-08-19, file gpu et gouverneur) ; la performance se lit sur des
+    bancs tiers, par le réseau seul (2026-08-31, `WAMA_APP_GENERATION_ROUTE §F4b`). La recherche par nom (`seed_named_search`) AJOUTE
+    ses résultats aux candidats, sans purger la liste.{% endcomment %}
+    <div class="right-panel-section" data-wama-brick="model_prospecting">
+        <div class="right-panel-section-title"><i class="fas fa-wand-magic-sparkles"></i>Prospection</div>
+        <div class="d-flex gap-1 flex-wrap">
             <button type="button" id="mmProspectBtn" class="btn btn-sm btn-outline-emphasis py-0">
                 <i class="fas fa-rotate me-1"></i>Prospecter (Ollama + HuggingFace)
             </button>
-            {% comment %} Passe LLM = action EXPLICITE (jamais auto depuis le crash hôte du
-            2026-08-19) : file gpu sérialisée + gouverneur (garde VRAM + réservation). {% endcomment %}
-            {% comment %} DEUX indicateurs, DEUX boutons (2026-08-31). Il n'y en avait qu'un,
-            et la performance n'avait AUCUN déclencheur d'écran : Fabien a cru des semaines
-            que « Évaluer la confiance » lançait la recherche de benchmarks, et que c'était
-            elle qui faisait tomber le PC. C'est le JURY LLM qui charge un modèle sur
-            l'Ollama hôte ; la mesure tierce, elle, est purement réseau. Un libellé qui
-            recouvre deux mécanismes finit par en faire accuser un pour l'autre.
-            Cf. WAMA_APP_GENERATION_ROUTE §F4b. {% endcomment %}
             <button type="button" id="mmAssessBtn" class="btn btn-sm btn-outline-warning py-0"
                     title="Indicateur 1/3 — CONFIANCE DE LA PROPOSITION : confronte les candidats sans verdict à un jury d'agents LLM locaux, par lots enchaînés (⚠ CHARGE GPU — sérialisée derrière les traitements en cours)">
                 <i class="fas fa-scale-balanced me-1"></i>Évaluer la confiance
@@ -388,170 +331,116 @@ qu'attendent WamaInspector (inspectorActions) et le JS de la page : ne pas renom
                     title="Indicateur 3/3 — PERFORMANCE MESURÉE par des bancs TIERS (Artificial Analysis + Arena). Purement réseau : aucun GPU, aucun modèle chargé. Alimente le tri du tirage automatique (étage au-dessus de l'a priori).">
                 <i class="fas fa-gauge-high me-1"></i>Mesurer la performance
             </button>
-        </span>
+        </div>
+        <div class="input-group input-group-sm mt-2">
+            <input type="text" id="mmProspectSearch" class="form-control"
+                   placeholder="Rechercher un modèle précis (ex. Audio8 TTS)…"
+                   title="Cherche dans Ollama et Hugging Face les modèles dont le nom correspond, toutes tâches WAMA confondues, et les ajoute aux candidats. Une adresse de page ou org/nom désigne un modèle précis.">
+            <button type="button" id="mmProspectSearchBtn" class="btn btn-outline-emphasis"
+                    title="Lancer la recherche ciblée">
+                <i class="fas fa-magnifying-glass"></i>
+            </button>
+        </div>
+        <p id="mmProspectStatus" class="small text-muted mb-0 mt-1">Détecte MAJ + modèles concurrents. Résultats sous le filtre « ✨ Proposés par IA ».</p>
     </div>
-    {% comment %} Recherche CIBLÉE (2026-08-31) : un modèle NOMMÉ par l'utilisateur ne peut
-    pas sortir du balayage (plafond top-3/tâche par téléchargements — vécu Audio8-TTS). Ce
-    champ interroge Ollama et Hugging Face par nom (`seed_named_search`) et AJOUTE les résultats
-    en candidats, sans purger la liste.
-    {% endcomment %}
-    <div class="input-group input-group-sm mt-2">
-        <input type="text" id="mmProspectSearch" class="form-control"
-               placeholder="Rechercher un modèle précis (ex. Audio8 TTS)…"
-               title="Cherche dans Ollama et Hugging Face les modèles dont le nom correspond, toutes tâches WAMA confondues, et les ajoute aux candidats. Une adresse de page ou org/nom désigne un modèle précis.">
-        <button type="button" id="mmProspectSearchBtn" class="btn btn-outline-emphasis"
-                title="Lancer la recherche ciblée">
-            <i class="fas fa-magnifying-glass"></i>
-        </button>
+    {% comment %}Ce qu'un rôle a écrit (anatomie, moteur, capacités) attend ici la décision humaine (`WAMA_MANIFEST_ARCHITECTURE §4`) :
+    les MODÈLES et leurs backends ; une librairie se valide sur la page des librairies (décision de Fabien, 2026-11-07).{% endcomment %}
+    {% include 'common/_proposals_queue.html' with kind='model' backends=1 %}
+    <div class="right-panel-section" data-wama-brick="model_memory">
+        <div class="right-panel-section-title"><i class="fas fa-broom"></i>Mémoire
+            <span class="mm-title-end cleaner-status">
+                <span class="status-indicator" id="cleaner-indicator"></span>
+                <span class="form-check form-switch m-0" title="Nettoyage automatique des modèles inactifs">
+                    <input class="form-check-input" type="checkbox" role="switch" id="cleaner-auto">
+                    <label class="form-check-label small" for="cleaner-auto">Auto</label>
+                </span>
+            </span>
+        </div>
+        <div class="mm-clean-grid mb-2">
+            <button class="btn btn-outline-warning btn-sm memory-action-btn" id="btn-cleanup-idle" title="Décharger les modèles inactifs">
+                <i class="fas fa-clock me-1"></i>Idle
+            </button>
+            <button class="btn btn-outline-danger btn-sm memory-action-btn" id="btn-aggressive-cleanup" title="Décharger tous les modèles et vider les caches">
+                <i class="fas fa-fire me-1"></i>Agressif
+            </button>
+            <button class="btn btn-outline-info btn-sm memory-action-btn" id="btn-clear-gpu-cache" title="Vider le cache de la carte graphique">
+                <i class="fas fa-microchip me-1"></i>GPU
+            </button>
+            <button class="btn btn-outline-danger btn-sm memory-action-btn" id="btn-clear-gpu" title="Vider la mémoire de la carte graphique : tous les modèles chargés en sortent">
+                <i class="fas fa-eject me-1"></i>Carte
+            </button>
+            <button class="btn btn-outline-secondary btn-sm memory-action-btn" id="btn-force-gc" title="Forcer le ramasse-miettes">
+                <i class="fas fa-recycle me-1"></i>GC
+            </button>
+        </div>
+
+        <small class="text-muted d-block">
+            <span title="Mémoire du processus web">RSS <span id="process-rss" class="text-info">-</span></span>
+            · <span title="Modèles suivis">Suivis <span id="tracked-total" class="text-warning">-</span></span>
+            · <span title="Seuil d'inactivité"><span id="idle-threshold" class="text-secondary">-</span> s</span>
+        </small>
     </div>
-    <p id="mmProspectStatus" class="small text-muted mb-0 mt-1">Détecte MAJ + modèles concurrents. Résultats sous le filtre « ✨ Proposés par IA ».</p>
-</div>
-{% comment %} Propositions de MANIFESTES (2026-09-29) : ce qu'un rôle wama-dev-ai a écrit (anatomie,
-moteur, capacités) attend ici la décision humaine — le cycle sandbox → vérifié → promu de
-WAMA_MANIFEST_ARCHITECTURE §4. Depuis le 2026-11-08, la brique COMMUNE de la file
-(`common/_proposals_queue.html`), filtrée sur les MODÈLES et leurs backends : une librairie se
-valide sur la page des librairies (décision de Fabien, 2026-11-07, `WAMA_VOLETS §2`). Son id par
-défaut (`wamaProposals`) est celui que masque l'inspecteur (`MM_HIDE_ON_INSPECT`) et qu'ancre une
-fin de tâche qui a proposé (`dev_tools.PROPOSALS_ANCHOR`). {% endcomment %}
-{% include 'common/_proposals_queue.html' with kind='model' backends=1 %}
-{# Nettoyeur, sauvegardes, modèles inactifs, services ; masqué quand un modèle est choisi. #}
-<div id="mmSystemTitle" class="small text-body-emphasis fw-semibold mt-3 mb-1">
-    <i class="fas fa-memory me-1" style="color:var(--wama-mm-memory-icon)"></i>Mémoire &amp; modèles chargés
-</div>
-<div id="mmSystemSlot">
-    <div class="row mb-4" id="mmSystemRow">
-        <div class="col-md-8">
-            <div class="memory-card h-100">
-                <div class="d-flex justify-content-between align-items-center mb-3 mm-card-head">
-                    <h5 class="mb-0">
-                        <i class="fas fa-broom me-2 text-warning"></i>Mémoire
-                    </h5>
-                    <div class="d-flex align-items-center gap-2 cleaner-status">
-                        <span class="status-indicator" id="cleaner-indicator"></span>
-                        <div class="form-check form-switch m-0" title="Nettoyage automatique des modèles inactifs">
-                            <input class="form-check-input" type="checkbox" role="switch" id="cleaner-auto">
-                            <label class="form-check-label small" for="cleaner-auto">Auto</label>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="mm-clean-grid mb-2">
-                    <button class="btn btn-outline-warning btn-sm memory-action-btn" id="btn-cleanup-idle" title="Décharger les modèles inactifs">
-                        <i class="fas fa-clock me-1"></i>Idle
-                    </button>
-                    <button class="btn btn-outline-danger btn-sm memory-action-btn" id="btn-aggressive-cleanup" title="Décharger tous les modèles et vider les caches">
-                        <i class="fas fa-fire me-1"></i>Agressif
-                    </button>
-                    <button class="btn btn-outline-info btn-sm memory-action-btn" id="btn-clear-gpu-cache" title="Vider le cache de la carte graphique">
-                        <i class="fas fa-microchip me-1"></i>GPU
-                    </button>
-                    <button class="btn btn-outline-danger btn-sm memory-action-btn" id="btn-clear-gpu" title="Vider la mémoire de la carte graphique : tous les modèles chargés en sortent">
-                        <i class="fas fa-eject me-1"></i>Carte
-                    </button>
-                    <button class="btn btn-outline-secondary btn-sm memory-action-btn" id="btn-force-gc" title="Forcer le ramasse-miettes">
-                        <i class="fas fa-recycle me-1"></i>GC
-                    </button>
-                </div>
-
-                <small class="text-muted d-block">
-                    <span title="Mémoire du processus web">RSS <span id="process-rss" class="text-info">-</span></span>
-                    · <span title="Modèles suivis">Suivis <span id="tracked-total" class="text-warning">-</span></span>
-                    · <span title="Seuil d'inactivité"><span id="idle-threshold" class="text-secondary">-</span> s</span>
-                </small>
+    <div class="right-panel-section" data-wama-brick="model_backups">
+        <div class="right-panel-section-title"><i class="fas fa-cloud-upload-alt"></i>Sauvegardes</div>
+        <div class="d-flex gap-1">
+            <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-db" title="pg_dump + copie sur l'espace de sauvegarde distant">Base</button>
+            <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-models" title="Sauvegarde incrémentale de AI-models/models/ vers l'espace distant (sens unique : rien n'est supprimé à distance). Automatique chaque nuit à 01:30.">Modèles</button>
+            <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-media" title="Sauvegarde incrémentale de media/ vers l'espace distant (sens unique : rien n'est supprimé à distance, ~Archives préservé). Automatique chaque nuit, à la suite de la sauvegarde des modèles.">Médias</button>
+        </div>
+        <div class="w-100 small"><span class="backup-status" id="backup-status">Lecture…</span>
+            <span class="text-muted text-break" id="backup-path"></span></div>
+        <div class="w-100 d-none" id="backup-models-progress">
+            <div class="mb-1">
+                <small class="text-muted"><i class="fas fa-cloud-upload-alt me-1"></i>Modèles —
+                    <span id="backup-models-summary"></span></small>
             </div>
+            <div class="progress" style="height: 6px;">
+                <div class="progress-bar bg-success" id="backup-models-bar" role="progressbar" style="width: 0%"></div>
+            </div>
+            <small class="text-muted text-truncate d-block mt-1" id="backup-models-current"></small>
         </div>
 
-        {% comment %} Sorties du nettoyeur le 2026-11-10 : une sauvegarde n'est pas de la mémoire. {% endcomment %}
-        <div class="col-12">
-            <div class="memory-card d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                <h5 class="mb-0"><i class="fas fa-cloud-upload-alt me-2 text-success"></i>Sauvegardes</h5>
-                <div class="d-flex gap-1">
-                    <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-db" title="pg_dump + copie sur l'espace de sauvegarde distant">Base</button>
-                    <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-models" title="Sauvegarde incrémentale de AI-models/models/ vers l'espace distant (sens unique : rien n'est supprimé à distance). Automatique chaque nuit à 01:30.">Modèles</button>
-                    <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-media" title="Sauvegarde incrémentale de media/ vers l'espace distant (sens unique : rien n'est supprimé à distance, ~Archives préservé). Automatique chaque nuit, à la suite de la sauvegarde des modèles.">Médias</button>
-                </div>
-                <div class="w-100 small"><span class="backup-status" id="backup-status">Lecture…</span>
-                    <span class="text-muted text-break" id="backup-path"></span></div>
-                <div class="w-100 d-none" id="backup-models-progress">
-                    <div class="mb-1">
-                        <small class="text-muted"><i class="fas fa-cloud-upload-alt me-1"></i>Modèles —
-                            <span id="backup-models-summary"></span></small>
-                    </div>
-                    <div class="progress" style="height: 6px;">
-                        <div class="progress-bar bg-success" id="backup-models-bar" role="progressbar" style="width: 0%"></div>
-                    </div>
-                    <small class="text-muted text-truncate d-block mt-1" id="backup-models-current"></small>
-                </div>
-
-                {% comment %}
-                  Avancement du miroir des médias. Mêmes identifiants suffixés que ci-dessus
-                  (-progress / -bar / -summary / -current) : c'est ce que createMirrorBackupUI
-                  attend à partir du seul préfixe, d'où l'absence de code JS dédié.
-                {% endcomment %}
-                <div class="w-100 d-none" id="backup-media-progress">
-                    <div class="mb-1">
-                        <small class="text-muted"><i class="fas fa-photo-film me-1"></i>Médias —
-                            <span id="backup-media-summary"></span></small>
-                    </div>
-                    <div class="progress" style="height: 6px;">
-                        <div class="progress-bar bg-success" id="backup-media-bar" role="progressbar" style="width: 0%"></div>
-                    </div>
-                    <small class="text-muted text-truncate d-block mt-1" id="backup-media-current"></small>
-                </div>
+        {% comment %}
+          Avancement du miroir des médias. Mêmes identifiants suffixés que ci-dessus
+          (-progress / -bar / -summary / -current) : c'est ce que createMirrorBackupUI
+          attend à partir du seul préfixe, d'où l'absence de code JS dédié.
+        {% endcomment %}
+        <div class="w-100 d-none" id="backup-media-progress">
+            <div class="mb-1">
+                <small class="text-muted"><i class="fas fa-photo-film me-1"></i>Médias —
+                    <span id="backup-media-summary"></span></small>
             </div>
-        </div>
-
-        <div class="col-md-4">
-            <div class="memory-card h-100">
-                <div class="d-flex justify-content-between align-items-center mb-3 mm-card-head">
-                    <h5 class="mb-0">
-                        <i class="fas fa-hourglass-half me-2 text-warning"></i>Idle Models
-                    </h5>
-                    <span class="badge bg-warning" id="idle-count">0</span>
-                </div>
-
-                <div id="idle-models-list" style="max-height: 150px; overflow-y: auto;">
-                    <p class="text-muted small mb-0">No idle models detected</p>
-                </div>
+            <div class="progress" style="height: 6px;">
+                <div class="progress-bar bg-success" id="backup-media-bar" role="progressbar" style="width: 0%"></div>
             </div>
+            <small class="text-muted text-truncate d-block mt-1" id="backup-media-current"></small>
         </div>
-
-        {% if services_api %}
-        {% comment %} Les services uvicorn (2026-11-10) : la page dépose un ordre, la surveillance
-        l'exécute (`common/utils/service_supervision.py`). {% endcomment %}
-        <div class="col-12">
-            <div class="memory-card">
-                <div class="d-flex justify-content-between align-items-center mb-3 mm-card-head">
-                    <h5 class="mb-0">
-                        <i class="fas fa-server me-2 text-info"></i>Services
-                    </h5>
-                    <span class="badge bg-info text-dark" id="services-count">-</span>
-                </div>
-                <p class="small text-warning mb-2" id="services-watchdog" hidden></p>
-                <div id="services-list">
-                    <p class="text-muted small mb-0">Lecture…</p>
-                </div>
-                {% comment %} Les AUTRES processus (workers, passerelle, serveurs MCP, serveur web, WAMA
-                entier) se relancent depuis la page « Exploitation » depuis le 2026-11-14 : ils
-                alourdissaient cette page pour des gestes qui ne concernent pas les modèles. {% endcomment %}
-                {% if is_admin %}
-                <p class="small mt-3 mb-0">
-                    {# Adresse LITTÉRALE : ce gabarit est relu à chaud, la route seulement à la relance du serveur — un `url` d'une route qu'il ne connaît pas encore casserait la page. #}<a href="/common/operations/"><i class="fas fa-gears me-1"></i>Relancer un processus de WAMA : page Exploitation</a>
-                </p>
-                {% endif %}
-            </div>
+    </div>
+    <div class="right-panel-section" data-wama-brick="idle_models">
+        <div class="right-panel-section-title"><i class="fas fa-hourglass-half"></i>Modèles inactifs <span class="mm-title-end"><span class="badge bg-warning" id="idle-count">0</span></span></div>
+        <div id="idle-models-list" style="max-height: 150px; overflow-y: auto;">
+            <p class="text-muted small mb-0">Aucun modèle inactif</p>
         </div>
+    </div>
+    {% comment %}Les services uvicorn (2026-11-10) : la page dépose un ordre, la surveillance l'exécute
+    (`common/utils/service_supervision.py`). Les AUTRES processus se relancent depuis « Exploitation » (2026-11-14).{% endcomment %}
+    <div class="right-panel-section" data-wama-brick="model_services">
+        <div class="right-panel-section-title"><i class="fas fa-server"></i>Services <span class="mm-title-end"><span class="badge bg-info text-dark" id="services-count">-</span></span></div>
+        <p class="small text-warning mb-2" id="services-watchdog" hidden></p>
+        <div id="services-list">
+            <p class="text-muted small mb-0">Lecture…</p>
+        </div>
+        {% comment %} Les AUTRES processus (workers, passerelle, serveurs MCP, serveur web, WAMA
+        entier) se relancent depuis la page « Exploitation » depuis le 2026-11-14 : ils
+        alourdissaient cette page pour des gestes qui ne concernent pas les modèles. {% endcomment %}
+        {% if is_admin %}
+        <p class="small mt-3 mb-0">
+            {# Adresse LITTÉRALE : ce gabarit est relu à chaud, la route seulement à la relance du serveur — un `url` d'une route qu'il ne connaît pas encore casserait la page. #}<a href="/common/operations/"><i class="fas fa-gears me-1"></i>Relancer un processus de WAMA : page Exploitation</a>
+        </p>
         {% endif %}
     </div>
 </div>
-    {% endif %}
-{% endblock %}
-
-{% block right_panel_actions_title %}Actions du modèle{% endblock %}
-{% block right_panel_actions %}
-<div id="inspectorActionButtons" class="d-flex flex-wrap gap-2">
-    <span class="text-muted small">—</span>
-</div>
+{% endif %}
 {% endblock %}
 
 {% block javascript %}
@@ -1381,14 +1270,6 @@ document.addEventListener('DOMContentLoaded', function() {
         poller.start('assess');
     }
 
-    // Blocs qui cèdent la place à l'inspecteur quand un modèle est sélectionné
-    // (prospection + cleaner + modèles inactifs).
-    // DÉCLARATIF : passé à WamaInspector via hideOnInspect, qui les masque et les
-    // restaure LUI-MÊME, quel que soit le chemin de désélection. Un masquage à la
-    // main branché sur le seul clic de la croix laissait le volet incomplet après
-    // Échap.
-    const MM_HIDE_ON_INSPECT = ['mmSystemRow', 'mmSystemTitle', 'mmProspectBar', 'wamaProposals'];
-
     // Pendant de renderModelInspector : remise du volet à « aucune sélection ».
     function mmResetPanel() {
         mmCurrentId = null;
@@ -1620,7 +1501,6 @@ document.addEventListener('DOMContentLoaded', function() {
             btnHost.innerHTML = a.html;
             a.wire(btnHost);
         }
-        // Le masquage des blocs est géré par la brique (hideOnInspect) : rien ici.
     }
 
     if (window.WamaInspector && window.WamaDetails) {
@@ -1633,19 +1513,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 return m ? m.name : ('#' + id);
             },
             renderItemActions: renderModelInspector,
-            // Masquage/restauration confiés à la brique : elle les applique sur TOUS
-            // les chemins de désélection (croix, Échap, clic hors card).
-            hideOnInspect: MM_HIDE_ON_INSPECT,
-            // Section « Actions du modèle » : elle n'a de sens qu'AVEC un modèle sélectionné.
+            // Section « Actions » : elle n'a de sens qu'AVEC un modèle sélectionné.
             // Son titre restait affiché sous un volet système, annonçant des actions
             // inexistantes (remarque Fabien 2026-08-19). Option commune `showOnInspect`.
             showOnInspect: ['actions-section'],
             onDeselect: mmResetPanel,
-            // #media-section accueille ici les cartes Ressources (CPU/RAM/GPU/Disque).
-            // 'no-selection' = visibles tant qu'aucun modèle n'est sélectionné, masquées
-            // dès qu'on en inspecte un : sinon il faut scroller tout le monitoring pour
-            // atteindre les infos du modèle.
-            keepMediaSection: 'no-selection',
         });
         // Pas de gestionnaire de clic sur la croix ici : la brique la lie déjà à
         // deselect(), qui appelle onDeselect. En brancher un second ne couvrait que
@@ -2120,7 +1992,7 @@ document.addEventListener('DOMContentLoaded', function() {
         countBadge.textContent = idleModels.length;
 
         if (idleModels.length === 0) {
-            container.innerHTML = '<p class="text-muted small mb-0">No idle models detected</p>';
+            container.innerHTML = '<p class="text-muted small mb-0">Aucun modèle inactif</p>';
             return;
         }
 

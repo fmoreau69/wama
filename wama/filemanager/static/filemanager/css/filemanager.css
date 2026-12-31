@@ -290,10 +290,6 @@
 }
 /* Une section où la recherche ne trouve rien, quand une autre trouve. */
 #filemanager-sidebar [data-wama-brick].is-unmatched { display: none; }
-/* Ce qui sépare deux BRIQUES est leur cadre (`wama-brick-rest.css`, 2026-12-26) ; entre les filles d'une même mère,
-   « Mes fichiers » (2026-12-28), un trait — celui de la composition une fois agencée. */
-.wama-brick-part.is-mother > [data-wama-brick] { border-top: 1px solid var(--wama-brick-edge); }
-.wama-brick-part.is-mother:not(:has(> [data-wama-brick]:not([hidden], .is-unmatched))) { display: none; }
 /* Le titre d'une mère a la forme des titres de section, sans leur arbre. */
 .wama-explorer-mother { width: 100%; cursor: pointer; }
 /* Les gestes d'un nœud de l'arbre (`adds`, `opens`) se tiennent au bout de sa ligne, comme ceux d'un titre ; un nom long

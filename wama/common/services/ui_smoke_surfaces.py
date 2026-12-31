@@ -693,11 +693,11 @@ def _show_palette(page):
 
 
 def _own_nests(layout) -> dict:
-    """Les compositions d'une disposition, SANS celles que la page range d'elle-même (`volet.left_nests`, « Mes
+    """Les compositions d'une disposition, SANS celles que la page range d'elle-même (`volet.side_nests`, « Mes
     fichiers ») : ce qu'un geste a composé."""
     from wama.common.surfaces import nest_shape
-    from wama.common.utils.volet import left_nests
-    origin = {head: nest_shape(node) for head, node in left_nests().items()}
+    from wama.common.utils.volet import side_nests
+    origin = {head: nest_shape(node) for head, node in side_nests().items()}
     return {head: node for head, node in ((layout or {}).get('nests') or {}).items() if nest_shape(node) != origin.get(head)}
 
 

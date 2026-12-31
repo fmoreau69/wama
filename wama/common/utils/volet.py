@@ -33,9 +33,9 @@ USAGE (dans la vue) ::
     context['volet'] = volet(tete=True, medias=False,    # accueil : avatar seul en tête
                              parametres=False, actions=False)
 
-⚠ `tete` n'est PAS une section : c'est le bloc libre `right_panel_top`, sans cadre ni titre.
-Il faut le déclarer parce qu'un gabarit ne peut pas dire s'il est vide, et qu'un volet réduit à
-ce seul bloc doit rester rendu (cas de `home.html` et de son avatar).
+⚠ `tete` n'est PAS une section : c'est le bloc libre `right_panel_top`, sans cadre ni titre, ou les outils de la page
+(`right_panel_tools`, `PANEL_TOOLS`). Il faut le déclarer parce qu'un gabarit ne peut pas dire si un bloc est vide, et
+qu'un volet qui n'a que cela doit rester rendu (l'accueil et son avatar, le Profil et ses outils).
 
 LES SECTIONS EN BRIQUES (2026-10-28, `WAMA_VOLETS §3-ter` étape ②) : chaque section du volet est
 un panneau de la disposition commune (`WamaBrickLayout`, monté par `wama-panel-layout.js`) — on
@@ -247,24 +247,47 @@ def direct_bricks() -> list:
     return [key for key in DIRECT_BRICKS if key in BRICKS and key in centre]
 
 
+#: Ce que le volet droit d'une page peut porter EN PLUS de l'élément choisi (2026-12-31, demande de Fabien : « "Détail de
+#: l'élément" est censé être pour un élément de la liste, pas la brique de gestion des modèles ») : ce qui règle ou
+#: gère la PAGE, par leurs clés au registre des briques. Une brique MÈRE y vaut ses filles, rangées comme elle le
+#: déclare. Une page dit lesquelles elle a (`register_account_page(panel=…)`), sous la fiche et ses actions.
+PANEL_TOOLS = ('model_management', 'proposals', 'wama_processes', 'recall_levels', 'my_connections', 'api_token',
+               'search_engine', 'outline')
+
+
+def _page_kinds(page: str, field: str, user=None) -> tuple:
+    """Les briques que la page `page` déclare sous `field` (`centre`, `panel`) ; avec `user`, sans celles qu'elle réserve
+    à d'autres comptes (`brick_access`), jugées comme l'ouverture d'une page."""
+    from django.urls import reverse
+
+    from wama.accounts.permissions import can_open_page
+    from wama.common.app_registry import page_entry
+    entry = page_entry(view_of(page)) or {}
+    kinds, reserved = entry.get(field) or (), entry.get('brick_access') or {}
+    if user is None or not set(reserved) & set(kinds):
+        return kinds
+    path = reverse(entry['url_name'])
+    return tuple(k for k in kinds if k not in reserved or can_open_page(user, reserved[k], path))
+
+
+def tool_slots(page: str, user=None) -> tuple:
+    """Les briques que le volet droit de `page` porte sous la fiche de l'élément (`PANEL_TOOLS`), l'une sous l'autre à la
+    suite des sections communes ; une brique mère y est ses filles, que sa composition réunit (`declared_nests`)."""
+    from wama.common.surfaces import BRICKS
+    keys = [k for key in _page_kinds(page, 'panel', user) for k in BRICKS[key].contains or (key,)]
+    start = PANEL_SLOTS[-1].y + PANEL_SLOTS[-1].h
+    return tuple(PanelSlot(key, '', start + i * 24, 24, kind=key, brick=key, title=BRICKS[key].name)
+                 for i, key in enumerate(keys))
+
+
 def centre_kinds(page: str, user=None) -> tuple:
     """Ce que la brique mère « Zone centrale » CONTIENT sur la page `page`, par leurs clés au registre
     des briques (2026-12-30) : les briques de la file pour une app du catalogue ; pour une page du
     menu, ce qu'elle déclare (`app_registry.register_account_page(centre=…)`) ; rien pour une autre.
     Lu de la clé seule, sans requête : la page, sa palette et l'assistant disent la même chose. `user` : sans les
-    briques que la page réserve à d'autres comptes (`centre_access`), jugées comme l'ouverture d'une page."""
-    from django.urls import reverse
-
-    from wama.accounts.permissions import can_open_page
-    from wama.common.app_registry import APP_CATALOG, page_entry
-    if page in APP_CATALOG:
-        return QUEUE_BRICKS
-    entry = page_entry(view_of(page)) or {}
-    kinds, reserved = entry.get('centre') or (), entry.get('centre_access') or {}
-    if user is None or not reserved:
-        return kinds
-    path = reverse(entry['url_name'])
-    return tuple(k for k in kinds if k not in reserved or can_open_page(user, reserved[k], path))
+    briques que la page réserve à d'autres comptes (`_page_kinds`)."""
+    from wama.common.app_registry import APP_CATALOG
+    return QUEUE_BRICKS if page in APP_CATALOG else _page_kinds(page, 'centre', user)
 
 
 def centre_slots(page: str, user=None) -> tuple:
@@ -292,7 +315,7 @@ def centre_slots(page: str, user=None) -> tuple:
 def left_slots() -> tuple:
     """Les briques du volet GAUCHE (2026-12-24, `WAMA_VOLETS §3-ter`, 4.4) : ce que CONTIENT la brique
     composée « Explorateur » (`surfaces.EXPLORER_BRICK`), dans son ordre, l'une sous l'autre — les mêmes sur
-    toute page ; une brique mère y est ses filles, que `left_nests` réunit. Une hauteur de départ : chacune suit
+    toute page ; une brique mère y est ses filles, que `declared_nests` réunit. Une hauteur de départ : chacune suit
     son contenu. Et la PALETTE des briques (2026-12-25), en onglet de ce volet."""
     from wama.common.surfaces import BRICKS, EXPLORER_BRICK, PALETTE_BRICK
     keys = (*(k for key in BRICKS[EXPLORER_BRICK].contains for k in BRICKS[key].contains or (key,)), PALETTE_BRICK)
@@ -300,19 +323,20 @@ def left_slots() -> tuple:
                            dock='left_panel' if key == PALETTE_BRICK else '') for i, key in enumerate(keys))
 
 
-def left_nests() -> dict:
-    """Les compositions que le volet GAUCHE porte d'origine, sur toute page (2026-12-28) : ses briques mères
-    (« Mes fichiers »), `{tête: composition nommée}`, dans la forme d'une disposition gardée."""
+def side_nests() -> dict:
+    """Les compositions que les VOLETS portent d'origine (2026-12-28 le gauche, « Mes fichiers » ; 2026-12-31 le droit,
+    « Gestion des modèles ») : leurs briques mères, `{tête: composition nommée}`, dans la forme d'une disposition gardée."""
     from wama.common.surfaces import BRICKS, EXPLORER_BRICK, named_nest
-    return {BRICKS[key].contains[0]: named_nest(key) for key in BRICKS[EXPLORER_BRICK].contains if BRICKS[key].composition}
+    return {BRICKS[key].contains[0]: named_nest(key)
+            for key in (*BRICKS[EXPLORER_BRICK].contains, *PANEL_TOOLS) if BRICKS[key].composition}
 
 
 def declared_nests(declared) -> dict:
-    """Les compositions dont part toute page qui porte le volet gauche — page d'app ou d'édition ; {} pour une
-    autre (une card a la sienne, `_PanelDeclaration.nests`)."""
-    from wama.common.surfaces import nest_ids, page_slots
-    here = {slot.id for slot in page_slots(declared) if getattr(slot, 'zone', '') == 'left'} if declared else set()
-    return {head: node for head, node in left_nests().items() if here.issuperset(nest_ids(node))}
+    """Celles dont part la page `declared` — page d'app ou d'édition : les mères dont elle porte toutes les filles ; {}
+    pour une autre (une card a la sienne, `_PanelDeclaration.nests`)."""
+    from wama.common.surfaces import SIDE_ZONES, nest_ids, page_slots
+    here = {slot.id for slot in page_slots(declared) if getattr(slot, 'zone', '') in SIDE_ZONES} if declared else set()
+    return {head: node for head, node in side_nests().items() if here.issuperset(nest_ids(node))}
 
 
 @dataclass(frozen=True)
@@ -328,8 +352,8 @@ class _PanelDeclaration:
 
 
 def declaration(page: str, user=None) -> _PanelDeclaration:
-    """Les emplacements de la page `page` : les sections du volet droit, les briques du centre, puis
-    celles du volet gauche. Ce qu'une page d'app laisse faire de ses briques est la clé `arranging` de
+    """Les emplacements de la page `page` : les sections du volet droit, ce que la page y ajoute (`tool_slots`), les
+    briques du centre, puis celles du volet gauche. Ce qu'une page d'app laisse faire de ses briques est la clé `arranging` de
     l'app (`APP_CATALOG`) ; toute autre page laisse tout faire. La clé `card_layout.CARD_PAGE` désigne les
     CARDS des files : leurs parts, dans la composition que la brique « Card » déclare. `user` : la page telle que CE
     compte la voit (`centre_kinds`) ; sa disposition, lue ou écrite, ne dit donc rien d'une brique qu'il n'a pas."""
@@ -342,7 +366,7 @@ def declaration(page: str, user=None) -> _PanelDeclaration:
             tuple(PanelSlot(key, '', i * 8, 8, x=0, w=GRID_COLUMNS, zone='grid', kind=key, brick=key,
                             title=BRICKS[key].name) for i, key in enumerate(card.contains)),
             nests={card.contains[0]: card.composition}, gestures=CARD_GESTURES)
-    return _PanelDeclaration(PANEL_SLOTS + centre_slots(page, user) + left_slots(),
+    return _PanelDeclaration(PANEL_SLOTS + tool_slots(page, user) + centre_slots(page, user) + left_slots(),
                              (APP_CATALOG.get(page) or {}).get('arranging') or 'all')
 
 #: Le nom du réglage utilisateur (`UserAppSetting`, sous la clé de la page) qui garde la disposition.
@@ -743,7 +767,7 @@ def is_arranged(layout: dict) -> bool:
     """Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
     retirée compte : seule la grille sait la garer."""
     from wama.common.surfaces import PANEL_COLUMNS, SIDE_ZONES, nest_shape, panel_columns
-    own = {head: nest_shape(node) for head, node in left_nests().items()}
+    own = {head: nest_shape(node) for head, node in side_nests().items()}
     return not (layout.get('frozen') and not layout.get('slots')
                 # Ce que la page range d'elle-même, le gabarit le montre déjà.
                 and all(nest_shape(node) == own.get(head) for head, node in (layout.get('nests') or {}).items())
@@ -950,7 +974,7 @@ def page_bricks(page: str, user=None) -> dict | None:
         keys = [slot.brick for slot in home['declaration'].slots if home['declaration'].nests]     # une card
         if not keys:
             keys = list(centre_kinds(page, user))
-            keys += [slot.brick for slot in PANEL_SLOTS + left_slots() if slot.brick]
+            keys += [slot.brick for slot in home['declaration'].slots if slot.brick]
             keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', page_identity(home)['label']
         resolved = lambda k: offered(keys_of(k, account_keys))                      # noqa: E731

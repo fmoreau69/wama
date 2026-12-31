@@ -1370,14 +1370,20 @@ def register_app_world(app_id: str, world: str) -> None:
     _DECLARED_WORLDS[app_id] = world
 
 
-def _check_centre(key: str, centre: tuple) -> None:
-    """Refuse une page dont la zone centrale nomme une brique qui n'en est pas une."""
-    if not centre:
+def _check_bricks(key: str, centre: tuple, panel: tuple = (), brick_access: dict | None = None) -> None:
+    """Refuse une page dont la zone centrale ou le volet nomme une brique qui n'y va pas, ou qui réserve une brique
+    qu'elle n'a pas, à un accès qui n'existe pas."""
+    if not centre and not panel and not brick_access:
         return
-    from wama.common.utils.volet import CENTRE_BRICKS
-    unknown = set(centre) - {kind for kind, _h in CENTRE_BRICKS}
-    if unknown:
-        raise ValueError(f"{key!r} : {sorted(unknown)} n'est pas une brique du centre (`volet.CENTRE_BRICKS`)")
+    from wama.common.utils.volet import CENTRE_BRICKS, PANEL_TOOLS
+    for named, known, where in ((centre, {kind for kind, _h in CENTRE_BRICKS}, 'du centre (`volet.CENTRE_BRICKS`)'),
+                                (panel, set(PANEL_TOOLS), 'du volet (`volet.PANEL_TOOLS`)')):
+        unknown = set(named) - known
+        if unknown:
+            raise ValueError(f"{key!r} : {sorted(unknown)} n'est pas une brique {where}")
+    reserved = brick_access or {}
+    if not set(reserved) <= {*centre, *panel} or not set(reserved.values()) <= set(BRICK_ACCESS):
+        raise ValueError(f"{key!r} : `brick_access` {reserved} — une brique de la page, un accès de {', '.join(BRICK_ACCESS)}")
 
 
 def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon: str,
@@ -1407,7 +1413,7 @@ def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon
     `centre`, `adds` : ce que CONTIENT sa zone centrale et le « + » de son titre, comme pour une page du compte
     (2026-12-30, la médiathèque).
     """
-    _check_centre(app_id, centre)
+    _check_bricks(app_id, centre)
     register_app_world(app_id, world)
     surface = {'app': app_id, 'gate': gate or app_id, 'world': world, 'label': label,
                'url_name': url_name, 'icon': icon, 'description': description, 'order': order}
@@ -1573,6 +1579,9 @@ ACCOUNT_SECTIONS = {
 #: (`accounts.permissions.can_open_page`). `tests_account_pages` confronte chaque déclaration à
 #: la réponse RÉELLE de sa vue.
 ACCOUNT_PAGE_ACCESS = ('public', 'account', 'admin')
+#: … et ce à quoi une page peut RÉSERVER une de ses briques (`brick_access`) : le même vocabulaire, et le développeur —
+#: aucune page n'est à lui seul, des gestes le sont (gérer les modèles, `accounts.permissions.is_developer`).
+BRICK_ACCESS = (*ACCOUNT_PAGE_ACCESS, 'developer')
 
 _ACCOUNT_PAGES: dict = {}
 
@@ -1580,8 +1589,8 @@ _ACCOUNT_PAGES: dict = {}
 def register_account_page(key: str, *, section: str, label: str, icon: str, access: str,
                           url_name: str = '', surface: str = '', tone: str = '',
                           color: str = '', order: int = 50, menu: bool = True,
-                          description: str = '', adds: tuple = (), centre: tuple = (),
-                          centre_access: dict | None = None) -> None:
+                          description: str = '', adds: tuple = (), centre: tuple = (), panel: tuple = (),
+                          brick_access: dict | None = None) -> None:
     """Déclare une page du COMPTE. Idempotent, comme `register_surface`.
 
     `url_name` OU `surface` (jamais les deux) : la route de la page, ou la surface déclarée à
@@ -1591,14 +1600,11 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
     propre place dans l'en-tête). `description` : ce que l'assistant lit pour choisir la page. `adds` : le « + » de
     son titre (`common/additions.py`), pour une page sans registre qui le déclare. `centre` : ce que la
     brique mère « Zone centrale » CONTIENT sur cette page, par les clés de `volet.CENTRE_BRICKS` — les
-    briques que son gabarit marque ; rien : le centre de la page ne s'arrange pas. `centre_access` : celles que la
-    page ne montre qu'à certains comptes, `{brique: accès}` au vocabulaire d'`access` (`volet.centre_kinds`).
+    briques que son gabarit marque ; rien : le centre de la page ne s'arrange pas. `panel` : ce que son volet droit
+    porte sous la fiche de l'élément, par les clés de `volet.PANEL_TOOLS`. `brick_access` : celles que la page ne montre
+    qu'à certains comptes, `{brique: accès}` au vocabulaire `BRICK_ACCESS` (`volet.centre_kinds`, `tool_slots`).
     """
-    _check_centre(key, centre)
-    centre_access = dict(centre_access or {})
-    if not set(centre_access) <= set(centre) or not set(centre_access.values()) <= set(ACCOUNT_PAGE_ACCESS):
-        raise ValueError(f"{key!r} : `centre_access` {centre_access} — une brique de `centre`, un accès de "
-                         f"{', '.join(ACCOUNT_PAGE_ACCESS)}")
+    _check_bricks(key, centre, panel, brick_access)
     if section not in ACCOUNT_SECTIONS:
         raise ValueError(f"section {section!r} inconnue pour {key!r} "
                          f"(attendu : {', '.join(ACCOUNT_SECTIONS)})")
@@ -1613,7 +1619,7 @@ def register_account_page(key: str, *, section: str, label: str, icon: str, acce
                            'access': access, 'url_name': url_name, 'surface': surface,
                            'tone': tone, 'color': color, 'order': order, 'menu': menu,
                            'description': description, 'adds': tuple(adds),
-                           'centre': tuple(centre), 'centre_access': centre_access}
+                           'centre': tuple(centre), 'panel': tuple(panel), 'brick_access': dict(brick_access or {})}
 
 
 def account_pages() -> list:
@@ -1651,19 +1657,19 @@ _OPENED_PAGES: dict = {}
 
 
 def register_opened_page(url_name: str, *, label: str, access: str, icon: str = '', parent: str = '',
-                         centre: tuple = ()) -> None:
+                         centre: tuple = (), panel: tuple = ()) -> None:
     """Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
     OUVRE depuis une autre — un document, un classeur, une demande. Idempotent, comme `register_surface`.
 
     `label`, `icon` : ce qu'elle est, quand elle n'a pas de titre à elle (un document lu porte le sien) — le nom sous lequel
     la page « Agencements » range sa disposition, la même pour tout ce qu'on y ouvre. `parent` : la route de la page du menu
-    d'où on l'ouvre ; son en-tête y ramène (`page_heading`). `access`, `centre` : comme pour une page du menu — ce que
+    d'où on l'ouvre ; son en-tête y ramène (`page_heading`). `access`, `centre`, `panel` : comme pour une page du menu — ce que
     la VUE exige, l'élément ouvert pouvant refuser en plus."""
-    _check_centre(url_name, centre)
+    _check_bricks(url_name, centre, panel)
     if access not in ACCOUNT_PAGE_ACCESS:
         raise ValueError(f"accès {access!r} inconnu pour {url_name!r} (attendu : {', '.join(ACCOUNT_PAGE_ACCESS)})")
     _OPENED_PAGES[url_name] = {'url_name': url_name, 'label': label, 'access': access, 'icon': icon,
-                               'parent': parent, 'centre': tuple(centre)}
+                               'parent': parent, 'centre': tuple(centre), 'panel': tuple(panel)}
 
 
 def opened_pages() -> list:

@@ -60,7 +60,7 @@ class AdditionsTest(TestCase):
         """2026-12-30 — the media library folded its form and its title had no « + » : the only list page so.
         A form RESERVED to some accounts is no addition (`additions.py` : the MCP servers)."""
         held = [page for page in (*account_pages(), *surfaces()) if 'catalog_addition' in page.get('centre', ())
-                and 'catalog_addition' not in (page.get('centre_access') or {})]
+                and 'catalog_addition' not in (page.get('brick_access') or {})]
         self.assertGreaterEqual(len(held), 5)
         self.assertEqual([], [page['url_name'] for page in held if not additions.of_page(page['url_name'])])
 

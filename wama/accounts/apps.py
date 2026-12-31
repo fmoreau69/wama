@@ -33,6 +33,7 @@ class AccountsConfig(AppConfig):
                                   'profile_unit', 'profile_language', 'profile_measures', 'profile_look',
                                   'profile_preview', 'profile_notifications', 'profile_retention', 'profile_cloud',
                                   'profile_password'),
+                              panel=('my_connections', 'api_token', 'search_engine'),
                               description="Votre compte : identité, langue, apparence (thème), "
                                           "usage des modèles distants, jeton d'API, rattachement.")
         register_account_page('connections', section='mine', label='Mes connexions', icon='fa-plug',

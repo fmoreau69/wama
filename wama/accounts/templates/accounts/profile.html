@@ -9,8 +9,6 @@
     .card.bg-body .label-col { color: var(--wama-text-muted); }
     .card.bg-body .value-col { color: var(--wama-text-body); }
     #tokenInput { font-family: monospace; letter-spacing: 0.05em; }
-    .profile-keys h6 { color: var(--wama-text-body); font-size: .85rem; font-weight: 600; margin: 1rem 0 .4rem; }
-    .profile-keys h6:first-child { margin-top: 0; }
     /* La pastille d'un thème (`.wama-theme-swatch`) : `wama-catalog.css`, que lit aussi « Thèmes » */
     #themeAccentInput { width: 44px; height: 30px; padding: 2px; }
 </style>
@@ -21,17 +19,19 @@
   canaux de discussion, qui s'y empilaient, ont leur page depuis le 2026-12-24 : « Mes connexions »
   (`accounts/connections.py`). `as` : ce gabarit est relu avant le code, en production.
 {% endcomment %}
-{% block right_panel_settings_title %}<i class="fas fa-key me-1"></i> Jeton d'API et recherche{% endblock %}
-{% block right_panel_settings %}
-<div class="profile-keys">
+{% block right_panel_tools %}
+<div class="right-panel-section" data-wama-brick="my_connections">
+    <div class="right-panel-section-title"><i class="fas fa-plug me-1"></i> Mes connexions</div>
     {% url 'accounts:connections' as connections_url %}{% if connections_url %}
     <a class="btn btn-outline-info btn-sm w-100 mb-2" href="{{ connections_url }}" id="connectionsLink">
-        <i class="fas fa-plug me-1"></i>Mes connexions
+        <i class="fas fa-arrow-right me-1"></i>Ouvrir
     </a>
-    <p class="text-body-secondary small mb-3">Vos clés d'API, dossiers distants et canaux de discussion.</p>
+    <p class="text-body-secondary small mb-0">Vos clés d'API, dossiers distants et canaux de discussion.</p>
     {% endif %}
+</div>
 
-    <h6><i class="fas fa-code me-1"></i>Token API WAMA</h6>
+<div class="right-panel-section" data-wama-brick="api_token">
+    <div class="right-panel-section-title"><i class="fas fa-code me-1"></i> Jeton d'API WAMA</div>
     {% comment %}
       ⚠ Ce texte disait « depuis des scripts OU UN BOT DISCORD ». Trompeur depuis la passerelle
       (2026-08-21) : le bot WAMA n'utilise PAS ce token — il identifie chaque personne par
@@ -64,13 +64,15 @@
         <i class="fas fa-sync-alt me-1"></i> Regénérer le token
     </button>
     <div id="tokenMsg" class="mt-2" style="display:none;"></div>
+</div>
 
-    {% comment %}Choix du moteur de recherche de l'assistant (2026-09-26). Les options viennent
+{% comment %}Choix du moteur de recherche de l'assistant (2026-09-26). Les options viennent
     du REGISTRE des sources : ajouter un moteur n'ajoute pas une ligne ici. Un moteur dont la
     clé n'est pas posée reste VISIBLE mais désactivé, avec sa raison — un choix absent laisse
     croire qu'il n'existe pas.{% endcomment %}
-    {% if search_engines %}
-    <h6 class="mt-3"><i class="fas fa-magnifying-glass me-1"></i>Moteur de recherche</h6>
+{% if search_engines %}
+<div class="right-panel-section" data-wama-brick="search_engine">
+    <div class="right-panel-section-title"><i class="fas fa-magnifying-glass me-1"></i> Moteur de recherche</div>
     <select id="searchEngineSelect"
             class="form-select form-select-sm bg-body text-body-emphasis border-secondary">
         <option value="" {% if not profile.search_engine %}selected{% endif %}>Celui de l'instance</option>
@@ -86,9 +88,8 @@
         {% endfor %}
     </select>
     <div id="searchEngineMsg" class="mt-1" style="display:none;"></div>
-    {% endif %}
-
 </div>
+{% endif %}
 {% endblock %}
 
 {% block content %}

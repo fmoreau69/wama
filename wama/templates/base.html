@@ -418,6 +418,11 @@
                 </div>
             </div>
             {% endif %}
+
+            {% comment %}Ce que la page porte EN PLUS de l'élément choisi : la régler, la gérer (2026-12-31). Une brique par pièce,
+              `<div class="right-panel-section" data-wama-brick="<clé>">` avec son titre, déclarée par la page (`panel=`,
+              `volet.PANEL_TOOLS`) ; les filles d'une brique mère dans un `<div class="wama-brick-part is-mother">`.{% endcomment %}
+            {% block right_panel_tools %}{% endblock %}
         </div>
     </aside>
     {% endif %}

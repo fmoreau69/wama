@@ -1273,11 +1273,10 @@ class ThePageTest(TestCase):
         self.client.force_login(User.objects.create_superuser('services_page', 'p@x.fr', 'x'))
         self.html = self.client.get(reverse('model_manager:index')).content.decode()
 
-    def test_the_card_sits_in_the_system_row_that_the_panel_takes(self):
-        row = self.html.index('id="mmSystemRow"')
-        self.assertLess(row, self.html.index('id="services-list"'))
+    def test_the_services_come_last_in_the_panel(self):
+        self.assertLess(self.html.index('data-wama-brick="model_services"'), self.html.index('id="services-list"'))
         self.assertLess(self.html.index('id="idle-models-list"'), self.html.index('id="services-list"'))
-        self.assertLess(self.html.index('id="services-list"'), self.html.index('wama-filter-bar"'))
+        self.assertLess(self.html.index('id="wama-right-panel"'), self.html.index('id="services-list"'))
 
     @skipUnless(HAS_V8, 'V8 (py_mini_racer) absent')
     def test_the_buttons_follow_the_actions_and_the_watchdog(self):
@@ -1339,13 +1338,13 @@ class ThePageTest(TestCase):
             self.assertEqual(1, self.html.count(f'id="{element}"'), element)
 
     def test_the_backups_left_the_memory_card(self):
-        self.assertLess(self.html.index('id="btn-force-gc"'), self.html.index('>Sauvegardes</h5>'))
-        self.assertLess(self.html.index('>Sauvegardes</h5>'), self.html.index('id="btn-backup-db"'))
+        self.assertLess(self.html.index('id="btn-force-gc"'), self.html.index('data-wama-brick="model_backups"'))
+        self.assertLess(self.html.index('data-wama-brick="model_backups"'), self.html.index('id="btn-backup-db"'))
 
     def test_the_switch_replaced_the_two_buttons(self):
         self.assertNotIn('btn-cleaner-start', self.html)
         self.assertNotIn('btn-cleaner-stop', self.html)
-        handler = self.html[self.html.index("getElementById('cleaner-auto').addEventListener"):]
+        handler = self.html[self.html.index("on('cleaner-auto', 'change'"):]
         self.assertIn(reverse('model_manager:api_cleaner_start'), handler[:400])
         self.assertIn(reverse('model_manager:api_cleaner_stop'), handler[:400])
 

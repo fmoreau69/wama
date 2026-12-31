@@ -121,7 +121,7 @@ def index(request):
         # 2026-10-20) : l'inspecteur et la file des propositions (Paramètres), les actions du
         # modèle, et les ressources système pour qui gère — la section Médias n'a rien d'autre.
         # Sans cette déclaration, la page perdait TOUT son volet (relevé le jour même).
-        'volet': volet(medias=can_manage),
+        'volet': volet(medias=False),
     }
 
     return render(request, 'model_manager/index.html', context)

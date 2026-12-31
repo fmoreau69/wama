@@ -42,12 +42,14 @@
 </style>
 {% endblock %}
 
-{% block right_panel_settings_title %}<i class="fas fa-list me-1"></i> Sommaire{% endblock %}
-{% block right_panel_settings %}
+{% block right_panel_tools %}
+<div class="right-panel-section" data-wama-brick="outline">
+<div class="right-panel-section-title"><i class="fas fa-list me-1"></i> Sommaire</div>
 <nav class="wama-doc-toc">
   {% for h in rendu.toc %}<a class="niv{{ h.level }}" href="#{{ h.id }}">{{ h.text }}</a>
   {% empty %}<p class="small text-muted mb-0">Aucun titre dans ce document.</p>{% endfor %}
 </nav>
+</div>
 {% endblock %}
 
 {% block catalog_header %}{% include 'common/_catalog_header.html' with titre=doc.label icone='fa-file-lines' %}{% endblock %}

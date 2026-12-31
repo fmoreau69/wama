@@ -27,9 +27,11 @@ INTERFACE_JS = 'common/js/wama-layout.js'
 
 
 def _home() -> dict:
-    """The compositions every page with the explorer starts from (2026-12-28 : « Mes fichiers »)."""
-    from wama.common.utils.volet import left_nests
-    return left_nests()
+    """The compositions every page with the explorer starts from (2026-12-28 : « Mes fichiers ») : the page the surface
+    is, not the tools another page adds to its right panel (2026-12-31)."""
+    from wama.common.surfaces import surface
+    from wama.common.utils.volet import declared_nests
+    return declared_nests(surface('anonymizer', 'review'))
 
 
 def _js(path):
@@ -1668,7 +1670,7 @@ class SurfaceLayoutTest(TestCase):
         from py_mini_racer import MiniRacer
 
         from wama.common.surfaces import _clean_nests, clean_layout, mother_names, named_nest, nest_ids, nest_label, surface
-        from wama.common.utils.volet import is_arranged, left_nests, served_layout
+        from wama.common.utils.volet import is_arranged, served_layout
         engine = MiniRacer()
         engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS).read_text(encoding='utf-8'))
         self.assertTrue(mother_names())
@@ -1695,24 +1697,23 @@ class SurfaceLayoutTest(TestCase):
             # With its name it has its own bar : its first daughter's title speaks for itself only (and for what nests in it).
             self.assertEqual([[nest_ids(node), *levels[0]], nest_ids(node)[:1]], [levels[1], levels[0][-1]])
         # A page starts from what it declares, and that alone is not an arrangement ; what places a daughter keeps its say.
-        found, (head, home), = surface('anonymizer', 'review'), *left_nests().items()
+        found, (head, home), = surface('anonymizer', 'review'), *_home().items()
         bare = clean_layout(found, {'frozen': True})
-        self.assertEqual((left_nests(), False), (bare['nests'], is_arranged(bare)))
+        self.assertEqual((_home(), False), (bare['nests'], is_arranged(bare)))
         placed = clean_layout(found, {'slots': {one: {'x': 0, 'y': 4 * i, 'w': 1, 'h': 4, 'zone': 'left'}
                                                 for i, one in enumerate(nest_ids(home))}, 'columns': 48, 'row_height': 11.5})
         self.assertEqual(({}, True), (placed['nests'], is_arranged(placed)))
         shuffled = {**home, 'rows': list(reversed(home['rows']))}
         self.assertTrue(is_arranged({**bare, 'nests': {nest_ids(shuffled)[0]: shuffled}}))
         served = served_layout(found, bare)
-        self.assertEqual((left_nests(), mother_names()), (served['home'], served['names']))
+        self.assertEqual((_home(), mother_names()), (served['home'], served['names']))
 
     def test_a_layout_kept_before_the_mother_brick_still_receives_it(self):
         """2026-12-29 (Fabien, WAMA relaunched : « je ne voyais pas la brique UI composée […] Mes fichiers ») : the first
         gesture on a page keeps the place of EVERY brick, so a page arranged before a composition existed named some of
         its bricks and never got it. One missing says the layout is older ; bricks moved by hand stay where they are."""
         from wama.common.surfaces import clean_layout, nest_ids, surface
-        from wama.common.utils.volet import left_nests
-        found, (head, home), = surface('anonymizer', 'review'), *left_nests().items()
+        found, (head, home), = surface('anonymizer', 'review'), *_home().items()
         ids = nest_ids(home)
 
         def kept(order, **more):
@@ -1742,7 +1743,6 @@ class SurfaceLayoutTest(TestCase):
         from py_mini_racer import MiniRacer
 
         from wama.common.surfaces import NEST_TITLE_MAX, _clean_nests, _name_nest, clean_layout, nest_groups, nest_ids, surface
-        from wama.common.utils.volet import left_nests
         engine = MiniRacer()
         engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS).read_text(encoding='utf-8'))
         a, b, c = ({'brick': one, 'size': 1.0} for one in 'abc')
@@ -1760,7 +1760,7 @@ class SurfaceLayoutTest(TestCase):
                 self.assertEqual(said, [name for name, _ids in nest_groups(server)])
         with self.assertRaises(ValueError):
             _clean_nests({'a': {'rows': [a, b], 'title': ['x']}}, None, set('abc'), 1)
-        (head, home), = left_nests().items()
+        (head, home), = _home().items()
         bare = {'rows': list(reversed(home['rows']))}
         other = {'rows': [{'brick': 'binders', 'size': 1.0}, *home['rows']]}
         for case, tree, name in (('another order', bare, home['name']), ('already called something', {**bare, 'title': 'Mine'}, None),
@@ -1768,7 +1768,7 @@ class SurfaceLayoutTest(TestCase):
                                  ('one brick more', other, None), ('one less', {'rows': bare['rows'][1:]}, None)):
             with self.subTest(case=case):
                 nests = {nest_ids(tree)[0]: tree}
-                browser = json.loads(engine.eval(f'JSON.stringify(window.WamaLayout.nestNamed({json.dumps(tree)}, {json.dumps(left_nests())}))'))
+                browser = json.loads(engine.eval(f'JSON.stringify(window.WamaLayout.nestNamed({json.dumps(tree)}, {json.dumps(_home())}))'))
                 _name_nest(nests, home)
                 self.assertEqual({nest_ids(tree)[0]: browser}, nests)
                 self.assertEqual(name is not None, f'"name": "{home["name"]}"' in json.dumps(nests))

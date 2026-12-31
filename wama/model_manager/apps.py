@@ -58,10 +58,11 @@ class ModelManagerConfig(AppConfig):
         register_account_page('libraries', section='wama', label='Librairies', icon='fa-book',
                               tone='warning', access='account',
                               url_name='model_manager:libraries_catalog', order=30,
-                              centre=CATALOG_BRICKS)
+                              centre=CATALOG_BRICKS, panel=('proposals',), brick_access={'proposals': 'developer'})
         register_account_page('models', section='wama', label='Models', icon='fa-microchip',
                               tone='info', access='account', surface='model_manager', order=50,
-                              centre=CATALOG_BRICKS)
+                              centre=CATALOG_BRICKS, panel=('model_management',),
+                              brick_access={'model_management': 'developer'})
         # La scène 3D du registre des modèles (brique commune des constellations, 2026-10-21).
         from .services.model_scene import register_scene
         register_scene()

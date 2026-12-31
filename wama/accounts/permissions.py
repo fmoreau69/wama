@@ -401,6 +401,8 @@ def can_open_page(user, access, path, allowed_apps=None) -> bool:
         return True
     if access == 'account':
         return authenticated
+    if access == 'developer':                 # une BRIQUE d'une page (`app_registry.BRICK_ACCESS`), jamais une page
+        return is_developer(user)
     if access == 'admin':
         from wama.accounts.views import is_admin
         return authenticated and is_admin(user)

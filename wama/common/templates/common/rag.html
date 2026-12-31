@@ -13,11 +13,11 @@ UNE liste : mes documents et ceux qu'on me partage (`index.list_received_rag`), 
 
 {% block page_attributes %} id="ragPage" data-remove-url="{% url 'common:rag_retirer' %}" data-reception-url="{% url 'common:api_reception' %}"{% endblock %}
 
-{% comment %}Ce que l'IA RAPPELLE : le réglage de la page, en tête du volet comme les processus de la page Exploitation. Le
+{% comment %}Ce que l'IA RAPPELLE : le réglage de la page, sous la fiche du volet comme les processus de la page Exploitation. Le
 niveau d'un AJOUT, lui, se choisit au geste (sous-menu « Ajouter au RAG ▸ », formulaire d'ajout) et se change sur la tuile du
 document (2026-12-08). Les niveaux offerts sont ceux du partage commun (`index.rag_levels`).{% endcomment %}
-{% block right_panel_top %}
-<div class="right-panel-section">
+{% block right_panel_tools %}
+<div class="right-panel-section" data-wama-brick="recall_levels">
   <div class="right-panel-section-title"><i class="fas fa-layer-group me-1"></i> Niveaux rappelés par défaut</div>
   <form id="ragRecall" method="post" action="{% url 'common:rag_preference' %}">
     {% csrf_token %}

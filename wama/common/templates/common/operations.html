@@ -30,10 +30,10 @@
 </style>
 {% endblock %}
 
-{% comment %}Le volet porte en plus, en tête, les processus à relancer : ce ne sont pas des éléments de la liste, on y agit
+{% comment %}Le volet porte en plus, sous la fiche, les processus à relancer : ce ne sont pas des éléments de la liste, on y agit
 en lisant la page.{% endcomment %}
-{% block right_panel_top %}
-<div class="right-panel-section">
+{% block right_panel_tools %}
+<div class="right-panel-section" data-wama-brick="wama_processes">
   <div class="right-panel-section-title"><i class="fas fa-gears me-1"></i> Processus de WAMA
     <span class="text-body-secondary ms-1" id="opsProcessState"></span></div>
   <p class="small text-warning" data-processes-notice-for="opsProcesses" hidden></p>

@@ -12,9 +12,9 @@ inactifs se cochent et s'activent ensemble (2026-11-25).
 Fabien). Le bloc ne porte aucune donnée : un clic sur une ligne lit `accounts:user-details` et
 la fiche s'écrit par `textContent`. L'adresse en forme `as` : un gabarit relu avant le code qui
 déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
-{% block right_panel_top %}
+{% block right_panel_settings %}
 {% url 'accounts:user-details' 0 as details_url %}
-<div id="userDetails" class="p-3" data-url="{{ details_url }}">
+<div id="userDetails" data-url="{{ details_url }}">
     <p class="text-body-secondary small mb-0" data-details-hint>
         <i class="fas fa-hand-pointer me-1"></i>Cliquez sur un compte pour voir sa fiche :
         son unité, ce que son profil garde de l'annuaire, ses projets, ses partages et ce qui
@@ -23,9 +23,6 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
     <div data-details-body></div>
 </div>
 {% endblock %}
-
-{# Rien à détailler au volet : ce que montre la page se lit et se règle sur place. #}
-{% block right_panel_settings %}{% endblock %}
 
 {% block catalog_header %}{% include 'common/_catalog_header.html' with gestures='accounts/_accounts_gestures.html' %}{% endblock %}
 

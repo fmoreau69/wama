@@ -50,7 +50,6 @@
 {{ states|json_script:"connections-states" }}
 {% endblock %}
 
-{% block right_panel_settings_title %}Connexion{% endblock %}
 {% block right_panel_settings %}
 {% include 'common/_inspector_banner.html' with sans_cadre=1 sans_prefixe=1 icone='fas fa-plug text-info' bouton_icone='fas fa-times' bouton_titre="Fermer l'inspecteur" %}
 <div id="inspectorActions">

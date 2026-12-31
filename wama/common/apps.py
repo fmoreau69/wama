@@ -238,7 +238,8 @@ class CommonConfig(AppConfig):
             reading, sheet = ('catalog_header', 'catalog_stats', 'reading'), ('catalog_header', 'record_sheet')
             opened('home', label='Accueil', access='public', icon='fa-robot',
                    centre=('catalog_header', 'catalog_intro', 'discussion', 'app_launcher', 'about_wama'))
-            opened('common:doc_read', label="Lecture d'un document", access='account', icon='fa-file-lines', parent='common:docs_catalog', centre=reading)
+            opened('common:doc_read', label="Lecture d'un document", access='account', icon='fa-file-lines', parent='common:docs_catalog', centre=reading,
+                   panel=('outline',))
             opened('common:discussion_read', label="Lecture d'une discussion", access='account', icon='fa-comments',
                    parent='common:discussions_catalog', centre=reading)
             opened('common:role_output', label='Sortie de rôle', access='account', icon='fa-puzzle-piece', parent='common:operations',
@@ -259,7 +260,7 @@ class CommonConfig(AppConfig):
                  description="Tout ce que vous avez produit, dans toutes les applications.")
             page('rag', section='mine', label='Mon RAG', icon='fa-book-open-reader',
                  tone='success', access='account', url_name='common:rag', order=40,
-                 centre=catalog_bricks('catalog_addition'))
+                 centre=catalog_bricks('catalog_addition'), panel=('recall_levels',))
             page('memories', section='mine', label='Mes souvenirs', icon='fa-brain',
                  tone='warning', access='account', url_name='common:memories', order=50,
                  centre=CATALOG_BRICKS)
@@ -311,7 +312,7 @@ class CommonConfig(AppConfig):
                  access='account', url_name='common:notifications', menu=False, centre=CATALOG_BRICKS,
                  description="Vos notifications dans WAMA, lues et non lues.")
             page('operations', section='admin', label='Exploitation', icon='fa-gears', tone='warning',
-                 access='admin', url_name='common:operations', order=20, centre=CATALOG_BRICKS,
+                 access='admin', url_name='common:operations', order=20, centre=CATALOG_BRICKS, panel=('wama_processes',),
                  description="Relancer les processus de WAMA, lancer ses contrôles "
                              "(documentation, manifestes, conformité, tests ciblés) et lire les "
                              "derniers rapports nocturnes")
@@ -369,11 +370,11 @@ class CommonConfig(AppConfig):
             page('sources', section='wama', label='Sources', icon='fa-satellite-dish',
                  tone='danger', access='public', url_name='common:sources_catalog', order=90,
                  centre=catalog_bricks('catalog_addition'),
-                 centre_access={'catalog_addition': 'admin'})
+                 brick_access={'catalog_addition': 'admin'})
             page('mcp_servers', section='wama', label='Serveurs MCP', icon='fa-plug',
                  tone='danger', access='public', url_name='common:mcp_servers', order=91,
                  centre=catalog_bricks('catalog_addition'),
-                 centre_access={'catalog_addition': 'admin'},
+                 brick_access={'catalog_addition': 'admin'},
                  description="Les programmes externes que l'assistant pilote par MCP, et leurs outils")
         except Exception:
             import logging

@@ -74,7 +74,7 @@ from typing import Callable, Optional
 
 from wama.common.file_cache import FileCache
 from wama.common.utils.overlay_layers import COMMON_KEYS as OVERLAY_COMMON_KEYS
-from wama.common.utils.volet import CENTRE_BRICKS as _CENTRE_BRICKS, PANEL_SLOTS as _PANEL_SLOTS, left_slots
+from wama.common.utils.volet import CENTRE_BRICKS as _CENTRE_BRICKS, PANEL_SLOTS as _PANEL_SLOTS, PANEL_TOOLS as _PANEL_TOOLS, left_slots
 
 #: Mondes où une brique se monte — par défaut TOUS : une brique est universelle (décision 10/10).
 WORLDS = ('media', 'data', 'lab', 'studio')
@@ -1743,7 +1743,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         if [i for row in docked.get(panel, ()) for i in row] == own and not set(own) & (set(groups) | members):
             del docked[panel]
             slots = {i: place for i, place in (slots or {}).items() if i not in own} or None
-    # Ce que la page range d'elle-même en brique composée (`volet.left_nests`, 2026-12-28) vaut tant que la
+    # Ce que la page range d'elle-même en brique composée (`volet.side_nests`, 2026-12-28) vaut tant que la
     # disposition n'en a rien rangé : celle d'avant la reçoit (`_before_nest`), celle qui les range la garde.
     from wama.common.utils.volet import declared_nests
     composed = {*(i for node in nests.values() for i in nest_ids(node)), *(i for group in tabs.values() for i in group['ids']),
@@ -1752,7 +1752,7 @@ def clean_layout(surface: Surface, payload) -> dict:
         _name_nest(nests, node)
         if composed & set(nest_ids(node)):
             continue
-        given = _before_nest(slots or {}, node)
+        given = _before_nest(slots or {}, node, slot_of[head].zone)
         if given is not None:
             slots, nests[head] = given[0] or None, given[1]
     return {'slots': slots, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT,
@@ -1766,18 +1766,18 @@ def clean_layout(surface: Surface, payload) -> dict:
                 i: brick_opacity_default(brick_of.get(i)).get('opacity') for i in declared})}
 
 
-def _before_nest(slots: dict, node: dict):
+def _before_nest(slots: dict, node: dict, zone: str):
     """La composition `node` que la page déclare, donnée à des places gardées AVANT qu'elle n'existe : `(places,
     composition)`, None quand le compte a rangé ses briques. Une disposition gardée nomme TOUTES les briques de la page
     au premier geste, même celles qu'il n'a pas touchées : qu'une seule de la composition y manque dit qu'elle est
     d'avant (2026-12-29 — « Mes fichiers » ne se montrait pas sur une page disposée la veille). Celles qui y sont doivent
-    être dans le volet, à la suite et dans leur ordre ; sinon le compte les a déplacées, et rien ne bouge. La
+    être dans leur volet (`zone`), à la suite et dans leur ordre ; sinon le compte les a déplacées, et rien ne bouge. La
     composition prend la place de la première, et une hauteur réglée à la main reste à sa brique (`h`)."""
     ids = nest_ids(node)
     said = [i for i in ids if i in slots]
     if not said:
         return slots, node
-    column = sorted((i for i, place in slots.items() if place['zone'] == 'left'), key=lambda i: slots[i]['y'])
+    column = sorted((i for i, place in slots.items() if place['zone'] == zone), key=lambda i: slots[i]['y'])
     if len(said) == len(ids) or not set(said) <= set(column):
         return None
     first = column.index(said[0])
@@ -3155,6 +3155,49 @@ register_brick(UIBrick(
     mount='common/js/wama-inspector.js',
     declarations=('app.params',)))
 
+# 2026-12-31 (demande de Fabien : « "Détail de l'élément" est censé être pour un élément de la liste, pas la brique de
+# gestion des modèles ») — ce que le volet droit d'une page porte SOUS la fiche de l'élément (`volet.PANEL_TOOLS`) :
+# régler ou gérer la page. Une brique par pièce ; la gestion des modèles, qui en a sept, est leur MÈRE.
+_MODELS_PAGE = 'model_manager/index.html'
+for _key, _name, _mount, _what in (
+        ('model_resources', 'Ressources système', _MODELS_PAGE,
+         "Ce qui reste du processeur, de la mémoire, de la carte graphique et du disque de la machine."),
+        ('model_prospecting', 'Prospection', _MODELS_PAGE,
+         "Chercher des modèles neufs ou une mise à jour, dans l'ensemble ou par un nom, juger la confiance des propositions et "
+         "relever leurs performances."),
+        ('proposals', 'Propositions à valider', 'common/_proposals_queue.html',
+         "Ce qu'un rôle a proposé pour la page (un manifeste, un moteur) et qu'une personne valide ou rejette ; absente "
+         "tant que rien n'attend."),
+        ('model_memory', 'Mémoire', _MODELS_PAGE,
+         "Décharger les modèles inactifs, tous les modèles ou la mémoire de la carte, et le nettoyage automatique."),
+        ('model_backups', 'Sauvegardes', _MODELS_PAGE,
+         "Sauvegarder la base, les modèles et les médias vers l'espace distant, et où en est chaque copie."),
+        ('idle_models', 'Modèles inactifs', _MODELS_PAGE,
+         "Les modèles gardés en mémoire que rien n'emploie, chacun avec le geste qui le décharge."),
+        ('model_services', 'Services', _MODELS_PAGE,
+         "Les services de modèles que WAMA tient en marche (la voix, les moteurs) : leur état, les arrêter, les relancer."),
+        ('wama_processes', 'Processus de WAMA', 'common/operations.html',
+         "Les processus qui font tourner WAMA et l'ordre qui les relance."),
+        ('recall_levels', 'Niveaux rappelés par défaut', 'common/rag.html',
+         "Les niveaux de partage que l'IA consulte quand elle cherche dans les documents du compte."),
+        ('my_connections', 'Mes connexions', 'accounts/profile.html',
+         "Le chemin vers les clés d'API, les dossiers distants et les canaux de discussion du compte."),
+        ('api_token', "Jeton d'API WAMA", 'accounts/profile.html',
+         "Le secret par lequel un script du compte appelle WAMA : le copier, le renouveler."),
+        ('search_engine', 'Moteur de recherche', 'accounts/profile.html',
+         "Le moteur que l'assistant emploie pour chercher sur le web au nom du compte."),
+        ('outline', 'Sommaire', 'common/doc_read.html',
+         "Les titres du document qu'on lit ; un clic y mène.")):
+    register_brick(UIBrick(key=_key, name=_name, description=_what, mount=_mount, declarations=('app',)))
+_MODEL_TOOLS = ('model_resources', 'model_prospecting', 'proposals', 'model_memory', 'model_backups', 'idle_models',
+                'model_services')
+register_brick(UIBrick(
+    key='model_management', name='Gestion des modèles',
+    description="Ce qui tient le catalogue des modèles et la machine qui les porte, pour qui les gère. Chaque fille se "
+                "déplace seule ; le titre de la mère les tire ensemble.",
+    mount=_MODELS_PAGE, declarations=('app',),
+    contains=_MODEL_TOOLS, composition={'rows': [{'brick': key} for key in _MODEL_TOOLS]}))
+
 register_brick(UIBrick(
     key='assistant_panel', name='Assistant',
     description="En tête du volet de toute page : l'avatar et le mini-chat de l'assistant, qui "
@@ -3297,8 +3340,9 @@ register_brick(UIBrick(
 register_brick(UIBrick(
     key=PANEL_BRICK, name='Panneau',
     description="Le volet droit : l'assistant, l'aperçu, les infos, les versions et l'historique de la card "
-                "choisie, ses réglages et ses actions, une brique par section. C'est lui qui défile.",
-    mount='base.html', declarations=('app',), contains=tuple(s.brick for s in _PANEL_SLOTS if s.brick)))
+                "choisie, ses réglages et ses actions, puis ce que la page y ajoute pour se gérer, une brique par "
+                "section. C'est lui qui défile.",
+    mount='base.html', declarations=('app',), contains=(*(s.brick for s in _PANEL_SLOTS if s.brick), *_PANEL_TOOLS)))
 
 # 2026-12-24 (`WAMA_VOLETS §3-ter`, marche 6 ; décisions de Fabien des 10, 13 et 14/12, `CARD_DESIGN §11.8`)
 # — la CARD est une brique COMPOSÉE de ses parts. Une disposition vaut pour toutes les cards d'une file et se

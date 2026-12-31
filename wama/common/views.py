@@ -1690,8 +1690,8 @@ def doc_read_view(request, key):
         raise Http404("document déclaré mais absent du disque")
     return render(request, 'common/doc_read.html', {
         'doc': entry(doc), 'rendu': rendu,
-        # Le volet droit porte le SOMMAIRE (bloc `right_panel_settings`) — rien d'autre.
-        'volet': volet(medias=False, actions=False),
+        # Le volet droit porte le SOMMAIRE (la brique `outline`, déclarée par la page) — rien d'autre.
+        'volet': volet(tete=True, medias=False, parametres=False, actions=False),
     })
 
 

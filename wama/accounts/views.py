@@ -329,8 +329,9 @@ def profile_view(request):
         # donc ni cette vue ni la page.
         'search_engines': _search_engine_options(request.user),
         # Le jeton d'API de WAMA et le moteur de recherche au volet droit ; les CONNEXIONS (clés,
-        # dossiers, canaux) ont leur page depuis le 2026-12-24 (`connections_view`).
-        'volet': volet(medias=False, actions=False),
+        # dossiers, canaux) ont leur page depuis le 2026-12-24 (`connections_view`). Ce sont des outils de la
+        # page (`register_account_page('profile', panel=…)`) : rien à y inspecter.
+        'volet': volet(tete=True, medias=False, parametres=False, actions=False),
     })
 
 
@@ -1106,9 +1107,9 @@ def user_management(request):
         'available_roles': ['admin', 'dev', 'user'],
         # Catalogue des métiers pour l'en-tête de colonnes (tooltip = description).
         'metier_roles': [(k, label, ROLE_DESCRIPTIONS.get(k, '')) for k, label in ROLES.items()],
-        # Le volet droit porte la FICHE du compte choisi (bloc de tête, 2026-11-26) ; ni médias,
-        # ni paramètres, ni actions sur ce tableau d'administration.
-        'volet': volet(tete=True, medias=False, parametres=False, actions=False),
+        # Le volet droit porte la FICHE du compte choisi (2026-11-26), « Détail de l'élément » comme sur toute
+        # page de liste ; ni médias, ni actions sur ce tableau d'administration.
+        'volet': volet(medias=False, actions=False),
     }
     return render(request, 'accounts/user_management.html', context)
 

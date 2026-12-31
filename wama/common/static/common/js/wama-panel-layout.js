@@ -70,8 +70,10 @@
     }
 
     // ── Les sections que la page porte ─────────────────────────────────────────────────────
+    /** Une section commune se trouve par son identifiant ; un outil de la page (`volet.PANEL_TOOLS`), par sa marque. */
     function sectionOf(slot) {
-        var el = document.getElementById(slot.element);
+        var el = slot.element ? document.getElementById(slot.element)
+            : slot.zone === 'panel' && content ? content.querySelector('[data-wama-brick="' + slot.kind + '"]') : null;
         if (!el || !content || !content.contains(el)) return null;
         // Le bloc de tête n'est un panneau que s'il porte quelque chose (il est vide par défaut).
         if (slot.id === 'top' && !el.children.length) return null;
@@ -156,7 +158,9 @@
             if (!slots.length && !bricks.length && !left) return;
             var column = null, grid = null;
             if (slots.length) {
+                // Au premier niveau du volet : la première peut être une fille, dans le bloc de sa mère.
                 var first = elements[slots[0].id];
+                while (first.parentNode !== content) first = first.parentNode;
                 column = document.createElement('div');
                 column.className = 'grid-stack wama-surface-panel wama-panel-column';
                 column.dataset.zone = 'panel';
@@ -192,7 +196,7 @@
                     // Une enveloppe : c'est elle, marges comprises, que mesure une brique `fit` —
                     // une section du volet comme une brique du centre.
                     var wrap = document.createElement('div');
-                    if (!rec.slot.kind) {
+                    if (!rec.slot.kind || rec.slot.zone === 'panel') {
                         wrap.className = 'wama-panel-body';
                         wrap.appendChild(elements[rec.slot.id]);
                         rec.body.appendChild(wrap);
