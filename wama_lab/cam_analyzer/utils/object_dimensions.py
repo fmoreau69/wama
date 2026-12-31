@@ -61,6 +61,7 @@ def collect_views(session):
     from wama_data.functions.geometry.object_dimensions import CHECK_RANGE_M
     from .distance_speed import CLASS_REAL_HEIGHT_M
     from .features import effective
+    from .ground_relief import flat_reach_m, relief_by_image
     from .local_tracks import REUSE_GAP_S, LocalTracks
     from .multicam_tracker import session_ground_projectors
     from .prediction_adapter import camera_geometry, ground_ego
@@ -68,9 +69,11 @@ def collect_views(session):
     geo = camera_geometry(session)
     # la projection sol du tracking 360° (tangage de ⚑ offset_pitch_calib compris) : la référence apprise
     # est celle que le facteur corrige
-    measured_pitch = effective(session).get('offset_pitch_calib', False)
+    features = effective(session)
+    measured_pitch = features.get('offset_pitch_calib', False)
     projectors = {p: gp for p, (gp, _pitch) in session_ground_projectors(session, geo, measured_pitch).items()}
     views, segments, footprints = [], {}, []
+    relief = relief_by_image(session, geo, features)              # ⚑ ground_relief, None éteinte
     far = CHECK_RANGE_M[1]
     for cam in session.cameras.filter(position__in=list(projectors)):
         pos, gp, g = cam.position, projectors[cam.position], geo[cam.position]
@@ -91,7 +94,9 @@ def collect_views(session):
                 dm, bb = d.get('distance_m'), d.get('bbox')
                 if dm is None or not bb or bbox_edges(bb, iw, ih, margin_px=FULL_BOX_MARGIN_PX):
                     continue
-                ge = ground_ego(gp, bb)
+                ge = ground_ego(gp, bb, flat_reach_m(relief))
+                if relief is not None and ge is not None:
+                    ge = relief(ge, pos, fn, cam.fps or 12.0)
                 if ge is None or ge[1] > far:
                     continue
                 # même axe des deux côtés : la profondeur le long de l'axe optique (`pinhole_ego`
@@ -99,6 +104,9 @@ def collect_views(session):
                 views.append(((pos, tid, start), (pos, cls), ge[1], dm * g['dist_scale']))
                 if d.get('polygons'):
                     three = contour_ground_points(gp, d['polygons'])
+                    if relief is not None and three is not None:
+                        three = tuple(relief(p, pos, fn, cam.fps or 12.0) for p in three)
+                        three = three if all(three) else None
                     if three is not None:
                         footprints.append(((pos, tid, start), cls, ge[1]) + three)
     return views, segments, sorted(projectors), footprints
@@ -135,6 +143,8 @@ def measure_object_scales(session):
                                "« Tracking 360° » avec ⚑ Calibration sol auto"}
     scales, report = object_height_scales(views)
     report['footprint'] = footprint_report(footprints)
+    from .ground_relief import relief_in_service
+    report['on_terrain'] = relief_in_service(session)      # apprises sur les altitudes, ou sur un sol plat
     report['check_15_25m'] = held_out_agreement(views, scales)
     report['cameras'] = cams
     report['views'] = len(views)

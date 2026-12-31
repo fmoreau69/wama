@@ -789,6 +789,70 @@ def agreeing_camera(range_bias, *, near_bins=2, exclude=()):
     return best
 
 
+#: Part des tirages à partir de laquelle une caméra peut être la mieux accordée : en dessous, elle est écartée.
+REFERENCE_MIN_CHANCE = 0.05
+#: Garés que la caméra de référence doit voir dans CHACUNE des tranches jugées : c'est sur eux que les autres se règlent.
+REFERENCE_MIN_OBJECTS = 20
+
+
+def reference_camera(observations, *, bins=RANGE_BINS[:2], min_obs=RANGE_MIN_OBS,
+                     min_objects=REFERENCE_MIN_OBJECTS, draws=1000):
+    """La caméra de référence, choisie AVEC la marge d'erreur de l'indice d'`agreeing_camera` (2026-12-31).
+
+    L'écart entre les deux méthodes départage mal les caméras : mesuré sur ENA_CASA_P97, trois sur quatre y
+    sont à égalité (0,08 à 0,12, marge ± 0,04), et le minimum désignait tantôt l'une, tantôt l'autre — deux
+    calculs de la même vidéo réglaient les autres caméras sur deux références, à 3,5° d'écart. Ici, les
+    voitures garées sont retirées au sort (`draws` fois, les mêmes pour toutes les caméras) ; une caméra qui
+    n'est presque jamais la mieux accordée est écartée ; entre celles que l'indice ne sait pas départager, la
+    référence est celle qui voit le PLUS de garés dans sa tranche la moins fournie : les autres se règlent sur
+    ses garés, c'est leur nombre qui fait la précision du réglage.
+
+    `observations` = {caméra: observations de `static_range_ratios`}, référence = la projection sol, sous une
+    inclinaison qui ne doit RIEN à une autre caméra. Une caméra ne concourt que jugée dans TOUTES les tranches,
+    sur `min_objects` garés au moins : sinon quatre voitures bien tombées l'emportaient sur deux cents. Limite : une
+    caméra bien vue dont la chance tombe près de 5 % peut être retenue ou écartée selon les garés du calcul. Rend (caméra ou None, {caméra: {'gap', 'low', 'high',
+    'chance', 'objects'}}) — `objects` : garés de la tranche la moins fournie."""
+    rows = {}
+    for cam, obs in (observations or {}).items():
+        by_obj = {}
+        for ob in obs:
+            by_obj.setdefault(ob[0], []).append(ob)
+        pairs = [(obj, r, q) for obj, seen in by_obj.items()
+                 for r, q in static_range_ratios(seen)[0].get('box', ())]
+        cut = [[(q, obj) for obj, r, q in pairs if lo <= r < hi] for lo, hi in bins]
+        if all(len(c) >= min_obs and len({obj for _q, obj in c}) >= min_objects for c in cut):
+            rows[cam] = cut
+    if not rows:
+        return None, {}
+    cars = sorted({obj for cut in rows.values() for c in cut for _q, obj in c}, key=str)
+    rank = {obj: k for k, obj in enumerate(cars)}
+    tables = {cam: [(np.log([q for q, _ in sorted(c, key=lambda v: v[0])]),
+                     np.array([rank[obj] for _q, obj in sorted(c, key=lambda v: v[0])]))
+                    for c in cut] for cam, cut in rows.items()}
+
+    def gap(cam, weights):
+        """Moyenne des |log| des médianes par tranche, chaque garé comptant `weights` fois."""
+        out = []
+        for values, owner in tables[cam]:
+            cumulated = np.cumsum(weights[owner])
+            if cumulated[-1] > 0:
+                out.append(abs(values[np.searchsorted(cumulated, cumulated[-1] / 2.0)]))
+        return float(np.mean(out)) if out else np.inf
+
+    rng, cams = np.random.default_rng(0), sorted(rows)
+    drawn = np.array([[gap(cam, w) for cam in cams]
+                      for w in rng.multinomial(len(cars), np.full(len(cars), 1.0 / len(cars)), size=draws)])
+    wins = np.bincount(drawn.argmin(axis=1), minlength=len(cams)) / draws
+    report = {}
+    for k, cam in enumerate(cams):
+        low, high = np.percentile(drawn[:, k], (2.5, 97.5), method='nearest')
+        report[cam] = {'gap': round(gap(cam, np.ones(len(cars))), 4), 'low': round(float(low), 4),
+                       'high': round(float(high), 4), 'chance': round(float(wins[k]), 3),
+                       'objects': min(len({obj for _q, obj in c}) for c in rows[cam])}
+    held = [cam for cam in cams if report[cam]['chance'] >= REFERENCE_MIN_CHANCE]
+    return max(held, key=lambda cam: (report[cam]['objects'], -report[cam]['gap'])), report
+
+
 def _iou(a, b):
     """Recouvrement de deux boîtes [x0, y0, x1, y1] (0 si l'une manque) — DÉLÈGUE au domicile unique
     `shapes.box_iou` depuis le 2026-10-05 (trois copies identiques vivaient ici, au cam_analyzer et à

@@ -346,7 +346,11 @@ def ground_projector_for(session, position, geo, pitch_deg=None):
         return None
 
 
-def ground_ego(projector, bbox):
+#: Portée utile (m, devant la caméra) d'un point lu au sol : au-delà, il n'est pas fiable.
+GROUND_REACH_M = 40.0
+
+
+def ground_ego(projector, bbox, max_forward_m=GROUND_REACH_M):
     """Position ego (latéral, longitudinal) par PROJECTION SOL du bas de bbox
     (point de contact) via le pitch estimé — alternative au pinhole (hauteur de bbox).
     Retourne None hors de portée utile → l'appelant garde le pinhole.
@@ -366,7 +370,7 @@ def ground_ego(projector, bbox):
     if not xy:
         return None
     lateral, longitudinal = xy[0], xy[1]
-    if not (1.0 < longitudinal < 40.0):    # garde-fou : au-delà, projection sol non fiable
+    if not (1.0 < longitudinal < max_forward_m):    # garde-fou : au-delà, projection sol non fiable
         return None
     return lateral, longitudinal
 
@@ -633,6 +637,10 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
     # ⚑ far_object_height : le même relais qu'au tracking 360° (`far_height_relay`), pour que la vue de
     # dessus et le TTC placent un objet lointain de la même façon.
     _far_h = _feat.get('far_object_height', False)
+    # ⚑ ground_relief : le même terrain qu'au tracking 360° (sans effet tant que le TTC place au pinhole)
+    from .ground_relief import flat_reach_m, session_relief
+    _relief = session_relief(session, to_local, _geo, _feat) if _gproj else None
+    _reach = flat_reach_m(_relief)
     fps = cams[0].fps or 12.0
     scale, off = gps_time_mapping(session)
 
@@ -673,7 +681,9 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
                     return pinhole_ego(d, iw, ih, fov_v_deg,
                                        fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k)
                 if _gproj.get(c.position) is not None:
-                    ego = ground_ego(_gproj[c.position], d.get('bbox'))
+                    ego = ground_ego(_gproj[c.position], d.get('bbox'), _reach)
+                    if _relief is not None:                                   # ⚑ ground_relief
+                        ego = _relief.place(ego, c.position, se, sn, sh)
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(c.position, 'homographie')
                         if _far_h:                                            # ⚑ far_object_height

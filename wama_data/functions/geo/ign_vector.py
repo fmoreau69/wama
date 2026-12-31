@@ -23,7 +23,6 @@ import math
 
 logger = logging.getLogger(__name__)
 
-_WFS = "https://data.geopf.fr/wfs/ows"
 LAYER_BUILDINGS = "BDTOPO_V3:batiment"
 LAYER_ROADS = "BDTOPO_V3:troncon_de_route"
 
@@ -43,6 +42,7 @@ def _bbox_around(lat: float, lon: float, radius_m: float):
 def _wfs_features(typename: str, lat: float, lon: float, radius_m: float, count: int = 1000):
     """Interroge le WFS IGN et retourne la liste de features GeoJSON ([] si échec réseau)."""
     import requests
+    from wama.common.external_sources import base_url
     from wama.common.utils.http_proxy import outbound_proxies
 
     bbox = _bbox_around(lat, lon, radius_m)
@@ -57,7 +57,7 @@ def _wfs_features(typename: str, lat: float, lon: float, radius_m: float, count:
         "COUNT": str(count), "OUTPUTFORMAT": "application/json",
     }
     try:
-        r = requests.get(_WFS, params=params, timeout=60,
+        r = requests.get(base_url('ign_geoplateforme') + '/wfs/ows', params=params, timeout=60,
                          proxies=outbound_proxies('CAM_ANALYZER_ORTHO_PROXY'))
         r.raise_for_status()
         feats = r.json().get("features", []) or []

@@ -23,7 +23,7 @@ import statistics
 logger = logging.getLogger(__name__)
 
 TILE = 256
-_WMTS = ("https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
+_WMTS = ("/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
          "&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM"
          "&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}")
 ORTHO_ZOOM = 19          # 20 non servi partout (404) ; 19 ≈ 0.22 m/px, suffisant pour zébras
@@ -58,6 +58,7 @@ def fetch_ortho_mosaic(lat, lon, radius_m=45.0, zoom=ORTHO_ZOOM, session_headers
     import numpy as np
     import cv2
     import requests
+    from wama.common.external_sources import base_url
 
     mpp = 156543.03 * math.cos(math.radians(lat)) / (2 ** zoom)
     half_px = radius_m / mpp
@@ -74,7 +75,7 @@ def fetch_ortho_mosaic(lat, lon, radius_m=45.0, zoom=ORTHO_ZOOM, session_headers
     ok = 0
     for j in range(rows):
         for i in range(cols):
-            url = _WMTS.format(z=zoom, x=tx0 + i, y=ty0 + j)
+            url = base_url('ign_geoplateforme') + _WMTS.format(z=zoom, x=tx0 + i, y=ty0 + j)
             try:
                 r = requests.get(url, timeout=25, headers=session_headers or {},
                                  proxies=proxies)

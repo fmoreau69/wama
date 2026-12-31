@@ -119,6 +119,14 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-31
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **⚑ `steady_reference_camera` (OFF) : la caméra sur laquelle les autres règlent leur inclinaison est choisie avec sa marge d'erreur.** Le minimum d'`agreeing_camera` se jouait à moins que sa marge ; l'exclusion des caméras déjà réglées verrouillait ensuite ce tirage. Chaque réglage garde la règle qui l'a produit (`reference_rule`) : (dé)cocher le fait réapprendre ; la référence est re-projetée comme les caméras qu'on règle sur elle. | Fabien : « on ne laisse pas de cause d'erreur ». Deux sessions de la même vidéo réglées sur deux références, 3,5° d'écart sur la droite. | En mémoire : copie, aucun écart hors marge ; `4da52df3`, rayons hors chaussée 32,3 → 23,6 %, confirmé ; contre : identités mêlées 3,44 → 3,84 %, 17 % de positions jugées en moins. Contre-épreuves rouges. ⚠ Pas vu à l'écran. Annuler : décocher. |
+| (ce commit) | **⚑ `ground_relief` (OFF) et passe « Relief du sol » : la projection au sol suit les altitudes de l'IGN.** Brique pure `geo.terrain`, passe à la demande, mêmes cinq lieux corrigés, points sans altitude comptés ; lancer la passe bascule éteinte ne fait pas refaire le tracking ; IGN Géoplateforme déclarée dans `external_sources`. | Levier 2 essayé le 30/12, bascule demandée par Fabien. | En mémoire, sur la copie : PAS de gain établi (hors chaussée 11,45 → 10,74 %, dans la marge ; 6 % de positions en moins) — reste éteinte. Bascules éteintes : calcul IDENTIQUE à celui d'avant. Contre-épreuves rouges. ⚠ Pas vu à l'écran. Annuler : décocher. |
+| (ce commit) | **Couleur en départage et en confirmation : essayée, sans bascule.** Aucun code de l'application. | Fabien : « ça peut être un mécanisme de vérification/confirmation ». | Témoin à couleur tirée au hasard ; détail au levier 3 de la `CHAINE`. |
+
 ## 2026-12-30
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

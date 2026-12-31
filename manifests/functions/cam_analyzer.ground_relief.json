@@ -1,0 +1,80 @@
+{
+  "body": {
+    "app": "cam_analyzer",
+    "binding": "app",
+    "category": "enricher",
+    "cost": {
+      "network": true
+    },
+    "impl": "cam_analyzer.tasks:compute_ground_relief_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "geo_track",
+        "description": "Trace GPS de la session : la zone à télécharger.",
+        "group": "travail",
+        "key": "track",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "ts",
+          "lat",
+          "lon"
+        ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "scalar",
+        "description": "Hauteur des caméras, pour le rapport seul.",
+        "group": "reference",
+        "key": "ground_calib",
+        "optional": true,
+        "produced_fields": [],
+        "required_fields": [
+          "height_m"
+        ]
+      }
+    ],
+    "key": "cam_analyzer.ground_relief",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Grille d'altitudes (fichier de la session) ; rapport dans `results_summary['ground_relief']`.",
+        "key": "elevation",
+        "optional": false,
+        "produced_fields": [
+          "z",
+          "box"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "geo",
+      "ign",
+      "relief"
+    ]
+  },
+  "description": "La PASSE `ground_relief` du volet (session-wide, réseau IGN) : altitudes du terrain (LiDAR HD, 0,5 m) de la zone du parcours, par la fonction `ign_elevation_grid`, rangées avec les sorties de la session. Sous ⚑ ground_relief, chaque point au sol lu par une caméra est cherché là où son rayon rencontre ce terrain et non un plan. Rapport : de combien il déplace un point à 10, 20 et 30 m le long du parcours. Zone sans altitude publiée : la passe échoue et le dit.",
+  "key": "cam_analyzer.ground_relief",
+  "manifest_kind": "function",
+  "name": "Relief du sol (passe)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:cam_analyzer.ground_relief",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "lab"
+}

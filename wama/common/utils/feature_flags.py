@@ -24,7 +24,8 @@ Contrat :
 - `legacy` dit comment calculait un process lancé AVANT que la bascule existe. Par défaut (None),
   une bascule absente de sa photo n'a pas changé — c'est la surveillance qui a changé. Une bascule
   née ON qui change le calcul déclare `legacy=False` : sans cela, la nouvelle règle n'atteignait
-  jamais un calcul déjà fait (`with_legacy`).
+  jamais un calcul déjà fait (`with_legacy`). Une bascule née OFF aussi (relevé le 2026-12-31) : la
+  COCHER ne périmait pas un calcul fait avant elle.
 - les FAMILLES (2026-12-19, demande de Fabien : « regrouper les bascules par type de levier, une
   bascule maîtresse et des sous-bascules ») : une `FeatureFamily` nomme le LEVIER qu'un groupe de
   bascules règle (la pose de la navette, la géométrie des caméras…) et les bascules qui en sont.

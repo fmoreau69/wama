@@ -374,6 +374,22 @@ _spec('lane_map_recalage', 'Recalage voie + carte (passe)',
                                     "stockée dans `results_summary['lane_map_recalage']`.")],
       cost={'cpu_bound': True, 'network': True})
 
+_spec('ground_relief', 'Relief du sol (passe)',
+      "La PASSE `ground_relief` du volet (session-wide, réseau IGN) : altitudes du terrain (LiDAR HD, 0,5 m) de la "
+      "zone du parcours, par la fonction `ign_elevation_grid`, rangées avec les sorties de la session. Sous "
+      "⚑ ground_relief, chaque point au sol lu par une caméra est cherché là où son rayon rencontre ce terrain "
+      "et non un plan. Rapport : de combien il déplace un point à 10, 20 et 30 m le long du parcours. "
+      "Zone sans altitude publiée : la passe échoue et le dit.",
+      FC.ENRICHER, 'cam_analyzer.tasks:compute_ground_relief_task', ['geo', 'ign', 'relief'],
+      inputs=[PortSpec('track', DT.GEO_TRACK, required_fields=['ts', 'lat', 'lon'],
+                       description='Trace GPS de la session : la zone à télécharger.'),
+              PortSpec('ground_calib', DT.SCALAR, optional=True, required_fields=['height_m'],
+                       description="Hauteur des caméras, pour le rapport seul.", group='reference')],
+      outputs=[PortSpec('elevation', DT.TABLE, produced_fields=['z', 'box'],
+                        description="Grille d'altitudes (fichier de la session) ; rapport dans "
+                                    "`results_summary['ground_relief']`.")],
+      cost={'network': True})
+
 _spec('object_dimensions', 'Dimensions des objets (passe)',
       "La PASSE `object_dimensions` du volet (session-wide, CPU) : pour chaque objet (segment continu "
       "d'un identifiant de suivi local), compare sur ses vues PROCHES (moins de 15 m, boîte entière) la "

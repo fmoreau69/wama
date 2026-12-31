@@ -250,6 +250,9 @@ KINDS = {
     #: Collective : y ranger un corpus de voix sous « Catalogue de modèles » aurait fait mentir
     #: la facette de la page des sources, que cette table remplit.
     'corpus':    'Corpus de données',
+    #: Référentiels CARTOGRAPHIQUES publics (2026-12-31) : routes, bâtiments, orthophotos, altitudes. Ils
+    #: rendent la géométrie d'un lieu, pas un corpus.
+    'geo':       'Référentiel géographique',
     #: Nuages de FICHIERS montés au filemanager comme un dossier (Nextcloud, WebDAV — rclone,
     #: 2026-10-10, `filemanager/remote_mounts.py`). L'adresse et les identifiants sont ceux que
     #: l'utilisateur saisit en connectant le dossier, et le secret vit sur le MONTAGE (chiffré),
@@ -1393,6 +1396,13 @@ SOURCES: tuple[ExternalSource, ...] = (
         api_key_label='Client OAuth (identifiant:secret)',
         api_key_help_url='https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps',
         doc='docs/construction/suivi/ROADMAP.md'),
+    # ── Référentiels géographiques ────────────────────────────────────────────────────────────
+    ExternalSource(
+        'ign_geoplateforme', 'IGN Géoplateforme', 'https://data.geopf.fr',
+        "Données publiques du territoire français : routes et bâtiments (BD TOPO), orthophotos, altitudes du sol "
+        "(LiDAR HD) — le Cam Analyzer y cale la navette et le sol", kind='geo',
+        attribution='IGN — Géoplateforme (Licence Ouverte Etalab 2.0)',
+        doc='wama_lab/cam_analyzer/CAM_ANALYZER_CHAINE_TRAITEMENT.md'),
 )
 
 #: Le dataset Arena, nommé une fois (ce n'est pas une URL : un identifiant de dataset du Hub).

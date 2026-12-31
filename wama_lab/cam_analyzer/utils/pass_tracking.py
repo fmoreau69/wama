@@ -175,6 +175,12 @@ PASSES: tuple = (
     # dépendance déclarée du tracking vers elle).
     Pass('ortho_correction', label='Correction de trajectoire ortho (ancres)', stage='calcul', depends_on=('ortho_recalage',),
          task='compute_ortho_correction_task', eta_size='windows'),
+    # Relief du sol (2026-12-31) : altitudes IGN de la zone du parcours, téléchargées une fois (réseau) et
+    # servies sous ⚑ ground_relief (défaut OFF). Avant le tracking, sans dépendance déclarée de lui vers elle —
+    # même raison que `lane_map_recalage`. `on_demand` : hors de France elle échoue, et rien ne la lit bascule
+    # éteinte ; elle ne part que nommée. AVANT les dimensions des objets, qui la lisent.
+    Pass('ground_relief', label='Relief du sol (altitudes IGN)', stage='calcul', depends_on=('extraction',),
+         task='compute_ground_relief_task', on_demand=True),
     # Dimensions des objets (2026-12-18, `CHAINE §[E]` 3bis) : hauteur RÉELLE de chaque objet apprise
     # de près contre la projection sol, servie sous ⚑ object_dimensions. Avant le tracking, sans
     # dépendance déclarée de lui vers elle — même raison que `lane_map_recalage`. `on_demand` : l'A/B
@@ -782,7 +788,12 @@ def reconcile_interrupted_calc_passes(session) -> int:
 #: sol) sans en être des amonts déclarés — les déclarer rendrait périmé le tracking de toute session
 #: qui ne les a jamais jouées (cf. le registre). Leur date de fin compte donc à part.
 TRACKING_SIDE_INPUTS = ('depth_calc', 'lane_map_recalage', 'ortho_correction', 'camera_intrinsics',
-                        'visual_yaw', 'object_dimensions')
+                        'visual_yaw', 'object_dimensions', 'ground_relief')
+
+
+#: … dont celles que le tracking ne lit que sous la bascule de MÊME nom : éteinte, la passe ne change rien pour lui,
+#: et l'avoir lancée « pour voir » ne doit pas le faire refaire (relevé le 2026-12-31).
+READ_UNDER_THEIR_TOGGLE = ('object_dimensions', 'ground_relief')
 
 
 def tracking_is_current(session, features) -> tuple:
@@ -820,6 +831,8 @@ def tracking_is_current(session, features) -> tuple:
     if changed:
         return False, 'bascules changées depuis : ' + ', '.join(changed), summary
     for key in TRACKING_SIDE_INPUTS:
+        if key in READ_UNDER_THEIR_TOGGLE and not features.get(key, False):
+            continue
         r = rows.get(key)
         # seule une passe TERMINÉE a changé ce que lit le tracking — une passe en échec non
         # (2026-10-01 : une correction ortho échouée faisait refaire le tracking)

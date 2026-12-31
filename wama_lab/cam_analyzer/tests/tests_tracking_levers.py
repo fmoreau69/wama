@@ -237,7 +237,7 @@ class RangeCorrectionWiringTest(SimpleTestCase):
         src = inspect.getsource(mt.annotate_global_tracks)
         self.assertIn('measure_range_bias(', src)
         self.assertIn("'range_bias': range_bias", src)
-        self.assertIn("range_fix(ego, _rb_applied.get((pos, 'ground')),", src)
+        self.assertRegex(src, r"range_fix\(ground_ego\(_gproj\[pos\], d\.get\('bbox'\), _reach\),\s+_rb_applied\.get\(\(pos, 'ground'\)\)")
         self.assertIn("range_fix(e, _rb_applied.get((pos, 'box')))", src)   # dans `_box_ego` (2026-12-19)
         from wama_lab.cam_analyzer import tasks
         task_src = inspect.getsource(tasks._run_global_tracking)
@@ -290,8 +290,8 @@ class RangeCorrectionWiringTest(SimpleTestCase):
         self.assertIn("_v['pitch_deg'] = _ref_pitch.get(_p)", src)
         self.assertLess(src.index('_ref_pitch = {'), src.index('range_curves_to_apply('),
                         'la courbe se juge contre le tangage de la projection de CE calcul')
-        self.assertIn("_rb_shift.get(pos))", src)
-        self.assertIn('shifts=_rb_shift)', src, 'le résiduel de contrôle ramène le point comme le placement')
+        self.assertRegex(src, r"_rb_applied\.get\(\(pos, 'ground'\)\),[^\n]*\n\s+_rb_shift\.get\(pos\)")
+        self.assertIn('shifts=_rb_shift,', src, 'le résiduel de contrôle ramène le point comme le placement')
         self.assertIn("'range_curves_shifted': _rb_shift", src)
         self.assertIn("'range_curves_held': _rb_held", src)
         from wama_lab.cam_analyzer import tasks
@@ -383,8 +383,8 @@ class FarObjectHeightTest(SimpleTestCase):
         f = {x.key: x for x in FEATURES}['far_object_height']
         self.assertFalse(f.default)
         self.assertEqual((f.scope, set(f.processes)), ('compute', {'global_tracking', 'indicators'}))
-        for fn, ground in ((mt.annotate_global_tracks, "ego = ground_ego(_gproj[pos], d.get('bbox'))"),
-                           (pa.annotate_prediction_indicators, "ego = ground_ego(_gproj[c.position], d.get('bbox'))")):
+        for fn, ground in ((mt.annotate_global_tracks, "ground_ego(_gproj[pos], d.get('bbox'), _reach)"),
+                           (pa.annotate_prediction_indicators, "ego = ground_ego(_gproj[c.position], d.get('bbox'), _reach)")):
             src = inspect.getsource(fn)
             relay = src.index('ego, _relayed = far_height_relay(ego, ')
             self.assertLess(src.index(ground), relay)
@@ -441,6 +441,393 @@ class ServerHeadingTest(SimpleTestCase):
         self.assertTrue({f.key: f for f in FEATURES}['server_heading'].default)
 
 
+class GroundReliefTest(SimpleTestCase):
+    """⚑ ground_relief (2026-12-31) : chaque point au sol suit le terrain, aux cinq endroits qui projettent."""
+    GEO = {'front': {'yaw': 0.0, 'mount': (0.0, 4.5)}}
+    CALIB = {'front': {'pitch_deg': 13.0, 'height_m': 2.4}}
+    TRACK = [{'ts': float(k), 'lat': 43.0 + 2e-5 * k, 'lon': 7.0, 'heading': 0.0} for k in range(60)]
+
+    def setUp(self):
+        import tempfile
+        from types import SimpleNamespace
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        override = self.settings(MEDIA_ROOT=folder.name)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.session = SimpleNamespace(id='relief', user_id=1, gps_track=self.TRACK, results_summary={},
+                                       config={'ground_calib': self.CALIB, 'features': {'ground_relief': True}},
+                                       profile=None)
+
+    @staticmethod
+    def _step(lat_min, lon_min, lat_max, lon_max):
+        """Le sol monte de 0,2 m au nord de la latitude 43,0002 (22 m)."""
+        import numpy as np
+        lat = lat_max - (lat_max - lat_min) * (np.arange(800) + 0.5) / 800
+        z = np.repeat(np.where(lat > 43.0002, 0.2, 0.0)[:, None], 40, 1).astype(np.float32)
+        return {'z': z, 'box': (lat_min, lon_min, lat_max, lon_max), 'step_m': 0.5, 'empty_share': 0.0}
+
+    def _fetched(self, grid=None):
+        from unittest import mock
+        from wama_data.functions.geo import terrain
+        from wama_lab.cam_analyzer.utils import ground_relief
+        with mock.patch.object(terrain, 'elevation_grid', grid or self._step):
+            return ground_relief.fetch_session_relief(self.session)
+
+    def _relief(self, **features):
+        from wama_lab.cam_analyzer.utils.ground_relief import session_relief
+        from wama_lab.cam_analyzer.utils.prediction_adapter import make_local_frame
+        return session_relief(self.session, make_local_frame(self.TRACK), self.GEO, {'ground_relief': True, **features})
+
+    def test_the_pass_stores_the_grid_and_says_how_far_it_moves_a_point(self):
+        report = self._fetched()
+        self.assertEqual(report['altitude_m'], [0.0, 0.2])
+        self.assertGreater(report['effect']['20m']['p90_m'], 1.0)
+        self.assertEqual(report['digest'], self._fetched()['digest'])
+
+    def test_a_ground_point_is_moved_only_under_the_toggle_and_with_a_grid(self):
+        self.assertIsNone(self._relief(), 'aucune grille : sol plat, dit au journal')
+        self._fetched()
+        self.assertIsNone(self._relief(ground_relief=False))
+        relief = self._relief()
+        found = relief.place((0.0, 20.0), 'front', 0.0, 10.0, 0.0)
+        self.assertAlmostEqual(found[1], 20.0 * (1 - 0.2 / 2.4), delta=0.1)
+        self.assertIsNone(relief.place(None, 'front', 0.0, 10.0, 0.0))
+        self.assertEqual(relief.report()['placed'], 1)
+
+    def test_a_rising_street_brings_back_in_reach_what_flat_ground_put_beyond(self):
+        """Relecture du 2026-12-31 : le sol plat écartait ces points AVANT que le terrain ne les voie."""
+        from wama_lab.cam_analyzer.utils.ground_relief import flat_reach_m
+        from wama_lab.cam_analyzer.utils.prediction_adapter import ground_ego
+
+        class Far:
+            image_size = None
+
+            @staticmethod
+            def project(_u, _v):
+                return 0.0, 43.0
+        self._fetched()
+        relief = self._relief()
+        self.assertIsNone(ground_ego(Far(), [0, 0, 1, 1], flat_reach_m(None)), 'bascule éteinte : portée ordinaire')
+        far = ground_ego(Far(), [0, 0, 1, 1], flat_reach_m(relief))
+        self.assertAlmostEqual(relief.place(far, 'front', 0.0, 10.0, 0.0)[1], 43.0 * (1 - 0.2 / 2.4), delta=0.1)
+        self.assertIsNone(relief.place((0.0, 46.0), 'front', 0.0, 10.0, 0.0), 'ramené à 42 m : toujours trop loin')
+        self.assertIsNone(relief.place(far, 'front', 0.0, 40.0, 0.0), 'marche dépassée : sol plat, toujours trop loin')
+        self.assertEqual((relief.report()['placed'], relief.unreached), (1, 0))
+
+    def test_a_hole_in_the_altitudes_is_counted_apart(self):
+        import numpy as np
+
+        def holed(*box):
+            grid = self._step(*box)
+            grid['z'][:, :] = np.where(grid['z'] > 0, np.nan, 0.0)
+            grid['z'][0, 0] = 0.0
+            return grid
+        self._fetched(holed)
+        relief = self._relief()
+        self.assertEqual(relief.place((0.0, 20.0), 'front', 0.0, 10.0, 0.0), (0.0, 20.0))
+        self.assertEqual({k: relief.report()[k] for k in ('placed', 'flat')}, {'placed': 0, 'flat': 1})
+
+    def test_an_area_too_wide_is_not_downloaded(self):
+        from unittest import mock
+        from wama_data.functions.geo import terrain
+        from wama_lab.cam_analyzer.utils import ground_relief
+        self.session.gps_track = self.TRACK + [{**self.TRACK[-1], 'lat': 44.0, 'lon': 8.0}]
+        with mock.patch.object(terrain, 'elevation_grid') as fetch, self.assertRaises(terrain.TerrainUnavailable):
+            ground_relief.fetch_session_relief(self.session)
+        fetch.assert_not_called()
+
+    def test_a_trial_of_the_relief_without_altitudes_is_no_trial(self):
+        from wama_lab.cam_analyzer.utils.flag_campaign import replay
+        with self.assertRaisesMessage(ValueError, 'aucune altitude rangée'):
+            replay(self.session, {'ground_relief': True})
+
+    def test_an_area_without_altitudes_keeps_the_previous_grid(self):
+        from unittest import mock
+        from wama_data.functions.geo import terrain
+        from wama_lab.cam_analyzer.utils import ground_relief
+        self._fetched()
+        with mock.patch.object(terrain, 'elevation_grid', side_effect=terrain.TerrainUnavailable('rien')), \
+                self.assertRaises(terrain.TerrainUnavailable):
+            ground_relief.fetch_session_relief(self.session)
+        self.assertIsNotNone(self._relief())
+
+    def test_measures_learned_on_flat_ground_do_not_serve_on_the_terrain(self):
+        from unittest import mock
+        from wama_lab.cam_analyzer.utils import homography_estimator as he, prediction_adapter as pa
+        geo = {'front': {**self.GEO['front'], 'fov_h': 73.7, 'fov_v': 51.7, 'k1': 0.0}}
+        with mock.patch.object(pa, 'camera_geometry', lambda s: geo):
+            flat = he.learned_measures_basis(self.session)
+            self.assertNotIn('relief', flat['front'], 'bascule sans grille : rien ne change')
+            self._fetched()
+            self.assertNotEqual(flat, he.learned_measures_basis(self.session))
+            one = he.learned_measures_basis(self.session)
+            self._fetched(lambda *box: {**self._step(*box), 'z': 2 * self._step(*box)['z']})
+            self.assertNotEqual(one, he.learned_measures_basis(self.session), 'une autre grille, une autre mesure')
+            self.session.config['features']['ground_relief'] = False
+            self.assertEqual(flat, he.learned_measures_basis(self.session))
+
+    #: Ce qui projette des pixels au sol et reste sur un sol PLAT, avec sa raison (dite dans l'en-tête de `ground_relief`).
+    STILL_FLAT = {
+        'prediction_adapter.ground_ego': 'rend le point du sol plat ; ses appelants le ramènent sur le terrain',
+        'object_dimensions.contour_ground_points': 'idem',
+        'homography_estimator._eval_params': "inclinaison de départ ; sert telle quelle à la caméra de référence",
+        'tasks': "distances écrites à l'analyse",
+        'ortho_markings': 'marquages au sol', 'marking_world': 'marquages au sol',
+        'lane_map_recalage': 'lignes de voie', 'calibration': 'essai de calibration à la main',
+        'ground_projection': 'la projection elle-même',
+    }
+
+    def test_every_place_that_projects_on_the_ground_follows_the_terrain_or_says_why_not(self):
+        import ast
+        import re
+        from pathlib import Path
+        followed, flat = set(), set()
+        utils = Path(mt.__file__).parent
+        for path in sorted(utils.glob('*.py')) + [utils.parent / 'tasks.py']:
+            source = path.read_text(encoding='utf-8')
+            lines = source.splitlines()
+            for function in [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef)]:
+                for call in [n for n in ast.walk(function) if isinstance(n, ast.Call)]:
+                    name = getattr(call.func, 'attr', getattr(call.func, 'id', ''))
+                    if name not in ('project', 'ground_ego', 'contour_ground_points', 'distances_for_bbox'):
+                        continue
+                    near = ' '.join(lines[call.lineno - 1:call.lineno + 4])
+                    place = f'{path.stem}.{function.name}'
+                    if re.search(r'relief\.(place|at)\(|relief\(', near):
+                        followed.add(place)
+                    else:
+                        known = [key for key in self.STILL_FLAT if key in (place, path.stem)]
+                        self.assertTrue(known, f'{path.name}:{call.lineno} projette sur un sol plat sans le dire')
+                        flat.update(known)
+        self.assertEqual(flat, set(self.STILL_FLAT), 'une exception devenue inutile se retire')
+        self.assertLessEqual({'multicam_tracker.annotate_global_tracks', 'multicam_tracker.measure_range_bias',
+                              'multicam_tracker.offset_pitch_search', 'object_dimensions.collect_views',
+                              'prediction_adapter.annotate_prediction_indicators'}, followed)
+
+    def test_the_tracking_hands_its_terrain_to_each_measure_it_learns(self):
+        import ast
+        import inspect
+        import textwrap
+        body = ast.parse(textwrap.dedent(inspect.getsource(mt.annotate_global_tracks)))
+        for learner in ('measure_range_bias', 'steady_reference_camera', 'offset_pitch_search'):
+            (call,) = [n for n in ast.walk(body) if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == learner]
+            self.assertEqual([k.value.id for k in call.keywords if k.arg == 'relief'], ['_relief'], learner)
+
+    def test_a_curve_learned_at_another_pitch_is_applied_after_the_terrain(self):
+        """Le changement d'inclinaison retrouve le pixel sur un sol plat : le terrain vient après, la courbe ensuite."""
+        from wama_data.functions.geometry.depth_geometry import ground_point_at_pitch
+        moved = ground_point_at_pitch(0.0, 20.0, 2.4, 15.0, 13.0)
+        curve = [{'lo': 4.0, 'hi': 40.0, 'ratio': 1.0}]
+        seen = []
+        out = mt.range_fix((0.0, 20.0), curve, (2.4, 15.0, 13.0), lambda p: seen.append(p) or (0.0, 9.0))
+        self.assertEqual(seen, [moved])
+        self.assertAlmostEqual(out[1], 9.0, places=6)
+        self.assertEqual(mt.range_fix((0.0, 20.0), None, None, lambda p: (0.0, 9.0)), (0.0, 9.0), 'sans courbe aussi')
+        self.assertIsNone(mt.range_fix((0.0, 20.0), curve, None, lambda p: None), 'le rayon ne touche plus le sol')
+        self.assertEqual(mt.range_fix((0.0, 60.0), curve, (2.4, 15.0, 1.0), lambda p: (0.0, 9.0)), (0.0, 9.0),
+                         "tangage d'apprentissage qui ne voit pas ce point au sol : le terrain reste")
+
+    def test_a_pass_without_the_shuttle_reads_the_terrain_where_the_shuttle_was_at_that_image(self):
+        from unittest import mock
+        from wama_lab.cam_analyzer.utils import ego_pose, ground_relief, prediction_adapter as pa
+        self._fetched()
+        with mock.patch.object(ego_pose, 'effective_gps_track', lambda s: self.TRACK), \
+                mock.patch.object(pa, 'gps_time_mapping', lambda s: (1.0, 0.0)), \
+                mock.patch.object(pa, 'antenna_offset', lambda s: (0.0, 0.0)):
+            by_image = ground_relief.relief_by_image(self.session, self.GEO, {'ground_relief': True})
+            self.assertIsNone(ground_relief.relief_by_image(self.session, self.GEO, {'ground_relief': False}))
+        # la marche est à 22 m : à 12 images par seconde et 2,2 m/s, vue à 20 m à l'image 36, dépassée à l'image 240
+        self.assertLess(by_image((0.0, 20.0), 'front', 36, 12.0)[1], 19.0)
+        self.assertAlmostEqual(by_image((0.0, 20.0), 'front', 240, 12.0)[1], 20.0, places=3)
+        self.assertLess(by_image((0.0, 20.0), 'front', 144, 48.0)[1], 19.0, 'la cadence de la caméra compte')
+
+    def test_a_failed_pass_leaves_no_grid_to_serve(self):
+        from wama_data.functions.geo.terrain import TerrainUnavailable
+        from wama_lab.cam_analyzer.utils.ground_relief import relief_in_service
+        self.session.gps_track = [{k: v for k, v in p.items() if k != 'heading'} for p in self.TRACK]
+        with self.assertRaises(TerrainUnavailable):
+            self._fetched()
+        self.assertFalse(relief_in_service(self.session, {'ground_relief': True}))
+
+    def test_the_curve_and_the_pitch_are_learned_on_the_terrain(self):
+        from unittest import mock
+
+        class Closer:
+            @staticmethod
+            def place(ego, pos, se, sn, sh):
+                return None if ego is None else (ego[0] * 0.8, ego[1] * 0.8)
+
+            def at(self, pos, se, sn, sh):
+                return lambda ego: self.place(ego, pos, se, sn, sh)
+        frames = {fn: OffsetPitchCalibTest._Frame([{'global_track_id': 1, 'class_name': 'car', 'bbox': [0, 30.0 - fn, 0, 0]}])
+                  for fn in range(26)}
+        geo = {'front': {'yaw': 0.0, 'mount': (0.0, 0.0), 'fov_h': 70.0, 'dist_scale': 1.0}}
+        ranges = {}
+        for name, relief in (('flat', None), ('terrain', Closer())):
+            with mock.patch.object(mt, 'ground_ego', lambda gp, bb, reach=40.0: (bb[0], bb[1])), \
+                    mock.patch.object(mt, 'pinhole_ego', lambda *a, **k: None), \
+                    mock.patch('wama_data.functions.geometry.placement_metrics.static_range_ratios',
+                               lambda obs: ({'ground': [(1.0, o[6]['ground']) for o in obs]}, 1)), \
+                    mock.patch('wama_data.functions.geometry.placement_metrics.range_bias_curve', lambda pairs: pairs):
+                got = mt.measure_range_bias({'front': (384, 248, frames)}, {1}, geo, {'front': object()},
+                                            lambda fn: (0.0, float(fn), 0.0), relief=relief)
+            ranges[name] = [r for _t, r in got['front']['ground']]
+        for flat, moved in zip(ranges['flat'], ranges['terrain']):
+            self.assertAlmostEqual(moved, 0.8 * flat)
+        # … et le contrôle « après correction » est celui du même point, sur le même terrain
+        same = [{'lo': 0.0, 'hi': 60.0, 'ratio': 1.0}]
+        seen = {}
+        with mock.patch.object(mt, 'ground_ego', lambda gp, bb, reach=40.0: (bb[0], bb[1])), \
+                mock.patch.object(mt, 'pinhole_ego', lambda *a, **k: None):
+            mt.measure_range_bias({'front': (384, 248, frames)}, {1}, geo, {'front': object()},
+                                  lambda fn: (0.0, float(fn), 0.0), relief=Closer(), observed=seen,
+                                  applied={('front', 'ground'): same})
+        self.assertTrue(seen['front'])
+        for ob in seen['front']:
+            self.assertAlmostEqual(ob[6]['ground_corrige'], ob[6]['ground'])
+        rig = OffsetPitchCalibTest()
+        self.assertEqual(rig._search(18.0, relief=Closer())['right']['pitch_deg'], 13.0,
+                         'un point rapproché de 20 % se compense en relevant la caméra')
+
+
+class SteadyReferenceCameraTest(SimpleTestCase):
+    """⚑ steady_reference_camera (2026-12-31) : la référence des inclinaisons se choisit avec sa marge d'erreur."""
+
+    def test_the_tracker_judges_the_reference_on_pitches_that_owe_nothing_to_another_camera(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        asked, received = [], {}
+        session = SimpleNamespace(config={'ground_calib': {'front': {'pitch_deg': 13.05}},
+                                          'offset_pitch': {'front': {'pitch_deg': 14.0}}})
+
+        def projectors(session, geo, measured_pitch, marking=None):
+            asked.append(measured_pitch)
+            return {'front': ('own', served)}
+
+        def measure(per_cam, parked, geo, own, shuttle_at, **options):
+            received.update(own=own, relief=options['relief'])
+            options['observed'].update(front=['f'], left=['l'])
+        judged = []
+
+        def choose(name):
+            return lambda obs: judged.append(obs) or (name, {'front': {'gap': 0.07}})
+
+        def reference(name):
+            with mock.patch.object(mt, 'session_ground_projectors', projectors), \
+                    mock.patch.object(mt, 'measure_range_bias', measure), \
+                    mock.patch('wama_data.functions.geometry.placement_metrics.reference_camera', choose(name)):
+                return mt.steady_reference_camera(session, {}, set(), {}, None, relief='terrain')
+        served = None
+        self.assertEqual(reference('front')[:3], ('front', 0.07, 13.05), 'sa calibration, jamais le réglage sur une autre')
+        served = 12.0
+        self.assertEqual(reference('front')[2], 12.0, 'servie par les passages piétons')
+        self.assertEqual(reference(None)[:3], (None, None, None))
+        self.assertEqual(asked, [False] * 3, "l'inclinaison réglée sur une autre caméra ne prouve rien")
+        self.assertEqual(received, {'own': {'front': 'own'}, 'relief': 'terrain'})
+        self.assertEqual(judged[0], {'front': ['f']}, 'une caméra sans projection sol ne sert pas de référence')
+
+    def test_the_tracker_chooses_the_reference_before_it_tunes_the_others(self):
+        from pathlib import Path
+        src = Path(mt.__file__).read_text(encoding='utf-8')
+        choice = src.index("if _feat.get('steady_reference_camera', False):")
+        self.assertLess(choice, src.index('camera_agreement.update(pairs='))
+        self.assertLess(choice, src.index('offset_pitch = offset_pitch_search('))
+        # ce que le choix rend est ce qui sert : l'ancre, et l'inclinaison sous laquelle elle est re-projetée
+        self.assertRegex(src, r"_anchor, _anchor_gap, _own_pitch, camera_agreement\['anchor_choice'\] = steady_reference_camera\(")
+        self.assertIn('camera_agreement.update(pairs=_pairs, anchor=_anchor,', src)
+        self.assertIn('anchor_pitch=_own_pitch', src)
+        self.assertIn('offset_pitch = tuned_under(offset_pitch, reference_rule(_feat))', src)
+
+    def test_the_reference_is_placed_like_the_cameras_tuned_on_it(self):
+        """L'ancre telle que le suivi l'a placée (sa courbe de portée, un ancien réglage) décalait les autres d'autant."""
+        rig = OffsetPitchCalibTest()
+        self.assertNotEqual(rig._search(15.0, spoiled_anchor=True)['right']['pitch_deg'], 18.0)
+        self.assertEqual(rig._search(15.0, spoiled_anchor=True, anchor_pitch=18.0)['right']['pitch_deg'], 18.0)
+
+    def test_the_observations_handed_over_are_the_ones_judged(self):
+        from unittest import mock
+        frames = {fn: OffsetPitchCalibTest._Frame([{'global_track_id': 1, 'class_name': 'car', 'bbox': [0, 30.0 - fn, 0, 0]}])
+                  for fn in range(26)}
+        geo = {'front': {'yaw': 0.0, 'mount': (0.0, 0.0), 'fov_h': 70.0, 'dist_scale': 1.0}}
+        seen, judged = {}, []
+        with mock.patch.object(mt, 'ground_ego', lambda gp, bb, reach=40.0: (bb[0], bb[1])), \
+                mock.patch.object(mt, 'pinhole_ego', lambda *a, **k: (0.0, 1.0)), \
+                mock.patch('wama_data.functions.geometry.placement_metrics.static_range_ratios',
+                           lambda obs: judged.extend(obs) or ({}, 0)):
+            mt.measure_range_bias({'front': (384, 248, frames)}, {1}, geo, {'front': object()},
+                                  lambda fn: (0.0, float(fn), 0.0), observed=seen)
+        self.assertEqual(len(judged), 26)
+        self.assertEqual(seen, {'front': judged})
+
+    def test_pitches_serve_only_under_the_rule_that_chose_their_reference(self):
+        from wama_lab.cam_analyzer.utils import homography_estimator as he
+        rule = he.reference_rule({'steady_reference_camera': True})
+        self.assertIsNone(he.reference_rule({}))
+        entry, basis = {'right': {'pitch_deg': 16.0, 'anchor': 'left'}}, {'front': 1}
+        self.assertEqual(mt.tuned_under(entry, None), entry, 'règle historique : rien de plus dans la config')
+        steady = mt.tuned_under(entry, rule)
+
+        def states(pitches, **options):
+            config = {'offset_pitch': pitches, 'range_bias': {'left': {}},
+                      'learned_basis': {'offset_pitch': basis, 'range_bias': basis}}
+            return he.learned_measures_states(config, basis, **options)
+        for keep, same in ((False, 'learn'), (True, 'kept')):
+            for pitches, own in ((entry, None), (steady, rule)):
+                other = rule if own is None else None
+                self.assertEqual(states(pitches, keep=keep, rule=own), {'offset_pitch': same, 'range_bias': same})
+                self.assertEqual(states(pitches, keep=keep, rule=other), {'offset_pitch': 'outdated', 'range_bias': 'outdated'})
+                self.assertEqual(states(pitches, keep=keep, rule=other, tuned=False),
+                                 {'offset_pitch': 'outdated', 'range_bias': same}, 'réglage non servi : les courbes restent')
+        self.assertEqual(states({}, rule=rule)['offset_pitch'], 'learn')
+
+    def test_a_curve_goes_with_the_pitches_only_when_it_was_learned_under_them(self):
+        """Relecture du 2026-12-31 : la bascule dit ce qui sert aujourd'hui, pas sous quoi la courbe a été apprise."""
+        from wama_lab.cam_analyzer.utils import homography_estimator as he
+        basis = {'right': {'pitch_deg': 16.5}, 'front': {'pitch_deg': 13.05}}
+        for learned, expected in ((19.0, 'outdated'), (16.5, 'learn')):
+            for tuned in (False, True):
+                config = {'offset_pitch': {'right': {'pitch_deg': 19.0}},
+                          'range_bias': {'right': {'pitch_deg': learned}, 'front': {'pitch_deg': 13.05}}}
+                self.assertEqual(he.learned_measures_states(config, basis, rule='steady', tuned=tuned),
+                                 {'offset_pitch': 'outdated', 'range_bias': expected})
+
+    def test_no_computation_projects_under_pitches_of_the_other_rule(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        entry = {'objects': 50, 'from_deg': 16.0, 'pitch_deg': 18.0, 'gap_before_m': 1.0, 'gap_after_m': 0.0}
+        for stored in (None, 'steady'):
+            for on in (False, True):
+                session = SimpleNamespace(config={'features': {'steady_reference_camera': on},
+                                                  'offset_pitch': mt.tuned_under({'right': entry}, stored)})
+                with mock.patch.object(mt, 'ground_projector_for', lambda s, pos, g, pitch_deg=None: 'gp'):
+                    served = mt.session_ground_projectors(session, {'right': {}}, True, marking={})
+                self.assertEqual(served['right'][1], 18.0 if on == (stored == 'steady') else None, (stored, on))
+
+    def test_ticking_a_toggle_born_off_does_not_reuse_a_tracking_older_than_it(self):
+        from wama_lab.cam_analyzer.utils.features import with_legacy
+        for key in ('steady_reference_camera', 'ground_relief'):
+            self.assertIs(with_legacy('global_tracking', {'range_correction': True}).get(key), False, key)
+
+    def test_a_run_that_tunes_nothing_does_not_leave_the_former_draw_in_service(self):
+        """Relecture du 2026-12-31 : référence introuvable, l'ancien réglage restait dans la config."""
+        from wama_lab.cam_analyzer.utils import homography_estimator as he
+        config = {'offset_pitch': {'right': {'pitch_deg': 16.0, 'anchor': 'left'}}, 'range_bias': {'left': {}}}
+        found = he.learned_measures_states(config, {}, rule='steady')
+        served = he.without_outdated_measures(config, found)
+        self.assertNotIn('offset_pitch', he.with_learned_measures(served, {}, found, {'offset_pitch': {}, 'range_bias': {}}))
+
+    def test_the_tracking_prepares_its_inputs_under_the_rule_of_its_toggles(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama_lab.cam_analyzer.utils import homography_estimator as he, tracking_inputs
+        session = SimpleNamespace(config={'offset_pitch': {'right': {'pitch_deg': 16.0}}, 'range_bias': {'left': {}}})
+        with mock.patch.object(he, 'learned_measures_basis', lambda s: {}):
+            _basis, _states, gone = tracking_inputs.prepare_tracking_inputs(session, {'steady_reference_camera': True}, list)
+        self.assertEqual(set(gone), {'offset_pitch'})
+        self.assertEqual(set(session.config) & set(he.LEARNED_MEASURES), {'range_bias'})
+
+
 class OffsetPitchCalibTest(SimpleTestCase):
     """⚑ offset_pitch_calib (2026-10-05) : le tangage d'une caméra qui annule l'écart d'écartement de ses
     garés avec l'ancre — un garé ne bouge pas, sa distance à la route ne dépend pas de la caméra. Rig : la
@@ -475,14 +862,19 @@ class OffsetPitchCalibTest(SimpleTestCase):
         path = np.asarray([(t / 2.0, 0.0, 2.0 * t) for t in range(400)])
         return {'right': (384, 248, frames)}, anchor, path
 
-    def _search(self, p0):
+    def _search(self, p0, relief=None, spoiled_anchor=False, anchor_pitch=None):
+        """`spoiled_anchor` : l'ancre voit les mêmes garés que la droite, placés 1 m trop loin par son ancien réglage."""
         from unittest import mock
         per_cam, anchor, path = self._scene()
+        geo = self.GEO
+        if spoiled_anchor:
+            per_cam, geo = {**per_cam, 'front': per_cam['right']}, {**geo, 'front': geo['right']}
+            anchor = [(o[0], o[1], o[2], o[3] + 1.0) + tuple(o[4:]) for o in anchor]
         with mock.patch.object(mt, 'ground_projector_for', lambda s, pos, g, pitch_deg=None: self._Proj(pitch_deg)), \
-                mock.patch.object(mt, 'ground_ego', lambda gp, bb: (bb[0], bb[1] * gp.k)):
-            return mt.offset_pitch_search(None, per_cam, set(range(24)), self.GEO, 'front', anchor, path,
+                mock.patch.object(mt, 'ground_ego', lambda gp, bb, reach=40.0: (bb[0], bb[1] * gp.k)):
+            return mt.offset_pitch_search(None, per_cam, set(range(24)), geo, 'front', anchor, path,
                                           lambda fn: (0.0, 4.0 * fn / 12.0, 0.0), lambda fn: fn / 12.0,
-                                          {'right': p0})
+                                          {'right': p0}, relief=relief, anchor_pitch=anchor_pitch)
 
     def test_the_search_finds_the_pitch_that_puts_the_parked_cars_where_the_anchor_sees_them(self):
         res = self._search(15.0)['right']
@@ -689,7 +1081,7 @@ class MarkingPitchTest(SimpleTestCase):
         for process in ('global_tracking', 'object_dimensions', 'marking_control', 'indicators'):
             self.assertIn(process, f.processes)
         family = {fam.key: fam for fam in FEATURE_FAMILIES}['camera_geometry']
-        self.assertEqual(family.features[family.features.index('offset_pitch_calib') + 1], 'marking_pitch')
+        self.assertEqual(family.features[family.features.index('steady_reference_camera') + 1], 'marking_pitch')
         control = inspect.getsource(om.camera_marking_control)
         self.assertIn('marking={}', control, 'le contrôle mesure sans relire sa mesure précédente')
         self.assertIn('length_pitch(session, cam.position, g, candidates)', control)

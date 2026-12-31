@@ -21,8 +21,11 @@ l'en-tête du module et `WAMA_DATA_WORLD.md §9septies`.
 
 `road_zones` : emprise de CHAUSSÉE (axes élargis de leur largeur, puis unis) — bords de voie en
 vue de dessus et test « sur la chaussée ».
+
+`terrain` : ALTITUDES du sol (IGN LiDAR HD) et point où un rayon de caméra rencontre un sol qui n'est pas plat.
 """
 from . import ign_vector  # noqa: F401
 from . import osm_vector  # noqa: F401
 from . import spatial     # noqa: F401
 from . import road_zones  # noqa: F401
+from . import terrain     # noqa: F401

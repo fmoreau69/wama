@@ -406,6 +406,26 @@ FEATURES = [
             "(2026-12-21).",
             default=False, scope='compute',
             processes=TRACKING + ('object_dimensions', 'marking_control')),
+    Feature('steady_reference_camera', "Caméra de référence choisie avec sa marge d'erreur",
+            "⚑ Inclinaison des caméras par l'écartement des garés règle toutes les caméras sur UNE caméra de "
+            "référence : celle dont la projection au sol et la hauteur de boîte s'accordent le mieux. Cet écart "
+            "départage mal les caméras : sur ENA_CASA_P97, l'avant, la gauche et la droite y sont à égalité, à "
+            "la marge d'erreur près. Le choix se jouait au hasard, puis restait : deux sessions de la même vidéo "
+            "se réglaient l'une sur la gauche, l'autre sur l'avant, et leur caméra droite différait de 3,5°. "
+            "Mesuré sans rien écrire : réglées sur la gauche ou la droite, les caméras mettent 33 % des mobiles "
+            "hors de la chaussée le long du rayon, contre 25 % sur l'avant. Bascule cochée, la session réglée sur la "
+            "gauche passe de 32,3 à 23,6 % (confirmé), avec un peu plus d'identités mêlées (3,44 → 3,84 %) et 17 % "
+            "de positions jugées en moins ; sur celle déjà réglée sur l'avant, aucun écart ne sort de la marge. Cochée, l'écart est rejugé en "
+            "retirant des garés au sort ; une caméra presque jamais la meilleure est écartée, et entre les "
+            "autres la référence est celle qui voit le plus de garés. Les inclinaisons qui servent à juger ne "
+            "doivent rien à une autre caméra ; celles réglées sous l'autre règle, cochée ou non, sont réapprises. "
+            "Tracking à lancer deux fois : le premier réapprend les inclinaisons, le second les applique (les "
+            "chiffres ci-dessus sont ceux du second). Sa courbe de distance reste apprise sous l'inclinaison du "
+            "premier : ⚑ Courbe de portée gardée avec son tangage les accorde. Ne "
+            "change un placement que si l'inclinaison par l'écartement des garés sert (⚑ Inclinaison des caméras "
+            "par l'écartement des garés, ou sa jumelle du TTC).",
+            default=False, scope='compute',
+            processes=TRACKING + ('object_dimensions', 'marking_control', 'indicators'), legacy=False),
     Feature('marking_pitch', "Inclinaison des caméras par la longueur des passages piétons (repère sûr)",
             "Une bande de passage piéton, parallèle à la route, a la largeur du passage sur l'orthophoto. "
             "Vue entière par une caméra, sa longueur au sol ne dépend que de la caméra (inclinaison, "
@@ -662,6 +682,22 @@ FEATURES = [
             "caméra comptait depuis la caméra) ; un objet sans position monde garde la mesure de sa "
             "caméra. Affichage seul, rien à recalculer (2026-12-19).",
             default=False, scope='live'),
+    Feature('ground_relief', 'Relief du sol (altitudes IGN)',
+            "La projection au sol suppose une chaussée PLATE, prolongement de celle qui porte la navette : là où "
+            "la rue monte, l'objet est placé trop loin, là où elle descend, trop près. La passe « Relief du "
+            "sol » télécharge les altitudes de l'IGN (LiDAR HD, un point tous les 0,5 m) le long du parcours ; "
+            "cochée, chaque point au sol est cherché là où le rayon de la caméra rencontre le TERRAIN. Sol plat "
+            "ou pente constante : rien ne change. Vaut pour le tracking, ses mesures apprises (portée, "
+            "inclinaison), les dimensions des objets et le TTC s'il place au sol ; pas pour les marquages. "
+            "Mesuré le 2026-12-31 sur une copie d'ENA_CASA_P97 : PAS DE GAIN ÉTABLI. Corrections réapprises sur "
+            "ce sol, mobiles affichés à plus de 3 m de la chaussée 11,5 → 10,7 %, écart dans la marge d'erreur, "
+            "comme les autres mesures, sur 6 % de positions en moins ; corrections figées, 11,5 → 10,1 %, mais "
+            "un peu plus de pistes coupées (3,54 → 3,71 %) et moins de garés reconnus (657 → 616). Ce n'est pas "
+            "la cause des distances comprimées au loin. Un seul enregistrement mesuré. France seulement. "
+            "Lancer la passe (son ▶, elle ne part que nommée), puis le tracking deux fois : le premier "
+            "réapprend les corrections sur ce sol, le second les applique. OFF = sol plat.",
+            default=False, scope='compute',
+            processes=('global_tracking', 'object_dimensions', 'indicators'), legacy=False),
     Feature('object_dimensions', 'Hauteur réelle de chaque objet',
             "La distance par la hauteur de boîte supposait la hauteur MOYENNE de la classe (voiture "
             "1,5 m) : entre une citadine et un monospace, l'erreur est proportionnelle et silencieuse "
@@ -722,12 +758,12 @@ FEATURE_FAMILIES = (
                   ('fov_dist_correction', 'mount_lever_arm', 'measured_camera_fov',
                    'measured_camera_yaw', 'lens_distortion', 'measured_lens_distortion',
                    'auto_ground_calib', 'stable_ground_calib', 'stable_learned_measures',
-                   'offset_pitch_calib', 'marking_pitch',
+                   'offset_pitch_calib', 'steady_reference_camera', 'marking_pitch',
                    'sam3_homography'),
                   "Où sont les caméras sur la navette, ce qu'elles voient et comment elles regardent le sol."),
     FeatureFamily('object_placement', 'Distances et placement des objets',
                   ('range_correction', 'range_curve_same_pitch', 'vehicle_center_placement', 'cut_box_inner_edge',
-                   'object_dimensions', 'far_object_height', 'depth_estimation',
+                   'ground_relief', 'object_dimensions', 'far_object_height', 'depth_estimation',
                    'track_speed_unified'),
                   "Comment une détection devient une position au sol : distance, centre, taille réelle."),
     FeatureFamily('tracking_360', 'Tracking 360°',

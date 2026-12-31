@@ -128,6 +128,11 @@
         "to_port": null
       },
       {
+        "from": "extraction",
+        "to": "ground_relief",
+        "to_port": null
+      },
+      {
         "from": "yolo_detect",
         "to": "object_dimensions",
         "to_port": null
@@ -472,6 +477,20 @@
       },
       {
         "app": null,
+        "function": "cam_analyzer.ground_relief",
+        "id": "ground_relief",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "gpu": false,
+          "per_camera": false,
+          "stage": "calcul",
+          "task": "compute_ground_relief_task",
+          "watched": []
+        }
+      },
+      {
+        "app": null,
         "function": "cam_analyzer.object_dimensions",
         "id": "object_dimensions",
         "kind": "function",
@@ -547,7 +566,7 @@
   "description": "Pipeline déclaré en code (`pass_tracking.PASSES`) : étage ANALYSE (perception, GPU) puis CALCUL (dérivation CPU rejouable) ; chaque passe est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "cam_analyzer",
   "manifest_kind": "pipeline",
-  "name": "Cam Analyzer — chaîne complète (24 passes)",
+  "name": "Cam Analyzer — chaîne complète (25 passes)",
   "owner": null,
   "projects": [
     "ENA"

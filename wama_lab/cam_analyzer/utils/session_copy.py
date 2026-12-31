@@ -84,10 +84,11 @@ def _own_depth_maps(cameras):
 
 
 def output_folders(session) -> list:
-    """Les dossiers de sortie PROPRES à une session, dits par les modules qui les écrivent : vidéos anonymisées et
-    tableaux par véhicule. (Les cartes de profondeur ont leurs lignes : `_own_depth_maps`.)"""
-    from . import display_anonymization, vehicle_tables
-    return [display_anonymization.output_dir(session), os.path.dirname(vehicle_tables.output_path(session))]
+    """Les dossiers de sortie PROPRES à une session, dits par les modules qui les écrivent : vidéos anonymisées,
+    tableaux par véhicule et altitudes du terrain. (Les cartes de profondeur ont leurs lignes : `_own_depth_maps`.)"""
+    from . import display_anonymization, ground_relief, vehicle_tables
+    return [display_anonymization.output_dir(session), os.path.dirname(vehicle_tables.output_path(session)),
+            os.path.dirname(ground_relief.grid_path(session))]
 
 
 def copy_output_files(source, copy) -> int:

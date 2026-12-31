@@ -111,7 +111,7 @@ class OrdreTopologiqueTest(unittest.TestCase):
         self.assertLess(order.index('marking_control'), order.index('ortho_correction'))
         # chaque mesure d'amont après celle qu'elle lit (2026-12-29)
         chain = ['camera_intrinsics', 'visual_yaw', 'depth_calc', 'lane_map_recalage', 'marking_control',
-                 'ortho_correction', 'global_tracking']
+                 'ortho_correction', 'ground_relief', 'object_dimensions', 'global_tracking']
         self.assertEqual([k for k in order if k in chain], chain)
 
 

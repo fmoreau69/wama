@@ -64,13 +64,17 @@ MEASURED_NOT_DECLARED = {
                                                'rejouent sans relancer des heures de GPU',
     ('split_reused_track_ids', 'yolopv2_lanes'): 'idem',
     ('mount_lever_arm', 'object_dimensions'): "`camera_geometry` lue en entier ; la mesure se fait dans le "
-                                              "repère de la caméra, où le bras de levier n'entre pas",
+                                              "repère de la caméra, où le bras de levier n'entre pas (sous ⚑ "
+                                              "ground_relief il ne sert qu'à dire OÙ lire l'altitude)",
     ('measured_camera_yaw', 'object_dimensions'): "idem, l'orientation de montage n'entre pas dans le repère "
                                                   "de la caméra",
     ('visual_heading', 'visual_yaw'): "la passe refait la trace filtrée que lisent les suivantes ; sa mesure, elle, "
                                       'ne dépend pas de la bascule — et le tracking refait cette trace de toute façon',
     ('imu_command', 'visual_yaw'): 'idem',
     ('gps_latency', 'visual_yaw'): 'idem (la trace refaite est lue au retard près)',
+    **{(key, 'object_dimensions'): "la pose ne sert qu'à lire l'altitude du sol, sous ⚑ ground_relief seule : un "
+                                   'recalage change le LIEU lu, pas la projection — non mesuré'
+       for key in ('antenna_lever', 'gps_latency', 'ortho_correction', 'shuttle_filter', 'lane_map_recalage')},
 }
 #: la passe la lit, et le graphe ne peut pas le voir
 DECLARED_NOT_MEASURED = {

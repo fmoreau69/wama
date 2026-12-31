@@ -1,0 +1,114 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "transform",
+    "cost": {
+      "network": true
+    },
+    "impl": "",
+    "inputs": [],
+    "key": "ign_elevation_grid",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Grille (lignes du nord au sud, mètres), son rectangle et son pas.",
+        "key": "elevation",
+        "optional": false,
+        "produced_fields": [
+          "z",
+          "box",
+          "step_m",
+          "empty_share"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": null,
+        "description": "Bord sud du rectangle (WGS84).",
+        "key": "lat_min",
+        "label": "Latitude sud",
+        "max": 90.0,
+        "min": -90.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": null,
+        "description": "Bord ouest du rectangle (WGS84).",
+        "key": "lon_min",
+        "label": "Longitude ouest",
+        "max": 180.0,
+        "min": -180.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": null,
+        "description": "Bord nord du rectangle (WGS84).",
+        "key": "lat_max",
+        "label": "Latitude nord",
+        "max": 90.0,
+        "min": -90.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": null,
+        "description": "Bord est du rectangle (WGS84).",
+        "key": "lon_max",
+        "label": "Longitude est",
+        "max": 180.0,
+        "min": -180.0,
+        "type": "float",
+        "unit": "°"
+      },
+      {
+        "choices": null,
+        "default": 0.5,
+        "description": "Pas de la grille. 0,5 m = celui de la publication ; il s'élargit tout seul sur une très grande zone.",
+        "key": "step_m",
+        "label": "Pas",
+        "max": 25.0,
+        "min": 0.5,
+        "type": "float",
+        "unit": "m"
+      }
+    ],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "geo",
+      "ign",
+      "reference",
+      "network",
+      "france",
+      "relief"
+    ]
+  },
+  "description": "Grille d'altitudes du sol nu d'un rectangle, au pas de 0,5 m, depuis le LiDAR HD de l'IGN. Sert à placer au sol ce qu'une caméra embarquée voit quand la chaussée n'est pas plate. Une zone sans altitude est une ERREUR dite, jamais un sol plat.",
+  "key": "ign_elevation_grid",
+  "manifest_kind": "function",
+  "name": "Altitudes du terrain IGN (LiDAR HD)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:ign_elevation_grid",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

@@ -116,21 +116,40 @@ LEARNED_MEASURES = ('offset_pitch', 'range_bias')
 def learned_measures_basis(session):
     """Ce sous quoi les mesures apprises valent : par caméra, l'inclinaison et la hauteur de la calibration
     sol, et la géométrie EN SERVICE. Rangé avec elles (`config['learned_basis']`)."""
+    from .ground_relief import relief_in_service
     from .prediction_adapter import camera_geometry
     calib = (session.config or {}).get('ground_calib') or {}
+    # apprises contre un terrain ou contre un sol plat, ce ne sont pas les mêmes mesures (⚑ ground_relief) ;
+    # rien n'est ajouté bascule éteinte : ce qui était rangé reste valable
+    under = {}
+    if relief_in_service(session):       # … ni contre une autre grille : son empreinte, pas sa présence
+        from .ground_relief import grid_digest
+        under['relief'] = grid_digest(session)
     return {pos: {'pitch_deg': (calib.get(pos) or {}).get('pitch_deg'),
                   'height_m': (calib.get(pos) or {}).get('height_m'),
-                  'geometry': calibration_geometry(g)}
+                  'geometry': calibration_geometry(g), **under}
             for pos, g in camera_geometry(session).items()}
 
 
-def learned_measures_states(config, basis, keep=False):
+def reference_rule(features):
+    """La règle qui choisit la caméra de référence des inclinaisons réglées : None = la règle historique
+    (`agreeing_camera`), 'steady' = ⚑ steady_reference_camera. Rangée AVEC les inclinaisons qu'elle a produites :
+    l'état des bascules au moment où on les lit ne dit pas sous laquelle elles ont été réglées."""
+    return 'steady' if features.get('steady_reference_camera', False) else None
+
+
+def learned_measures_states(config, basis, keep=False, *, rule=None, tuned=True):
     """{mesure: que faire de celle d'un tracking précédent}. `keep` = ⚑ stable_learned_measures.
     - 'learn' : règle historique — elle sert, puis ce calcul la remplace. Bascule éteinte, rien d'appris
       encore, ou apprise sans dire sous quelle calibration (avant le 2026-12-28) ;
     - 'kept' : apprise sous la calibration en service (`basis`) — elle sert et RESTE ;
     - 'outdated' : apprise sous une autre — la servir mélangerait une mesure périmée à une calibration
-      neuve : écartée, ce calcul en apprend une autre."""
+      neuve : écartée, ce calcul en apprend une autre.
+    `rule` = `reference_rule` en service : des inclinaisons réglées sur une référence choisie autrement sont
+    'outdated' même sans `keep` — les servir garderait l'ancienne référence, et un calcul qui ne règle rien les
+    laisserait en place. Les courbes de distance apprises SOUS elles partent avec elles : leur inclinaison
+    d'apprentissage, rangée avec chaque courbe, n'est pas celle de la calibration. Quand aucune ne la dit
+    (avant le 2026-12-20), `tuned` tranche (⚑ offset_pitch_calib : elles servent)."""
     config = config or {}
     learned_under = config.get('learned_basis') or {}
     out = {}
@@ -139,7 +158,20 @@ def learned_measures_states(config, basis, keep=False):
             out[key] = 'learn'
         else:
             out[key] = 'kept' if learned_under[key] == basis else 'outdated'
+    pitches = config.get('offset_pitch') or {}
+    if pitches and next((v.get('rule') for v in pitches.values()), None) != rule:
+        out['offset_pitch'] = 'outdated'
+        if config.get('range_bias') and _learned_under_tuned_pitches(config['range_bias'], basis, tuned):
+            out['range_bias'] = 'outdated'
     return out
+
+
+def _learned_under_tuned_pitches(range_bias, basis, otherwise):
+    """Une courbe de distance a-t-elle été apprise sous une autre inclinaison que celle de la calibration ?"""
+    from .multicam_tracker import RANGE_CURVE_PITCH_TOL_DEG
+    known = [(v.get('pitch_deg'), (basis.get(pos) or {}).get('pitch_deg')) for pos, v in range_bias.items()]
+    known = [(learned, calib) for learned, calib in known if learned is not None and calib is not None]
+    return any(abs(learned - calib) > RANGE_CURVE_PITCH_TOL_DEG for learned, calib in known) if known else otherwise
 
 
 def without_outdated_measures(config, states):

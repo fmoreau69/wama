@@ -120,6 +120,11 @@ def inputs_signature(session):
             'images': found, 'upstream': {k: rs.get(k) for k in (
         'camera_intrinsics', 'visual_yaw', 'lane_map_recalage', 'ortho_markings', 'ortho_correction',
         'marking_control', 'object_dimensions', 'calibration_reference_gids')}}
+    # ajouté seulement s'il existe : les essais d'avant la passe gardent leur empreinte
+    if rs.get('ground_relief'):
+        from .ground_relief import grid_digest, relief_in_service
+        stored = relief_in_service(session, {'ground_relief': True})
+        read['ground_relief'] = grid_digest(session) if stored else rs['ground_relief'].get('digest')
     return hashlib.md5(json.dumps(read, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -176,6 +181,9 @@ def replay(session, changes, say=lambda message: None):
     set_aside = sorted(set(changes) & set(FROZEN))
     if set_aside:
         raise ValueError(f"{', '.join(set_aside)} : condition de toute comparaison, jamais essayée")
+    from .ground_relief import relief_in_service
+    if changes.get('ground_relief') and not relief_in_service(session, changes):
+        raise ValueError("ground_relief : aucune altitude rangée, l'essai jouerait un sol plat — lancer la passe « Relief du sol »")
     from .features import compute_snapshot
     from .homography_estimator import LEARNED_MEASURES, with_learned_measures
     from .multicam_tracker import annotate_global_tracks
@@ -217,6 +225,7 @@ def replay(session, changes, say=lambda message: None):
                  'positions': len(evidence.get('moving') or ()),
                  'parked_spread_m': ((result.get('placement_spread') or {}).get('aggregate') or {}).get('rms_median_m'),
                  'parked_twins': (result.get('parked_twin_kinds') or {}).get('suspects'),
+                 'relief': result.get('relief'),
                  'camera_scales': {c: v['scale'] for c, v in (agreement.get('scales') or {}).items()},
                  'continuity': {k: v for k, v in continuity.items() if isinstance(v, int)},
                  'pitch_deg': {p: v.get('pitch_deg') for p, v in (session.config.get('ground_calib') or {}).items()}}}

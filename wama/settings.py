@@ -920,7 +920,7 @@ if ENABLE_CELERY:
             'compute_depth_calc_task', 'compute_lane_map_recalage_task', 'compute_camera_intrinsics_task',
             'compute_visual_yaw_task',
             'compute_ortho_correction_task', 'compute_marking_control_task',
-            'compute_object_dimensions_task', 'compute_global_tracking_task',
+            'compute_object_dimensions_task', 'compute_ground_relief_task', 'compute_global_tracking_task',
             'compute_indicators_task', 'compute_conflict_events_task', 'compute_vehicle_tables_task',
             'release_calc_chain_task')},
         'wama.converter.tasks.*': {'queue': 'default'},

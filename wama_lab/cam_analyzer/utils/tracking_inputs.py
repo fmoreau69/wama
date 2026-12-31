@@ -69,15 +69,17 @@ def prepare_tracking_inputs(session, features_seen, say):
     # ⚑ stable_learned_measures (2026-12-28) : les deux mesures que chaque tracking apprend pour le
     # suivant sont gardées tant que la calibration sous laquelle elles ont été apprises est en service ;
     # sinon écartées. En mémoire seulement : si ce calcul échoue, la config en base n'a pas bougé.
-    from .homography_estimator import (LEARNED_MEASURES, learned_measures_basis,
-                                       learned_measures_states, without_outdated_measures)
+    from .homography_estimator import (LEARNED_MEASURES, learned_measures_basis, learned_measures_states,
+                                       reference_rule, without_outdated_measures)
     _basis = learned_measures_basis(session)
     _measure_states = learned_measures_states(
-        session.config, _basis, keep=features_seen.get('stable_learned_measures', False))
+        session.config, _basis, keep=features_seen.get('stable_learned_measures', False),
+        rule=reference_rule(features_seen), tuned=features_seen.get('offset_pitch_calib', False))
     _outdated = {k: session.config[k] for k in LEARNED_MEASURES if _measure_states[k] == 'outdated'}
     if _outdated:
         session.config = without_outdated_measures(session.config, _measure_states)
-        say("Mesures apprises écartées (inclinaison par l'écartement des garés, courbes "
-            "de distance) : la calibration des caméras a changé depuis. Ce calcul les réapprend, le "
-            "suivant les appliquera (⚑ Mesures apprises gardées d'un tracking à l'autre).")
+        names = {'offset_pitch': "inclinaison par l'écartement des garés", 'range_bias': 'courbes de distance'}
+        say(f"Mesures apprises écartées ({', '.join(names[k] for k in _outdated)}) : la calibration des caméras, "
+            "le relief du sol ou le choix de la caméra de référence a changé depuis. Ce calcul les réapprend, le "
+            "suivant les appliquera.")
     return _basis, _measure_states, _outdated

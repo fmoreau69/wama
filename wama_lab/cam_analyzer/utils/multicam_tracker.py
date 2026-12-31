@@ -651,20 +651,28 @@ def track_rolls(hist, *, min_m=OFF_ROAD_MOVING_M, min_ms=PARKED_SPEED_FLOOR_MPS)
     return dist >= min_m and speed >= min_ms
 
 
-def range_fix(ego, curve, shift=None):
+def range_fix(ego, curve, shift=None, terrain=None):
     """⚑ range_correction : position caméra (latéral, longitudinal) dont la DISTANCE est corrigée par
     une courbe de biais (`placement_metrics.correct_range`) — la direction est gardée. Sans courbe : telle
     quelle. `shift` = (hauteur, tangage de la projection, tangage d'apprentissage de la courbe) : le point
     est d'abord ramené sous le tangage où la courbe a été apprise (⚑ range_curve_same_pitch) ; un point
-    que ce tangage ne voit pas au sol reste tel quel, sans correction."""
-    if curve is None or ego is None:
-        return ego
+    que ce tangage ne voit pas au sol reste tel quel, sans correction. `terrain` (⚑ ground_relief) : ce qui
+    ramène un point du sol plat sur le terrain, APRÈS le changement de tangage — celui-ci retrouve le pixel
+    en supposant le sol plat — et avant la courbe, apprise sur ce terrain."""
+    if ego is None:
+        return None
+    on_terrain = terrain or (lambda point: point)
+    if curve is None:
+        return on_terrain(ego)
     if shift is not None:
         from wama_data.functions.geometry.depth_geometry import ground_point_at_pitch
         moved = ground_point_at_pitch(ego[0], ego[1], *shift)
         if moved is None:
-            return ego
+            return on_terrain(ego)
         ego = moved
+    ego = on_terrain(ego)
+    if ego is None:
+        return None
     from wama_data.functions.geometry.placement_metrics import correct_range
     r = math.hypot(ego[0], ego[1])
     if r <= 0:
@@ -673,7 +681,8 @@ def range_fix(ego, curve, shift=None):
     return (ego[0] * k, ego[1] * k)
 
 
-def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=None, shifts=None):
+def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=None, shifts=None,
+                       relief=None, observed=None):
     """Courbes de BIAIS DE DISTANCE de chaque caméra, mesurées sur les garés de CE calcul (2026-10-05,
     demande de Fabien : « le plus universel possible, par mesure automatisée — ne pas refaire ça à la
     main pour chaque nouvelle vue caméra »). Arbitre : un garé ne bouge pas (`placement_metrics.
@@ -685,11 +694,14 @@ def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=Non
     sert de référence) ; `pose_at(image)` → (e, n, cap) de la navette ; `applied` = {(caméra, méthode):
     courbe} appliquée pendant ce calcul — son résiduel (`<méthode>_corrige`) est le contrôle automatique ;
     `shifts` = {caméra: (hauteur, tangage, tangage d'apprentissage)} ramène la projection sol au tangage
-    de sa courbe avant de l'appliquer, comme le placement (`range_fix`).
+    de sa courbe avant de l'appliquer, comme le placement (`range_fix`) ; `relief` (⚑ ground_relief,
+    `ground_relief.SessionRelief`) : la projection sol suit le terrain, comme au placement.
+    `observed` (un dict) : y range les observations de chaque caméra, telles que jugées ici.
     Rend {caméra: {'objects', 'reference', 'ground', 'box', 'ground_corrige'?, 'box_corrige'?}}."""
     from wama_data.functions.geometry.placement_metrics import range_bias_curve, static_range_ratios
     applied, shifts = applied or {}, shifts or {}
-    parked = set(parked or ())
+    from .ground_relief import flat_reach_m
+    parked, reach = set(parked or ()), flat_reach_m(relief)
     out = {}
     for pos, (iw, ih, frames) in per_cam.items():
         g = geo.get(pos)
@@ -705,7 +717,9 @@ def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=Non
             se, sn, sh = pose_at(fn)
             ce, cn = ego_to_world(se, sn, sh, g['mount'][0], g['mount'][1])
             for d in dets:
-                ge = ground_ego(gp, d.get('bbox')) if gp is not None else None
+                flat = ground_ego(gp, d.get('bbox'), reach) if gp is not None else None
+                terrain = relief.at(pos, se, sn, sh) if relief is not None else None
+                ge = range_fix(flat, None, terrain=terrain)
                 pe = pinhole_ego(d, iw, ih, g.get('fov_v') or 60.0, fov_h_deg=g['fov_h'],
                                  dist_scale=g['dist_scale'], k1=g.get('k1') or 0.0)
                 ref = ge if gp is not None else pe
@@ -714,18 +728,39 @@ def measure_range_bias(per_cam, parked, geo, projectors, pose_at, *, applied=Non
                 xv, yv = _cam_to_vehicle(ref[0], ref[1], g['yaw'])
                 re_, rn_ = ego_to_world(se, sn, sh, xv + g['mount'][0], yv + g['mount'][1])
                 ranges = {'ground': math.hypot(*ge) if ge else None, 'box': math.hypot(*pe) if pe else None}
-                for method, ego in (('ground', ge), ('box', pe)):
+                for method, ego, how in (('ground', flat, (shifts.get(pos), terrain)), ('box', pe, ())):
                     c = applied.get((pos, method))
-                    if c is not None and ego is not None:
-                        fixed = range_fix(ego, c, shifts.get(pos) if method == 'ground' else None)
+                    fixed = range_fix(ego, c, *how) if c is not None else None
+                    if fixed is not None:
                         ranges[f'{method}_corrige'] = math.hypot(*fixed)
                 obs.append((d['global_track_id'], ce, cn, re_, rn_, math.hypot(*ref), ranges))
+        if observed is not None:
+            observed[pos] = obs
         ratios, used = static_range_ratios(obs)
         if not used:
             continue
         out[pos] = {'objects': used, 'reference': 'ground' if gp is not None else 'box',
                     **{m: range_bias_curve(pairs) for m, pairs in ratios.items()}}
     return out
+
+
+def steady_reference_camera(session, per_cam, parked, geo, shuttle_at, *, relief=None):
+    """⚑ steady_reference_camera : la caméra sur laquelle les autres se règlent, choisie avec sa marge d'erreur
+    (`placement_metrics.reference_camera`) sous des inclinaisons qui ne doivent RIEN à une autre caméra —
+    calibration sol, ou passages piétons. Les garés jugés, eux, sont ceux de ce calcul.
+    Rend (caméra ou None, son écart entre méthodes, son inclinaison propre, le détail par caméra)."""
+    from wama_data.functions.geometry.placement_metrics import reference_camera
+    pitched = session_ground_projectors(session, geo, False)
+    own, seen = {pos: gp for pos, (gp, _pitch) in pitched.items()}, {}
+    measure_range_bias(per_cam, parked, geo, own, shuttle_at, relief=relief, observed=seen)
+    # sans projection sol, une caméra se juge contre elle-même : elle ne peut pas servir de référence
+    camera, detail = reference_camera({pos: obs for pos, obs in seen.items() if pos in own})
+    if camera is None:
+        return None, None, None, detail
+    pitch = pitched[camera][1]
+    if pitch is None:
+        pitch = ((session.config or {}).get('ground_calib') or {})[camera]['pitch_deg']
+    return camera, detail[camera]['gap'], pitch, detail
 
 
 #: Écart (°) sous lequel le tangage d'apprentissage d'une courbe de portée est celui en service.
@@ -778,7 +813,7 @@ OFFSET_PITCH_MIN_OBJECTS = 20
 
 
 def offset_pitch_search(session, per_cam, parked, geo, anchor, anchor_obs, path, pose_at, time_at, pitches, *,
-                        center_place=False, per_object=40):
+                        center_place=False, per_object=40, relief=None, anchor_pitch=None):
     """Tangage de chaque caméra qui ANNULE son écart d'écartement des garés avec l'ancre (2026-10-05,
     métrique #6 `static_offset_gaps`, demande de Fabien : trajectoires droites incurvées autour de la
     navette, et « le plus universel possible, par mesure automatisée »). Un garé ne bouge pas : sa
@@ -786,20 +821,24 @@ def offset_pitch_search(session, per_cam, parked, geo, anchor, anchor_obs, path,
     la caméra dont la projection sol et la hauteur de boîte s'accordent (`agreeing_camera`).
 
     Pour chaque caméra à projection sol (`pitches` = {caméra: tangage en service}) sauf l'ancre, ses
-    garés sont RE-PROJETÉS à chaque tangage candidat — même chaîne que le suivi : bas de boîte au sol,
-    centre du véhicule sous `center_place` (axe parallèle à la navette, comme un garé), repère monde — et
-    confrontés aux observations proches de l'ancre (`anchor_obs`, telles que le suivi les a placées).
+    garés sont RE-PROJETÉS à chaque tangage candidat — bas de boîte au sol, centre du véhicule sous
+    `center_place` (axe parallèle à la navette, comme un garé), repère monde ; ni courbe de portée ni relais par
+    la hauteur de boîte : c'est l'inclinaison qu'on règle, pas ce qui la corrige — et confrontés aux observations
+    proches de l'ancre (`anchor_obs`, telles que le suivi les a placées, courbe de portée comprise).
     `pose_at(image)` → (e, n, cap) de la navette, `time_at(image)` → instant (même base que `path`).
-    `per_object` borne le nombre d'observations par garé (coût). Rend {caméra: {'from_deg', 'pitch_deg',
+    `per_object` borne le nombre d'observations par garé (coût) ; `relief` : le terrain (⚑ ground_relief),
+    suivi ici comme au placement. `anchor_pitch` (⚑ steady_reference_camera) : l'inclinaison propre de l'ancre ;
+    ses garés sont alors re-projetés EXACTEMENT comme ceux des autres, et `anchor_obs` ne sert pas — sans quoi les
+    autres absorberaient sa courbe de portée, ou le réglage qu'elle tenait d'une ancienne référence. Rend {caméra: {'from_deg', 'pitch_deg',
     'gap_before_m', 'gap_after_m', 'objects', 'anchor'}} — mesure seule ; ⚑ offset_pitch_calib
     l'applique au calcul suivant."""
     from wama_data.functions.geometry.placement_metrics import static_offset_gaps
     from wama_data.functions.geometry.shapes import visible_face_to_center
-    parked = set(parked or ())
+    from .ground_relief import flat_reach_m
+    parked, reach = set(parked or ()), flat_reach_m(relief)
     out = {}
-    for pos, p0 in (pitches or {}).items():
-        if pos == anchor or pos not in per_cam or p0 is None:
-            continue
+
+    def samples_of(pos):
         g = geo[pos]
         _iw, _ih, frames = per_cam[pos]
         by_obj = defaultdict(list)
@@ -816,24 +855,42 @@ def offset_pitch_search(session, per_cam, parked, geo, anchor, anchor_obs, path,
                 se, sn, sh = pose_at(fn)
                 ce, cn = ego_to_world(se, sn, sh, g['mount'][0], g['mount'][1])
                 samples.append((time_at(fn), gid, bb, cls, se, sn, sh, ce, cn))
+        return samples
+
+    def placed(pos, pitch, samples):
+        """Les garés de `samples` au sol sous `pitch`, ou None sans projection."""
+        g = geo[pos]
+        gp = ground_projector_for(session, pos, g, pitch_deg=pitch)
+        if gp is None:
+            return None
+        rows = []
+        for t, gid, bb, cls, se, sn, sh, ce, cn in samples:
+            ego = ground_ego(gp, bb, reach)
+            if relief is not None:
+                ego = relief.place(ego, pos, se, sn, sh)
+            if ego is None:
+                continue
+            if center_place:
+                dims = CLASS_DIMS[cls]
+                ego = visible_face_to_center(ego[0], ego[1], dims[0], dims[1], 0.0 - g['yaw'])
+            xv, yv = _cam_to_vehicle(ego[0], ego[1], g['yaw'])
+            e, n = ego_to_world(se, sn, sh, xv + g['mount'][0], yv + g['mount'][1])
+            rows.append((t, pos, gid, e, n, ce, cn))
+        return rows
+
+    if anchor_pitch is not None and anchor in per_cam:
+        anchor_obs = placed(anchor, anchor_pitch, samples_of(anchor)) or []
+    for pos, p0 in (pitches or {}).items():
+        if pos == anchor or pos not in per_cam or p0 is None:
+            continue
+        samples = samples_of(pos)
         if not samples:
             continue
 
         def gap_at(pitch):
-            gp = ground_projector_for(session, pos, g, pitch_deg=pitch)
-            if gp is None:
+            rows = placed(pos, pitch, samples)
+            if rows is None:
                 return None, 0
-            rows = []
-            for t, gid, bb, cls, se, sn, sh, ce, cn in samples:
-                ego = ground_ego(gp, bb)
-                if ego is None:
-                    continue
-                if center_place:
-                    dims = CLASS_DIMS[cls]
-                    ego = visible_face_to_center(ego[0], ego[1], dims[0], dims[1], 0.0 - g['yaw'])
-                xv, yv = _cam_to_vehicle(ego[0], ego[1], g['yaw'])
-                e, n = ego_to_world(se, sn, sh, xv + g['mount'][0], yv + g['mount'][1])
-                rows.append((t, pos, gid, e, n, ce, cn))
             res = static_offset_gaps(list(anchor_obs) + rows, path).get('gaps', {}).get(f'{pos}-{anchor}')
             return (res['median_m'], res['objects']) if res else (None, 0)
 
@@ -854,6 +911,13 @@ def offset_pitch_search(session, per_cam, parked, geo, anchor, anchor_obs, path,
         out[pos] = {'from_deg': round(p0, 2), 'pitch_deg': best, 'gap_before_m': before,
                     'gap_after_m': tried[best], 'objects': n0, 'anchor': anchor}
     return out
+
+
+def tuned_under(offset_pitch, rule):
+    """Les inclinaisons réglées, avec la règle qui a choisi leur caméra de référence quand ce n'est pas la règle
+    historique (`homography_estimator.reference_rule`) : elles ne servent que sous la même, pour tous les
+    calculs qui projettent (`session_ground_projectors`)."""
+    return {pos: {**v, 'rule': rule} if rule else v for pos, v in offset_pitch.items()}
 
 
 def offset_pitch_is_usable(entry):
@@ -891,6 +955,11 @@ def session_ground_projectors(session, geo, measured_pitch, marking=None):
     from .ortho_markings import marking_pitches
     marks = marking_pitches(session, geo) if marking is None else marking
     op_cfg = ((session.config or {}).get('offset_pitch') or {}) if measured_pitch else {}
+    if op_cfg:                     # réglées sur une référence choisie autrement : le tracking ne les sert plus non plus
+        from .features import effective
+        from .homography_estimator import reference_rule
+        rule = reference_rule(effective(session))
+        op_cfg = {pos: v for pos, v in op_cfg.items() if (v or {}).get('rule') == rule}
     out = {}
     for pos in geo:
         pitch = marks.get(pos)
@@ -1037,6 +1106,12 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # mesuré le 2026-12-19 : le facteur par objet n'y gagne rien (40-80 m : 14,4 % contre 13,8 %).
     _far_h = _feat.get('far_object_height', False)
     _far_used = 0
+    # ⚑ ground_relief (2026-12-31) : la projection sol suit le terrain (altitudes IGN) au lieu d'un plan —
+    # le même objet pour le placement et pour les deux mesures apprises plus bas
+    from .ground_relief import flat_reach_m, session_relief
+    _relief = session_relief(session, to_local, _geo, _feat)
+    _reach = flat_reach_m(_relief)
+    _relief_seen = None
 
     per_cam = {}
     for c in cams:
@@ -1113,11 +1188,12 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                 if _gproj.get(pos) is not None:
                     # ⚑ auto_ground_calib : projection SOL du bas de bbox (angle estimé)
                     # avec fallback pinhole si hors de portée utile — jamais de trou.
-                    ego = ground_ego(_gproj[pos], d.get('bbox'))
+                    ego = range_fix(ground_ego(_gproj[pos], d.get('bbox'), _reach),
+                                    _rb_applied.get((pos, 'ground')),            # ⚑ range_correction
+                                    _rb_shift.get(pos),                          # ⚑ range_curve_same_pitch
+                                    _relief.at(pos, se, sn, sh) if _relief is not None else None)  # ⚑ ground_relief
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(pos, 'homographie')
-                        ego = range_fix(ego, _rb_applied.get((pos, 'ground')),   # ⚑ range_correction
-                                        _rb_shift.get(pos))                     # ⚑ range_curve_same_pitch
                         if _far_h:                                                # ⚑ far_object_height
                             ego, _relayed = far_height_relay(ego, d.get('bbox'), (iw, ih), _box_ego)
                             if _relayed:
@@ -1988,13 +2064,15 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # APPLIQUÉE au calcul suivant sous ⚑ range_correction ; sous la bascule, le résiduel corrigé de
     # ce calcul est le contrôle automatique (rapports attendus ~1). Mesuré à la main le 2026-10-05 :
     # sol arrière 0,60 à 30-40 m, hauteur de boîte sans compression — `CAM_ANALYZER_CHANGELOG`.
+    if _relief is not None:
+        _relief_seen = _relief.report()   # ce que le PLACEMENT a déplacé, avant les mesures apprises
     range_bias = {}
     try:
         _meas_proj = {p: (_gproj.get(p) or ground_projector_for(session, p, _geo[p])) for p in _geo}
         range_bias = measure_range_bias(
             per_cam, stationary_gids, _geo, {p: gp for p, gp in _meas_proj.items() if gp is not None},
             lambda fn: _shuttle_pose_at(sh_traj, fn / fps * scale + off), applied=_rb_applied,
-            shifts=_rb_shift)
+            shifts=_rb_shift, relief=_relief)
         for _p, _v in range_bias.items():
             # le tangage de la référence proche, retenu avec la courbe (⚑ range_curve_same_pitch le lit)
             _v['pitch_deg'] = _ref_pitch.get(_p) if _v.get('reference') == 'ground' else None
@@ -2010,7 +2088,7 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     # être placé au même endroit par les deux ; l'échelle de chaque caméra est rendue relative à celle dont
     # la projection sol et la hauteur de boîte s'accordent le mieux. Constat de Fabien : des trajectoires
     # droites qui s'incurvent autour de la navette. Mesure seule : aucune position n'est changée.
-    camera_agreement = {}
+    camera_agreement, _own_pitch = {}, None
     _rooted = [(o[0], o[1], _root(o[2])) + o[3:] for o in _pair_obs]
     if evidence is not None:
         evidence['pairs'] = _rooted
@@ -2023,6 +2101,13 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
         _anchor, _anchor_gap = agreeing_camera(   # une caméra réglée sur l'ancre ne le devient pas
             range_bias, exclude={p for p, v in _op_cfg.items()
                                  if offset_pitch_is_usable(v) is not None and p not in _marks})
+        # ⚑ steady_reference_camera (2026-12-31) : le minimum ci-dessus se joue à moins que sa marge d'erreur, et
+        # l'exclusion verrouille ensuite ce tirage.
+        if _feat.get('steady_reference_camera', False):
+            # aucune caméra jugeable (trop peu de garés) : pas de référence, donc rien n'est réglé par ce calcul
+            _anchor, _anchor_gap, _own_pitch, camera_agreement['anchor_choice'] = steady_reference_camera(
+                session, per_cam, stationary_gids, _geo,
+                lambda fn: _shuttle_pose_at(sh_traj, fn / fps * scale + off), relief=_relief)
         camera_agreement.update(pairs=_pairs, anchor=_anchor, anchor_methods_gap=_anchor_gap,
                                 scales=relative_camera_scales(_pairs, _anchor) if _anchor else {})
         logger.info('[tracking 360°] accord de distance entre caméras : %s ; échelles (ancre %s) : %s',
@@ -2051,7 +2136,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                 session, per_cam, stationary_gids, _geo, _anc,
                 [o[:7] for o in _rooted if o[1] == _anc and o[2] in set(stationary_gids)], sh_traj[:, :3],
                 lambda fn: _shuttle_pose_at(sh_traj, fn / fps * scale + off),
-                lambda fn: fn / fps * scale + off, _pitch_used, center_place=_center_place)
+                lambda fn: fn / fps * scale + off, _pitch_used, center_place=_center_place,
+                relief=_relief, anchor_pitch=_own_pitch)
+            from .homography_estimator import reference_rule
+            offset_pitch = tuned_under(offset_pitch, reference_rule(_feat))
             logger.info('[tracking 360°] tangage par l\'écartement des garés (ancre %s) : %s', _anc, offset_pitch)
     except Exception:
         logger.warning('offset_pitch_search (contrôle qualité) échoué', exc_info=True)
@@ -2207,6 +2295,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'object_scales_applied': _obj.applied if _obj is not None else None,
             # détections placées au loin par la hauteur de boîte (⚑ far_object_height), None bascule coupée
             'far_height_used': _far_used if _far_h else None,
+            # points au sol déplacés par le terrain (⚑ ground_relief), None bascule coupée ou grille absente
+            'relief': _relief_seen,
             # grandes boîtes faibles SANS piste, par caméra — ce que la bascule d'affichage des grandes
             # boîtes faibles masque à la page (mesure seule : le tracking ne les associe pas)
             'untracked_weak_large': dict(_weak_large_untracked),

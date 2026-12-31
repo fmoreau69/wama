@@ -2304,6 +2304,42 @@ def compute_object_dimensions_task(self, session_id: str):
 
 
 @shared_task(bind=True)
+def compute_ground_relief_task(self, session_id: str):
+    """Passe « Relief du sol » (CALCUL, réseau) : altitudes IGN de la zone du parcours, rangées en fichier
+    (`utils.ground_relief`) et servies sous ⚑ ground_relief ; le rapport — étendue, et de combien ce terrain
+    déplace un point à 10, 20 et 30 m — dans `results_summary['ground_relief']`."""
+    close_old_connections()
+    from .models import AnalysisSession
+    from .utils.pass_tracking import mark_started, mark_completed, mark_failed
+    from .utils.ground_relief import fetch_session_relief
+    try:
+        session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
+        mark_started(session, 'ground_relief', session.profile)
+        _console(session.user_id, "Relief du sol : altitudes IGN (LiDAR HD) de la zone du parcours…")
+        report = fetch_session_relief(session)
+        session.refresh_from_db(fields=['results_summary'])
+        session.results_summary = {**(session.results_summary or {}), 'ground_relief': report}
+        session.save(update_fields=['results_summary'])
+        mark_completed(session, 'ground_relief', output_summary=report)
+        _console(session.user_id,
+                 f"Relief du sol : {report['cols']} × {report['rows']} altitudes au pas de {report['step_m']} m, de "
+                 f"{report['altitude_m'][0]} à {report['altitude_m'][1]} m ; un point de la chaussée y bouge de "
+                 + (" · ".join(f"{v['p50_m']} m à {reach} (un sur dix : plus de {v['p90_m']} m)"
+                               for reach, v in report['effect'].items() if v) or "— (parcours trop court)")
+                 + " — servi si ⚑ Relief du sol est ON, au prochain tracking")
+        return {'session_id': session_id, **report}
+    except Exception as e:
+        logger.error(f"compute_ground_relief_task failed: {e}", exc_info=True)
+        try:
+            session = AnalysisSession.objects.get(pk=session_id)
+            mark_failed(session, 'ground_relief', str(e))
+            _console(session.user_id, f"Relief du sol : {e}")
+        except Exception:
+            pass
+        return {'error': str(e), 'session_id': session_id}
+
+
+@shared_task(bind=True)
 def compute_camera_intrinsics_task(self, session_id: str):
     """Passe « Champ des caméras » (CALCUL, CPU) : champ de vue des caméras avant/arrière MESURÉ
     par la rotation vue dans l'image contre le cap GPS aux virages, et orientation de montage de
@@ -2899,6 +2935,22 @@ def _run_global_tracking(session):
         # Compteurs de SOURCE de placement (G7 rendu visible) : un A/B ne vaut que si l'on
         # sait quelle part des détections est réellement passée par la projection sol.
         rs['placement_sources'] = _gt.get('placement_sources') or {}
+        # ⚑ ground_relief : ce que le terrain a déplacé dans CE calcul — ou, cochée sans altitudes, qu'il est plat
+        rs['relief_applied'] = _gt.get('relief')
+        if _features_seen.get('ground_relief'):
+            _rl = rs['relief_applied']
+            _console(session.user_id, "⚑ Relief du sol est ON mais la passe « Relief du sol » n'a rien rangé : ce "
+                     "calcul suppose un sol plat" if _rl is None else
+                     f"Relief du sol : {_rl['placed']} points au sol suivis sur le terrain, déplacés de "
+                     f"{_rl['shift_p50_m']} m en médiane (un sur dix : plus de {_rl['shift_p90_m']} m) ; "
+                     f"{_rl['unreached']} hors de portée, placés par la hauteur de boîte"
+                     + (f" ; {_rl['flat']} restés sur un sol plat, faute d'altitude" if _rl['flat'] else ''))
+        _dims = rs.get('object_dimensions') or {}
+        if _features_seen.get('object_dimensions') and _dims and (
+                bool(_dims.get('on_terrain')) != (rs['relief_applied'] is not None)):
+            _console(session.user_id, "⚑ Hauteur réelle de chaque objet : hauteurs apprises "
+                     + ("sur le terrain, ce calcul suppose un sol plat" if _dims.get('on_terrain') else
+                        "sur un sol plat, ce calcul suit le terrain") + " — relancer « Dimensions des objets »")
         # Biais de DISTANCE par portée (2026-10-05), mesuré AUTOMATIQUEMENT sur les garés de ce calcul,
         # par caméra et par méthode : persisté dans la config pour que ⚑ range_correction l'applique au
         # calcul SUIVANT — rien à saisir pour une nouvelle vue caméra. Le rapport complet (dont le
@@ -2950,6 +3002,15 @@ def _run_global_tracking(session):
                      + (f" — échelle relative à {_ca['anchor']} : " + ", ".join(
                          f"{c} {v['scale']:.2f}" for c, v in sorted(_ca['scales'].items()))
                         if _ca.get('scales') else ''))
+        if 'anchor_choice' in _ca and not _ca.get('anchor'):
+            _console(session.user_id, "Caméra de référence : aucune ne voit assez de véhicules garés de près — les "
+                                      "inclinaisons ne sont pas réglées par ce calcul (celles d'un calcul précédent, "
+                                      "réglées par la même règle, restent)")
+        elif _ca.get('anchor_choice'):   # ⚑ steady_reference_camera
+            _console(session.user_id, f"Caméra de référence : {_ca['anchor']} — écart entre ses deux distances, "
+                     "chance d'être la mieux accordée, garés vus : " + " · ".join(
+                         f"{c} {v['gap']:.3f} [{v['low']:.3f} ; {v['high']:.3f}], {100 * v['chance']:.0f} %, "
+                         f"{v['objects']}" for c, v in _ca['anchor_choice'].items()))
         # Tangage qui annule l'écart d'écartement des garés avec l'ancre (2026-10-05) : persisté dans la
         # config pour que ⚑ offset_pitch_calib l'applique au calcul SUIVANT, comme le biais par portée.
         if _op:

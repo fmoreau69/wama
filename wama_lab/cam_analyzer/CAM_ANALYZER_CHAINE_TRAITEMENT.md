@@ -1173,7 +1173,9 @@ du 29/10 avec le tangage où elles ont été apprises : arrière sol corrigé **
 (#7, au-delà de 3 m) 25-40 m **17,9 → 6,3-10,0 %**, 40-80 m **18,0 → 11,6-12,9 %**. La droite reste sans
 référence au loin (sol jugé jusqu'à 15 m seulement ; une courbe de boîte à 2,74 sur une tranche maigre,
 écartée par `range_curve_is_usable` au passage suivant). Script : scratchpad `ab_shift.py`.
-⏳ **Le tangage par l'écartement des garés est MAL DÉTERMINÉ** (relevé ci-dessus, non corrigé) :
+⏳ **Le tangage par l'écartement des garés est MAL DÉTERMINÉ** (relevé ci-dessus ; une de ses deux causes, la
+référence qui change, est traitée le 2026-12-31 par ⚑ `steady_reference_camera`, « La caméra de RÉFÉRENCE des
+inclinaisons » plus bas ; l'autre, l'écart plat près de son minimum, reste) :
 `offset_pitch_search` s'arrête à ±1° d'un passage à l'autre sur une même session (grille de 1° puis
 ±0,75° autour du meilleur point : l'écart médian des garés est plat près de son minimum, et l'ancre
 change avec sa propre courbe). Au loin, 1° vaut un quart de la portée — ⚑ `range_curve_same_pitch` en
@@ -1681,15 +1683,22 @@ tracking (« amont non rejoué »). (4) Une seule session.
 
 **Les leviers sans bascule, par ordre d'intérêt (2026-12-30, question de Fabien)** — les quatre leviers de CALCUL (2 à 5) ont été
 essayés le soir même, en mémoire, sur la copie `bb74ef6f` : tracking complet rejoué, rien d'écrit, juges de `cam_flag_campaign`.
-Un seul gagne, le relief. Scripts et résultats : `/home/fmoreau/cam_campaign/` (`relief_trial.py`, `color_trial.py`, `cmp.py`).
+Un seul semblait gagner, le relief ; le code livré le 2026-12-31 n'a pas confirmé ce gain (point 2). Scripts et résultats : `/home/fmoreau/cam_campaign/` (`relief_trial.py`, `color_trial.py`, `cmp.py`).
 1. **Des positions vraies** : quelques véhicules garés relevés sur le terrain, et l'antenne et les caméras mesurées sur la
    navette. Ce n'est pas une correction, c'est ce qui permettrait de dire laquelle est juste (`far_object_height` : deux
    juges se contredisent).
 2. **Le relief du sol** (plan « La pente du SOL », ci-dessous) : tout est placé sur un sol plat ; un sol 20 cm plus haut à 20 m
-   déplace l'objet d'environ 1,7 m. 🔄 *Essayé : gain réel, modeste, pas encore certain.* Terrain LiDAR HD de l'IGN (0,5 m),
+   déplace l'objet d'environ 1,7 m. 🔄 *Livré en bascule, SANS gain établi.* Terrain LiDAR HD de l'IGN (0,5 m),
    rayon ↔ terrain au lieu de rayon ↔ plan, tangage et dévers de la navette tirés du terrain sous elle ; déplacement médian
    0,2 m à moins de 10 m, 0,7 m entre 10 et 20 m, 1,8 m entre 20 et 30 m.
-   · *Pour* : véhicules hors chaussée 11,50 → 9,62 %, confirmé sur les deux moitiés, aucune des sept autres mesures dégradée.
+   · **Ce que rend le code LIVRÉ** (2026-12-31, rejoué en mémoire sur la copie ; ce sont ces chiffres qui comptent) :
+     tout réappris sur le terrain, contre le même réapprentissage à plat, même référence : hors chaussée 11,45 → 10,74 %
+     [−1,69 ; +0,25], objets doublés 0,65 → 0,43 %, accord entre caméras 2,64 → 2,95 m, identités mêlées 3,67 → 3,83 % : AUCUN
+     écart ne sort de la marge, et 6 % de positions en moins (124 000 contre 132 000). Corrections apprises figées : hors
+     chaussée 11,50 → 10,12 %, même sens sur les deux moitiés (non confirmé au critère strict), pistes coupées 3,54 → 3,71 %,
+     garés 657 → 616, étalement d'un garé 1,15 → 1,21 m. Rendre les points que le terrain ramène en deçà de 40 m est, lui,
+     confirmé utile : relais ratés 1,14 → 0,98 %.
+   · *L'essai du 30/12* (script, pas ce code ; l'écart entre les deux n'est pas expliqué) — *pour* : véhicules hors chaussée 11,50 → 9,62 %, confirmé sur les deux moitiés, aucune des sept autres mesures dégradée.
      Courbes de distance réapprises, inclinaisons fixes, contre le même réapprentissage sans terrain : 11,66 → 9,92 %, même sens
      sur les deux moitiés (non « confirmé » au critère strict). Témoins négatifs : terrain INVERSÉ 12,79 % et rayons hors
      chaussée 24,6 → 29,0 %, terrain DÉCALÉ de 60 mailles 11,98 % et 27,9 % — c'est bien le relief du lieu qui agit. À l'avant,
@@ -1698,13 +1707,51 @@ Un seul gagne, le relief. Scripts et résultats : `/home/fmoreau/cam_campaign/` 
      garés reconnus. Une seule session, pas de position vraie.
    · *Ce que le relief n'explique PAS* : le défaut au loin. À 30-40 m, la projection sol voit toujours les garés à 0,68 fois
      leur distance (0,69 à plat).
-   · ⚠ *Condition* : ne pas réapprendre l'inclinaison des caméras en même temps. La caméra de RÉFÉRENCE (`agreeing_camera`) passe
-     alors de l'avant à la gauche ou à la droite, les inclinaisons apprises bougent de 1 à 3° et cet effet couvre celui du
-     relief (rayons hors chaussée 32,0 %). Le choix de la référence tient à peu de chose : défaut propre, à regarder à part.
-   · ⏳ `decision:cam-relief-du-sol` Fabien : écrire la bascule (éteinte par défaut) ? Il faut une brique de terrain dans
-     `wama_data/functions/geo/`, une passe qui range le terrain de la session, et la même projection aux cinq lieux qui la
-     lisent (`ground_ego` : placement, courbes, inclinaison, dimensions, TTC). La Géoplateforme, déjà interrogée par
-     `ign_vector` et `ortho_markings`, n'est pas déclarée dans `external_sources` : à faire dans le même geste.
+   · ✅ *Livré le 2026-12-31, ⚑ `ground_relief` (éteinte par défaut)* : passe « Relief du sol » (`utils/ground_relief.py`, grille
+     rangée avec la session, lancée par son ▶ seul), brique pure `wama_data/functions/geo/terrain.py`, même correction aux cinq
+     lieux qui placent un objet au sol ; `tests_tracking_levers.GroundReliefTest` relève tout autre appel resté à plat : les
+     marquages (donc l'écart aux passages piétons et ⚑ `marking_pitch`), les lignes de voie, les distances écrites à l'analyse
+     (profil `geometry_enabled`), et la recherche homographique de l'inclinaison. Celle-ci sert telle quelle à la caméra de
+     référence ; les autres sont ensuite réglées sur le terrain (⚑ `offset_pitch_calib`). Refaite sur le terrain, elle bougerait
+     de 0° à l'avant et à l'arrière, de −1,5° à gauche et de +2° à droite (13 et 14 garés) : la référence, l'avant, n'y perd
+     rien. Un point que le sol plat mettait entre 40 et 80 m est rendu si le terrain le ramène en deçà ; un point sans altitude
+     reste à plat, et la console le compte. La Géoplateforme est déclarée dans
+     `external_sources`. Reste hors du registre : l'adresse des tuiles dans `index.js` et Overpass (`osm_vector.py`).
+   · *Réapprendre l'inclinaison sur le terrain* demande la caméra de référence stable, juste en dessous : avec la gauche pour
+     référence, rayons hors chaussée 24,6 → 32,0 % (dégradation confirmée, essai du 30/12).
+   · 🔚 *Reste éteinte* : à rejuger sur un second enregistrement, dans une rue en pente, ou contre des positions vraies.
+
+**La caméra de RÉFÉRENCE des inclinaisons (2026-12-31, Fabien : « on ne laisse pas de cause d'erreur dans la chaîne »)** —
+⚑ `offset_pitch_calib` règle toutes les caméras sur une seule, élue par `agreeing_camera` : le plus petit écart entre ses deux
+distances (projection au sol, hauteur de boîte).
+· *Le défaut* : cet écart départage mal les caméras. Garés retirés au sort, 95 % des tirages : avant 0,07-0,13, gauche 0,05-0,14,
+  droite 0,09-0,16, arrière 0,14-0,23. Sur la copie, la gauche est élue dans 62 % des tirages, l'avant dans 32 %, la droite dans
+  6 %. Le premier tracking tire donc sa référence presque au hasard ; ensuite l'exclusion des caméras déjà réglées VERROUILLE ce
+  tirage. `4da52df3` est réglée sur la gauche, sa copie `bb74ef6f` sur l'avant : même vidéo, 3,5° d'écart sur la droite.
+· *Ce que coûte un mauvais tirage* (référence imposée, tout réappris, copie) — rayons hors chaussée : avant 24,6 %, gauche 32,7 %,
+  droite 33,6 % ; relais ratés 1,07 / 1,41 / 1,41 %.
+· ✅ *La règle*, ⚑ `steady_reference_camera` (éteinte par défaut ; `placement_metrics.reference_camera`,
+  `multicam_tracker.steady_reference_camera`) : une caméra élue dans moins de 5 % des tirages est écartée ; entre les autres, la
+  référence est celle qui voit le plus de garés dans sa tranche de distance la moins fournie (avant 253 à 267, gauche 79 à 83,
+  droite 20 à 27). Jugée sous des inclinaisons qui ne doivent rien à une autre caméra (les garés jugés, eux, viennent du calcul
+  en cours) : l'avant, aux quatre calculs mesurés (deux sessions, deux passages). Chaque réglage garde la règle qui a choisi sa
+  référence (`homography_estimator.reference_rule`) : cocher ou décocher la bascule le fait réapprendre, avec les courbes de
+  distance apprises sous lui, et aucun calcul ne le sert plus (dimensions, contrôle des caméras et TTC compris). Comme pour tout
+  réglage neuf, le second tracking applique l'inclinaison avec une courbe de distance apprise sous la précédente :
+  ⚑ `range_curve_same_pitch` les accorde. Les garés de la référence sont re-projetés sous SON inclinaison, comme ceux des autres : pris
+  tels que le suivi les a placés, ils transmettaient sa courbe de portée ou un ancien réglage. Une caméra ne concourt qu'avec 20 garés dans chacune
+  des deux tranches ; si aucune n'y arrive, rien n'est réglé, et la console le dit. ⚠ *Limite* : une caméra bien vue dont la
+  chance tombe près de 5 % peut encore être retenue ou écartée selon les garés du calcul.
+· *Avant/après, en mémoire* : copie (déjà sur l'avant), aucun écart hors de la marge ; `4da52df3`, contre le même
+  réapprentissage sans la bascule : rayons hors chaussée 32,3 → 23,6 % et écart aux passages piétons 1,51 → 1,43 m, confirmés sur
+  les deux moitiés ; hors chaussée 12,3 → 10,7 %. *Contre* : identités mêlées 3,44 → 3,84 %, pistes coupées 3,47 → 3,67 % ; et
+  17 % de positions jugées en moins (159 000 → 132 000) : les parts ne portent pas exactement sur les mêmes véhicules.
+· ⏳ *Ce qui bouge encore* : référence fixe, l'inclinaison de la DROITE varie de 15,5 à 18,5° d'un passage à l'autre (20 à 27
+  garés seulement entre 10 et 15 m), les autres de moins de 1°. ⚑ `stable_learned_measures` la fige, elle ne la rend pas juste.
+· ⏳ L'inclinaison de l'avant lui-même vient de la calibration (13,05°) ; la longueur des passages piétons dit 11,7° [11,1 ; 12,1]
+  et la hauteur de boîte va dans le même sens (6 à 13 % trop près). À juger avec ⚑ `marking_pitch`, maintenant que la référence
+  ne bouge plus.
+
 3. **L'apparence** pour l'identité. ❌ *La COULEUR comme veto sur un lien : essayée le 2026-12-30 sur la copie
    `bb74ef6f`, non retenue.* Couleur médiane du contour (Lab, trois quartiles), sans carte graphique, 1 image sur 4. Un lien
    du tracking 360° dont les deux bouts ont des couleurs incompatibles est refusé, seuil laissant passer 95 % des vraies paires :
@@ -1714,8 +1761,17 @@ Un seul gagne, le relief. Scripts et résultats : `/home/fmoreau/cam_campaign/` 
      refuse, 5 sur 24 qu'elle accepte), mais refuser un lien ne redonne pas le bon : l'objet repart sous un identifiant neuf ;
    · son pouvoir de tri (0,5 = hasard, 1 = parfait) : 0,79 à 0,91 à 0,3 s dans une même caméra, 0,71 entre début et fin de
      piste, 0,58 d'une caméra à l'autre. Elle ne peut donc pas servir au passage de relais entre caméras.
-   ⏳ Pas essayé : la couleur en DÉPARTAGE entre deux candidats (et non en veto), et la signature du détecteur (carte
-   graphique ; `profile.tracker` n'atteint toujours pas `model.track()`, §H).
+   ✅ *Essayée en CONFIRMATION le 2026-12-31* (demande de Fabien), dans une même caméra, seuils pris sur de vraies paires :
+   · en départage (le candidat le plus proche est contredit par la couleur, un autre lui ressemble) : 7 cas sur 19 615 débuts de
+     piste. Sans effet ;
+   · en confirmation (un début de piste un peu hors de la porte rejoint l'objet dont il a la couleur) : 87 liens de plus, relais
+     ratés 1,07 → 1,00 %, objets doublés 0,63 → 0,60 %, identités mêlées 3,63 → 3,62 %. Couleur tirée au hasard : 155 liens,
+     mais identités mêlées 3,73 %. Bon sens, gain dans la marge : pas de bascule ;
+   · en signalement d'un lien douteux : 12 % des liens signalés, 47 % de vraies erreurs parmi eux contre 21 % ailleurs (60 liens
+     jugés à l'œil). Contre une vérité indépendante (`switchbacks`), 26 % contre 20 % : trop faible pour marquer un objet.
+   Ce qui la borne : 1 début de piste sur 17 seulement a une vue antérieure comparable dans la même caméra, sur des images de
+   384 × 248 px. ⏳ Pas essayé : la SIGNATURE DU DÉTECTEUR (`with_reid`, carte graphique). Le tracker du modèle ne compare PAS
+   l'apparence aujourd'hui (`with_reid: False`, §H ①) : la couleur n'a donc jamais été « déjà faite ».
 4. **Les dimensions et la continuité de taille** pour l'identité. ❌ *Mesurées le 2026-12-30, non retenues* (question de
    Fabien). D'une caméra à l'autre, hauteur 0,54, largeur 0,53, longueur 0,51 : elles ne distinguent pas deux véhicules, l'écart
    de mesure entre caméras couvre l'écart entre voitures. Dans une même caméra, la hauteur apparente ne contredit que 1,9 % des
@@ -1755,7 +1811,7 @@ possible leur orientation. Saisie : `gps_antenna` a son champ ; `camera_mount` e
 ils entreront avec tout le profil dans le module de paramètres (marche R3, après le portage, décision du
 2026-12-23).
 
-**La pente du SOL et l'élévation IGN (2026-12-22, question de Fabien — 🔄 essayé en mémoire le 2026-12-30, verdict au levier 2 ci-dessus ; rien dans le produit)** — la
+**La pente du SOL et l'élévation IGN (2026-12-22, question de Fabien — ✅ livrée le 2026-12-31 sous ⚑ `ground_relief`, éteinte par défaut, verdict au levier 2 ci-dessus)** — la
 « pente » des sections ci-dessus est celle de la régression glissement ↔ distance d'une caméra, pas celle
 du sol ; mais un CHANGEMENT de pente du sol produit exactement une erreur qui croît avec la distance. Une
 pente constante est sans effet (la navette s'incline avec elle) ; ce qui fausse, c'est un changement de

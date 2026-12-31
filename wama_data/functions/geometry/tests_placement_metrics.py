@@ -534,6 +534,45 @@ class StaticOffsetNearTest(SimpleTestCase):
         self.assertAlmostEqual(near, 0.0, places=2)
         self.assertGreater(everything, 1.0)
 
+    @staticmethod
+    def _parked_cars(first, count, far_box, *, seed=0):
+        """`count` garés vus de 12 à 5 m ; la hauteur de boîte les dit à `far_box` × leur distance, ± 25 % par voiture."""
+        import numpy as np
+        rng, rows = np.random.default_rng(seed + first), []
+        for car in range(first, first + count):
+            ratio = far_box * float(np.exp(rng.normal(0.0, 0.25)))
+            rows += [(car, 0.0, d, 0.0, 0.0, d, {'ground': d, 'box': ratio * d}) for d in np.arange(5.0, 13.0, 0.5)]
+        return rows
+
+    def test_between_cameras_the_index_cannot_tell_apart_the_best_seen_one_is_the_reference(self):
+        """2026-12-31 : le minimum tirait la référence au sort entre des caméras à égalité ; la nouvelle règle rend
+        la même quel que soit l'échantillon de garés, et jamais une caméra nettement désaccordée."""
+        from wama_data.functions.geometry.placement_metrics import reference_camera
+        lowest, chosen = set(), set()
+        for seed in range(8):
+            obs = {'front': self._parked_cars(0, 200, 1.08, seed=seed), 'left': self._parked_cars(200, 40, 1.06, seed=seed),
+                   'rear': self._parked_cars(400, 300, 1.6, seed=seed)}
+            camera, report = reference_camera(obs)
+            chosen.add(camera)
+            lowest.add(min(report, key=lambda c: report[c]['gap']))
+            self.assertEqual(report['rear']['chance'], 0.0)
+            self.assertEqual({c: v['objects'] for c, v in report.items()}, {'front': 200, 'left': 40, 'rear': 300})
+            self.assertTrue(all(v['low'] <= v['gap'] <= v['high'] for v in report.values()))
+        self.assertEqual(chosen, {'front'})
+        self.assertEqual(lowest, {'front', 'left'}, 'le minimum seul, lui, change avec l’échantillon')
+
+    def test_a_clearly_better_camera_is_the_reference_even_with_fewer_cars(self):
+        from wama_data.functions.geometry.placement_metrics import reference_camera
+        camera, report = reference_camera({'front': self._parked_cars(0, 200, 1.5), 'left': self._parked_cars(200, 60, 1.0)})
+        self.assertEqual((camera, report['left']['chance']), ('left', 1.0))
+        self.assertEqual(reference_camera({}), (None, {}))
+        self.assertEqual(reference_camera({'front': self._parked_cars(0, 3, 1.0)}), (None, {}), 'trop peu de mesures')
+        few = [ob for ob in self._parked_cars(900, 4, 1.0) for _ in range(12)]      # beaucoup d'images, quatre voitures
+        camera, report = reference_camera({'front': self._parked_cars(0, 200, 1.1), 'left': few})
+        self.assertEqual((camera, set(report)), ('front', {'front'}), 'quatre voitures ne font pas une référence')
+        near_only = [ob for ob in self._parked_cars(200, 60, 1.0) if ob[2] < 10.0]
+        self.assertEqual(reference_camera({'left': near_only}), (None, {}), 'une seule tranche ne se compare pas à deux')
+
     def test_an_excluded_camera_is_never_the_anchor(self):
         from wama_data.functions.geometry.placement_metrics import agreeing_camera
         rb = {'front': {'reference': 'ground', 'box': [{'ratio': 0.97}, {'ratio': 1.03}]},

@@ -58,6 +58,15 @@ class TrackingIsCurrentTest(SimpleTestCase):
         self.assertFalse(ok)
         self.assertIn('lane_map_recalage', why)
 
+    def test_a_pass_read_under_its_own_toggle_counts_only_when_it_is_on(self):
+        """Relecture du 2026-12-31 : lancer « Relief du sol » pour voir, bascule éteinte, faisait refaire le tracking."""
+        for key in pt.READ_UNDER_THEIR_TOGGLE:
+            for on in (False, True):
+                features = {**FEATURES, key: on}
+                rows = [row('global_tracking', summary={'features': features}), row(key, at=T0 + timedelta(minutes=5))]
+                self.assertEqual(self._check(rows, features)[0], not on, key)
+            self.assertIn(key, pt.TRACKING_SIDE_INPUTS)
+
 
 class ComputeSnapshotTest(SimpleTestCase):
     def test_every_switch_a_computation_reads_enters_the_snapshot(self):

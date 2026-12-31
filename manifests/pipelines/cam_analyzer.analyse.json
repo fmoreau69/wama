@@ -142,7 +142,8 @@
           "watched": [
             "sam3_markings_enabled",
             "sam3_markings_prompts",
-            "sam3_as_road_fallback"
+            "sam3_as_road_fallback",
+            "sam3_fps"
           ]
         }
       },
