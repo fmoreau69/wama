@@ -8531,7 +8531,7 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   Rôle rejoué : `transformers`, un composant `model.safetensors`, « Valider » l'accepterait ; la proposition de 03:00 est
   remplacée. Le « fichiers illisibles sur le Hub » opposé à « Valider » était une panne passagère du Hub.
 - **Nemotron 3.5 ASR** (`huggingface:nvidia/nemotron-3.5-asr-streaming-0.6b`) : installé, manifeste proposé
-  (moteur `transformers`), ✅ validé ; ⏳ le rôle backend. Sa classe demande un
+  (moteur `transformers`), ✅ validé ; ✅ backend écrit par le rôle, validé et commité (`a296edebc`). Sa classe demande un
   transformers récent : l'environnement « transformers » (5.27.1), pas le venv de référence (4.57.6).
   ✅ **Second trou de la route (2026-12-30, `b8b80a5ab`)** : rejoué, le rôle avait changé d'avis (`nemo`, le fichier `.nemo`)
   alors que le catalogue déclarait déjà `transformers`. « Valider » comble les vides et ne remplace rien : l'anatomie d'un
@@ -8556,8 +8556,7 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   seul backend de Kyutai, est au contrat (`speech_to_text_base.words_from_pieces`).
   ✅ **Proposition de 19 h 53 validée** à 22 h 35 : le module écrit est le même au caractère près. Relue en entier. Essai passé, cinq segments aux mots entiers ; rejouée à part sur
   50 s de réunion, sur le processeur : langue détectée (« fr »), aucune étiquette `<fr-FR>` dans le texte ni les segments.
-  ⏳ Reste l'évaluation à plusieurs longueurs de passage (300 s déclarées, 75 s
-  essayées). `supports_streaming` y est vrai pour le modèle ; WAMA ne lui envoie que des fichiers.
+  ✅ Évalué à plusieurs longueurs de passage le 2026-12-31 (plus bas). `supports_streaming` y est vrai pour le modèle ; WAMA ne lui envoie que des fichiers.
 - ✅ **Huitième trou (2026-12-30, Parakeet Ultra, manifeste validé)** : deux passages du rôle butent sur « Can't load feature
   extractor ». Son type `parakeet_tdt` est rangé dans `models/parakeet`, que le rôle ne trouvait pas (`run_backend.model_folder`) ;
   et son dépôt ne publie ni processeur ni réglages de génération (`unpublished_material`). Ils se lisent chez un modèle installé
@@ -8574,10 +8573,15 @@ Demande de Fabien (2026-12-29) : les installer par la route et les évaluer.
   réponse vide du fournisseur : elle se redemande une fois.
 - ✅ **Nemotron 3.5 ASR à plusieurs longueurs de passage** (2026-12-31, quatre premières minutes de six enregistrements français,
   trois réunions et trois entretiens, sur la carte, WER moyen) : **39,2 % à 300 s**, sa déclaration ; 42,0 % à 30 s ; 41,6 % à 10 s ;
-  avec 0,25 s de silence, 41,6 % et 41,0 %. Rien à changer. 🔄 Entré le même jour dans les 19 lots d'évaluation
-  (`measure_models --enroll`).
+  avec 0,25 s de silence, 41,6 % et 41,0 %. Rien à changer. ✅ Entré le même jour dans les 19 lots d'évaluation
+  (`measure_models --enroll`), 19 cards réussies : au niveau de Parakeet v3 (`WAMA_QUALITE §9bis`, « Chiffres en service »). L'une
+  avait été arrêtée comme bloquée (15 min 33 s pour 3 min 53 s prévues) : rejouée carte libre, elle passe en 6 min, chargement
+  compris ; sa génération est bornée, c'est la carte partagée avec un autre calcul qui l'avait ralentie.
+- ✅ **Onzième trou (2026-12-31, Parakeet Ultra)** : une réponse vide au PREMIER appel arrêtait le rôle, qui ne redemandait qu'aux
+  reprises (`d2f8dc7d6`) ; et la route montrait le code de l'extracteur sans dire d'où l'importer : le rôle l'a réécrit à la main,
+  faux trois fois. Chaque classe montrée vient avec sa ligne d'import, et l'interdiction de la réécrire (`435ff579c`).
 - ⚠ **À lire dans la proposition de backend de Parakeet Ultra** : sa fiche ne publie d'usage que par Photon (librairie
   `moondream`), et son dépôt ne porte que `config.json`, `model.safetensors` et `tokenizer.json`, sans réglage du
   processeur audio. Son `config.json` dit bien `ParakeetForTDT`, que Transformers porte : l'essai dira si cela suffit.
-- ⏳ Les deux se mesurent ensuite à PLUSIEURS longueurs de passage avant d'être jugés (`WAMA_QUALITE §9bis`,
+- ⏳ Parakeet Ultra se mesure ensuite (✅ Nemotron, ci-dessus) à PLUSIEURS longueurs de passage avant d'être jugés (`WAMA_QUALITE §9bis`,
   « Longueur des passages et silence »), sur les enregistrements qui y sont nommés.

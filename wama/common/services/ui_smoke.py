@@ -5144,6 +5144,50 @@ def _monter_par_la_voie_de_lot(page, pourquoi: str, app: str = ''):
         raise SkipScenario(f"{pourquoi} ; repli par le FICHIER DE LOT : {exc}")
 
 
+class _DepositFollowed:
+    """What a deposit still has under way : its POSTs and the reload they ask for. A fixed delay read the queue
+    before the reload on a loaded machine, and the next gesture broke on it (2026-12-31 : deposit answered,
+    page back 11 s later, 6 s waited)."""
+
+    QUIET_S, LIMIT_S = 2, 60
+
+    def __init__(self, page):
+        self.page, self.pending = page, set()
+
+    def _asked(self, request):
+        if request.method == 'POST' or request.is_navigation_request():
+            self.pending.add(request)
+
+    def _answered(self, request):
+        self.pending.discard(request)
+
+    def __enter__(self):
+        self.page.on('request', self._asked)
+        self.page.on('requestfinished', self._answered)
+        self.page.on('requestfailed', self._answered)
+        return self
+
+    def __exit__(self, *_exc):
+        self.page.remove_listener('request', self._asked)
+        self.page.remove_listener('requestfinished', self._answered)
+        self.page.remove_listener('requestfailed', self._answered)
+
+    def lots(self):
+        """The lots of the queue, as soon as one is there ; [] once nothing has moved for `QUIET_S`."""
+        from playwright.sync_api import Error
+        lots, quiet = [], 0
+        for _second in range(self.LIMIT_S):
+            quiet = 0 if self.pending else quiet + 1
+            try:
+                lots = self.page.evaluate(_LOTS_EN_FILE)
+            except Error:                      # the page is being replaced
+                quiet = 0
+            if (lots and not self.pending) or quiet > self.QUIET_S:
+                break
+            self.page.wait_for_timeout(1000)
+        return lots
+
+
 def _monter_un_lot(page, app: str = '', n: int = 2):
     """Dépose `n` fichiers témoins (deux par défaut) pour obtenir un LOT en file ; renvoie ses ids.
 
@@ -5186,9 +5230,11 @@ def _monter_un_lot(page, app: str = '', n: int = 2):
     temoins = [_fichier_temoin(accept) for _ in range(max(2, n))]
     try:
         if champ.get_attribute('multiple') is not None:
-            champ.set_input_files([str(t) for t in temoins])
-            _add_after_deposit(page, champ)
-            page.wait_for_timeout(6000 + 1500 * (len(temoins) - 2))
+            with _DepositFollowed(page) as deposit:
+                champ.set_input_files([str(t) for t in temoins])
+                _add_after_deposit(page, champ)
+                page.wait_for_timeout(6000 + 1500 * (len(temoins) - 2))
+                lots = deposit.lots()
         else:
             for t in temoins:
                 champ = page.query_selector(
@@ -5196,7 +5242,7 @@ def _monter_un_lot(page, app: str = '', n: int = 2):
                 champ.set_input_files(str(t))
                 _add_after_deposit(page, champ)
                 page.wait_for_timeout(4000)
-        lots = page.evaluate(_LOTS_EN_FILE)
+            lots = page.evaluate(_LOTS_EN_FILE)
     finally:
         for _t in temoins:
             try:

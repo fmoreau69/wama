@@ -2034,6 +2034,20 @@ WER `text_v2`, 3 réunions SUMM-RE (13 584 mots) et 3 entretiens CFPP (34 034 mo
   Canary 1B v2 36,4 / 32,5 / 21,4 ; LinTO 42,1 / 39,6 / 27,6 ; Cohere 2.0 25,3 / 21,0 / 10,0 ; Whisper sur les entretiens
   29,0 / 24,3 / 18,7. La « parole claire » y est PLUS HAUTE que dans la ligne en gras ci-dessus, prise par un script
   d'essai : le recouvrement s'y lit mot par mot, et les accords y comptent. Ce sont ces chiffres-ci qui font foi.
+- **Nemotron 3.5 ASR, entré le 2026-12-31** (19 cards, moyenne simple des trois réunions ; les voisins relus de la même façon,
+  d'où des dixièmes d'écart avec la ligne ci-dessus) :
+
+  | moteur | verbatim | cohérence | parole claire | FLEURS-CS, 15 audios (verbatim) |
+  |---|---|---|---|---|
+  | Cohere 2.0 | 25,3 | 20,7 | **10,2** | 7,7 |
+  | VibeVoice-ASR-HF | 26,6 | 23,2 | 12,1 | 11,6 |
+  | Fluid Speech Pro | 29,2 | 24,3 | 12,9 | **7,2** |
+  | Whisper large v3 | 28,6 | 23,4 | 13,5 | **7,2** |
+  | Parakeet v3 | 35,1 | 31,0 | 20,0 | 8,0 |
+  | **Nemotron 3.5 ASR** | 34,8 | 31,4 | 20,3 | 11,3 |
+
+  Au niveau de Parakeet v3 sur les réunions, moins bon sur les phrases lues : rien ne le met devant un moteur en place. Son
+  intérêt serait le direct, que WAMA ne lui demande pas.
 - Le calcul est juste, c'est ce qu'il COMPTE qui trompe : le verbatim compte un « mh » comme un nom propre, et un tiers des
   mots de ces réunions (33 %) sont dits pendant qu'un autre parle. Le taux « cohérence » n'en retire qu'une petite part (24,1 %).
 - **Témoin** : 149 phrases françaises lues (cues françaises des 15 audios FLEURS-CS, chacune seule, 3 969 mots) : Fluid 4,4 %,
