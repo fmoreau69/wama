@@ -197,15 +197,30 @@ def add_registrar(registrar) -> None:
 def _run_registrar(registrar) -> None:
     # Un enregistreur qui échoue — à l'import ou à l'appel — ne prive pas les autres de leurs
     # scénarios : la tolérance que chaque `ready()` portait autour de son appel (`try/except:
-    # pass`), dite ici au journal.
+    # pass`), dite ici au journal ET au registre (`_registrar_failed`).
+    name = registrar if isinstance(registrar, str) else getattr(registrar, '__qualname__', repr(registrar))
     try:
         if isinstance(registrar, str):
-            module, _, name = registrar.partition(':')
-            registrar = getattr(importlib.import_module(module), name)
+            module, _, function = registrar.partition(':')
+            registrar = getattr(importlib.import_module(module), function)
         registrar()
-    except Exception:
-        logger.warning('[nightly] enregistreur %s en échec', getattr(registrar, '__qualname__',
-                                                                  registrar), exc_info=True)
+    except Exception as error:
+        _registrar_failed(name, error)
+
+
+#: L'identifiant du scénario qui dit qu'un enregistreur a échoué : `common.registrar_failed.<son nom>`.
+REGISTRAR_FAILED = 'common.registrar_failed.'
+
+
+def _registrar_failed(name: str, error: Exception) -> None:
+    """Des scénarios jamais inscrits ne sont pas rouges : ils MANQUENT, et rien ne le dit (2026-12-31 — une clé absente
+    d'une déclaration de page retirait de la nuit 292 scénarios sur 1 188, au journal de mise au point seulement). L'échec
+    prend donc leur place : un scénario ROUGE, au rapport et à la grille comme les autres."""
+    logger.warning('[nightly] enregistreur %s en échec', name, exc_info=True)
+    said = f"l'enregistreur {name} a échoué, ses scénarios manquent — {type(error).__name__} : {error}"
+    register(id=REGISTRAR_FAILED + name.split(':')[-1], app='common', stage='wired',
+             description="Des scénarios nocturnes n'ont pas pu être inscrits", run=lambda ctx: (False, said),
+             timeout_s=10, vram_gb=0.0, criticality='critical')
 
 
 def load_scenarios() -> None:
@@ -1041,7 +1056,7 @@ def register_examples() -> None:
 def _register_builtin() -> None:
     """L'enregistreur du module lui-même : les exemples de la charpente et les gestes
     d'interface, joués au premier usage du registre comme ceux des apps (`add_registrar`)."""
-    register_examples()
+    _run_registrar(register_examples)
 
     # Scénarios UI (un par app exposant une page d'index) — import TARDIF et tolérant : Playwright
     # ou le serveur peuvent manquer sur une machine de dev, ça ne doit pas casser le registre.
@@ -1090,85 +1105,85 @@ def _register_builtin() -> None:
         from wama.common.services.ui_smoke_connections import register_connection_scenarios
         from wama.common.services.ui_smoke_density import register_density_scenarios
         from wama.common.services.ui_smoke_demo import register_demo_scenarios
-        register_ui_scenarios()
+        _run_registrar(register_ui_scenarios)
         # 2026-12-24 — la file « Propositions à valider » : ce que valider fait ACCEPTER, rendu.
-        register_proposals_scenarios()
+        _run_registrar(register_proposals_scenarios)
         # 2026-12-24 — « Serveurs MCP » : ajouter un serveur, valider ses lectures, le retirer.
-        register_mcp_scenarios()
+        _run_registrar(register_mcp_scenarios)
         # 2026-12-24 — « Mes connexions » : clé posée et retirée sur place, dossiers, lien du QR.
-        register_connection_scenarios()
+        _run_registrar(register_connection_scenarios)
         # 2026-12-26 — les densités : la card touchée, celle qu'on garde, la place et l'étage.
-        register_density_scenarios()
+        _run_registrar(register_density_scenarios)
         # 2026-12-27 — les démonstrations rejouées, une par scénario déclaré (`services/demo_replay.py`).
-        register_demo_scenarios()
+        _run_registrar(register_demo_scenarios)
         # 2026-10-20 — la CONSTELLATION des utilisateurs : une scène three.js dont rien ne se rend
         # côté serveur ; une importmap cassée laisserait une page 200 au fond noir.
-        register_account_scenarios()
+        _run_registrar(register_account_scenarios)
         # 2026-12-30 — ce qu'un partage ouvre : une app, un pipeline, une app publiée.
-        register_share_scenarios()
+        _run_registrar(register_share_scenarios)
         # 2026-10-21 — les scènes 3D des registres, une par scène déclarée (`common/scenes.py`).
-        register_scene_scenarios()
+        _run_registrar(register_scene_scenarios)
         # 2026-10-26 — la CAPTURE caméra / micro (`common/js/wama-capture.js`) : ses consommateurs,
         # sur les périphériques simulés de Chromium.
-        register_capture_scenarios()
+        _run_registrar(register_capture_scenarios)
         # Les briques d'APPARIEMENT s'exécutent SERVIES : aucun test Python ne voit un bloc gardé
         # par `if (window.WamaModelCaps)` qui se tait parce que la brique n'est pas chargée
         # (avatarizer, mesuré le 13/09). D'où ces gestes dans le navigateur, versés du bloc-notes.
-        register_voice_language_scenarios()
+        _run_registrar(register_voice_language_scenarios)
         # 2026-09-30 — un champ de voix ouvre la médiathèque : ajouter (fichier, micro) puis choisir.
-        register_voice_library_scenarios()
-        register_media_library_scenarios()
+        _run_registrar(register_voice_library_scenarios)
+        _run_registrar(register_media_library_scenarios)
         # 2026-10-05 — la voix d'un morceau (composer) et le ✨ de la brique (imager).
-        register_vocals_scenarios()
+        _run_registrar(register_vocals_scenarios)
         # 2026-09-14 — les MENUS (cascade, clavier, « Envoyer vers » serveur, état médiathèque) :
         # même raison, et versés de la sonde de session le jour même. Un menu refermé 7 ms après son
         # ouverture, ↓ détourné par Bootstrap : aucun des deux ne lève d'erreur.
-        register_menu_scenarios()
+        _run_registrar(register_menu_scenarios)
         # `<app>.ui` mesure la SANTÉ de la page (200, 0 erreur console) ; `<app>.import` mesure
         # son COMPORTEMENT. Les deux sont nécessaires : converter_01 satisfaisait le premier tout
         # en étant inerte — aucun script chargé, donc rien à planter (mesuré 2026-08-22).
-        register_import_scenarios()
+        _run_registrar(register_import_scenarios)
         # 2026-10-01 — geste 7, CRÉER PAR LE BOUTON PRIMAIRE (la moitié que `.import` laisse aux
         # cards en mode attache). Écrit le jour où quatre apps sont passées sur la brique commune
         # `WamaApp.addToQueue` : un portage qu'aucun geste n'exerçait. Il vérifie aussi que rien
         # n'est LANCÉ à la création — c'est ce qui le laisse tourner chaque nuit.
-        register_add_scenarios()
+        _run_registrar(register_add_scenarios)
         # Phase 1 de la grille FONCTIONNELLE (WAMA_VERIFICATION.md §6) : les gestes 3 et 4 de la
         # convention. Premier scénario à mesurer une convention que ​RIEN ne garantissait — les
         # boutons `.duplicate-btn`/`.delete-btn` sont réécrits par chaque app, pas hérités d'un
         # partial commun.
-        register_duplicate_delete_scenarios()
+        _run_registrar(register_duplicate_delete_scenarios)
         # Geste 2 de la convention (2026-08-23), enregistré le jour où le ⚙ a obtenu sa brique et son
         # critère `settings_wiring`. Le critère est vert sur 10/10 ; ce scénario existe précisément
         # parce qu'un vert d'ADOPTION ne dit rien du FONCTIONNEMENT — il atteste deux présences dans
         # le code, pas qu'une modale s'ouvre ni qu'elle contient quoi que ce soit.
-        register_settings_scenarios()
+        _run_registrar(register_settings_scenarios)
         # Premier scénario portant sur le LOT et non sur l'ÉLÉMENT (2026-08-24). Il manquait, et le
         # trou était structurel : `<app>.duplicate_delete` vise `.wama-card[data-id]`, donc la card
         # FILLE — les boutons de la card MÈRE n'étaient exercés par AUCUN clic, alors qu'ils venaient
         # d'être portés à la brique commune sur 5 apps. Un portage non exercé est un portage supposé ;
         # celui-ci commence par dire si l'app est portée (URLs émises) avant de mesurer le geste.
-        register_batch_actions_scenarios()
+        _run_registrar(register_batch_actions_scenarios)
         # 2026-09-15 — SUPPRIMER les cards d'un lot, sans rechargement de la page. Relevé par
         # Fabien le 14/09 (lot réduit à une card resté affiché en lot) et corrigé AU COMMUN : ni un
         # rechargement ni un lot figé ne lèvent d'erreur, seul le navigateur les voit.
-        register_delete_from_batch_scenarios()
+        _run_registrar(register_delete_from_batch_scenarios)
         # 2026-11-27 — les gestes d'un lot RANGÉ sous sa source, et d'un lot rangé sous une de ses
         # cards (demande de Fabien, « imbrication multiple ») : aucun des gestes de lot ci-dessus
         # ne jouait sur un lot rangé (`.wama-derived`).
         from wama.common.services.ui_smoke_family import register_family_scenarios
-        register_family_scenarios()
+        _run_registrar(register_family_scenarios)
         # Le VOLET DROIT est une troisième surface : ni la santé de la page ni la création d'un
         # élément ne voient un ✕ qui ne désélectionne pas (aucune erreur console — cf. WAMA_VOLETS §4).
-        register_volet_scenarios()
+        _run_registrar(register_volet_scenarios)
         # 2026-10-12 — la MISE EN PAGE à largeur de tablette : volets par contexte de largeur, barre
         # du haut et pied sans chevauchement. Un logo posé sur ses voisins ne lève aucune erreur — il
         # l'était dès 1 280 px volets ouverts, et personne ne l'a dit avant une mesure.
-        register_layout_scenarios()
+        _run_registrar(register_layout_scenarios)
         # 2026-10-20 — la PARITÉ de l'éditeur du transcriber, geste par geste : la règle du
         # chantier « transport commun » (ROUTE §F3b) veut chaque ligne de la matrice attestée
         # AVANT et APRÈS le portage sur l'axe commun, sur la même page.
-        register_editor_scenarios()
+        _run_registrar(register_editor_scenarios)
         # 2026-08-27 — le chemin que AUCUN des six précédents n'emprunte : la SÉLECTION.
         # `batch_actions` clique les boutons DE la card ; c'est `selectItem`/`selectBatch` qui
         # peuplent le volet Actions. D'où deux défauts MUETS passés au travers du nocturne :
@@ -1177,7 +1192,7 @@ def _register_builtin() -> None:
         # zéro erreur). La mesure n'est que des clics ; le chemin « card mère » exige en revanche
         # un lot multi-éléments, que le scénario MONTE quand il manque, sous une garde qui retire
         # en sortie ce qu'il a créé et rien d'autre (différence d'ids) — jamais un objet existant.
-        register_inspector_actions_scenarios()
+        _run_registrar(register_inspector_actions_scenarios)
         # 2026-09-06 — MANIPULATION DIRECTE (sélection multiple + seuils de dépôt), la moitié
         # NAVIGATEUR des gestes livrés le 04/09. `wama-queue-dnd.js` est monté globalement sur les
         # 13 files et rien ne le vérifiait : la grille d'adoption mesure qu'un fichier est inclus,
@@ -1185,7 +1200,7 @@ def _register_builtin() -> None:
         # renommage JS ne casse que dans le navigateur — celui du 04/09 (226 occurrences) a dû être
         # re-mesuré à la main, faute de ce scénario. Aucun POST : on lit la DÉCISION de dépôt,
         # jamais le dépôt.
-        register_queue_dnd_scenarios()
+        _run_registrar(register_queue_dnd_scenarios)
         # 2026-09-09 — geste 18 : la RECHERCHE de la barre de file et la SORTIE DE LOT, les deux
         # gestes livrés le 08/09. Ils tombaient dans l'interstice EXACT que la session a nommé :
         # `queue_dnd` ci-dessus ne POSTE rien (par conception, il lit la décision de dépôt) et
@@ -1195,63 +1210,63 @@ def _register_builtin() -> None:
         # Ces deux familles POSTENT pour de vrai, sur une file HABITÉE qu'elles sèment par la voie
         # de lot (la seule création dont le contrat garantit qu'elle ne démarre rien) et qu'elles
         # nettoient en sortie. `duplicate_delete` écrit déjà : ce n'est pas une première.
-        register_queue_search_scenarios()
-        register_batch_extract_scenarios()
+        _run_registrar(register_queue_search_scenarios)
+        _run_registrar(register_batch_extract_scenarios)
         # 2026-09-06 — geste 17 : ANNULER / RÉTABLIR. `wama-history.js` a deux consommateurs
         # (correction transcriber, canvas studio) et n'avait AUCUN scénario. Un seul est jouable
         # sans écrire : la page de correction auto-enregistre (`markDirty` → save 800 ms), le
         # studio ne persiste qu'en localStorage. Le scénario mesure les DEUX moitiés — le câblage
         # du consommateur ET la sémantique de la brique — parce qu'aucune ne se déduit de l'autre.
-        register_history_scenarios()
+        _run_registrar(register_history_scenarios)
         # 2026-09-18 — la COULEUR D'ÉTAT d'une card, telle que le navigateur la rend. La bascule du
         # jour a retiré la classe d'état de 11 gabarits, du générateur et de 4 sites JS : le CSS lit
         # désormais `data-status`, que la card portait déjà. Aucun test Python ne voit ce
         # changement — ils lisent des sources, pas un rendu —, et une règle qui ne gagne pas
         # (spécificité, `!important` de Bootstrap) ne lève AUCUNE erreur : c'est exactement ainsi
         # que le bord d'état était resté GRIS jusqu'au 02/09, trouvé au `getComputedStyle` seul.
-        register_state_color_scenarios()
+        _run_registrar(register_state_color_scenarios)
         # 2026-10-11 — le VOLET de réglages : la card sélectionnée y montre ses réglages, le ✕ y remet
         # ceux de la file. Né du portage des volets générés (avatarizer, synthesizer, enhancer) : une
         # liste du catalogue liée deux fois y retombait sur « auto » sans la moindre erreur.
-        register_panel_reflect_scenarios()
-        register_setting_history_scenarios()
+        _run_registrar(register_panel_reflect_scenarios)
+        _run_registrar(register_setting_history_scenarios)
         # 2026-09-06 — gestes 8/9/10/12 : DÉMARRER → PROGRESSER → RÉUSSIR → TÉLÉCHARGER. Le
         # premier scénario du harnais qui va jusqu'au RÉSULTAT sur une app de file. Sa VRAM est
         # DÉRIVÉE du catalogue (`AIModel.source`), donc le mode sans GPU l'écarte partout où l'app
         # mobilise un modèle : seul le converter (aucun modèle, tâches routées sur `default`) le
         # joue chaque nuit. Les autres sont ÉCRITS et attendent `--with-gpu`.
-        register_processing_scenarios()
+        _run_registrar(register_processing_scenarios)
         # 2026-09-06 — gestes 13 et 10 : « Démarrer tout » / « Télécharger tout » sur un LOT, et
         # la PROGRESSION qui avance. Le lot est la seule surface où l'avancement s'échantillonne
         # sans fabriquer une entrée artificiellement lourde : il franchit des paliers (0 → 50 →
         # 100), là où un élément seul saute à 100 % en 0,2 s. Même régime GPU que `.processing`.
-        register_batch_processing_scenarios()
+        _run_registrar(register_batch_processing_scenarios)
         # 2026-09-24 — un worker MEURT pendant un traitement : la card passe en échec relançable
         # sans rechargement (demande de Fabien). Aucun GPU : l'état de crash est posé en base, puis la
         # brique que le worker relancé appelle (`reconcile_dead_worker_tasks`) le solde.
-        register_worker_death_scenarios()
+        _run_registrar(register_worker_death_scenarios)
         # 2026-10-12 — gestes 11 et 11b, l'APERÇU d'une card : son entrée (le nom), puis sa sortie
         # (la vignette), sur un résultat POSÉ en base — aucun GPU. Le geste 11 de `processing` n'est
         # joué que sur le converter : « No media URL » (Describer) et l'entrée inerte (Reader) n'étaient
         # vus par aucun scénario.
-        register_preview_scenarios()
+        _run_registrar(register_preview_scenarios)
         # 2026-11-05 — la PRÉCISION de la lecture de l'aperçu (vidéos sur l'axe de temps) : mesurée
         # à l'image présentée, sur des vidéos témoins numérotées — page nue, aucun compte ni GPU.
         from wama.common.services.ui_smoke_preview_sync import register_preview_sync_scenarios
-        register_preview_sync_scenarios()
+        _run_registrar(register_preview_sync_scenarios)
         # 2026-11-18 — le POSITIONNEMENT d'un audio, mesuré par format : la déclaration des formats
         # qui reçoivent une copie de lecture (`video_compat.SEEK_INEXACT_AUDIO`) contre la mesure.
         from wama.common.services.ui_smoke_audio_seek import register_audio_seek_scenarios
-        register_audio_seek_scenarios()
+        _run_registrar(register_audio_seek_scenarios)
         # 2026-10-16 — le CONTRASTE (Fabien : « parfois le texte est écrit de la même couleur que le
         # fond »). Une couleur réelle ne se lit que dans le navigateur ; axe-core la tranche. Aucun GPU.
         from wama.common.services.ui_smoke_contrast import register_contrast_scenarios
-        register_contrast_scenarios()
+        _run_registrar(register_contrast_scenarios)
         # 2026-10-18 — les SURFACES : aucune page d'édition n'était ouverte par le nocturne, et le
         # catalogue des briques UI veut une vignette par brique (Fabien). Chaque surface s'ouvre sur
         # l'élément témoin qu'elle déclare (`Surface.witness`), ses briques y sont capturées. Aucun GPU.
         from wama.common.services.ui_smoke_surfaces import register_surface_scenarios
-        register_surface_scenarios()
+        _run_registrar(register_surface_scenarios)
         # 2026-08-27 — geste 14 (moitié « fichier de lot »), enregistré À LA PLACE du geste 7 qui
         # devait suivre. Le geste 7 (« créer par le bouton primaire ») débloquait d'un coup
         # `inspector_actions` et `batch_actions` sur les trois apps dont la file reste vide — mais
@@ -1265,7 +1280,7 @@ def _register_builtin() -> None:
         # Le fichier de lot atteint le même but par la seule voie dont le CONTRAT sépare « Ajouter »
         # de « Démarrer » — et le scénario vérifie que ce contrat est tenu, car c'est lui qui
         # l'autorise à tourner de jour sur un GPU partagé.
-        register_batch_import_scenarios()
+        _run_registrar(register_batch_import_scenarios)
         # 2026-08-28 — geste 5, le seul du catalogue dont l'effet VOULU est destructeur. Il ne
         # s'exerce donc que sous le compte de TEST, et la borne n'est pas la prudence de
         # l'instrument : les dix vues `clear_all` filtrent sur `user=` (10/10). Il mesure TROIS
@@ -1273,10 +1288,10 @@ def _register_builtin() -> None:
         # clic (les gestionnaires d'app retirent les cards à la main : ce que leur sélecteur ne vise
         # pas reste à l'écran), celle que le serveur a réellement vidée, et **la BASE, que nul écran
         # ne montre** : un lot vidé ne rend aucune card, donc rien ne le trahirait.
-        register_clear_all_scenarios()
+        _run_registrar(register_clear_all_scenarios)
         # 2026-10-30 — les menus ▾ de « Lancer la file » / « Effacer la file » : leur grisé est du
         # JS (`setScopes`), qu'aucun test Python ne voit. NON destructif : aucune entrée cliquée.
-        register_queue_scopes_scenarios()
+        _run_registrar(register_queue_scopes_scenarios)
         # 2026-08-28 — geste 14, moitié « ENVOYER VERS » : le seul import qui ne PART PAS de l'app.
         # Il traverse deux moitiés bâties sur des sources DIFFÉRENTES — le menu se construit chez le
         # client depuis `WAMA_APP_CATALOG.input_extensions` (la déclaration de l'app), la réception
@@ -1284,46 +1299,40 @@ def _register_builtin() -> None:
         # n'oblige les deux à coïncider, et rien ne le signalait : une app OFFERTE puis REFUSÉE ne
         # produit qu'un toast d'erreur. Un test qui posterait sur l'endpoint ne le verrait jamais —
         # il faut passer par le menu, c'est-à-dire par le geste.
-        register_send_to_scenarios()
+        _run_registrar(register_send_to_scenarios)
         # 2026-08-28 — geste 14, moitié « URL ». Le seul geste du catalogue qui fait SORTIR le
         # serveur, donc le seul dont la mesure rencontre la garde SSRF (`url_guard`). Le scénario
         # ne la contourne pas : il publie son témoin sous MEDIA_URL (bouclage), et lit ce que
         # l'app en fait. Une app qui le TÉLÉCHARGE quand même n'appelle pas la garde — c'est un
         # échec de sécurité, pas un succès du geste, et aucune autre mesure ne le verrait.
-        register_url_import_scenarios()
+        _run_registrar(register_url_import_scenarios)
         # 2026-08-28 — geste 14, dernier quart : l'IMPORT DE DOSSIER. Le seul geste du catalogue
         # dont une partie est INATTEIGNABLE par un harnais — le sélecteur de dossier est une boîte
         # de dialogue du SYSTÈME. Il se mesure donc en deux moitiés SÉPARÉES, parce qu'elles
         # cassent séparément : la traversée récursive de la brique commune (exercée sur un arbre
         # synthétique — c'est le code de production qui tourne), puis le câblage de l'app (N
         # fichiers posés → N éléments EN BASE, car une app qui groupe rendrait UNE card pour deux).
-        register_folder_import_scenarios()
+        _run_registrar(register_folder_import_scenarios)
         # 2026-11-03 — geste 14, plusieurs fichiers d'un coup sur une card qui JOINT : un lot. De
         # plusieurs fichiers glissés, le composer ne gardait que le dernier, et aucun geste ne le
         # voyait (`.batch_actions` monte son lot par le fichier de lot sur ces cards).
-        register_attach_lot_scenarios()
+        _run_registrar(register_attach_lot_scenarios)
         # 2026-09-30 — geste 14, part « glisser depuis l'ARBRE » sur la card v4 : chaque tuile
         # (travail, port, Lot) reçoit un fichier du dossier temporaire ET d'un dossier connecté
         # jetable. Né de la revérification du 30/09, qui a trouvé trois défauts qu'aucun geste
         # ne voyait (lot importé comme fichier de travail, port sans contrôle d'`accept`, tuile
         # masquée d'un onglet inactif prise pour une card repliée).
-        register_tree_drop_scenarios()
+        _run_registrar(register_tree_drop_scenarios)
         # 2026-10-18 — le glisser-déposer sur le CHAT de l'assistant (poste, arbre, envoi) : le fichier
         # de l'arbre n'arrivait pas en mode normal, et aucun geste ne le mesurait (D36).
-        register_chat_drop_scenarios()
-    except Exception as _e:                                   # pragma: no cover
-        logger.debug(f"[nightly] scénarios UI non enregistrés ({_e})")
+        _run_registrar(register_chat_drop_scenarios)
+    except Exception as error:      # un import qui casse : les gestes d'interface manquent TOUS
+        _registrar_failed('_register_builtin', error)
 
 
 add_registrar(_register_builtin)
 
-# Scénarios de DROITS — bloc SÉPARÉ, et pas par goût de la symétrie : ils ne dépendent pas de
-# Playwright (HTTP nu). Les loger dans le `try` ci-dessus les ferait disparaître du registre sur
-# toute machine sans navigateur, sans que rien ne le dise — exactement la panne muette que le
-# dépôt traque. Demande de Fabien (28/08) : mesurer que les accès et restrictions appliqués
-# correspondent à ce qui est octroyé à chaque utilisateur.
-try:
-    from wama.common.services.rights_matrix import register_rights_scenarios
-    register_rights_scenarios()
-except Exception as _e:                                   # pragma: no cover
-    logger.debug(f"[nightly] scénarios de droits non enregistrés ({_e})")
+# Scénarios de DROITS — déclarés À PART, et pas par goût de la symétrie : ils ne dépendent pas de
+# Playwright (HTTP nu), une panne des gestes d'interface ne doit pas les emporter. Demande de Fabien (28/08) :
+# mesurer que les accès et restrictions appliqués correspondent à ce qui est octroyé à chaque utilisateur.
+add_registrar('wama.common.services.rights_matrix:register_rights_scenarios')

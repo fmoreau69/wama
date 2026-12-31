@@ -1650,16 +1650,20 @@ def account_page_of(url_name: str) -> dict | None:
 _OPENED_PAGES: dict = {}
 
 
-def register_opened_page(url_name: str, *, label: str, icon: str = '', parent: str = '', centre: tuple = ()) -> None:
+def register_opened_page(url_name: str, *, label: str, access: str, icon: str = '', parent: str = '',
+                         centre: tuple = ()) -> None:
     """Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
     OUVRE depuis une autre — un document, un classeur, une demande. Idempotent, comme `register_surface`.
 
     `label`, `icon` : ce qu'elle est, quand elle n'a pas de titre à elle (un document lu porte le sien) — le nom sous lequel
     la page « Agencements » range sa disposition, la même pour tout ce qu'on y ouvre. `parent` : la route de la page du menu
-    d'où on l'ouvre ; son en-tête y ramène (`page_heading`). `centre` : comme pour une page du menu."""
+    d'où on l'ouvre ; son en-tête y ramène (`page_heading`). `access`, `centre` : comme pour une page du menu — ce que
+    la VUE exige, l'élément ouvert pouvant refuser en plus."""
     _check_centre(url_name, centre)
-    _OPENED_PAGES[url_name] = {'url_name': url_name, 'label': label, 'icon': icon, 'parent': parent,
-                               'centre': tuple(centre)}
+    if access not in ACCOUNT_PAGE_ACCESS:
+        raise ValueError(f"accès {access!r} inconnu pour {url_name!r} (attendu : {', '.join(ACCOUNT_PAGE_ACCESS)})")
+    _OPENED_PAGES[url_name] = {'url_name': url_name, 'label': label, 'access': access, 'icon': icon,
+                               'parent': parent, 'centre': tuple(centre)}
 
 
 def opened_pages() -> list:

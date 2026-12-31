@@ -5824,7 +5824,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `register_account_page(key: str, *, section: str, label: str, icon: str, access: str, url_name: str='', surface: str='', tone: str='', color: str='', order: int…` — Déclare une page du COMPTE. Idempotent, comme `register_surface`.
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
-  - `register_opened_page(url_name: str, *, label: str, icon: str='', parent: str='', centre: tuple=()) -> None` — Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
+  - `register_opened_page(url_name: str, *, label: str, access: str, icon: str='', parent: str='', centre: tuple=()) -> None` — Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
   - `opened_pages() -> list` — Les pages hors menus déclarées (copies), dans l'ordre de leur déclaration.
   - `page_entry(url_name: str) -> dict | None` — Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
@@ -6600,7 +6600,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `register_account_page(key: str, *, section: str, label: str, icon: str, access: str, url_name: str='', surface: str='', tone: str='', color: str='', order: int…` — Déclare une page du COMPTE. Idempotent, comme `register_surface`.
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
-  - `register_opened_page(url_name: str, *, label: str, icon: str='', parent: str='', centre: tuple=()) -> None` — Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
+  - `register_opened_page(url_name: str, *, label: str, access: str, icon: str='', parent: str='', centre: tuple=()) -> None` — Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
   - `opened_pages() -> list` — Les pages hors menus déclarées (copies), dans l'ordre de leur déclaration.
   - `page_entry(url_name: str) -> dict | None` — Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.

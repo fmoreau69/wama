@@ -236,19 +236,19 @@ class CommonConfig(AppConfig):
             # Les pages HORS menus (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, et celles qu'on ouvre
             # depuis une autre — leur nom, d'où l'on y vient, ce que contient leur zone centrale.
             reading, sheet = ('catalog_header', 'catalog_stats', 'reading'), ('catalog_header', 'record_sheet')
-            opened('home', label='Accueil', icon='fa-robot',
+            opened('home', label='Accueil', access='public', icon='fa-robot',
                    centre=('catalog_header', 'catalog_intro', 'discussion', 'app_launcher', 'about_wama'))
-            opened('common:doc_read', label="Lecture d'un document", icon='fa-file-lines', parent='common:docs_catalog', centre=reading)
-            opened('common:discussion_read', label="Lecture d'une discussion", icon='fa-comments',
+            opened('common:doc_read', label="Lecture d'un document", access='account', icon='fa-file-lines', parent='common:docs_catalog', centre=reading)
+            opened('common:discussion_read', label="Lecture d'une discussion", access='account', icon='fa-comments',
                    parent='common:discussions_catalog', centre=reading)
-            opened('common:role_output', label='Sortie de rôle', icon='fa-puzzle-piece', parent='common:operations',
+            opened('common:role_output', label='Sortie de rôle', access='account', icon='fa-puzzle-piece', parent='common:operations',
                    centre=('catalog_header', 'catalog_stats', 'catalog_intro', 'reading'))
-            opened('common:project', label="Fiche d'un projet", icon='fa-diagram-project', parent='common:projects', centre=sheet)
-            opened('common:access_request', label="Demande d'accès", icon='fa-hand', parent='common:notifications', centre=sheet)
-            opened('common:binder', label='Classeur ouvert', icon='fa-folder-open', parent='common:binders',
+            opened('common:project', label="Fiche d'un projet", access='admin', icon='fa-diagram-project', parent='common:projects', centre=sheet)
+            opened('common:access_request', label="Demande d'accès", access='account', icon='fa-hand', parent='common:notifications', centre=sheet)
+            opened('common:binder', label='Classeur ouvert', access='account', icon='fa-folder-open', parent='common:binders',
                    centre=('catalog_header', 'catalog_stats', 'record_sheet', 'toolbar', 'catalog_grid'))
             # Une scène couvre la fenêtre, ses panneaux par-dessus : rien à ranger dans sa zone centrale.
-            opened('common:scene', label='Constellation', icon='fa-circle-nodes')
+            opened('common:scene', label='Constellation', access='account', icon='fa-circle-nodes')
             page('calendar', section='mine', label='Mon calendrier', icon='fa-calendar-days',
                  tone='primary', access='account', url_name='common:calendar', order=20,
                  centre=('catalog_header', 'catalog_intro', 'toolbar', 'calendar'),

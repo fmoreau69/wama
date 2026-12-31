@@ -1914,6 +1914,8 @@ class CentreBricksTest(TestCase):
         declaration without a way in fails here."""
         import re
 
+        from django.contrib.auth import get_user_model
+        from django.test import Client
         from django.urls import reverse
         from lxml import html as parser
 
@@ -1923,12 +1925,19 @@ class CentreBricksTest(TestCase):
         self.assertEqual({page['url_name'] for page in opened_pages()}, set(ways))
         self.assertEqual(set(), {page['url_name'] for page in opened_pages()} & {p['url_name'] for p in account_pages()})
         with self.assertRaises(ValueError):
-            register_opened_page('probe', label='x', centre=('item_preview',))
+            register_opened_page('probe', label='x', access='account', centre=('item_preview',))
+        with self.assertRaises(ValueError):
+            register_opened_page('probe', label='x', access='everybody')
+        member, visitor = Client(), Client()
+        member.force_login(get_user_model().objects.get(username='opened_plain'))
         for page in opened_pages():
             route = page['url_name']
             with self.subTest(page=route):
                 response = self.client.get(reverse(route, args=ways[route]))
                 self.assertEqual(200, response.status_code)
+                # What it says it requires is what its view requires (a view may refuse an element besides : 404).
+                turned_away = [who.get(reverse(route, args=ways[route])).status_code in (302, 403) for who in (visitor, member)]
+                self.assertEqual({'public': [False, False], 'account': [True, False], 'admin': [True, True]}[page['access']], turned_away)
                 text = response.content.decode()
                 shown = [k for k in re.findall(r'data-wama-brick="(\w+)"', text) if k not in left]
                 # A sheet with nothing to say is not drawn (a binder that stands for no project).

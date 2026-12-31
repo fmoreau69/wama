@@ -2794,3 +2794,17 @@ plannings lanceraient tout en double. Gardes : `tests_service_control` (page, sc
 ✅ Première nuit enchaînée, lue au journal (`[chain]`, 2026-12-29) : départ 01:30:00, modèles et configuration finis à 01:34:57, médias à
 01:40:41, base à 01:42:45, aucune sauvegarde à refaire, purge finie à 01:42:49. Les tests, appelés aussitôt, attendent 02:25 comme prévu : « modèles
 inutilisés » est réservé à 02:10.
+
+### 12.15 Un enregistreur qui échoue se voit (2026-12-31)
+
+> Constat : depuis `5a6bed448` (le même matin), une clé absente d'une déclaration de page faisait lever un enregistreur, et **tous ceux qui
+> le suivaient étaient perdus avec lui** : 292 scénarios sur 1 188 (imports, « envoyer vers », « tout effacer »…). Une ligne au journal de
+> mise au point, rien d'autre : un scénario jamais inscrit n'est pas rouge, il manque.
+
+- **Chacun est isolé** (`nightly_tests._run_registrar`) : un échec n'emporte que ses propres scénarios. Un enregistreur neuf s'écrit
+  `_run_registrar(register_x_scenarios)` dans `_register_builtin`, ou se déclare par `add_registrar`.
+- **L'échec prend la place de ce qui manque** : un scénario `common.registrar_failed.<nom>`, rouge et critique, donc au rapport et à la grille.
+- **Gardes** : `tests_boot_cost.NightlyRegistryIsWholeTest` (aucun échec sur le registre réel ; un échec n'en prive aucun autre ; tout
+  `register_…_scenarios` écrit est joué).
+- Deux scénarios de gestes mesuraient à côté, trouvés en les rejouant : un titre visé dans la bande du haut de la fenêtre, où lâcher
+  épingle (`_page_drag`) ; des cards lues pendant que leurs colonnes glissaient (`_open_cards`, `_CARDS_AT_REST_JS`).

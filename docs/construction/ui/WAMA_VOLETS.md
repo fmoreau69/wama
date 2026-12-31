@@ -4685,7 +4685,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
 
   ✅ **Étape ④ (2026-12-30) : les pages uniques.** Même consigne : la page commune d'abord, une brique propre quand ce que la page
   montre n'est pas une liste.
-    - **Une page qu'aucun menu ne liste se déclare aussi** (`app_registry.register_opened_page` : son nom, son icône, la page d'où on l'ouvre,
+    - **Une page qu'aucun menu ne liste se déclare aussi** (`app_registry.register_opened_page` : son nom, son icône, ce que sa vue exige (`access`), la page d'où on l'ouvre,
       ce que contient sa zone centrale) : l'accueil, un document, une discussion, la sortie d'un rôle, un projet, une demande d'accès, un
       classeur ouvert, la fiche d'un compte, « Modifier mon profil », la revue d'un compte. L'en-tête dit d'où l'on vient (`page_heading`,
       `trail`), ce que plusieurs pages écrivaient chacune à leur façon.
@@ -4705,6 +4705,10 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - **Gardes** : `tests_volet` (`CentreBricksTest` : toute page déclarée, du menu ou non, marque ses briques, toutes, dans l'ordre),
       `tests_catalog_heading` (le titre et le chemin) ; au navigateur `common.catalog_layout`, qui ouvre chacune par le lien de la page d'où
       elle s'ouvre et NOMME celles que le compte de test n'a pas (aucun classeur, aucune discussion).
+    - **Corrigé le 2026-12-31** : ces pages se déclaraient sans leur accès, et l'enregistrement des scénarios de la nuit s'arrêtait là
+      (`WAMA_VERIFICATION §12.15`). Une page par composition a maintenant son scénario de gestes (`common.home.layout`,
+      `common.user-edit.layout`, `common.doc_read.layout`, `common.role_output.layout`) ; `tests_volet` confronte l'accès déclaré à ce que
+      la vue répond à un visiteur et à un membre.
 
   🔎 **Relecture à neuf des étapes ③ et ④ (2026-12-31, deux relecteurs)** — rendu :
     - **Un filtre qui ne trouve rien le dit** (« Aucun résultat. »), sur toute page de liste : le gabarit commun le porte.

@@ -17,7 +17,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.management.base import CommandError
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.common.management.commands import app_sandbox as cmd_sandbox
 from wama.common.services import nightly_tests
@@ -168,8 +168,12 @@ class NightlyRegistryLoadsOnFirstReadTest(SimpleTestCase):
         nightly_tests.add_registrar('wama.no_such_module:nothing')
         nightly_tests.add_registrar(self._witness('t.survivor'))
         with self.assertLogs(nightly_tests.logger, 'WARNING'):
-            ids = {s.id for s in nightly_tests.REGISTRY}
-        self.assertIn('t.survivor', ids)
+            found = {s.id: s for s in nightly_tests.REGISTRY}
+        self.assertIn('t.survivor', found)
+        # Scenarios that were never registered are not red, they are MISSING : the failure takes their place.
+        said = [s.run({}) for ident, s in found.items() if ident.startswith(nightly_tests.REGISTRAR_FAILED)]
+        self.assertEqual([False, False], [ok for ok, _detail in said])
+        self.assertTrue(any('RuntimeError : boom' in detail for _ok, detail in said), said)
 
     def test_a_registrar_declared_after_loading_runs_at_once(self):
         list(nightly_tests.REGISTRY)
@@ -183,6 +187,48 @@ class NightlyRegistryLoadsOnFirstReadTest(SimpleTestCase):
         self._witness('t.only')()
         self.assertEqual(['t.only'], [s.id for s in nightly_tests.select_scenarios()])
         self.assertEqual([], calls)
+
+
+class NightlyRegistryIsWholeTest(TestCase):
+    """2026-12-31 — a key missing from ONE page declaration withdrew 292 scenarios out of 1 188 from the night
+    (every import, « send to », « clear the queue »…) : the registrar that raised took with it all those after it, and only the
+    debug log said so."""
+
+    def setUp(self):
+        saved = (nightly_tests.REGISTRY, nightly_tests._loading)
+        self.addCleanup(lambda: (setattr(nightly_tests, 'REGISTRY', saved[0]), setattr(nightly_tests, '_loading', saved[1])))
+        nightly_tests.REGISTRY, nightly_tests._loading = nightly_tests._Registry(), False
+
+    def _failures(self):
+        return [s.run({})[1] for s in nightly_tests.REGISTRY if s.id.startswith(nightly_tests.REGISTRAR_FAILED)]
+
+    def test_no_registrar_fails(self):
+        self.assertEqual([], self._failures())
+        self.assertGreater(len(nightly_tests.REGISTRY), 100)
+
+    def test_a_gesture_that_fails_to_register_takes_no_other_with_it(self):
+        with mock.patch('wama.common.services.ui_smoke_surfaces.register_surface_scenarios', side_effect=KeyError('access')), \
+                self.assertLogs(nightly_tests.logger, 'WARNING'):
+            (said,) = self._failures()
+        self.assertIn("KeyError : 'access'", said)
+        gestures = {s.id.rsplit('.', 1)[-1] for s in nightly_tests.REGISTRY}
+        self.assertLessEqual({'batch_import', 'clear_all', 'send_to', 'url_import', 'chat_drop'}, gestures)
+
+    def test_every_registrar_that_is_written_is_played(self):
+        """A `register_…_scenarios` nobody names registers nothing, and nothing says so."""
+        import ast
+        written, named = {}, set()
+        for path in Path(nightly_tests.__file__).parent.glob('*.py'):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            written.update({node.name: path.name for node in tree.body if isinstance(node, ast.FunctionDef)
+                            and node.name.startswith('register_') and node.name.endswith('_scenarios')})
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    named |= {part.id for part in (node.func, *node.args) if isinstance(part, ast.Name)}
+                    named |= {part.value.partition(':')[2] for part in node.args
+                              if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+        self.assertGreater(len(written), 40)
+        self.assertEqual({}, {name: where for name, where in written.items() if name not in named})
 
 
 def _dotted_registrar():

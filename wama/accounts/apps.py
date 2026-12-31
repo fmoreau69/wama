@@ -66,14 +66,14 @@ class AccountsConfig(AppConfig):
                                           "réglages d'instance des tests automatiques.")
         # Ses pages hors menus, ouvertes depuis une autre (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④).
         sheet = ('catalog_header', 'record_sheet')
-        register_opened_page('accounts:user-page', label='Fiche de compte', icon='fa-user', centre=sheet)
-        register_opened_page('accounts:user-edit', label='Modifier mon profil', icon='fa-user-edit',
+        register_opened_page('accounts:user-page', label='Fiche de compte', access='account', icon='fa-user', centre=sheet)
+        register_opened_page('accounts:user-edit', label='Modifier mon profil', access='account', icon='fa-user-edit',
                              parent='accounts:profile', centre=sheet)
-        register_opened_page('accounts:app-access-page', label="Demande d'accès", icon='fa-hand',
+        register_opened_page('accounts:app-access-page', label="Demande d'accès", access='account', icon='fa-hand',
                              parent='common:notifications', centre=sheet)
-        register_opened_page('accounts:account-review', label="Revue d'un compte supprimé", icon='fa-box-archive',
+        register_opened_page('accounts:account-review', label="Revue d'un compte supprimé", access='account', icon='fa-box-archive',
                              parent='accounts:user-management', centre=catalog_bricks('bulk_actions'))
-        register_opened_page('accounts:user-constellation', label='Constellation des utilisateurs', icon='fa-circle-nodes',
+        register_opened_page('accounts:user-constellation', label='Constellation des utilisateurs', access='admin', icon='fa-circle-nodes',
                              parent='accounts:user-management')
         # Ce qui attend une décision dans son domaine (accès à une app, rôle métier) — poussé
         # au registre de la supervision (2026-12-02).

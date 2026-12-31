@@ -4950,7 +4950,10 @@ def _page_drag(page, source, target, where, cancel=False, hold=None):
     """Glisse le panneau `source`, par son titre, là où `_AIM_JS` dit `where` sur `target` ; rend ce que la
     page montrait avant le lâcher (`_DROP_SHOWN_JS`). `cancel` : Échap avant de lâcher. `hold` : le sélecteur de ce
     qu'on saisit, si ce n'est pas ce titre (celui d'une brique mère)."""
-    page.evaluate("id => window.WamaLayout.page().elementOf(id).scrollIntoView({block: 'nearest'})", target)
+    # Un TITRE visé se tient hors de la bande du haut, où lâcher épingle (l'accueil, plus long que la fenêtre, 2026-12-31).
+    page.evaluate("""([id, title]) => { const e = window.WamaLayout.page().elementOf(id); e.scrollIntoView({block: 'nearest'});
+        const head = title && e.querySelector('.wama-brick-head');
+        if (head && head.getBoundingClientRect().top < 80) head.scrollIntoView({block: 'center'}); }""", [target, where == 'title'])
     page.evaluate(_AT_REST_JS)
     if hold is None:             # ce qu'on saisit se voit aussi : un volet plus rempli le met sous la fenêtre (2026-12-29)
         page.evaluate("""id => { const e = window.WamaLayout.page().elementOf(id).querySelector('.wama-brick-head'), r = e.getBoundingClientRect();
@@ -6044,10 +6047,11 @@ def _absent_panel_kept(page, url, uid, app, stored, verdict):
             f"sans volet droit, un geste du gauche garde les places du droit ({now['said']['left']} ; {order})")
 
 
-def check_page_layout(app: str, url_path: str, page_hook=None):
+def check_page_layout(app: str, url_path: str, page_hook=None, entry=None):
     """Les gestes d'agencement sur UNE page d'app (2026-12-23) — (ok, détail). Un scénario par page que
     découvrent les URL (`ui_smoke.discoverable_pages`) : une app neuve y entre d'elle-même ; une page sans
-    cadenas n'est pas encore en briques, le scénario se SAUTE en le disant. Ce que la disposition GARDE
+    cadenas n'est pas encore en briques, le scénario se SAUTE en le disant. `url_path` vide : une page qui s'ouvre
+    SUR un élément, atteinte par le lien de celle que son `entry` nomme (`_way_in`). Ce que la disposition GARDE
     (au rechargement, figée) se vérifie une fois, sur `check_centre_layout` et `check_panel_layout`. La
     disposition gardée du compte de test est rendue en sortie."""
     from playwright.sync_api import sync_playwright
@@ -6061,7 +6065,6 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
     def verdict(ok, text):
         verdicts.append((bool(ok), text))
 
-    url = BASE_URL.rstrip('/') + url_path
     with _undisposed(uid, [app]) as stored, sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -6073,6 +6076,10 @@ def check_page_layout(app: str, url_path: str, page_hook=None):
             page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
             if page_hook:
                 page_hook(page)
+            url_path = url_path or _way_in(page, entry or {})
+            if not url_path:
+                raise SkipScenario(f"{app} : aucun élément à ouvrir pour le compte de test")
+            url = BASE_URL.rstrip('/') + url_path
             page.goto(url, wait_until='load', timeout=45000)
             page.wait_for_timeout(800)
             _avatar_here(page)
@@ -6403,6 +6410,19 @@ def _open_cards(page, url):
         const c = [...document.querySelectorAll('[data-card-design] .wama-card:not(.is-batch)')].find(c => c.querySelector('.wcv3') && c.offsetHeight);
         if (c) c.scrollIntoView({block: 'center'}); }""")
     page.wait_for_timeout(500)
+    page.evaluate(_CARDS_AT_REST_JS)
+
+
+#: Les cards POSÉES : leurs colonnes GLISSENT vers la largeur mesurée (218 → 225 px en 0,3 s sur la file du reader,
+#: 2026-12-31 ; davantage sur une machine chargée) — la même place, cinq relevés de suite, 8 s au plus.
+_CARDS_AT_REST_JS = """async () => {
+    const shot = () => [...document.querySelectorAll('[data-card-design] .wama-card .wcv3-sec')].map(e => {
+        const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(); }).join('|');
+    let last = '', same = 0;
+    for (let i = 0; i < 80 && same < 5; i++) {
+        await new Promise(done => setTimeout(done, 100));
+        const now = shot(); same = now === last ? same + 1 : 0; last = now;
+    } }"""
 
 
 def _card_layout_gestures(page, url, stored, verdict):
@@ -7694,14 +7714,15 @@ def register_surface_scenarios():
         run=lambda ctx: check_catalog_layout(),
         timeout_s=700, vram_gb=0.0,
     )
-    played = {'catalog_grid' in row[0]['centre'] or row[0]['centre']: row for row in reversed(_arranged_pages())
-              if row[0]['access'] != 'admin'}
+    # Une page par composition : celle qui s'ouvre d'elle-même avant celle qui s'ouvre sur un élément.
+    rows = sorted((row for row in _arranged_pages() if row[0]['access'] != 'admin'), key=lambda row: not row[2])
+    played = {'catalog_grid' in row[0]['centre'] or row[0]['centre']: row for row in reversed(rows)}
     for page, key, path in played.values():
         register(
             id=f"common.{page['key']}.layout", app='common', stage='ui',
             description=(f"Agencement de la page « {page['label']} » : les mêmes gestes que sur la page d'une app, pour "
                          f"toute page dont la zone centrale contient les mêmes briques"),
-            run=(lambda k=key, p=path: (lambda ctx: check_page_layout(k, p)))(),
+            run=(lambda k=key, p=path, e=page: (lambda ctx: check_page_layout(k, p, entry=e)))(),
             timeout_s=420, vram_gb=0.0,
         )
     register(
