@@ -16,9 +16,11 @@ def card_inputs(request, app_name: str, pk):
     POST : les fichiers, téléversés ou désignés sous l'id de leur port — le contrat du dépôt
     (`media_paths.received_port`). `rank` nomme celui qu'on remplace sur une entrée qui en garde plusieurs ;
     `remove=<port>` avec `rank` le retire, ou plusieurs `remove=<port>:<rang>`, avec ou sans fichiers.
+    `start=<secondes>` règle le départ d'une piste ajoutée à un morceau ; ses pistes, la card du morceau les reçoit sous
+    l'entrée `added_parts.PORT`, et `remove=<cette entrée>:<card>` en retire une par sa corbeille.
     `address=<port>:<adresse>` le télécharge en arrière-plan, la card garde le sien jusque-là. 409 quand la card ne
     peut pas les prendre, la raison en clair ; `new_cards` dit que ces fichiers feraient de nouvelles cards."""
-    from wama.common.services import card_inputs as inputs
+    from wama.common.services import added_parts, card_history, card_inputs as inputs
     from wama.common.services.forks import writing
     from wama.common.utils.media_paths import received_port
     from wama.common.utils.scoping import changeable_or_404, visible_or_404
@@ -37,12 +39,20 @@ def card_inputs(request, app_name: str, pk):
     if request.method != 'POST':
         return JsonResponse({'error': 'GET ou POST.'}, status=405)
     card = changeable_or_404(model, request.user, pk=pk)
+    if 'start' in request.POST:
+        try:
+            return JsonResponse(added_parts.set_start(card, request.POST['start'], user=request.user,
+                                                      place=card_history.page_place(request.POST.get('place'), 'settings')))
+        except inputs.InputsRefused as refused:
+            return JsonResponse({'error': str(refused)}, status=409)
     rank = request.POST.get('rank', '')
     rank = int(rank) if rank.isdigit() else None
     gone = []
     for one in filter(None, request.POST.getlist('remove')):
         port, _sep, at = one.partition(':')
         gone.append((port, int(at) if at.isdigit() else rank))
+    parts = [at for port, at in gone if port == added_parts.PORT]
+    gone = [one for one in gone if one[0] != added_parts.PORT]
     try:
         given = {}
         for port in [p['id'] for p in inputs.held(card)['ports']]:
@@ -52,17 +62,45 @@ def card_inputs(request, app_name: str, pk):
             if received:
                 given[port] = received
         addresses = [one.partition(':')[::2] for one in request.POST.getlist('address') if one.partition(':')[2]]
-        if not given and not gone and not addresses:
+        if not given and not gone and not addresses and not parts:
             raise inputs.InputsRefused(inputs.fixed_reason(card) or "Aucun fichier reçu pour cette card.")
         with writing(request.user, card) as own:
             for port, address in addresses:
                 inputs.check(own, port, ())
+            cards = _parts_to_remove(own, parts)
             done = inputs.change_all(own, given, gone, rank=rank, user=request.user)
+        for part in cards:
+            _remove_part(request, part)
         for port, address in addresses:
             inputs.fetch_address(own, port, address, user=request.user)
     except inputs.InputsRefused as refused:
         return JsonResponse({'error': str(refused), 'new_cards': refused.new_cards}, status=409)
-    return JsonResponse({**inputs.held(own), 'changed': done})
+    own = model.objects.get(pk=own.pk)                       # ses pistes ont pu changer : rien de retenu
+    return JsonResponse({**inputs.held(own), 'changed': done, 'removed': [part.pk for part in cards]})
+
+
+def _parts_to_remove(source, asked) -> list:
+    """Les pistes ajoutées désignées par leur card, jugées avant que rien ne change."""
+    from wama.common.services import added_parts
+    from wama.common.services.card_inputs import InputsRefused, busy_reason
+    held = {part.pk: part for part in added_parts.parts_of(source)} if asked else {}
+    for pk in asked:
+        if pk not in held:
+            raise InputsRefused(f"La card #{pk} n'est pas une {type(source).PART_NOUNS[0]} ajoutée à celle-ci."
+                                if pk else "Dites laquelle retirer : le numéro de sa card (`rank`).")
+        if reason := busy_reason(source) or busy_reason(held[pk]):
+            raise InputsRefused(reason)
+    return [held[pk] for pk in dict.fromkeys(asked)]
+
+
+def _remove_part(request, part) -> None:
+    """Par la corbeille de sa card : son fichier est libéré, jamais effacé."""
+    from wama.common.services.card_inputs import InputsRefused
+    from wama.common.services.lot_inputs import _domain, _replay
+    try:
+        _replay(request, part._meta.app_label, 'delete', _domain([part]), [part.pk])
+    except ValueError as refused:
+        raise InputsRefused(str(refused))
 
 
 @login_required
@@ -121,7 +159,8 @@ def _pane(request, surface: str, payload: dict) -> str:
     slots = {slot['id']: slot for slot in input_slots(payload['app'], payload['domain'] or None)}
     ports = []
     for held in payload['ports']:
-        slot = slots.get(held['id'], {})
+        slot = slots.get(held['id']) or {k: v for k, v in slots.get(held.get('like'), {}).items()
+                                         if k in ('library_type', 'library_type_label', 'library_prefer', 'library_prefer_label')}
         if held['files'] or held['replaceable']:
             ports.append({**held, **slot, 'required': held['required'], 'active': not ports})
     work = next((p for p in ports if not payload.get('lot') and p.get('group') == 'travail' and p['replaceable'] and p['files']), None)

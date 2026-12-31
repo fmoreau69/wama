@@ -734,6 +734,7 @@
     // changé, quand seul le rechargement est juste (l'appelant recharge, une fois).
     // `wanted` : la demande est-elle encore la dernière ? Relu juste avant de poser.
     const bornTurn = {};
+    // (Aussi pour une piste AJOUTÉE ou retirée depuis la card de son morceau, `wama-card-inputs.js`, 2026-12-31.)
     function showBornCards(id, expected, wanted) {
         const selector = '.wama-card[data-id="' + id + '"]';
         if (typeof DOMParser === 'undefined') return Promise.resolve(false);
@@ -1980,6 +1981,7 @@
 
     window.WamaQueueActions = { onSettings: onSettings, onDeleted: onDeleted,
                                 applyBatchState: applyBatchState,
+                                showBornCards: showBornCards,
                                 // L'ordre du lot, redit dans le volet (`wama-inspector.js`).
                                 mirrorBatchOrder: mirrorBatchOrder,
                                 // Les cards d'une entrée SANS celles des lots rangés dessous : ce

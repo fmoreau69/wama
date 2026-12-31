@@ -219,6 +219,7 @@ def process_specs(pipeline: dict) -> list:
             # Le NOM d'un réglage (2026-12-02) ; la première forme, un booléen, ne nomme rien.
             'composes_derived': (declared.get('composes_derived')
                                  if isinstance(declared.get('composes_derived'), str) else ''),
+            'adds_parts': declared.get('adds_parts', ''),
             # Les réglages qui varient dans le temps et comment le process les honore (2026-12-06).
             'over_time': (dict(declared.get('over_time'))
                           if isinstance(declared.get('over_time'), dict) else {}),

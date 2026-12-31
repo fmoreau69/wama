@@ -1069,6 +1069,7 @@ class Surface:
     #: vide (2026-11-17, le mixage en temps réel du composer : une card à pistes séparées s'ouvre pour
     #: les mixer avant d'avoir une partition) — la page montre alors ses autres briques, rien ne
     #: s'écrit dans le champ édité tant qu'on ne l'édite pas. Une DONNÉE (elle passe au manifeste).
+    #: `added_parts` (`services/added_parts.PORT`) : les pistes ajoutées à la card, qui sont des cards et non un champ.
     opens_with: tuple = ()
     #: Des champs de `also_edits` que la page ouvre AVANT le principal quand ils sont remplis
     #: (2026-11-17, demande de Fabien : « si on a demandé la partition complète, c'est elle qu'on veut
@@ -1231,7 +1232,9 @@ class Surface:
         Lu à CHAQUE rendu d'une card : ni écriture, ni calcul long."""
         if not self.concerns(item):
             return False, "Cette page n'est pas celle de cet élément."
-        if any(getattr(item, name, None) for name in self.opens_with):      # un fichier vide est faux
+        from wama.common.services import added_parts
+        if any(added_parts.parts_of(item) if name == added_parts.PORT else getattr(item, name, None)
+               for name in self.opens_with):                                # un fichier vide est faux
             return True, ''
         if self.available is not None:
             try:

@@ -25,6 +25,11 @@
  *     médiane, jusqu'à 20 ms (la tolérance de l'axe) ; qualité un peu moindre ACCEPTÉE par
  *     Fabien, en édition seulement — la refusion de la card reste par retrait.
  *
+ * UNE PISTE AJOUTÉE (`added`, 2026-12-31 — la règle de la refusion) n'est pas dans l'original : elle s'y ADDITIONNE à
+ * son gain entier, à son départ (`start`, secondes du morceau ; négatif : son début ne s'entend pas), et ne change rien
+ * à 0, pas à 1. Sa propre coupe (`kept`) lui fait un tampon des seules plages gardées. Elle peut dépasser la fin du
+ * morceau : la durée du mélange la suit. Hors de ×1, tant qu'aucune piste SÉPARÉE ne bouge, l'original joue, elle avec.
+ *
  * LE RÉSEAU : six <audio> en lecture tiendraient les six connexions HTTP/1.1 que le navigateur
  * ouvre vers un hôte (mesuré : l'appel suivant de la page attendait sans fin). Chaque fichier est
  * donc téléchargé UNE fois, gardé en Blob, et joué ou décodé depuis lui (`blob:`) — un lecteur ne
@@ -46,6 +51,7 @@
  *   var mix = WamaStemMix.create({original: url, playback: copie, tracks: [{key, label, url, gain}], status: fn});
  *   WamaAudioPlayer.followLive(id, mix.media, axis, 0, WamaStemMix.SYNC);
  *   mix.setGain('drums', 0);          // aussitôt entendu ; charge la piste au besoin
+ *   mix.setStart('added:1', 12.5);     // le départ d'une piste ajoutée
  *   mix.gains();                      // {clé: gain}
  *   mix.mode();                       // 'original' | 'exact' | 'sum'
  *   mix.release();                    // libère lecteurs, fichiers, tampons et contexte audio
@@ -69,9 +75,10 @@
     var HAVE_NOTHING = 0, HAVE_METADATA = 1, HAVE_ENOUGH_DATA = 4;
 
     /** LE MODE, des niveaux et de la vitesse de l'axe : aucune piste touchée → l'original ; sinon
-     *  le mélange exact à ×1, l'addition à une autre vitesse. */
-    function modeFor(gains, rate) {
-        var moved = Object.keys(gains || {}).some(function (k) { return gains[k] !== 1; });
+     *  le mélange exact à ×1, l'addition à une autre vitesse. `added` : `{clé: vrai}`, les pistes ajoutées — touchées
+     *  dès qu'elles s'entendent. */
+    function modeFor(gains, rate, added) {
+        var moved = Object.keys(gains || {}).some(function (k) { return gains[k] !== (added && added[k] ? 0 : 1); });
         if (!moved) return 'original';
         return Math.abs(Number(rate) - 1) < UNIT_RATE ? 'exact' : 'sum';
     }
@@ -102,15 +109,27 @@
         // une (`playback` — un MP3 se positionne faux, sa copie M4A juste, 2026-11-18) ; le mode
         // exact, lui, DÉCODE l'original, que ses pistes soustraient à l'échantillon près.
         var PLAYBACK = opts.playback && opts.playback !== opts.original ? '~playback' : '';
-        var gains = {};
-        tracks.forEach(function (t) { gains[t.key] = isFinite(t.gain) ? Number(t.gain) : 1; });
+        var gains = {}, added = {}, starts = {};
+        tracks.forEach(function (t) {
+            gains[t.key] = isFinite(t.gain) ? Number(t.gain) : 1;
+            if (t.added) { added[t.key] = true; starts[t.key] = Number(t.start) || 0; }
+        });
+        /** Le gain auquel une piste ne change rien au morceau, et celui de sa source dans le mode exact. */
+        function neutral(key) { return added[key] ? 0 : 1; }
+        function weight(key) { return gains[key] - neutral(key); }
+        function moves(key) { return gains[key] !== neutral(key); }
+        function startOf(key) { return starts[key] || 0; }
+        function keptOf(key) {
+            var t = tracks.filter(function (one) { return one.key === key; })[0];
+            return t && t.kept && t.kept.length ? t.kept : null;
+        }
 
         var ac = null, master = null;
         var files = {};            // '' = l'original ; sinon la clé de la piste → Blob
         var fetching = {};         // clé -> promesse du fichier
         var buffers = {};          // clé -> tampon décodé
         var loading = {};          // clé -> promesse du tampon
-        var levels = {};           // clé -> GainNode (gain − 1), mode exact
+        var levels = {};           // clé -> GainNode (`weight` : gain − 1 ; le gain entier d'une ajoutée), mode exact
         var running = [];          // sources en cours : {key, node}, mode exact
         var players = {};          // clé -> {el, url, level, drop}, modes original et addition
         var listeners = {};
@@ -177,6 +196,28 @@
             });
             return fetching[key];
         }
+        /** Les seules plages `kept` d'un tampon, bout à bout. */
+        function spliced(ctx, buffer, kept) {
+            var sr = buffer.sampleRate, pieces = kept.map(function (k) {
+                return [Math.round(k[0] * sr), Math.min(Math.round(k[1] * sr), buffer.length)];
+            }).filter(function (k) { return k[1] > k[0]; });
+            var total = pieces.reduce(function (n, k) { return n + k[1] - k[0]; }, 0);
+            var out = ctx.createBuffer(buffer.numberOfChannels, Math.max(1, total), sr);
+            for (var c = 0; c < buffer.numberOfChannels; c++) {
+                var from = buffer.getChannelData(c), to = out.getChannelData(c), at_ = 0;
+                pieces.forEach(function (k) { to.set(from.subarray(k[0], k[1]), at_); at_ += k[1] - k[0]; });
+            }
+            return out;
+        }
+        /** Un tampon en WAV : ce que joue le lecteur d'une piste coupée, hors de ×1. */
+        function wavOf(buffer) {
+            var n = buffer.numberOfChannels, pcm = new Int16Array(buffer.length * n);
+            for (var c = 0; c < n; c++) {
+                var data = buffer.getChannelData(c);
+                for (var i = 0; i < data.length; i++) pcm[i * n + c] = Math.max(-1, Math.min(1, data[i])) * 32767;
+            }
+            return new global.Blob([global.WamaApp.Speech.wavBytes(pcm, buffer.sampleRate, n)], { type: 'audio/wav' });
+        }
         /** Le tampon de `key` ('' = l'original), décodé une fois — depuis le fichier gardé. */
         function load(key) {
             if (buffers[key]) return Promise.resolve(buffers[key]);
@@ -196,8 +237,8 @@
             }).then(function (buffer) {
                 delete loading[key];
                 if (released) throw new Error('mixage libéré');
-                buffers[key] = buffer;
-                return buffer;
+                buffers[key] = keptOf(key) ? spliced(ctx, buffer, keptOf(key)) : buffer;
+                return buffers[key];
             }, function (error) {
                 delete loading[key];
                 throw error instanceof Error ? error : new Error('décodage impossible');
@@ -207,21 +248,28 @@
         function levelNode(key) {
             if (!levels[key]) {
                 levels[key] = context().createGain();
-                levels[key].gain.value = gains[key] - 1;
+                levels[key].gain.value = weight(key);
                 levels[key].connect(master);
             }
             return levels[key];
         }
         /** La position au temps audio `t` (mode exact). */
         function at(t) { return base + (t - origin) * rate; }
-        function duration() {
+        function pieceDuration() {
             if (buffers['']) return buffers[''].duration;
             if (isFinite(knownDuration)) return knownDuration;
             for (var k in players) {
                 var d = players[k].el.duration;
-                if (isFinite(d) && d > 0) return d;
+                if (!added[k] && isFinite(d) && d > 0) return d;
             }
             return NaN;
+        }
+        /** Jusqu'au dernier son : une piste ajoutée qu'on entend peut dépasser le morceau. */
+        function duration() {
+            return Object.keys(added).filter(moves).reduce(function (far, k) {
+                var d = buffers[k] ? buffers[k].duration : players[k] ? players[k].el.duration : NaN;
+                return isFinite(d) ? Math.max(far, startOf(k) + d) : far;
+            }, pieceDuration());
         }
 
         // ── Le mode exact : des tampons sur l'horloge audio ─────────────────────────────────
@@ -229,23 +277,29 @@
         function startSource(key, when) {
             var buffer = buffers[key];
             if (!buffer) return;
-            var offset = at(when);
+            var offset = at(when) - startOf(key), late = 0;
             if (offset >= buffer.duration) return;
+            if (offset < 0) { late = -offset / rate; offset = 0; }          // elle entre plus loin dans le morceau
             var node = ac.createBufferSource();
             node.buffer = buffer;
             node.playbackRate.value = rate;
             node.connect(key ? levelNode(key) : master);
-            node.start(when, Math.max(0, offset));
-            var entry = { key: key, node: node };
-            if (!key) node.onended = function () { if (running.indexOf(entry) >= 0) ended(); };
+            node.start(when + late, offset);
+            var entry = { key: key, node: node, late: late ? when + late : 0, over: false };
+            if (!key || added[key]) node.onended = function () {
+                if (running.indexOf(entry) < 0) return;
+                entry.over = true;
+                if (running.every(function (s) { return s.over || (s.key && !(added[s.key] && moves(s.key))); })) ended();
+            };
             running.push(entry);
         }
+        function stopOne(s) {
+            s.node.onended = null;
+            try { s.node.stop(); } catch (e) { /* déjà arrêtée */ }
+            try { s.node.disconnect(); } catch (e) { /* rien */ }
+        }
         function stopAll() {
-            running.forEach(function (s) {
-                s.node.onended = null;
-                try { s.node.stop(); } catch (e) { /* déjà arrêtée */ }
-                try { s.node.disconnect(); } catch (e) { /* rien */ }
-            });
+            running.forEach(stopOne);
             running = [];
         }
         /** Toutes les sources repartent ensemble depuis `from` : l'original, et chaque piste dont le
@@ -256,7 +310,7 @@
             origin = now; base = from;
             var when = now + START_AHEAD;
             startSource('', when);
-            tracks.forEach(function (t) { if (gains[t.key] !== 1 && buffers[t.key]) startSource(t.key, when); });
+            tracks.forEach(function (t) { if (moves(t.key) && buffers[t.key]) startSource(t.key, when); });
         }
         function ended() {
             position = duration();
@@ -270,7 +324,7 @@
             resume();
             // Sur un axe, au temps de l'axe : il a pu avancer pendant le décodage d'un changement de
             // mode (mesuré : 56 ms de retard tenus ensuite par un recalage de 0,3 %).
-            if (axis) position = Math.min(Math.max(axis.time() + axisOffset, 0), buffers[''].duration);
+            if (axis) position = Math.min(Math.max(axis.time() + axisOffset, 0), duration());
             playing = true;
             startAll(position);
         }
@@ -283,7 +337,7 @@
         function prepareExact() {
             return load('').then(function () {
                 if (mode !== 'exact') return;
-                var moved = tracks.filter(function (t) { return gains[t.key] !== 1; });
+                var moved = tracks.filter(function (t) { return moves(t.key); });
                 return Promise.all(moved.map(function (t) {
                     return load(t.key).then(function () { join(t.key); }, function (error) {
                         say('Piste non décodée (« ' + t.label + ' ») : ' + error.message, 'error');
@@ -302,7 +356,8 @@
          *  un gain au-delà de 1 compris). */
         function player(key) {
             if (players[key]) return players[key].ready;
-            return file(key || PLAYBACK).then(function (blob) {
+            var source = keptOf(key) ? load(key).then(wavOf) : file(key || PLAYBACK);
+            return source.then(function (blob) {
                 if (players[key]) return players[key].ready;
                 var el = makeAudio();
                 el.preload = 'auto';
@@ -321,7 +376,7 @@
                 // du fichier, le temps qu'il soit positionnable.
                 p.ready = new Promise(function (resolve, reject) {
                     function known() {
-                        if (!isFinite(knownDuration) && isFinite(el.duration)) { knownDuration = el.duration; emit('loadedmetadata'); }
+                        if (!added[key] && !isFinite(knownDuration) && isFinite(el.duration)) { knownDuration = el.duration; emit('loadedmetadata'); }
                         resolve(p);
                     }
                     if (el.readyState >= HAVE_METADATA) { known(); return; }
@@ -341,7 +396,7 @@
             // À rebours, chaque lecteur se fait entendre à son niveau (2026-11-18, décision de
             // Fabien : la lecture inversée s'entend) — le gain d'une piste, hors du volume du média.
             var Rev = global.WamaReverseAudio;
-            p.drop = axis.attach(p.el, { offset: axisOffset, reverse: Rev ? Rev.forMedia(p.el, {
+            p.drop = axis.attach(p.el, { offset: axisOffset - startOf(key), reverse: Rev ? Rev.forMedia(p.el, {
                 gain: function () { return p.level ? p.level.gain.value : 1; } }) : null });
         }
         function offAxis(key) {
@@ -353,8 +408,10 @@
         /** Ce que le mode demande : ses lecteurs sur l'axe, les autres détachés. */
         function wantedPlayers() {
             if (mode === 'original') return [''];
-            if (mode === 'sum') return tracks.filter(function (t) { return gains[t.key] > 0; }).map(function (t) { return t.key; });
-            return [];
+            if (mode !== 'sum') return [];
+            var keys = tracks.map(function (t) { return t.key; }), apart = keys.filter(function (k) { return !added[k]; });
+            return (apart.some(moves) ? apart.filter(function (k) { return gains[k] > 0; }) : [''])
+                .concat(keys.filter(function (k) { return added[k] && gains[k] > 0; }));
         }
         var settling = null;
         function settlePlayers() {
@@ -382,7 +439,7 @@
          *  position. */
         function apply() {
             if (released) return Promise.resolve();
-            var next = axis ? modeFor(gains, axis.rate()) : 'exact';
+            var next = axis ? modeFor(gains, axis.rate(), added) : 'exact';
             if (next !== mode) {
                 var t = media.currentTime;
                 if (mode === 'exact') { stopAll(); playing = false; }
@@ -464,6 +521,12 @@
                     if (playing) { base = at(ac.currentTime); origin = ac.currentTime; }
                     rate = r;
                     running.forEach(function (s) { s.node.playbackRate.value = r; });
+                    // Une piste qui n'est pas encore entrée : son entrée est à l'horloge audio, elle se recale.
+                    if (playing) running.filter(function (s) { return s.late > ac.currentTime; }).forEach(function (s) {
+                        stopOne(s);
+                        running.splice(running.indexOf(s), 1);
+                        startSource(s.key, ac.currentTime + START_AHEAD);
+                    });
                 },
             },
             volume: {
@@ -496,7 +559,7 @@
          *  l'axe, d'après les niveaux seuls : l'original s'il n'y a rien à mixer, sinon le mélange
          *  exact (×1). Une piste qui ne se charge pas est dite, le reste joue. */
         function preload() {
-            if (!axis && modeFor(gains, 1) === 'original') {
+            if (!axis && modeFor(gains, 1, added) === 'original') {
                 return file(PLAYBACK).then(function () { emit('canplay'); }, function (error) {
                     media.error = error;
                     say('Mixage impossible : ' + error.message, 'error');
@@ -522,21 +585,30 @@
                 gain = Math.max(0, Number(gain));
                 if (!isFinite(gain)) return Promise.resolve(false);
                 gains[key] = gain;
-                if (levels[key]) levels[key].gain.setTargetAtTime(gain - 1, ac.currentTime, RAMP);
+                if (levels[key]) levels[key].gain.setTargetAtTime(weight(key), ac.currentTime, RAMP);
                 var before = mode;
                 var done = apply();
                 if (mode !== 'exact' || before !== 'exact') return done.then(function () { return true; });
-                if (gain === 1 || buffers[key]) { join(key); return Promise.resolve(true); }
+                if (!moves(key) || buffers[key]) { join(key); return Promise.resolve(true); }
                 say('Décodage de « ' + labelOf(key) + ' »…', 'busy');
                 return load(key).then(function () {
                     calm();
-                    if (levels[key]) levels[key].gain.value = gains[key] - 1;
+                    if (levels[key]) levels[key].gain.value = weight(key);
                     join(key);
+                    if (added[key]) emit('loadedmetadata');          // le mélange a pu s'allonger : l'axe le couvre
                     return true;
                 }, function (error) {
                     say('Piste non décodée : ' + error.message, 'error');
                     return false;
                 });
+            },
+            /** Le DÉPART d'une piste ajoutée, en secondes du morceau — entendu aussitôt. */
+            setStart: function (key, seconds) {
+                if (!added[key] || !isFinite(Number(seconds))) return;
+                starts[key] = Number(seconds);
+                if (players[key] && players[key].drop) { offAxis(key); onAxis(key); }
+                if (playing && mode === 'exact') startAll(at(ac.currentTime));
+                emit('loadedmetadata');
             },
             /** Prépare le mode en cours sans jouer (l'axe le suivra dès qu'il est là). */
             preload: preload,

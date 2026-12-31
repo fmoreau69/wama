@@ -494,8 +494,13 @@ def _rebuild(card, target: str, version: int = 0) -> None:
     from wama.common.services import setting_changes, setting_tracks
     if target.startswith(EDIT_PREFIX) or target == setting_changes.TARGET:
         return                              # réécrit par `step` (`write_edited`, `setting_changes.write`)
+    from wama.common.services import added_parts
     from wama.common.utils import media_marks
     gestures = done(card, target, version)
+    if target.startswith(added_parts.START_TARGET):
+        first = _rows(card, version).filter(target=target).order_by('seq').values_list('gesture', flat=True).first()
+        added_parts.rebuild_start(card, target, gestures, first)
+        return
     if setting_tracks.owns(target):
         setting_tracks.rebuild(card, target, gestures)
         return
@@ -528,6 +533,9 @@ def target_labels(card) -> dict:
     meta = getattr(card, '_meta', None)
     for field in (meta.concrete_fields if meta is not None else ()):
         out.setdefault(edit_target(field.name), str(field.verbose_name))
+    from wama.common.services import added_parts
+    for part in added_parts.parts_of(card) if meta is not None else ():
+        out[f'{added_parts.START_TARGET}{part.pk}'] = f'Départ de « {part.derived_label} »'
     return out
 
 
@@ -653,7 +661,11 @@ def copy(source, target_card) -> int:
     try:
         moved = _moved(source, target_card)
 
+        from wama.common.services.added_parts import START_TARGET
+
         def same(target):
+            if target.startswith(START_TARGET):        # les parties ajoutées restent à l'original : la copie n'en a pas
+                return False
             if not target.startswith(EDIT_PREFIX):
                 return True
             field = target[len(EDIT_PREFIX):]

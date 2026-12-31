@@ -848,12 +848,47 @@ def port_edits(element, port: str, rank: int = 0) -> dict:
         return {}
 
 
+def port_start(element, port: str, rank: int = 0) -> float:
+    """Le DÉPART du fichier de `port` sur l'axe de ce qui le compose, en secondes (décision D-h du 2026-12-08 : « le
+    décalage d'un flux se range sur l'emploi du fichier, à côté de sa coupe ») ; 0 : il part avec lui. Négatif : il a
+    commencé avant, son début ne s'entend pas. Ne lève jamais."""
+    try:
+        stored = getattr(_use_row(element, port, rank), 'edits', None) or {}
+        return float(stored.get('start') or 0) if stored.get('file') == _use_file(element, port, rank) else 0.0
+    except Exception:
+        return 0.0
+
+
+#: Un départ n'a de sens qu'à l'échelle d'un enregistrement.
+START_LIMIT = 24 * 3600.0
+
+
+def store_port_start(element, port: str, seconds, rank: int = 0) -> float:
+    """Pose le départ (`port_start`) du fichier de `port`, à la milliseconde. Lève `ValueError` : aucun fichier à ce rang,
+    ou un départ illisible."""
+    import math
+    try:
+        seconds = float(str(seconds).strip().replace(',', '.'))
+    except (TypeError, ValueError):
+        seconds = math.nan
+    if not math.isfinite(seconds) or abs(seconds) > START_LIMIT:
+        raise ValueError("le départ se donne en secondes, par exemple 12,5.")
+    seconds = round(seconds, 3)
+    _store_use(element, port, rank, start=seconds)
+    return seconds
+
+
 def store_port_edits(element, port: str, track: str, edits, rank: int = 0) -> dict:
     """Range la liste `edits` des gestes de la piste `track` du fichier de `port` (rang `rank`) —
     une liste vide la retire. Rend ce qui est rangé pour cet emploi (`port_edits`). Un port que
     garde une colonne reçoit sa ligne d'emploi sans fichier ; elle s'en va quand il n'y reste aucun
-    geste (une ligne qui garde un fichier reste, vidée). Lève `ValueError` quand le port ne porte
+    geste ni départ (une ligne qui garde un fichier reste, vidée). Lève `ValueError` quand le port ne porte
     aucun fichier à ce rang : un geste se pose sur un fichier."""
+    return _store_use(element, port, rank, track=str(track), edits=edits)
+
+
+def _store_use(element, port: str, rank: int, *, track: str = None, edits=(), start: float = None) -> dict:
+    """L'emploi du fichier de `port`, réécrit : la liste `edits` de sa piste `track`, ou son départ `start`."""
     from django.db import transaction
     from wama.common.models import ElementInput
     from wama.common.services.process_runs import address
@@ -864,11 +899,13 @@ def store_port_edits(element, port: str, track: str, edits, rank: int = 0) -> di
     with transaction.atomic():
         _followed(element)                            # à l'enregistrement de cette transaction
         kept = port_edits(element, port, rank)        # des gestes périmés ne se reportent pas
-        kept.pop(str(track), None)
-        if edits:
-            kept[str(track)] = list(edits)
+        start = port_start(element, port, rank) if start is None else start
+        if track is not None:
+            kept.pop(track, None)
+            if edits:
+                kept[track] = list(edits)
         row = _use_row(element, port, rank)
-        if not kept:
+        if not kept and not start:
             if row is not None and not row.file:
                 row.delete()
             elif row is not None and row.edits:
@@ -877,7 +914,7 @@ def store_port_edits(element, port: str, track: str, edits, rank: int = 0) -> di
             return {}
         if row is None:
             row = ElementInput(**address(element), port=port, rank=rank, user_id=element.user_id)
-        row.edits = {'file': name, 'tracks': kept}
+        row.edits = {'file': name, 'tracks': kept, **({'start': start} if start else {})}
         row.save()
     return kept
 

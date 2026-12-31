@@ -319,10 +319,8 @@ class ComposerGeneration(MediaDurationMixin, DerivedCardMixin, KeptOutputsMixin,
         nom de l'entrée, sinon la consigne. Une PISTE séparée (`derived_from`) porte celui de son
         morceau et son instrument — son fichier, lui, est nommé par la séparation."""
         if self.derived_from_id:
-            from wama.common.utils.midi_score import instrument_label
             base = self.derived_from.work_title if self.derived_from else ''
-            part = instrument_label(self.derived_role) if self.derived_role else ''
-            return ' — '.join(p for p in (base, part) if p)
+            return ' — '.join(p for p in (base, self.derived_label) if p)
         return self.input_stem() or ' '.join((self.prompt or '').split())[:80]
 
     @property

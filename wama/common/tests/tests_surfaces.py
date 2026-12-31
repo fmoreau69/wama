@@ -166,6 +166,8 @@ class RegistryTest(SimpleTestCase):
         éditer »). A data field, rendered by the generator like the others."""
         import dataclasses
         from wama.common.manifests.codegen.surfaces_gen import _data_fields
+        from unittest import mock
+        from wama.common.services import added_parts
         from wama.common.surfaces import SURFACES, load_all
         load_all()
         declaring = [s for s in SURFACES.values() if s.opens_with]
@@ -174,10 +176,15 @@ class RegistryTest(SimpleTestCase):
         for found in declaring:
             model = found.model_class()
             for name in found.opens_with:
-                with self.subTest(surface=found.id, field=name):
-                    model._meta.get_field(name)                       # an unknown field raises
+                with self.subTest(surface=found.id, field=name), \
+                        mock.patch.object(added_parts, 'parts_of', lambda item: item.__dict__.get('parts', [])):
                     bare = dataclasses.replace(found, available=None)
-                    filled = model(pk=1, **{name: 'users/1/x/index.json'})
+                    if name == added_parts.PORT:          # cards, not a field : what the page mixes (2026-12-31)
+                        filled = model(pk=1)
+                        filled.parts = [model(pk=2)]
+                    else:
+                        model._meta.get_field(name)                   # an unknown field raises
+                        filled = model(pk=1, **{name: 'users/1/x/index.json'})
                     self.assertEqual((True, ''), bare.can_open(filled))
                     if bare.text_value:
                         self.assertFalse(dataclasses.replace(bare, opens_with=()).can_open(filled)[0],
@@ -8628,6 +8635,43 @@ class StemMixTest(SimpleTestCase):
         self.engine.eval("realAxis.setRate(0.5);")
         again = state()
         self.assertEqual(('sum', 4), (again['mode'], len(again['fetched'])))
+
+    def _added(self, **track):
+        """The tracks of the piece at 100 %, and one ADDED (2026-12-31), 200 s long like the piece."""
+        self.engine.eval("var WITH = TRACKS.map(function (t) { return Object.assign({}, t, {gain: 1}); })"
+                         ".concat([Object.assign({key: 'added:1', label: 'Ajout 1', url: '/mine.wav', gain: 1, added: true}, %s)]);"
+                         % json.dumps(track))
+
+    def test_an_added_track_is_heard_at_its_start_and_changes_nothing_at_zero(self):
+        self._added(start=60)
+        self.engine.eval('var mix = mixer(WITH); mix.media.currentTime = 30; mix.media.play();')
+        first = self._eval("""return {started: ac.started.map(function (s) { return [s.key, s.when, s.offset, s.to.gain.value]; }),
+            duration: mix.media.duration};""")
+        self.assertEqual(['', 'mine'], [s[0] for s in first['started']], 'the original whole, and the added track')
+        original, added = first['started']
+        self.assertAlmostEqual(original[1] + 60 - original[2], added[1], msg='it enters when the piece reaches 60 s')
+        self.assertEqual([0, 1], added[2:], 'from its beginning, at its whole level')
+        self.assertEqual(260, first['duration'], 'it outlasts the piece')
+        moved = self._eval("""ac.started.length = 0; ac.currentTime = 20; mix.setStart('added:1', 10);
+            return ac.started.map(function (s) { return [s.key, s.when, s.offset]; });""")
+        self.assertAlmostEqual(moved[0][2] - 10, moved[1][2], msg='already inside it : on the playhead of the piece')
+        self.assertEqual(moved[0][1], moved[1][1])
+        modes = self._eval("""var M = window.WamaStemMix.modeFor, A = {'added:1': true};
+            return [M({a: 1, 'added:1': 0}, 1, A), M({a: 1, 'added:1': 1}, 1, A), M({a: 1, 'added:1': 1}, 2, A)];""")
+        self.assertEqual(['original', 'exact', 'sum'], modes)
+
+    def test_off_unit_speed_an_added_track_plays_beside_the_original(self):
+        self._real_player_and_axis()
+        self._added(start=60)
+        self.engine.eval("""var P = window.WamaAudioPlayer, mix = mixer(WITH); realAxis.setRate(2);
+            mix.preload().then(function () { P.followLive('mix', mix.media, realAxis, 0, window.WamaStemMix.SYNC); });""")
+        followers = "return realAxis.medias().map(function (m) { return m === mix.media ? 'mix' : m.src; });"
+        self.assertEqual(['mix', 'blob:original', 'blob:mine'], self._eval(followers), 'no separated track moved')
+        self.engine.eval("mix.setGain('drums', 0);")
+        self.assertEqual(['mix', 'blob:bass', 'blob:vocals', 'blob:mine'], sorted(
+            self._eval(followers), key=['mix', 'blob:bass', 'blob:vocals', 'blob:mine', 'blob:original'].index))
+        self.engine.eval("mix.setGain('drums', 1); mix.setGain('added:1', 0);")
+        self.assertEqual(['mix', 'blob:original'], self._eval(followers))
 
     def test_every_source_starts_on_the_same_sample_and_only_what_moves_is_decoded(self):
         self.engine.eval('var mix = mixer(); mix.media.currentTime = 30; mix.media.play();')

@@ -3321,6 +3321,16 @@ MECHANISMS = (
               'wama/common/utils/queue_duplication.py', 'docs/construction/architecture/WAMA_APP_CONVENTIONS.md',
               annexes=('wama/common/services/released_files.py',
                        'wama/common/static/common/js/released-files.js')),
+    Mechanism('added_parts', "Parties ajoutées à ce que compose une card (une piste de plus dans un morceau)",
+              "Un fichier que la personne apporte devient une card du lot des parties, sous la source (2026-12-31, accord de "
+              "Fabien du 29/12) : mélange = original − parties séparées désactivées + parties ajoutées actives, chacune à son "
+              "niveau et à son départ. Le process qui compose le DÉCLARE (`ProcessSpec.adds_parts`). Son fichier se remplace "
+              "sur sa card, la corbeille la retire, refaire la séparation n'y touche pas ; son départ vit sur l'emploi de son "
+              "fichier (`port_fields.port_start`, D-h) et se défait dans l'historique de la source. Elle entre dans la photo du "
+              "process : changée, le mélange rendu est périmé",
+              'wama/common/services/added_parts.py',
+              'docs/construction/ui/CARD_DESIGN.md',
+              depends_on=('derived_cards', 'stem_mix')),
     Mechanism('derived_cards', 'Cards dérivées — la FAMILLE d\'une card (une card → N cards sous elle)',
               "Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien : "
               "séparer l'audio d'une card du composer en pistes, chacune une card, pour transcrire "
@@ -6051,7 +6061,8 @@ MECHANISMS = (
               "entre lecteurs, accepté en édition) — chaque fichier téléchargé une fois et joué "
               "depuis la mémoire (`blob:`) : six lecteurs tenaient les six connexions de l'hôte. "
               "2026-11-18 : le SOLO (bouton S, Fabien) — une aide d'écoute, jamais écrite : les "
-              "niveaux restent ce qui s'écrit et se rend",
+              "niveaux restent ce qui s'écrit et se rend. 2026-12-31 : une piste AJOUTÉE (`added_parts`) s'y additionne, à son "
+              "niveau et à son départ, et peut dépasser la fin du morceau",
               'wama/common/utils/stem_mix.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/static/common/js/wama-stem-mix.js',

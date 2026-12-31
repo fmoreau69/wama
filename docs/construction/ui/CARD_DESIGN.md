@@ -1380,7 +1380,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       séparée, le fichier d'un process, que la prochaine séparation réécrit : on la désactive et on AJOUTE une piste ;
       piste ajoutée, son fichier est à elle, donc remplaçable.
     - La card en attente ne change pas : N fichiers, N cards réunies en un lot, replié (déjà la règle, `wama-queue.js`).
-  - ✅ `decision:composer-piste-ajoutee` — décidé le 2026-12-29, livrable (3) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
+  - ✅ `decision:composer-piste-ajoutee` — décidé le 2026-12-29, livrable (3), 🔄 écrit le 2026-12-31 (`common/services/added_parts`,
+    `ProcessSpec.adds_parts` ; geste `composer.stem_mixer` écrit, pas joué) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
     = original − pistes séparées désactivées + pistes ajoutées actives, chacune à son niveau et à son départ. L'original
     reste la base (soustraction du 02/12 inchangée ; sans piste ajoutée, même résultat qu'aujourd'hui) ; c'est le cas
     « son » de la composition des calques décidée le 01/12 (`ROUTE §10.7.6`). Manque : un lien piste ajoutée → source

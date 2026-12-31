@@ -548,6 +548,29 @@ def _separate(gen, ctx):
     }
 
 
+def part_label(key: str) -> str:
+    """Le nom d'une piste du mélange : son instrument, ou « Ajout n » pour une piste ajoutée."""
+    from wama.common.utils.derived_cards import role_label
+    from wama.common.utils.midi_score import instrument_label
+    return role_label(key) if _is_added(key) else instrument_label(key)
+
+
+def _is_added(key: str) -> bool:
+    from wama.common.utils.derived_cards import ADDED, role_kind
+    return role_kind(key) == ADDED
+
+
+def added_tracks(gen) -> dict:
+    """`{rôle: card}` des pistes AJOUTÉES au morceau (`common/services/added_parts`), actives ou non."""
+    from wama.common.services import added_parts
+    return {card.derived_role: card for card in added_parts.parts_of(gen) if added_parts.part_port(card)}
+
+
+def changes_the_piece(gains: dict) -> bool:
+    """Ce mélange diffère-t-il du morceau ? Une piste séparée y est déjà, à 1 ; une piste ajoutée n'y est pas."""
+    return any(gain > 0 if _is_added(key) else gain != 1.0 for key, gain in gains.items())
+
+
 def removed_stems(stems, without: str) -> list:
     """Les pistes que la refusion laisse de côté : celles que nomme « Pistes à retirer »
     (`remix_without`) — LE fait, porté par la card du morceau (2026-12-02, décision de Fabien : la
@@ -559,15 +582,14 @@ def removed_stems(stems, without: str) -> list:
     partagent, « Voix », revenait à la première et la piste `voice` était refusée). Un nom
     qu'aucune piste ne porte est refusé en le disant — jamais un retrait silencieusement sans
     effet."""
-    from wama.common.utils.derived_cards import names_part, part_names
-    from wama.common.utils.midi_score import instrument_label
+    from wama.common.utils.derived_cards import added_number, names_part, part_names
     names = part_names(without)
-    removed = [key for key in stems
-               if any(names_part(name, key, instrument_label(key)) for name in names)]
-    unknown = [name for name in names
-               if not any(names_part(name, key, instrument_label(key)) for key in stems)]
+    removed = [key for key in stems if any(names_part(name, key, part_label(key)) for name in names)]
+    # Une piste AJOUTÉE puis retirée laisse son nom au réglage : elle ne manque à personne.
+    unknown = [name for name in names if not added_number(name)
+               and not any(names_part(name, key, part_label(key)) for key in stems)]
     if unknown:
-        have = ', '.join(instrument_label(key) for key in stems)
+        have = ', '.join(part_label(key) for key in stems)
         raise RuntimeError(f"Pistes à retirer inconnues : {', '.join(unknown)}"
                            f" — pistes de la card : {have}.")
     return removed
@@ -578,8 +600,7 @@ def remix_gains(stems, without: str = '', levels=None) -> dict:
     mixage pour les autres (`levels`, `{piste: gain}` — 2026-11-17, 0 compris : un niveau, pas un
     retrait), 1 sinon. Un niveau illisible ou hors de la borne déclarée (`level_bounds`) est refusé
     en le disant. La règle du mixage en temps réel (`wama-stem-mix.js`, `brick-stem-mixer.js`) est
-    la même."""
-    from wama.common.utils.midi_score import instrument_label
+    la même. Une piste ajoutée y a son niveau comme les autres."""
     low, high = level_bounds()
     removed = removed_stems(stems, without)
     gains = {key: 0.0 if key in removed else 1.0 for key in stems}
@@ -591,7 +612,7 @@ def remix_gains(stems, without: str = '', levels=None) -> dict:
         except ValueError:
             gain = -1.0
         if not low <= gain <= high:
-            raise RuntimeError(f"Niveau illisible pour « {instrument_label(key)} » : {raw!r} "
+            raise RuntimeError(f"Niveau illisible pour « {part_label(key)} » : {raw!r} "
                                f"(de {low:g} à {high:g}).")
         if key not in removed:
             gains[key] = gain
@@ -649,13 +670,17 @@ def stem_tracks(gen):
     """Ce que lit le mixage en temps réel de la page d'édition (2026-11-17) : `{original, tracks:
     [{key, label, url, gain}]}` — l'entrée servie et chaque piste avec le gain que la refusion lui
     donnerait (`remix_gains`, la même règle : la page part de ce que la card dit). None sans
-    pistes ou sans entrée. Un réglage illisible laisse toutes les pistes à 1 et le DIT (`error`)."""
+    pistes ou sans entrée. Un réglage illisible laisse toutes les pistes à 1 et le DIT (`error`).
+    Une piste AJOUTÉE (2026-12-31) y dit en plus `added`, son départ (`start`), sa coupe (`kept`) et l'adresse où son
+    départ se règle (`start_url`, les fichiers de sa card)."""
     from django.core.files.storage import default_storage
-    from wama.common.utils.midi_score import instrument_label
-    files = stem_files(gen)
-    if not files or not getattr(gen.melody_reference, 'name', ''):
+    from django.urls import reverse
+    from wama.common.services import added_parts
+    from wama.common.utils.media_cut import CutRefused
+    files, added = stem_files(gen), added_tracks(gen)
+    if not (files or added) or not getattr(gen.melody_reference, 'name', ''):
         return None
-    keys = {s['stem']: s['path'] for s in files}
+    keys = [s['stem'] for s in files] + list(added)
     error = ''
     # Une piste RETIRÉE (« Pistes à retirer », que la désactivation de sa card écrit) se tait dans le
     # mélange : elle vient avec SON niveau et `active` faux — le mixeur ne la liste pas (2026-12-24),
@@ -673,12 +698,23 @@ def stem_tracks(gen):
     from wama.common.utils import video_compat
     played = getattr(video_compat, 'playback_url', None)
     original = default_storage.url(gen.melody_reference.name)
+    joined = []
+    for role, card in added.items():
+        try:
+            place = added_parts.heard(card)
+        except CutRefused as refused:
+            error = error or f'{part_label(role)} : {refused}'
+            continue
+        joined.append({'key': role, 'label': part_label(role), 'url': default_storage.url(card.melody_reference.name),
+                       'gain': gains.get(role, 1.0), 'active': role not in off, 'added': True, 'card': card.pk,
+                       'start': place['start'], 'kept': place['kept'],
+                       'start_url': reverse('common:api_card_inputs', args=[gen._meta.app_label, card.pk])})
     return {'original': original, 'error': error,
             'playback': played(gen.melody_reference.name) if played else original,
-            'tracks': [{'key': s['stem'], 'label': s.get('label') or instrument_label(s['stem']),
+            'tracks': [{'key': s['stem'], 'label': s.get('label') or part_label(s['stem']),
                         'url': default_storage.url(s['path']), 'gain': gains.get(s['stem'], 1.0),
                         'active': s['stem'] not in off}
-                       for s in files]}
+                       for s in files] + joined}
 
 
 def step_label(key: str) -> str:
@@ -693,7 +729,8 @@ def step_label(key: str) -> str:
 #: refusion sans piste retirée » est refusée en le disant, comme depuis une sélection) — UNE phrase
 #: pour les deux chemins.
 REMIX_UNCHANGED = ("la refusion rendrait le morceau d'origine — retirer une piste (désactiver sa "
-                   "card), changer son niveau, ou choisir les pistes à garder (clic droit) d'abord.")
+                   "card), en ajouter une (« Éléments d'entrée » de la card), changer un niveau, ou choisir les "
+                   "pistes à garder (clic droit) d'abord.")
 
 
 def remix_from_selection(gen, roles) -> dict:
@@ -701,22 +738,22 @@ def remix_from_selection(gen, roles) -> dict:
     de Fabien : sélectionner les pistes à refusionner, clic droit) : les pistes CHOISIES restent, les
     autres se retirent, pour CE rendu (`ctx.launch_settings`) — « Pistes à retirer », les niveaux du
     mixage et l'état des cards de pistes ne bougent pas (décision de Fabien du 2026-12-24 : une
-    sélection n'est pas une activation). Une card choisie qui n'est pas une piste de la séparation est
-    refusée en le disant."""
-    from wama.common.utils.midi_score import instrument_label
-    stems = [s['stem'] for s in stem_files(gen)]
+    sélection n'est pas une activation). Une card choisie qui n'est ni une piste de la séparation ni une piste
+    ajoutée est refusée en le disant."""
+    separated = [s['stem'] for s in stem_files(gen)]
+    stems = separated + list(added_tracks(gen))
     if not stems:
         raise ValueError(f"Rien à refusionner : lancer d'abord « {step_label('separate')} ».")
     odd = [role for role in roles if role not in stems]
     if odd:
-        raise ValueError(f"Pas une piste séparée : {', '.join(odd)} — choisir parmi "
-                         f"{', '.join(instrument_label(s) for s in stems)}.")
-    if set(stems) <= set(roles):
-        # Rien à retirer : ce serait le morceau d'origine.
-        raise ValueError("Toutes les pistes sont choisies : " + REMIX_UNCHANGED)
+        raise ValueError(f"Pas une piste de ce morceau : {', '.join(odd)} — choisir parmi "
+                         f"{', '.join(part_label(s) for s in stems)}.")
+    if not changes_the_piece({key: 1.0 if key in roles else 0.0 for key in stems}):
+        # Rien à retirer, rien d'ajouté : ce serait le morceau d'origine.
+        raise ValueError("Toutes les pistes du morceau sont choisies : " + REMIX_UNCHANGED)
     # Les choisies restent TELLES QUELLES : les niveaux du mixage de la card ne s'y appliquent pas.
     return {'remix_levels': None,
-            'remix_without': ', '.join(instrument_label(s) for s in stems if s not in roles)}
+            'remix_without': ', '.join(part_label(s) for s in stems if s not in roles)}
 
 
 def _named(asked: dict) -> dict:
@@ -728,18 +765,21 @@ def _remix(gen, ctx):
     """GLU du process `remix` (2026-11-16, demande de Fabien) : l'audio de l'ENTRÉE moins les pistes
     retirées (« Pistes à retirer »), aux niveaux du mixage (`remix_gains`), par la brique commune
     `stem_mix` — l'original sert de base, ce
-    qu'on garde n'est pas re-synthétisé. Le morceau recomposé est la SORTIE de l'étape sur la card
+    qu'on garde n'est pas re-synthétisé. Les pistes AJOUTÉES (2026-12-31) s'y additionnent, à leur niveau et à leur
+    départ. Le morceau recomposé est la SORTIE de l'étape sur la card
     (`remix_audio`), montrée par l'onglet de son étape dans l'aperçu.
     Plus de card « refusion » dans le lot (décision de Fabien, 2026-11-17 : « si la card originale
     porte la refusion en sortie de sous-process, pourquoi générer une nouvelle card ? ») — elle
     recevait une COPIE du fichier, contraire au pointage (`MEDIA_STORAGE_TIERING §8`)."""
     from django.conf import settings
-    from wama.common.utils.midi_score import instrument_label
+    from wama.common.services import added_parts
     from wama.common.utils.stem_mix import mix, write_wav
 
-    if not gen.melody_reference or not gen.stems_index:
+    added = added_tracks(gen)
+    if not gen.melody_reference or not (gen.stems_index or added):
         raise RuntimeError(f"Rien à refusionner : lancer d'abord « {step_label('separate')} ».")
     stems = {s['stem']: os.path.join(settings.MEDIA_ROOT, s['path']) for s in stem_files(gen)}
+    tracks = [*stems, *added]
     # Les pistes RETIRÉES (« Pistes à retirer », que la désactivation d'une card de piste écrit)
     # n'entrent pas ; les autres à leur niveau.
     asked = {'remix_without': getattr(gen, 'remix_without', ''),
@@ -747,32 +787,37 @@ def _remix(gen, ctx):
     # Un rendu parti d'une SÉLECTION de pistes prend la sienne, pas ce que la card règle (2026-12-24).
     # Relancée sans que la card demande rien, l'étape refait le même : ce qu'on relance, c'est lui.
     chosen = ctx.launch_settings
-    if not chosen and ctx.previous_launch_settings and all(
-            gain == 1.0 for gain in remix_gains(stems, **_named(asked)).values()):
+    if not chosen and ctx.previous_launch_settings and not changes_the_piece(remix_gains(tracks, **_named(asked))):
         chosen = ctx.previous_launch_settings
         ctx.console("[Composer] Refusion : la card ne retire rien — reprise des pistes choisies au "
                     "rendu précédent.")
     asked.update(chosen)
-    off = removed_stems(stems, asked['remix_without'])
-    gains = remix_gains(stems, **_named(asked))
-    if all(gain == 1.0 for gain in gains.values()):
+    off = removed_stems(tracks, asked['remix_without'])
+    gains = remix_gains(tracks, **_named(asked))
+    if not changes_the_piece(gains):
         # Rien retiré, aucun niveau changé : le fichier serait l'original (2026-11-19) — refusé,
         # comme depuis une sélection de toutes les pistes, au lieu d'écrire une copie.
         raise RuntimeError("Rien à retirer : " + REMIX_UNCHANGED)
     # « sans X » : une piste RETIRÉE ; un niveau 0 reste un niveau (« X à 0 % »).
     removed = [key for key in gains if key in off]
-    leveled = [f"{instrument_label(k)} à {round(g * 100)} %" for k, g in gains.items()
+    joined = [key for key in added if gains[key] > 0]
+    leveled = [f"{part_label(k)} à {round(g * 100)} %" for k, g in gains.items()
                if g != 1.0 and k not in off]
-    said = '; '.join(([f"sans {', '.join(instrument_label(k) for k in removed)}"] if removed else [])
+    said = '; '.join(([f"avec {', '.join(part_label(k) for k in joined)}"] if joined else [])
+                     + ([f"sans {', '.join(part_label(k) for k in removed)}"] if removed else [])
                      + ([', '.join(leveled)] if leveled else []))
     ctx.console("[Composer] Refusion : " + said)
     ctx.progress(10)
     # L'original tel que la card le GARDE (`cut_inputs`, en pointages) : ses pistes ont été tirées
     # de cette zone.
     original = os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name)
-    samples, rate = mix(original, stems, gains, kept=_heard_kept(gen, ctx, original))
+    kept = _heard_kept(gen, ctx, original)
+    samples, rate = mix(original, stems, {key: gains[key] for key in stems}, kept=kept,
+                        added=[{**added_parts.heard(added[key]), 'gain': gains[key]} for key in joined],
+                        open_end=added_parts.reaches_end(gen, kept))
     ctx.progress(80)
-    nature = 'remix' + ''.join(f'-{k.replace(" ", "_")}' for k in removed) + ('-mix' if leveled else '')
+    nature = ('remix' + ''.join(f'-{k.replace(" ", "_")}' for k in removed if k in stems)
+              + ('-added' if joined else '') + ('-mix' if leveled else ''))
     rel, abs_path = ctx.output_place('.wav', nature=nature, model='stem_mix')
     write_wav(abs_path, samples, rate)
     label = said

@@ -226,7 +226,8 @@ PARAMS = [
           icon="fa-sliders",
           help="Recompose le morceau à partir de ses pistes séparées, sans celles qu'on retire "
                "(« Pistes à retirer », ou la card d'une piste désactivée : par exemple sans la "
-               "batterie, sans la voix). Le morceau d'origine sert de base : ce qu'on garde n'est "
+               "batterie, sans la voix), et avec celles qu'on y ajoute (« Éléments d'entrée » "
+               "de la card). Le morceau d'origine sert de base : ce qu'on garde n'est "
                "pas abîmé par la séparation. Le résultat s'écoute dans l'onglet « Refusion des "
                "pistes » de l'aperçu de la card.",
           dom_id={"panel": "remixStems", "item": "settingsRemixStems",

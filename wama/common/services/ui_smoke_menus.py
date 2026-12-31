@@ -3954,7 +3954,7 @@ def check_stem_mixer():
     gen = ComposerGeneration.objects.create(
         user_id=uid, prompt='Témoin mixeur', status='SUCCESS', separate_stems=True, stems_index=f'{folder}/{index.name}',
         melody_reference=f'{folder}/{song.name}', remix_levels={'drums': '0.4', 'bass': '0.5'})
-    made, before, verdicts = [gen.pk], _session_keys(), []
+    made, before, verdicts, uploaded = [gen.pk], _session_keys(), [], []
     rows = "() => [...document.querySelectorAll('.wama-brick-mixer [data-track]')].map(e => e.dataset.track)"
     try:
         cards = {card.derived_role: card for card in derive_stem_cards(gen, stems)}
@@ -3997,6 +3997,7 @@ def check_stem_mixer():
                 verdicts.append(('désactivées' in said, f'toutes désactivées, il le dit ({said[:70]!r})'))
             finally:
                 nav.close()
+        verdicts += _added_track_verdicts(token, gen, url, _temoin(root, 'mine.wav', '.wav'), made, uploaded)
     finally:
         _drop_new_sessions(before)
         from wama.common.utils.batch_common import batch_of
@@ -4004,10 +4005,67 @@ def check_stem_mixer():
         ComposerGeneration.objects.filter(pk__in=made).delete()
         for model, pk in lots:
             model.objects.filter(pk=pk).delete()
-        for name in ('song.wav', 'vocals.wav', 'drums.wav', 'bass.wav', index.name):
+        for name in ('song.wav', 'vocals.wav', 'drums.wav', 'bass.wav', 'mine.wav', index.name):
             (root / name).unlink(missing_ok=True)
         root.rmdir()
+        for path in uploaded:                       # ce que le geste a téléversé, par son chemin exact
+            _forget_file(path)
     return _bilan(verdicts)
+
+
+def _added_track_verdicts(token, gen, url, track_file, made, uploaded):
+    """La piste AJOUTÉE (2026-12-31) : déposée dans l'onglet « Éléments d'entrée » de la card du morceau, elle devient une
+    card posée sans recharger ; le mixeur la liste et son départ s'enregistre."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services import added_parts
+    model, verdicts = type(gen), []
+
+    def parts():
+        return _in_plain_thread(lambda: [(one.pk, one.melody_reference.path) for one in model.objects.filter(
+            derived_from=gen, derived_role__startswith='added:')])
+
+    def start(pk):
+        return _in_plain_thread(lambda: added_parts.start_of(model.objects.get(pk=pk)))
+    with sync_playwright() as p:
+        nav, page, errors = _ouvrir(p, token)
+        try:
+            page.goto(BASE_URL.rstrip('/') + '/composer/', wait_until='load', timeout=60000)
+            tab = f'.wama-card[data-id="{gen.pk}"]:not(.is-batch) [data-card-tab="inputs"]'
+            page.wait_for_selector(tab, state='attached', timeout=30000)
+            page.evaluate("s => { window.__same = true; document.querySelector(s).click(); }", tab)
+            pane = '[data-held-card] [data-port-pane="added_parts"]'
+            page.wait_for_selector(pane, state='attached', timeout=30000)
+            if page.locator('[data-held-card] [data-port-tab="added_parts"]').count():
+                page.evaluate("() => document.querySelector('[data-held-card] [data-port-tab=\"added_parts\"]').click()")
+            page.locator(f'{pane} input[type="file"]').first.set_input_files(str(track_file))
+            page.wait_for_selector('[data-held-actions]:not([hidden]) [data-held-apply]', state='visible', timeout=15000)
+            page.evaluate("() => document.querySelector('[data-held-actions]:not([hidden]) [data-held-apply]').click()")
+            _until(lambda: len(parts()) == 1, page)
+            born = parts()
+            made += [pk for pk, _path in born]
+            uploaded += [path for _pk, path in born]
+            verdicts.append((len(born) == 1, f'la piste déposée devient une card ({len(born)})'))
+            if not born:
+                return verdicts
+            pk = born[0][0]
+            laid = f'.wama-card[data-id="{pk}"]'
+            _until(lambda: page.locator(laid).count() > 0, page)
+            verdicts.append((page.locator(laid).count() > 0 and page.evaluate('() => window.__same === true'),
+                             'sa card est posée sans recharger la page'))
+            page.goto(url, wait_until='load', timeout=60000)
+            field = '[data-mixer-start="added:1"]'
+            page.wait_for_selector(field, state='attached', timeout=30000)
+            listed = page.evaluate("() => [...document.querySelectorAll('.wama-brick-mixer [data-track]')].map(e => e.dataset.track)")
+            verdicts.append((listed == ['added:1'], f'le mixeur la liste ({listed})'))
+            page.evaluate("""s => { const f = document.querySelector(s); f.value = '1.5';
+                f.dispatchEvent(new Event('change', {bubbles: true})); }""", field)
+            _until(lambda: start(pk) == 1.5, page)
+            verdicts.append((start(pk) == 1.5, 'son départ s’enregistre'))
+            verdicts.append(_console(errors))
+        finally:
+            nav.close()
+    return verdicts
 
 
 def check_dataset_replaced():
@@ -4983,7 +5041,7 @@ def register_menu_scenarios():
              run=lambda ctx: check_binders(), timeout_s=300)
     register(id='composer.stem_mixer', app='composer', stage='ui',
              description="Mixeur des pistes séparées : une piste désactivée n'est pas listée et garde son "
-                         "niveau ; toutes désactivées, il le dit",
+                         "niveau ; toutes désactivées, il le dit ; une piste ajoutée est une card, avec son départ",
              run=lambda ctx: check_stem_mixer(), timeout_s=240)
     register(id='common.dataset_replaced', app='common', stage='ui',
              description="Redéposer un jeu de données du même nom : ce qui change est montré avant ; annulé, "

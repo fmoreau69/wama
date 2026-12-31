@@ -52,12 +52,12 @@ logger = logging.getLogger(__name__)
 
 def composing_setting(card) -> tuple:
     """`(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
-    compose les parties (`ProcessSpec.composes_derived`) ; `(None, '')` sinon. Une PARTIE seulement :
+    compose les parties (`ProcessSpec.composes_derived`) ; `(None, '')` sinon. Une PARTIE seulement, séparée ou ajoutée :
     un extrait ou une variation de la même source n'entre pas dans ce qu'elle compose, c'est son lot
     qui le tient."""
-    from wama.common.utils.derived_cards import PART, role_kind
+    from wama.common.utils.derived_cards import ADDED, PART, role_kind
     source = getattr(card, 'derived_from', None) if getattr(card, 'derived_from_id', None) else None
-    if source is None or role_kind(getattr(card, 'derived_role', '')) != PART:
+    if source is None or role_kind(getattr(card, 'derived_role', '')) not in (PART, ADDED):
         return None, ''
     # Le pipeline DÉCLARÉ par l'app, pas celui de la card (`pipeline_of`) : ce qu'une card ajoute à
     # son pipeline ne peut pas composer (`process_pipeline._NOT_ADDABLE`), et lire l'ajout de chaque
@@ -128,6 +128,11 @@ def _followed_source(card):
     if role_kind(getattr(card, 'derived_role', '')) == SEGMENT:
         return None
     return getattr(card, 'derived_from', None)
+
+
+def is_part_active(card) -> bool:
+    """Cette PARTIE entre-t-elle dans ce que sa source compose ? Son propre état, sans celui de la source."""
+    return _own_active(card)
 
 
 def is_active(card, _depth: int = 0) -> bool:

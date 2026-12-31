@@ -169,7 +169,8 @@
         var state = host._wamaInputs, bar = host.querySelector('[data-held-actions]');
         if (!state || !state.data || !bar) return;
         var now = staged(host), start = ownStart(host), busy = state.data.busy;
-        var filled = state.data.ports.some(function (p) { return p.files.length; });
+        var filled = state.data.ports.some(function (p) { return p.files.length && !p.cards; });
+        var others = now.given.concat(now.addresses, now.gone).some(function (one) { return !cardsPort(state, one); });
         var verb = state.data.lot ? 'Mettre à jour le lot' : filled ? 'Mettre à jour' : 'Ajouter';
         var again = start && start.dataset.cycleAction !== 'start';
         var apply_ = bar.querySelector('[data-held-apply]'), launch = bar.querySelector('[data-held-launch]');
@@ -182,10 +183,16 @@
         apply_.title = busy || '';
         launch.title = busy || (now.addresses.length ? 'Le fichier arrive d’abord : lancez la card ensuite.' : '');
         if (state.told) return;                                  // ce qu'on vient de dire reste jusqu'au geste suivant
-        say(host, now.any && filled && again && !busy
-            ? 'Le résultat actuel restera lisible, marqué périmé. Ce qui avait été tiré de l’ancien fichier quitte la card, '
+        say(host, now.any && !others ? 'Une ' + cardsPort(state).noun[0] + ' ajoutée devient une card, rangée sous celle-ci : son fichier se '
+              + 'remplace sur elle. La prochaine refusion en tient compte.'
+            : now.any && filled && again && !busy ? 'Le résultat actuel restera lisible, marqué périmé. Ce qui avait été tiré de l’ancien fichier quitte la card, '
               + 'comme sa référence de mesure ; rien n’est effacé. Pour garder cette card telle quelle, dupliquez-la d’abord.' : '');
         state.told = false;
+    }
+    /** Le port dont chaque fichier est une CARD (les pistes ajoutées à un morceau) — celui que `one` touche, ou null. */
+    function cardsPort(state, one) {
+        var id = one && (one.port || String(one).split(':')[0]);
+        return state.data.ports.filter(function (p) { return p.cards && (!one || p.id === id); })[0] || null;
     }
     function say(host, text, extra) {
         var line = host.querySelector('[data-held-said]');
@@ -251,10 +258,11 @@
     function apply(host, launch) {
         var state = host._wamaInputs, now = staged(host), root = host.querySelector('[data-held-card]');
         if (!state || state.sending || !now.any) return;
-        if (state.data.lot && now.gone.length && !state.agreed) {        // retirer un fichier d'un lot, c'est supprimer sa card
-            var n = now.gone.length;
+        var cards = now.gone.filter(function (one) { return state.data.lot || cardsPort(state, one); });
+        if (cards.length && !state.agreed) {                 // retirer un fichier d'un lot, une piste ajoutée : supprimer sa card
+            var n = cards.length;
             App.ask({
-                text: (n > 1 ? 'Supprimer ces ' + n + ' cards du lot, avec leurs résultats ? Leurs fichiers sont libérés, pas effacés.'
+                text: (n > 1 ? 'Supprimer ces ' + n + ' cards, avec leurs résultats ? Leurs fichiers sont libérés, pas effacés.'
                              : 'Supprimer la card de ce fichier, avec son résultat ? Le fichier est libéré, pas effacé.'),
                 okLabel: 'Supprimer', danger: true,
             }).then(function (answer) { if (answer.ok) { state.agreed = true; apply(host, launch); } });
@@ -297,7 +305,12 @@
         var followers = [].concat.apply([], (answer.changed || []).map(function (c) { return c.variations || []; }));
         var detached = [].concat.apply([], (answer.changed || []).map(function (c) { return c.detached || []; }));
         var many = detached.length > 1;
+        var born = [].concat.apply([], (answer.changed || []).map(function (c) { return c.added || []; }));
+        var parts = born.length + (answer.removed || []).length;
         App.toast(now.addresses.length ? 'Téléchargement lancé : la card prendra ce fichier à son arrivée.'
+            : parts ? [born.length ? born.length + (born.length > 1 ? ' cards ajoutées' : ' card ajoutée') : '',
+                       (answer.removed || []).length ? answer.removed.length + (answer.removed.length > 1 ? ' cards supprimées' : ' card supprimée') : '']
+                .filter(Boolean).join(', ') + ' sous la card #' + answer.id + '.'
             : 'Fichiers de la card #' + answer.id + ' mis à jour'
               + (followers.length ? ', ses variations suivent' : '') + '.'
               + (detached.length ? ' ' + detached.map(function (n) { return '« ' + n + ' »'; }).join(', ')
@@ -305,6 +318,12 @@
                           : ' décrivait l’ancien fichier : détaché de cette card, pas effacé.') : ''),
             detached.length ? 'warning' : 'success');
         return renewCard(host, followers).then(function (card) {
+            // Les cards nées ou retirées se posent sous elle, sans recharger ; sinon la page se relit.
+            return !parts ? card : global.WamaQueueActions.showBornCards(answer.id).then(function (laid) {
+                if (laid === false) global.location.reload();
+                return laid === false ? null : card;
+            });
+        }).then(function (card) {
             var start = launch && card && ownStart(card.querySelector(HOST) || host);
             if (start) start.click();
         });

@@ -134,8 +134,8 @@ register_surface(Surface(
            # version de plus de l'audio lu ; ses niveaux sont les réglages de la refusion.
            BrickSlot('mixer', 'stem_mixer', 0, 44, 1, 36, {
                'role': 'audio', 'tracks': 'stems', 'levels': 'remix_levels', 'process': 'remix',
-               'empty': "Pas de pistes séparées : cocher « Séparation des pistes » dans les "
-                        "réglages de la card, puis la lancer."}, zone='panel',
+               'empty': "Rien à mixer : cocher « Séparation des pistes » dans les réglages de la "
+                        "card, puis la lancer, ou ajouter une piste dans ses « Éléments d'entrée »."}, zone='panel',
                      # Aussi dans l'onglet « Pistes séparées » de l'aperçu (2026-11-19, décision de
                      # Fabien : l'aperçu en écriture là où c'est justifié) : on y mixe et l'on y
                      # lance la refusion sans ouvrir la page.
@@ -158,8 +158,8 @@ register_surface(Surface(
     settings=('remix_levels',),
     # L'original et ses pistes, servis avec le niveau que la refusion leur donnerait.
     context={'stems': 'stem_tracks'},
-    # Une card à pistes s'ouvre pour les mixer, même sans partition.
-    opens_with=('stems_index',),
+    # Une card à pistes, séparées ou ajoutées, s'ouvre pour les mixer, même sans partition.
+    opens_with=('stems_index', 'added_parts'),
     reruns='render', available=_score_available,
     # L'élément témoin des vignettes du catalogue des briques (nocturne) : une partition, sa
     # partition complète et un rendu audio — rien n'est lancé, les fichiers sont des témoins.

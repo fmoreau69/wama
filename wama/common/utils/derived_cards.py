@@ -61,8 +61,15 @@ SEGMENTS_ROLE = 'segments:'
 #: la sorte d'une card dérivée se lit sur son rôle, comme celle d'un extrait (`role_kind`).
 VARIATION_ROLE = 'variation:'
 
+#: Le rôle d'une partie AJOUTÉE par la personne (2026-12-31, `CARD_DESIGN` « La card d'entrée imbriquée ») : une piste
+#: qu'on joint à celles d'un morceau. Son NUMÉRO fait son identité, pas son fichier : il se remplace, elle reste.
+ADDED_ROLE = 'added:'
+
 #: Les SORTES de cards dérivées, lues sur leur rôle (`role_kind`) — une seule lecture pour toutes.
-SEGMENT, VARIATION, PART = 'segment', 'variation', 'part'
+SEGMENT, VARIATION, PART, ADDED = 'segment', 'variation', 'part', 'added'
+
+#: Ce que dit une partie ajoutée, devant son numéro : ni son fichier (il change), ni une virgule (elle se tape en liste).
+ADDED_LABEL = 'Ajout '
 
 #: Longueur du rôle (colonne `DerivedCardMixin.derived_role`).
 ROLE_MAX = 64
@@ -79,7 +86,8 @@ COPY_MARK = ' #'
 def role_kind(role) -> str:
     """La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
     segments), `VARIATION` (une card du plan d'essais de sa source), `PART` (une partie produite par
-    un process de la source — une piste séparée) ; '' pour une card qui ne dérive de rien."""
+    un process de la source — une piste séparée), `ADDED` (une partie jointe par la personne, avec SON
+    fichier) ; '' pour une card qui ne dérive de rien."""
     role = str(role or '')
     if not role:
         return ''
@@ -87,7 +95,22 @@ def role_kind(role) -> str:
         return SEGMENT
     if role.startswith(VARIATION_ROLE):
         return VARIATION
+    if role.startswith(ADDED_ROLE):
+        return ADDED
     return PART
+
+
+def added_role(taken=()) -> str:
+    """Le rôle d'une partie ajoutée NEUVE : le numéro qui suit le plus grand de `taken` — des rôles, et des noms tapés
+    ou réglés (« Ajout 2 ») : une partie neuve ne naît pas sous le nom d'une ancienne, donc coupée ou baissée d'avance."""
+    return f'{ADDED_ROLE}{max(map(added_number, taken), default=0) + 1}'
+
+
+def added_number(name) -> int:
+    """Le numéro de la partie ajoutée que `name` désigne, par son rôle ou son libellé ; 0 sinon."""
+    name = str(name or '').strip().casefold()
+    tail = name.removeprefix(ADDED_ROLE) if name.startswith(ADDED_ROLE) else name.removeprefix(ADDED_LABEL.casefold())
+    return int(tail) if tail != name and tail.strip().isdigit() else 0
 
 
 def variation_role(model_key: str = '', settings=None) -> str:
@@ -159,6 +182,8 @@ def role_label(role: str) -> str:
         if copy:
             shown = f'{shown} (copie {copy})'
         return shown or role
+    if role.startswith(ADDED_ROLE):
+        return f'{ADDED_LABEL}{added_number(role)}'
     return role
 
 
@@ -170,22 +195,25 @@ def variation_base(role) -> str:
 
 
 def common_kind(cards) -> str:
-    """La sorte que ces cards ont en COMMUN (`role_kind`) ; '' sans card, ou quand elles se mêlent."""
-    kinds = {role_kind(getattr(card, 'derived_role', '')) for card in cards or ()}
+    """La sorte que ces cards ont en COMMUN (`role_kind`) ; '' sans card, ou quand elles se mêlent. Séparées ou
+    ajoutées, les parties d'un morceau sont ses parties."""
+    kinds = {PART if (kind := role_kind(getattr(card, 'derived_role', ''))) == ADDED else kind for card in cards or ()}
     return kinds.pop() if len(kinds) == 1 else ''
 
 
 def copy_role(card) -> str:
     """Le rôle d'une COPIE ⧉ de `card` (décision D-c du 2026-12-09) : une variation copiée devient une
-    nouvelle variation de la même famille, son rôle marqué `#n`, unique sous la source ; les autres
-    cards dérivées gardent le rôle copié."""
+    nouvelle variation de la même famille, son rôle marqué `#n`, unique sous la source ; celle d'une partie
+    AJOUTÉE en est une autre ; les autres cards dérivées gardent le rôle copié."""
     role = getattr(card, 'derived_role', '') or ''
     source_id = getattr(card, 'derived_from_id', None)
-    if role_kind(role) != VARIATION or not source_id:
+    if role_kind(role) not in (VARIATION, ADDED) or not source_id:
         return role
     base = variation_base(role)
     taken = set(type(card).objects.filter(derived_from_id=source_id)
                 .values_list('derived_role', flat=True))
+    if role_kind(role) == ADDED:
+        return added_role(taken)
     number = 2
     while True:
         tail = f'{COPY_MARK}{number}'
@@ -320,9 +348,11 @@ def family_lot(source, derived):
     sous toute card montrée). Jusque-là elles rejoignaient le lot de leur source, à plat parmi ses
     autres filles — et les gestes de ce lot (▶, ZIP, compte) portaient sur des cards que
     l'utilisateur n'y avait pas mises. C'est la même règle à toute profondeur : une card dérivée
-    qui a ses propres dérivées les porte de la même façon."""
+    qui a ses propres dérivées les porte de la même façon.
+
+    De plusieurs lots (l'un est le ⧉ de l'autre), le PREMIER ouvert (2026-12-31) : c'est celui du morceau."""
     from wama.common.utils.batch_common import batch_of
-    for card in derived:
+    for card in sorted(derived, key=lambda one: one.pk):
         lot = batch_of(card)
         if lot is not None:
             return lot
@@ -670,12 +700,14 @@ def derive_cards(source, parts, *, field, reset_fields=None):
                 card = duplicate_instance(source, reset_fields=values,
                                           clear_fields=list(declared['output_fields']))
                 lot = _attach_derived(card, source, lot, declared, link, row, own_line)
+            cards.append(card)
+            if role_kind(role) == ADDED:
+                continue                      # son fichier ne vient pas de la source : qui l'ajoute dit d'où il vient
             # D'où vient le FICHIER : l'entrée de la card source, dont il est une piste.
             origin = ref_for(os.path.join(settings.MEDIA_ROOT, source_file)) if source_file else ''
             record_provenance(card, field, kind='app', ref=origin,
                               original_name=os.path.basename(rel),
                               source_path=os.path.join(settings.MEDIA_ROOT, rel))
-            cards.append(card)
         if lot is not None:
             total = lot.items.count()
             if getattr(lot, 'total', total) != total:

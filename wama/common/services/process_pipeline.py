@@ -79,6 +79,11 @@ TRACKS_KEY = '@tracks'
 #: actives) et ce qu'ils ont rendu. Une variation relancée, corrigée ou désactivée PÉRIME la fusion.
 MEMBERS_KEY = '@members'
 
+#: Clé de la photo d'un process qui COMPOSE les parties de la card (`ProcessSpec.composes_derived`) : `{rôle: {file,
+#: start, cut}}` des parties AJOUTÉES qui comptent (`services/added_parts`, 2026-12-31) — les parties séparées sont déjà
+#: dans la photo, par l'amont qui les rend.
+PARTS_KEY = '@parts'
+
 #: Les formes du résultat lisible d'un process (`ProcessSpec.result_format`) : '' = texte brut.
 RESULT_FORMATS = ('', 'markdown', 'coherence', 'segments', 'timed_words')
 #: Les formes lues dans un FICHIER DE DONNÉES des `outputs` du process, quand il ne déclare pas de
@@ -155,6 +160,9 @@ def preload(items) -> None:
     # Les PISTES des réglages (2026-12-06) : une requête pour la page, seulement pour une app dont
     # un process honore un réglage qui varie dans le temps.
     tracked = _tracked_items(items)
+    # Les parties AJOUTÉES (2026-12-31) : une requête pour la page, pour une app qui en reçoit.
+    from wama.common.services import added_parts
+    added_parts.preload(items)
     # Pourquoi une étape est PÉRIMÉE (2026-12-27) : les réglages changés, en une requête pour la page, à la
     # première qui l'est.
     from wama.common.services import setting_changes
@@ -224,6 +232,8 @@ def release(item) -> None:
     item.__dict__.pop(APPLIES_MEMO, None)
     item.__dict__.pop(CUTS_MEMO, None)
     item.__dict__.pop(TRACKS_MEMO, None)
+    from wama.common.services import added_parts
+    item.__dict__.pop(added_parts.MEMO, None)
     card_pipelines.release(item)
 
 
@@ -423,6 +433,12 @@ class ProcessSpec:
                   réglable d'avance comme tout réglage (Studio, assistant, lot), écrit par la
                   désactivation d'une card, lu par la glu ; il périme le process comme tout
                   réglage qu'il surveille. '' : le process ne compose rien.
+      adds_parts  le process compose AUSSI des parties que la personne AJOUTE (2026-12-31, `CARD_DESIGN` « La card
+                  d'entrée imbriquée » : joindre une piste à celles d'un morceau) ; la valeur est le chemin
+                  `module:attribut` vers `(élément, [(rôle, fichier)]) -> [cards]`, qui les fait naître comme celles
+                  qu'il compose déjà. Le geste, la photo (`PARTS_KEY`) et le menu sont communs (`services/added_parts`) ;
+                  la glu les lit par `added_parts.parts_of`. Une card qui en a n'est pas privée de son entrée par une
+                  séparation coupée (`starved`). '' : il ne compose que ce que la card produit.
       fuses_variations  le process FUSIONNE les résultats des VARIATIONS de la card — la source
                   d'un plan d'essais (`WAMA_QUALITE §10.12.1` points 6-7, 2026-12-21) : sa meilleure
                   version. Il FERME ce qui varie : lui et son aval sont joués par la source, sur la
@@ -476,6 +492,7 @@ class ProcessSpec:
     pipeline: str = ''
     cut_inputs: tuple = ()
     composes_derived: str = ''
+    adds_parts: str = ''
     over_time: object = None
     fuses_variations: bool = False
     launch_models: object = None
@@ -615,7 +632,7 @@ def item_zone(app: str, item) -> dict:
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
                 'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs',
-                'composes_derived', 'over_time', 'fuses_variations', 'launch_models')
+                'composes_derived', 'adds_parts', 'over_time', 'fuses_variations', 'launch_models')
 
 
 class AppPipeline:
@@ -998,6 +1015,8 @@ class AppPipeline:
                              # 2026-12-01 : écrit seulement quand il est posé (ajout pur).
                              **({'composes_derived': spec.composes_derived}
                                 if spec.composes_derived else {}),
+                             # 2026-12-31 : écrit seulement quand il est posé (ajout pur).
+                             **({'adds_parts': spec.adds_parts} if spec.adds_parts else {}),
                              # 2026-12-06 : écrit seulement quand il est posé (ajout pur).
                              **({'over_time': dict(spec.over_time)} if spec.over_time else {}),
                              # 2026-12-21 : écrit seulement quand il est posé (ajout pur).
@@ -1269,6 +1288,12 @@ class AppPipeline:
         members = self.members_of(spec, item)
         if members:
             taken[MEMBERS_KEY] = members
+        # Les parties AJOUTÉES (2026-12-31) : écrites seulement quand il y en a — la photo des autres cards est celle d'avant.
+        if spec.adds_parts:
+            from wama.common.services import added_parts
+            parts = added_parts.photo(item)
+            if parts:
+                taken[PARTS_KEY] = parts
         return taken
 
     def members_of(self, spec: ProcessSpec, item) -> dict:
@@ -1313,11 +1338,7 @@ class AppPipeline:
         # tout pour une card sans geste (`CUTS_MEMO` posé vide par la lecture groupée).
         cuts = item.__dict__.get(CUTS_MEMO)
         if cuts is None:
-            from wama.common.utils.media_marks import port_cuts
-            cuts = {port: ({'hidden': [list(one) for one in said['hidden']],
-                            'order': [list(one) for one in said['order']]}
-                           if isinstance(said, dict) else [list(one) for one in said])
-                    for port, said in port_cuts(item).items()}
+            cuts = cuts_said(item)
             if PRELOADED in item.__dict__:
                 item.__dict__[CUTS_MEMO] = cuts
         from wama.common.utils.media_marks import PLACE_SEP
@@ -1454,6 +1475,10 @@ class AppPipeline:
                     if not port.optional and port.key not in INPUT_TYPES]
         if not required:
             return False
+        if spec.adds_parts:
+            from wama.common.services import added_parts
+            if added_parts.photo(item):        # des parties ajoutées à composer : il n'a pas besoin de l'amont coupé
+                return False
         upstreams = [self._by_key[key] for key in self.read_upstreams(spec, item)]
         for port in required:
             providers = [up for up in upstreams if self.output_type(up) == port.data_type]
@@ -1792,7 +1817,7 @@ class AppPipeline:
 
     #: Ce qui, hors d'un réglage de la card, a périmé une étape (les clés en `@` de sa photo).
     OTHER_CAUSES = ((CUT_KEY, 'coupe changée'), (TRACKS_KEY, 'images clés changées'), (NODE_KEY, 'réglages de l’étape changés'),
-                    (MEMBERS_KEY, 'variations changées'))
+                    (MEMBERS_KEY, 'variations changées'), (PARTS_KEY, 'pistes ajoutées changées'))
 
     def stale_reasons(self, item, rows: dict) -> dict:
         """`{étape périmée: {short, detail, title}}` — le petit texte qui dit POURQUOI (2026-12-27, demande de
@@ -2731,12 +2756,24 @@ def process_of_function(function_key: str):
     return None, None
 
 
+def cuts_said(item) -> dict:
+    """La coupe de chaque port de la card (`media_marks.port_cuts`), telle qu'une photo la garde."""
+    from wama.common.utils.media_marks import port_cuts
+    return {port: ({'hidden': [list(one) for one in said['hidden']], 'order': [list(one) for one in said['order']]}
+                   if isinstance(said, dict) else [list(one) for one in said])
+            for port, said in port_cuts(item).items()}
+
+
 def settle_card(item) -> None:
     """Une card dont un réglage, une coupe, une image clé vient d'être enregistré, défait ou rétabli : ses étapes
     revenues à l'état de leur lancement ne sont plus périmées (`AppPipeline.settle_back`). Ne lève jamais."""
     pipeline = process_runs.safely(pipeline_of, item)
     if pipeline is not None:
         process_runs.safely(pipeline.settle_back, item)
+    # Une partie AJOUTÉE au mélange de sa source : sa coupe est dans la photo de ce mélange (2026-12-31).
+    from wama.common.utils.derived_cards import ADDED, role_kind
+    if getattr(item, 'derived_from_id', None) and role_kind(getattr(item, 'derived_role', '')) == ADDED:
+        settle_card(item.derived_from)
 
 
 def pipeline_of(item) -> AppPipeline | None:

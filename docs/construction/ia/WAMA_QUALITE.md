@@ -4258,8 +4258,9 @@ en propositions (`7306c29a0`, `fusion/versions.py`) ; reste le vote mot à mot.)
   mais comme un REMPLACEMENT (« il remplace l'entrée, donc il périme ») : ⏳ y ajouter l'AJOUT (un port
   qui en tient plusieurs), le remplacement restant celui d'un port à un seul fichier.
 - D-h ✅ le décalage d'un flux se range sur l'EMPLOI du fichier (à côté de sa coupe), calculé par
-  corrélation des sons, ajustable à la main. 🔄 Le calcul est écrit (2026-12-31, `common/utils/sound_sync`) ; ⏳ le rangement et le
-  réglage à la main ne le sont pas : `ROADMAP §34`.
+  corrélation des sons, ajustable à la main. 🔄 Le calcul est écrit (2026-12-31, `common/utils/sound_sync`) ; ✅ le rangement et le
+  réglage à la main aussi, pour une piste ajoutée à un morceau (`port_fields.port_start`, `added_parts.set_start`) ; ⏳ les
+  employer avec le calcul : `ROADMAP §34`.
 
 **Les familles de cards — la lecture validée par Fabien le 2026-12-08** (⚠ domicile : `ROUTE §10.7`,
 indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopié) :

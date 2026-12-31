@@ -244,6 +244,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # Le process compose les cards dérivées : le réglage qui dit leurs états (2026-12-02).
         if s.get('composes_derived'):
             args.append(f"composes_derived={str(s['composes_derived'])!r}")
+        # … et reçoit celles que la personne ajoute (2026-12-31).
+        if s.get('adds_parts'):
+            args.append(f"adds_parts={generated_task_path(manifest, s['adds_parts'])!r}")
         # Les réglages qui VARIENT dans le temps et comment il les honore (2026-12-06).
         if s.get('over_time'):
             args.append(f"over_time={dict(s['over_time'])!r}")

@@ -631,7 +631,7 @@ class StemSeparationTest(_InputProcessCase):
         from wama.common.services import card_activity
         mixed = []
 
-        def fake_mix(original, stems, gains, kept=None):
+        def fake_mix(original, stems, gains, **_):
             mixed.append(dict(gains))
             return np.zeros((2, 64)), 44100
 
@@ -715,7 +715,7 @@ class StemSeparationTest(_InputProcessCase):
         self.client.force_login(self.user)
         mixed = []
 
-        def fake_mix(original, files, gains, kept=None):
+        def fake_mix(original, files, gains, **_):
             mixed.append(dict(gains))
             return np.zeros((2, 64)), 44100
 
@@ -1002,6 +1002,197 @@ class StemSeparationTest(_InputProcessCase):
         gen = self._run(separate_stems=True, melody_reference=self._cover())
         self.assertNotIn('separate', self._states(gen))
         self.assertEqual(([], {}), (_Separator.calls, self._stems(gen)))
+
+
+class AddedTrackTest(_InputProcessCase):
+    """A track of one's own, ADDED to a piece (2026-12-31, agreed by Fabien on 12-29) : « original − the separated
+    tracks turned off + the added ones, each at its level, at its start ». It is a card of the piece's lot, whose file is
+    replaced on itself ; the separation played again leaves it alone ; without one the remix renders what it did."""
+
+    RATE = 22050
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+
+    def _tone(self, seconds=0.25, level=0.2, name='mine.wav'):
+        import numpy as np
+        import soundfile as sf
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        said = io.BytesIO()
+        samples = level * np.sin(2 * np.pi * 330 * np.arange(int(seconds * self.RATE)) / self.RATE)
+        sf.write(said, samples, self.RATE, format='WAV')
+        return SimpleUploadedFile(name, said.getvalue(), content_type='audio/wav')
+
+    def _url(self, card):
+        return f'/common/api/card/composer/{card.pk}/inputs/'
+
+    def _add(self, gen, **tone):
+        answer = self.client.post(self._url(gen), {'added_parts': self._tone(**tone)})
+        self.assertEqual(200, answer.status_code, answer.content)
+        return ComposerGeneration.objects.get(pk=answer.json()['changed'][0]['added'][0])
+
+    def _piece(self, separate=True):
+        gen = self._run(separate_stems=separate, melody_reference=self._cover())
+        if separate:
+            StemSeparationTest._real_audio(self, gen)
+        else:
+            import numpy as np
+            import soundfile as sf
+            sf.write(str(Path(self.tmp) / gen.melody_reference.name), np.zeros((self.RATE, 2)), self.RATE, format='WAV')
+        return gen
+
+    def _remixed(self, gen):
+        import soundfile as sf
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING', remix_stems=True)
+        gen = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
+        out = None
+        if gen.remix_audio:
+            out, _rate = sf.read(str(Path(self.tmp) / gen.remix_audio.name), always_2d=True)
+        return gen, out
+
+    def test_it_is_a_card_of_the_lot_of_the_piece_and_its_file_is_replaced_on_itself(self):
+        from wama.common.utils.batch_common import batch_of
+        gen = self._piece()
+        track = self._add(gen)
+        separated = ComposerGeneration.objects.get(derived_from=gen, derived_role='drums')
+        self.assertEqual(batch_of(separated).pk, batch_of(track).pk)
+        self.assertEqual(('added:1', 'Ajout 1', 'PENDING'), (track.derived_role, track.derived_label, track.status))
+        ports = {p['id']: p for p in self.client.get(self._url(gen)).json()['ports']}
+        self.assertEqual([track.pk], [f['rank'] for f in ports['added_parts']['files']])
+        def replaceable(card):
+            return [p['replaceable'] for p in self.client.get(self._url(card)).json()['ports'] if p['files']]
+        self.assertEqual(([True], [False]), (replaceable(track), replaceable(separated)))
+        former = Path(self.tmp) / track.melody_reference.name
+        answer = self.client.post(self._url(track), {'work_audio': self._tone(name='other.wav')})
+        self.assertEqual(200, answer.status_code, answer.content)
+        track.refresh_from_db()
+        self.assertNotEqual(former.name, Path(track.melody_reference.name).name)
+        self.assertTrue(former.is_file(), 'released, never erased')
+
+    def test_a_piece_without_separation_takes_one_too_and_the_page_mixes_it(self):
+        import numpy as np
+        from wama.common.surfaces import surface
+        gen = self._piece(separate=False)
+        page = surface('composer', 'score')
+        self.assertFalse(page.can_open(gen)[0])
+        track = self._add(gen)
+        gen = ComposerGeneration.objects.get(pk=gen.pk)
+        self.assertEqual((True, ''), page.can_open(gen))
+        heard = page.context_of(gen)['stems']['tracks']
+        self.assertEqual([('added:1', 'Ajout 1', 1.0, True, 0)],
+                         [(t['key'], t['label'], t['gain'], t['added'], t['start']) for t in heard])
+        gen, out = self._remixed(gen)
+        self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], process_runs.line(gen, 'remix').error_message)
+        self.assertEqual('Refusion avec Ajout 1', process_runs.line(gen, 'remix').output_summary['label'])
+        self.assertAlmostEqual(0.2, float(np.abs(out).max()), delta=0.01)
+        self.assertNotIn(':', Path(gen.remix_audio.name).name)
+        self.assertTrue(track.pk)
+
+    def test_it_is_mixed_at_its_start_and_its_level_and_may_outlast_the_piece(self):
+        import numpy as np
+        from wama.common.services import card_activity
+        gen = self._piece()
+        track = self._add(gen, seconds=0.5)
+        for card in ComposerGeneration.objects.filter(derived_from=gen).exclude(pk=track.pk):
+            card_activity.set_active(card, False)
+        answer = self.client.post(self._url(track), {'start': '0,75'})
+        self.assertEqual((200, 0.75), (answer.status_code, answer.json()['start']), answer.content)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(remix_levels={'added:1': '0.5'})
+        gen, out = self._remixed(gen)
+        self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], process_runs.line(gen, 'remix').error_message)
+        self.assertAlmostEqual(1.25, len(out) / 44100, places=2)
+        self.assertAlmostEqual(0.1, float(np.abs(out[int(0.8 * 44100):, 0]).max()), delta=0.01)
+        # The original minus its two tracks : silence before the start (away from the edges of the square wave).
+        self.assertLess(float(np.median(np.abs(out[:int(0.7 * 44100), 0]))), 0.005)
+
+    def test_what_changes_the_mix_stales_the_remix_and_undoing_it_settles_it(self):
+        from wama.common.models import JOB_STALE
+        from wama.common.services import card_activity, card_history
+        from wama.common.services.process_pipeline import pipeline_of
+        gen = self._piece()
+        track = self._add(gen)
+        gen, _out = self._remixed(gen)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='SUCCESS')
+
+        def state():
+            present = ComposerGeneration.objects.get(pk=gen.pk)
+            pipeline_of(present).refresh(present)
+            return self._states(present)['remix']
+        self.assertEqual(JOB_SUCCESS, state())
+        self.client.post(self._url(track), {'start': '3'})
+        self.assertEqual(JOB_STALE, self._states(gen)['remix'], 'said by the gesture itself, before any page reads the card')
+        self.assertEqual(JOB_STALE, state(), 'another start')
+        card_history.step(ComposerGeneration.objects.get(pk=gen.pk), user=self.user)
+        track.refresh_from_db()
+        self.assertEqual((0, JOB_SUCCESS), (self.client.get(self._url(track)).json()['start'], state()))
+        second = self._add(gen)
+        self.assertEqual(JOB_STALE, self._states(gen)['remix'], 'one more track')
+        self.client.post(self._url(gen), {'remove': f'added_parts:{second.pk}'})
+        self.assertEqual(JOB_SUCCESS, state(), 'and without it, the mix is the one rendered')
+        card_activity.set_active(ComposerGeneration.objects.get(pk=track.pk), False)
+        self.assertEqual(JOB_STALE, state(), 'turned off')
+
+    def test_separating_again_leaves_the_added_tracks_alone(self):
+        gen = self._piece()
+        track = self._add(gen)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING')
+        self._run(ComposerGeneration.objects.get(pk=gen.pk), process='separate')
+        self.assertEqual({'vocals', 'drums', 'added:1'},
+                         set(ComposerGeneration.objects.filter(derived_from=gen).values_list('derived_role', flat=True)))
+        self.assertTrue((Path(self.tmp) / track.melody_reference.name).is_file())
+
+    def test_removed_it_leaves_the_mix_and_its_name_is_not_given_again(self):
+        gen = self._piece()
+        first = self._add(gen)
+        ComposerGeneration.objects.filter(pk=gen.pk).update(remix_levels={'added:1': '0.5'})
+        answer = self.client.post(self._url(gen), {'remove': f'added_parts:{first.pk}'})
+        self.assertEqual((200, [first.pk]), (answer.status_code, answer.json()['removed']), answer.content)
+        self.assertFalse(ComposerGeneration.objects.filter(pk=first.pk).exists())
+        self.assertTrue((Path(self.tmp) / first.melody_reference.name).is_file(), 'released, never erased')
+        self.assertEqual('added:2', self._add(gen).derived_role, 'the level of the first one is not its own')
+        gen, _out = self._remixed(gen)
+        self.assertEqual(JOB_SUCCESS, self._states(gen)['remix'], process_runs.line(gen, 'remix').error_message)
+
+    def test_what_cannot_be_added_is_refused_and_said(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        gen = self._piece()
+        stem = ComposerGeneration.objects.get(derived_from=gen, derived_role='drums')
+        refused = {
+            'a file that is no sound': (gen, {'added_parts': SimpleUploadedFile('note.pdf', b'%PDF-')}),
+            'a start on a separated track': (stem, {'start': '2'}),
+            'a start that is no number': (self._add(gen), {'start': 'bientôt'}),
+            'a separated track to remove': (gen, {'remove': f'added_parts:{stem.pk}'}),
+        }
+        for case, (card, given) in refused.items():
+            with self.subTest(case=case):
+                answer = self.client.post(self._url(card), given)
+                self.assertEqual(409, answer.status_code, answer.content)
+                self.assertTrue(answer.json()['error'])
+        self.assertEqual(3, ComposerGeneration.objects.filter(derived_from=gen).count())
+        ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING')
+        answer = self.client.post(self._url(gen), {'added_parts': self._tone()})
+        self.assertEqual(409, answer.status_code)
+        self.assertIn('arrêtez', answer.json()['error'])
+
+    def test_the_assistant_adds_a_track_and_sets_its_start(self):
+        from django.contrib.auth.models import Group
+        from wama import tool_api
+        from wama.accounts.permissions import GROUP_PREFIX
+        self.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}communication')[0])
+        gen = self._piece()
+        rel = f'users/{self.user.pk}/temp/voice.wav'
+        path = Path(self.tmp) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self._tone().read())
+        said = tool_api.change_item_files(self.user, 'composer', gen.pk, file=rel, port='added_parts')
+        self.assertNotIn('error', said)
+        track = ComposerGeneration.objects.get(derived_from=gen, derived_role='added:1')
+        self.assertEqual(4.5, tool_api.change_item_files(self.user, 'composer', track.pk, start=4.5)['start'])
+        self.assertEqual(rel, track.melody_reference.name, 'pointed at, never copied')
+        said = tool_api.change_item_files(self.user, 'composer', gen.pk, port='added_parts', rank=track.pk, remove=True)
+        self.assertNotIn('error', said)
+        self.assertFalse(ComposerGeneration.objects.filter(pk=track.pk).exists())
 
 
 class TheToggleReachesTheCardTest(TestCase):

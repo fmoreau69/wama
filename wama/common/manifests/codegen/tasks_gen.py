@@ -376,6 +376,7 @@ _DECLARED_GLUE = {
                'wama.common.services.process_pipeline.AppPipeline.declared_result'),
     'from_selection': ('item, roles', '`ProcessSpec.from_selection`',
                        'wama.common.utils.process_views.start_on_selection'),
+    'adds_parts': ('item, parts=None', '`ProcessSpec.adds_parts`', 'wama.common.services.added_parts.add'),
     'launch_models': ('item, ctx', '`ProcessSpec.launch_models`',
                       'wama.common.utils.task_skeleton._plays_remote'),
     # Les crochets d'une SURFACE (facette `surfaces`, 2026-11-10) : un chemin pointé comme les
@@ -452,7 +453,7 @@ def declared_glue(manifest: dict, steps: list, modules=None) -> list:
     modules = {f'{app_id}.{m}' for m in (modules or _task_modules(manifest))}
     declared = [((proc.get('ingest') or {}).get('derive'), 'derive')]
     declared += [(s.get(role), role) for s in steps for role in ('eta', 'result', 'from_selection',
-                                                              'launch_models')]
+                                                              'adds_parts', 'launch_models')]
     declared += [(s.get(role), role) for s in declared_surfaces(manifest) if isinstance(s, dict)
                  for role in SURFACE_HOOKS]
     out = []

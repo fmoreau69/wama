@@ -512,6 +512,8 @@ def discard_element(item, *, progress_key='', on_delete=None):
         cache.delete(progress_key.format(pk=item.pk))
     release_card_files(item)
     item.delete()
+    from wama.common.services import added_parts
+    added_parts.gone(item)
 
 
 def _lot_waits_on(item):

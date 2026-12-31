@@ -6056,7 +6056,7 @@ def get_item_files(user, app: str, pk: int) -> dict:
 
 @tool_effect(WRITE)
 def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', rank: int = None,
-                      remove: bool = False) -> dict:
+                      remove: bool = False, start: float = None) -> dict:
     """
     REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
     replace or remove one. The item keeps its settings and its place; its present result stays readable
@@ -6065,6 +6065,10 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
     against) — tell the user. Nothing is deleted; kept versions hold their own source file. Refused while
     the item runs (stop it first). To reuse its settings on ANOTHER file without losing this item, offer
     to duplicate it first (`duplicate_item`) and replace the file of the copy.
+    ADD A TRACK TO A PIECE (music): `port="added_parts"` on the item of the piece. The track becomes its own
+    item under the piece: its file is replaced on that item, turned off with `set_card_active`, and `start`
+    lays it in the piece. The piece's next « Refusion » mixes it in: original − the separated tracks turned
+    off + the added ones.
 
     Args:
         app:    app id the item belongs to.
@@ -6072,10 +6076,12 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
         file:   the new file: a path (find_user_files), an http(s) URL or a media-library asset name.
         port:   input id, as `get_item_files` gives it; empty = the one input that can be changed.
         rank:   on an input that keeps several files, which one to replace or remove; empty = add.
-        remove: true to remove the file at `rank` instead.
+        remove: true to remove the file at `rank` instead (`added_parts`: `rank` is the track's item id).
+        start:  on an ADDED track's own item, alone: when it begins in the piece, in seconds (12.5 ; negative:
+                its beginning is not heard).
 
     Returns:
-        {"app","id","ports":[…],"changed":[{"port","files","kept_version": number of the version that
+        {"id","source","start"} for `start`, else {"app","id","ports":[…],"changed":[{"port","files","kept_version": number of the version that
         keeps the former result (when versions are on),"variations": items that followed,"detached": names
         of the files that described the former one}]} or
         {"error","new_cards": true when these files would make new items}
@@ -6087,7 +6093,11 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
     read = get_item_files(user, app, pk)
     if read.get('error'):
         return read
-    offered = [p for p in read['ports'] if p['replaceable']]
+    if start is not None:
+        status_code, payload = _route_view(user, 'common:api_card_inputs', [app, pk],
+                                           data={'start': start, 'place': 'assistant'})
+        return payload if status_code == 200 else {'error': (payload or {}).get('error') or f'HTTP {status_code}'}
+    offered = [p for p in read['ports'] if p['replaceable'] and (port or not p.get('cards'))]
     if not port:
         held = [p for p in offered if p['files']] or offered
         if len(held) != 1:
@@ -6102,7 +6112,8 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
             return {'error': "Donnez le fichier (`file`)."}
         item, _refusal = _versioned_item(user, app, pk, write=False)
         try:
-            data[designation_field(port)] = _held_file(user, read['app'], element_domain(item) or '', port, file)
+            like = next((p.get('like') for p in offered if p['id'] == port), None) or port
+            data[designation_field(port)] = _held_file(user, read['app'], element_domain(item) or '', like, file)
         except InputRefused as refused:
             return {'error': str(refused)}
     status_code, payload = _route_view(user, 'common:api_card_inputs', [app, pk], data=data)

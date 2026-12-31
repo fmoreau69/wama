@@ -65,8 +65,10 @@ def _several(card, port: dict) -> bool:
 def fixed_reason(card) -> str:
     """Pourquoi les fichiers de cette card ne se changent pas SUR ELLE ('' : ils se changent). Ce qui passera (un
     traitement en cours) n'en est pas : `busy_reason`."""
-    from wama.common.utils.derived_cards import SEGMENT, VARIATION, role_kind
+    from wama.common.utils.derived_cards import ADDED, SEGMENT, VARIATION, role_kind
     kind = role_kind(getattr(card, 'derived_role', '')) if getattr(card, 'derived_from_id', None) else ''
+    if kind == ADDED:                    # une piste que la personne a jointe : son fichier est à elle
+        return ''
     if kind == VARIATION:
         return ("Cette card essaie d'autres réglages sur le fichier de sa card source : remplacez-le sur la card "
                 "source, ses variations suivront.")
@@ -107,6 +109,7 @@ def held(card) -> dict:
     changer. `source` : la card dont lui vient son fichier, quand il ne se change pas sur elle."""
     from django.core.cache import cache
     from wama.common.app_registry import category_of_path, file_natures, port_accept
+    from wama.common.utils.derived_cards import ADDED, role_kind
     from wama.common.utils.app_modes import INPUT_TYPES, element_domain_or_first
     from wama.common.utils.port_fields import ranked_files
     app, fixed, names = card._meta.app_label, fixed_reason(card), _held_names(card)
@@ -128,9 +131,13 @@ def held(card) -> dict:
         ports.append({'id': port, 'label': (INPUT_TYPES.get(port) or {}).get('label') or port, 'accept': '',
                       'several': False, 'required': False, 'files': kept, 'replaceable': False,
                       'removable': False})
+    from wama.common.services import added_parts
+    more = added_parts.held_port(card)
     return {'app': app, 'id': card.pk, 'domain': element_domain_or_first(card) or '', 'fixed': fixed,
             'source': card.derived_from_id if fixed else None,
-            'busy': '' if fixed else busy_reason(card), 'arriving': bool(cache.get(_arriving_key(card))), 'ports': ports}
+            'busy': '' if fixed else busy_reason(card), 'arriving': bool(cache.get(_arriving_key(card))),
+            'ports': ports + ([more] if more else []),
+            **({'start': added_parts.start_of(card)} if role_kind(getattr(card, 'derived_role', '')) == ADDED else {})}
 
 
 def read_only(payload: dict) -> dict:
@@ -180,6 +187,9 @@ def _port(card, port_id: str) -> dict:
 def check(card, port_id: str, received) -> dict:
     """Le port que `received` peut remplir sur `card`, sans rien écrire. Lève `InputsRefused`."""
     from wama.common.app_registry import file_natures, port_takes
+    from wama.common.services import added_parts
+    if port_id == added_parts.PORT:
+        return added_parts.check(card, received)
     if reason := fixed_reason(card) or busy_reason(card):
         raise InputsRefused(reason)
     port = _port(card, port_id)
@@ -252,6 +262,9 @@ def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = 
     l'ancien et ne valent plus pour celui-ci. Lève `InputsRefused`, rien n'a changé."""
     from django.db import transaction
     received = [item for item in received or () if item is not None]
+    from wama.common.services import added_parts
+    if port_id == added_parts.PORT:      # une card de plus ; en retirer une passe par sa corbeille (`input_views`)
+        return added_parts.add(card, received, rank=rank, user=user, place=place)
     port = check(card, port_id, received)
     if remove:
         _may_remove(card, port, rank)
@@ -304,7 +317,9 @@ def change_all(card, given=None, gone=(), *, rank: int = None, user=None, place:
     work = {port['id'] for port in _ports(card) if port.get('group') == 'travail'}
     steps = [(port_id, received, rank, False) for port_id, received in sorted(given.items(), key=lambda one: one[0] not in work)]
     steps += [(port_id, (), gone_rank, True) for port_id, gone_rank in gone]
-    return [change(card, port_id, received, rank=at, remove=remove, user=user, place=place, keep=not index)
+    from wama.common.services.added_parts import PORT
+    first = next((index for index, step in enumerate(steps) if step[0] != PORT), None)      # une piste de plus ne garde rien
+    return [change(card, port_id, received, rank=at, remove=remove, user=user, place=place, keep=index == first)
             for index, (port_id, received, at, remove) in enumerate(steps)]
 
 
@@ -347,7 +362,7 @@ def take_address(card, port_id: str, address: str, *, user) -> str:
     from wama.common.utils.source_ingest import download_to_user, port_mode
     app, path, refusal = card._meta.app_label, '', ''
     try:
-        port = _port(card, port_id)
+        port = check(card, port_id, ())
         path = download_to_user(user, address, port_mode(app, element_domain_or_first(card), file_natures(port)))
         card.refresh_from_db()
         with writing(user, card) as own:
@@ -416,8 +431,10 @@ def _lay(card, port_id: str, received, *, rank, remove: bool, several: bool) -> 
         except ValueError as refused:
             raise InputsRefused(str(refused))
         return
-    former = _former_names(card, port_id, 0)
+    former, start = _former_names(card, port_id, 0), port_fields.port_start(card, port_id)
     port_fields.store_port_inputs(card, port_id, received)
+    if start:                            # la place d'une piste ajoutée dans son morceau n'est pas celle de son fichier
+        port_fields.store_port_start(card, port_id, start)
     value = port_fields.port_value(card, port_id)
     if _feeds_ingest(card, port_id):
         from wama.common.utils.source_ingest import learn_file_facts

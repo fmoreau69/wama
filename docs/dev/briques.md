@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**319 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**320 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -481,7 +481,7 @@ Une app DÉCLARE les process de sa card (`ProcessSpec` : amonts, réglages surve
 
 - **Domicile** : `wama/common/services/process_pipeline.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Pipeline DÉCLARÉ d'une app — la pièce du moteur commun qui dit « cette card porte PLUSIEURS process, dans cet ordre, et voici lesquels sont à (re)jouer ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 3.2, 4.3 à 4.5 (marche P3, palier B) et décision n°11.
-- **API publique** (27) :
+- **API publique** (28) :
   - `words_segments(words, gap: float=1.2, longest: int=14) -> list` — Des MOTS HORODATÉS (`[{word, start, end}]`, les paroles d'une chanson, un alignement) en
   - `segments_text(segments) -> str` — Des SEGMENTS de parole (`result_format='segments'` : `[{speaker, time_range, text}]`) en
   - `preload(items) -> None` — Lit en UNE requête les lignes d'exécution de tous ces éléments (même modèle) et les pose
@@ -497,6 +497,7 @@ Une app DÉCLARE les process de sa card (`ProcessSpec` : amonts, réglages surve
   - `class AppPipeline` — Le pipeline déclaré d'une app : ses `ProcessSpec`, et ce qui s'en dérive.
   - `register_app_pipeline(app: str, specs, *, label: str, description: str='', source_ref: str='', model_of=None) -> AppPipeline` — Déclare le pipeline d'une app et l'inscrit comme source de manifeste `pipeline` sous la
   - `process_of_function(function_key: str)` — `(pipeline, ProcessSpec)` de l'ÉTAPE de card qu'est la fonction `function_key` — le process
+  - `cuts_said(item) -> dict` — La coupe de chaque port de la card (`media_marks.port_cuts`), telle qu'une photo la garde.
   - `settle_card(item) -> None` — Une card dont un réglage, une coupe, une image clé vient d'être enregistré, défait ou rétabli : ses étapes
   - `pipeline_of(item) -> AppPipeline | None` — Le pipeline de CETTE card : celui que son app déclare, ÉTENDU de ce que la card lui ajoute
   - `inapplicable_settings(item, rows=None, pipeline=None) -> tuple` — Les réglages SANS OBJET pour cette card (2026-11-17, Fabien : « une card de piste séparée
@@ -2415,7 +2416,7 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
 
 - **Domicile** : `wama/common/services/revisions.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md §7.1](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
-- **API publique** (54) :
+- **API publique** (58) :
   - `json_safe(value)` — Une valeur de réglage telle qu'un JSONField la gardera (Decimal, date… → chaîne ; un
   - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de SON DOMAINE (`app_modes.element_schema`).
   - `text_fingerprint(value) -> str` — Empreinte d'une sortie qui est un TEXTE (pas un fichier) — celle des révisions, et celle
@@ -2425,6 +2426,10 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
   - `fingerprint_references(fingerprints) -> list` — `[{process, path: '', sha256}]` des empreintes `{clé du process: empreinte}` que les process
   - `record_revision(app_id: str, item, *, origin: str='process', user=None, outcome=None, model_keys=None, instruction: str='', output_fields=None, values=None, fi…` — Donne à `item` sa révision suivante. Rend la ligne créée, ou None si rien n'a pu
   - `note_measures(app_id: str, item, measures) -> None` — Pose `measures` (`result_evaluation.measured`) sur le passage dont le résultat PRÉSENT est l'état : une
+  - `other_file(app_id: str, item, revision) -> str` — Le nom du fichier qui a fait `revision` quand la card en porte un autre aujourd'hui ; '' sinon.
+  - `results_of_another_file(app_id: str, items) -> set` — Les pk de celles des cards `items` (d'un même modèle) dont le résultat PRÉSENT vient d'un fichier qu'elles ne
+  - `note_source(app_id: str, item) -> None` — Avant que la card change de FICHIER (`services/card_inputs`) : le passage dont elle porte le résultat retient ce
+  - `hold_sources(app_id: str, item) -> None` — Avant que la card change de FICHIER : chaque version déjà gardée tient désormais elle-même les fichiers qui l'ont
   - `linked_rows(model) -> list` — Les relations dont les LIGNES font partie du résultat d'une card : celles qui n'existent que pour elle, en nombre, et partent avec elle (les tours de parole
   - `keep_version(app_id: str, item, *, user=None)` — GARDE l'état présent de `item` comme une VERSION — le choix explicite de l'utilisateur, avant une
   - `keep_versions(app_id: str, items, *, user=None) -> dict` — `keep_version` pour chacune de `items` (les cards d'un lot) : `{kept: {pk: numéro}, left: {pk: raison}}`.
@@ -2583,7 +2588,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
 
 - **Domicile** : `wama/common/services/result_evaluation.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Évaluation d'un résultat contre sa RÉFÉRENCE — la brique commune que chaque app adopte par une DÉCLARATION (`register_evaluation`), jamais par du code d'évaluation à elle.
-- **API publique** (32) :
+- **API publique** (33) :
   - `metric_label(metric: str) -> str` — Le nom affiché d'une métrique, sa clé si elle n'est plus connue.
   - `class EvaluationSpec` — Ce qu'une surface déclare pour être évaluable. Voir l'en-tête du module.
   - `register_evaluation(spec: EvaluationSpec) -> None` — Appelé depuis le `apps.py:ready()` de l'app — le registre ne connaît jamais ses apps.
@@ -2615,6 +2620,7 @@ Une app DÉCLARE son évaluation (`register_evaluation` : champ de la référenc
   - `attach_reference(surface: str, targets: List, uploaded) -> dict` — Pose UNE référence sur un ou plusieurs éléments (une card, ou toutes celles d'un lot) — et sur
   - `attach_result(surface: str, item, uploaded) -> dict` — Pose un RÉSULTAT EXISTANT sur un élément (port `work_result`) : il tient lieu de traitement.
   - `detach_result(surface: str, item) -> int` — Retire le fichier du résultat existant. Le RÉSULTAT de l'élément reste tel quel jusqu'à
+  - `release_truths(surface: str, cards: List, *, but=(), reference: str='') -> List[str]` — Le fichier que travaillent `cards` (une card et les variations qui le partagent) a CHANGÉ (décision de Fabien,
   - `detach_reference(surface: str, targets: List) -> int` — Retire la référence d'éléments — et de la famille de chacun quand il est d'un plan d'essais
 
 ## Contenu & prompts
@@ -2896,7 +2902,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (41) :
+- **API publique** (43) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None, caches: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_caches() -> dict` — Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`).
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
@@ -2936,6 +2942,8 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `content_file_text(element)` — Le texte que DIT le fichier du port de contenu, quel que soit son format : un `.txt` lu tel
   - `follow_typed_content(element, touched=None, *, typed: bool=False) -> bool` — Le CACHE texte d'un contenu vient d'être ÉCRIT : le fichier de son port le SUIT — un `.txt`
   - `port_edits(element, port: str, rank: int=0) -> dict` — Les GESTES que la card a posés sur les pistes du fichier de `port` (rang `rank`) :
+  - `port_start(element, port: str, rank: int=0) -> float` — Le DÉPART du fichier de `port` sur l'axe de ce qui le compose, en secondes (décision D-h du 2026-12-08 : « le
+  - `store_port_start(element, port: str, seconds, rank: int=0) -> float` — Pose le départ (`port_start`) du fichier de `port`, à la milliseconde. Lève `ValueError` : aucun fichier à ce rang,
   - `store_port_edits(element, port: str, track: str, edits, rank: int=0) -> dict` — Range la liste `edits` des gestes de la piste `track` du fichier de `port` (rang `rank`) —
   - `adopt_file(rows, address: dict, port: str, name: str, *, user_id, original_name: str='') -> bool` — Un port QUITTE sa colonne pour la table : son fichier entre dans la ligne d'emploi qui
 
@@ -3550,7 +3558,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False, to_gesture: int=0) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
   - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
   - `get_item_files(user, app: str, pk: int) -> dict` — The FILES an existing item works on, input by input, and what can be changed on it. Use it before
-  - `change_item_files(user, app: str, pk: int, file: str='', port: str='', rank: int=None, remove: bool=False) -> dict` — REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
+  - `change_item_files(user, app: str, pk: int, file: str='', port: str='', rank: int=None, remove: bool=False, start: float=None) -> dict` — REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
   - `add_file_to_batch(user, app: str, batch_id: int, file: str) -> dict` — ADD a file to one of the user's batches of different files. In such a batch a file is an item: this
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int=0, second: int=0, other: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
@@ -4048,14 +4056,16 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
-- **API publique** (25) :
+- **API publique** (27) :
   - `role_kind(role) -> str` — La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
+  - `added_role(taken=()) -> str` — Le rôle d'une partie ajoutée NEUVE : le numéro qui suit le plus grand de `taken` — des rôles, et des noms tapés
+  - `added_number(name) -> int` — Le numéro de la partie ajoutée que `name` désigne, par son rôle ou son libellé ; 0 sinon.
   - `variation_role(model_key: str='', settings=None) -> str` — Le rôle d'une variation : `variation:<clé du modèle>`, puis `&<réglage>=<valeur>` pour chaque
   - `segment_role(start: float, end: float) -> str` — Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde).
   - `segments_role(spans) -> str` — Le rôle d'une card extraite des segments `spans` (`[[début, fin], …]`, dans l'ordre) : celui
   - `role_label(role: str) -> str` — Ce que DIT un rôle de card dérivée : « Extrait 0:12 – 0:30 » pour un segment extrait,
   - `variation_base(role) -> str` — Le rôle d'une variation sans sa marque de copie ⧉ (`COPY_MARK`) — le rôle tel quel sinon.
-  - `common_kind(cards) -> str` — La sorte que ces cards ont en COMMUN (`role_kind`) ; '' sans card, ou quand elles se mêlent.
+  - `common_kind(cards) -> str` — La sorte que ces cards ont en COMMUN (`role_kind`) ; '' sans card, ou quand elles se mêlent. Séparées ou
   - `copy_role(card) -> str` — Le rôle d'une COPIE ⧉ de `card` (décision D-c du 2026-12-09) : une variation copiée devient une
   - `part_names(text) -> list` — Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
   - `names_part(name, role, label='') -> bool` — Ce nom tapé désigne-t-il cette partie ? Il égale son RÔLE (`derived_role`, la clé que le
@@ -4318,6 +4328,29 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ElementProtection(models.Model)` — La PROTECTION posée sur un élément — `ROADMAP §16.4bis`, décisions de Fabien du 2026-12-28.
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
   - `class ElementInput(models.Model)` — La VALEUR d'un port d'entrée d'une card, quand aucune colonne ne la garde — la table commune
+
+### Parties ajoutées à ce que compose une card (une piste de plus dans un morceau)
+
+Un fichier que la personne apporte devient une card du lot des parties, sous la source (2026-12-31, accord de Fabien du 29/12) : mélange = original − parties séparées désactivées + parties ajoutées actives, chacune à son niveau et à son départ. Le process qui compose le DÉCLARE (`ProcessSpec.adds_parts`). Son fichier se remplace sur sa card, la corbeille la retire, refaire la séparation n'y touche pas ; son départ vit sur l'emploi de son fichier (`port_fields.port_start`, D-h) et se défait dans l'historique de la source. Elle entre dans la photo du process : changée, le mélange rendu est périmé
+
+- **Domicile** : `wama/common/services/added_parts.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
+- **Module** : Les PARTIES AJOUTÉES à ce que compose une card (2026-12-31, `CARD_DESIGN` « La card d'entrée imbriquée », accord de Fabien du 2026-12-29) : une piste de plus dans le mélange d'un morceau.
+- **API publique** (15) :
+  - `composer_of(item)` — Le process de `item` qui compose des parties ajoutées (`ProcessSpec.adds_parts`) ; None : la card n'en reçoit pas.
+  - `part_port(item) -> str` — Le port sur lequel `item` — la source, ou une de ses parties — tient le fichier que le process compose.
+  - `parts_of(source) -> list` — Les cards AJOUTÉES au mélange de `source`, dans l'ordre où elles sont nées — actives ou non.
+  - `preload(items) -> None` — Une requête pour la page, et seulement pour une app qui reçoit des parties.
+  - `active_parts(source) -> list` — Celles qu'on entend : ni désactivées, ni privées de leur fichier.
+  - `start_of(card) -> float` — Le départ de la partie dans le morceau, en secondes (négatif : son début ne s'entend pas).
+  - `photo(source) -> dict` — `{rôle: {file, start, cut}}` des parties qui comptent — ce que la photo du process en garde ; {} sans.
+  - `held_port(source) -> dict` — L'entrée « pistes en plus » de la card source, au format des ports de `card_inputs.held` — un fichier par card,
+  - `heard(card) -> dict` — Ce qu'un mélange lit d'une partie : `{path, start, kept}` — son fichier (chemin absolu), son départ, et sa propre
+  - `reaches_end(source, kept) -> bool` — Ce que la source garde va-t-il jusqu'à la fin de son fichier ? Alors seulement une partie peut la dépasser.
+  - `check(source, received) -> dict` — Ce que `received` ferait, sans rien écrire. Rend le port de travail ; lève `InputsRefused`.
+  - `add(source, received, *, rank=None, user=None, place: str='settings') -> dict` — Une card de plus par fichier, dans le lot des parties de `source` (il s'ouvre à la première) : active, à 100 %, au
+  - `set_start(card, seconds, *, user=None, place: str='settings') -> dict` — Le DÉPART de `card` dans le morceau. Rangé dans l'historique de la source, où il se défait. Rend `{id, source,
+  - `gone(card) -> None` — `card` vient de quitter la file (`item_views.discard_element`, toute voie) : le mélange de sa source se rejuge.
+  - `rebuild_start(source, target: str, gestures: list, first: dict) -> None` — Défaire ou rétablir un départ (`card_history._rebuild`) : celui du dernier geste fait, sinon celui d'avant le premier
 
 ### Plan d'exécution d'un lot et ordonnanceur (commun / varie, cycles de lot)
 
@@ -5460,8 +5493,9 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
 
 - **Domicile** : `wama/common/services/card_activity.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Une card ACTIVE ou DÉSACTIVÉE dans ce que sa card source COMPOSE — `WAMA_APP_GENERATION_ROUTE §10.7.6`, « Décisions de Fabien du 2026-12-01 », revue le 2026-12-02.
-- **API publique** (10) :
+- **API publique** (11) :
   - `composing_setting(card) -> tuple` — `(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
+  - `is_part_active(card) -> bool` — Cette PARTIE entre-t-elle dans ce que sa source compose ? Son propre état, sans celui de la source.
   - `is_active(card, _depth: int=0) -> bool` — La card est-elle active ? Active dans son contenant (le réglage de la source qui compose ses
   - `inactive_ids(items, _depth: int=0) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées — les lots et leurs
   - `active_only(items) -> list` — `items` sans ses cards désactivées, dans leur ordre — ce que lancent « Tout lancer » et le
@@ -5723,11 +5757,11 @@ Profils DÉCLARÉS (bruit rose à un rapport signal/bruit donné, champ lointain
 
 ### Fichiers d'une card existante (voir, remplacer, ajouter, retirer)
 
-Changer le FICHIER d'une card sans en refaire une autre (2026-12-31, décisions de Fabien des 26/11 et 29/12). Contrat : une card dont on remplace le fichier est, à ses réglages près, celle qui serait née avec lui — même porte (`media_paths.received_port`), même rangement (`port_fields`), même lecture (`source_ingest.learn_file_facts` et le `derive` de l'app). Jamais sous un traitement ; le résultat reste lisible et les étapes qui lisaient l'ancien fichier se périment (elles le SURVEILLENT) ; versions activées, il est d'abord gardé ; l'ancien fichier est libéré ; les variations suivent leur source ; une card née d'une autre le tient d'elle ; un fichier d'une autre nature que son lot est refusé et proposé en nouvelle card. Dans la page : l'onglet « Éléments d'entrée » de la card. Un lot sans source montre un fichier par card (`lot_inputs`) : en ajouter fait une card du lot, en retirer supprime la sienne. Routes `common:api_card_inputs` et `common:api_lot_inputs`, outils `get_item_files`, `change_item_files` et `add_file_to_batch`
+Changer le FICHIER d'une card sans en refaire une autre (2026-12-31, décisions de Fabien des 26/11 et 29/12). Contrat : une card dont on remplace le fichier est, à ses réglages près, celle qui serait née avec lui — même porte (`media_paths.received_port`), même rangement (`port_fields`), même lecture (`source_ingest.learn_file_facts` et le `derive` de l'app). Jamais sous un traitement ; le résultat reste lisible et les étapes qui lisaient l'ancien fichier se périment (elles le SURVEILLENT) ; versions activées, il est d'abord gardé ; ce que les étapes en avaient tiré et ce qui le décrivait (sa référence) quittent la card, dits, libérés et jamais effacés, tenus par les versions et par la card dont on a fait un double ; l'ancien fichier est libéré ; les variations suivent leur source ; une card née d'une autre le tient d'elle ; un fichier d'une autre nature que son lot est refusé et proposé en nouvelle card. Dans la page : l'onglet « Éléments d'entrée » de la card. Un lot sans source montre un fichier par card (`lot_inputs`) : en ajouter fait une card du lot, en retirer supprime la sienne. Routes `common:api_card_inputs` et `common:api_lot_inputs`, outils `get_item_files`, `change_item_files` et `add_file_to_batch`
 
 - **Domicile** : `wama/common/services/card_inputs.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 - **Module** : Les FICHIERS d'une card qui existe déjà : les voir, les remplacer, en ajouter, en retirer (2026-12-31, `CARD_DESIGN` « La card d'entrée imbriquée », décisions de Fabien des 2026-11-26 et 2026-12-29).
-- **API publique** (11) :
+- **API publique** (12) :
   - `class InputsRefused(ValueError)` — Le geste refusé, avec sa raison lisible. `new_cards` : ces fichiers feraient de NOUVELLES cards.
   - `fixed_reason(card) -> str` — Pourquoi les fichiers de cette card ne se changent pas SUR ELLE ('' : ils se changent). Ce qui passera (un
   - `busy_reason(card) -> str` — Un traitement en cours lit le fichier : lui, ou celui d'une variation qui le suivrait.
@@ -5739,6 +5773,7 @@ Changer le FICHIER d'une card sans en refaire une autre (2026-12-31, décisions 
   - `change_all(card, given=None, gone=(), *, rank: int=None, user=None, place: str='settings') -> list` — UN geste, plusieurs changements : `given` = `{port: fichiers reçus}`, `gone` = `[(port, rang)]` à retirer. Tout
   - `fetch_address(card, port_id: str, address: str, *, user) -> None` — Télécharge `address` pour le port, hors de la requête (`common.fetch_card_input`) : la card garde son fichier
   - `take_address(card, port_id: str, address: str, *, user) -> str` — Le corps de `common.fetch_card_input` : télécharge, range sur le port, PRÉVIENT. Rend '' ou la raison du refus —
+  - `give_back(card, version, *, user=None) -> None` — La card reprend les FICHIERS qui ont fait `version` (`revisions.restore_version`), avec ce qu'elle savait d'eux et
 
 ### Garde-fou des médias (processus)
 
@@ -6262,12 +6297,13 @@ SEULE frontière entre les deux vocabulaires du monde Data : le référentiel (p
 
 ### Refusion de pistes séparées
 
-Recompose un morceau depuis ses pistes séparées SANS dégrader ce qu'on garde : l'original + Σ (gain − 1) · piste — tout à 1, l'original exact ; une piste à 0 retranchée (2026-11-16, demande de Fabien : « refusionner en retirant seulement la batterie »). Lecture stéréo à fréquence donnée (`audio_decode.decode_stereo`, un mp3 garde ses deux canaux) ; jamais écrêté. Le process `remix` du composer la lit. Le MIXAGE EN TEMPS RÉEL (2026-11-17, page d'édition) joue la MÊME formule dans le navigateur (`wama-stem-mix.js`, WebAudio) : toutes les sources parties au même échantillon, une piste décodée seulement quand elle quitte 100 % (borne de 1,5 Go, dite), le mixage étant une version de plus que l'axe suit ; la brique `stem_mixer` écrit les niveaux sur la card (`remix_levels`), que la refusion relit. TROIS MODES (Fabien, 2026-11-17, `WamaStemMix.modeFor`) : rien touché → l'original en <audio> ; touché à ×1 → cette formule exacte ; touché à une autre vitesse → l'ADDITION Σ gain · piste, un <audio> par piste attaché à l'axe (hauteur gardée, ~10-20 ms entre lecteurs, accepté en édition) — chaque fichier téléchargé une fois et joué depuis la mémoire (`blob:`) : six lecteurs tenaient les six connexions de l'hôte. 2026-11-18 : le SOLO (bouton S, Fabien) — une aide d'écoute, jamais écrite : les niveaux restent ce qui s'écrit et se rend
+Recompose un morceau depuis ses pistes séparées SANS dégrader ce qu'on garde : l'original + Σ (gain − 1) · piste — tout à 1, l'original exact ; une piste à 0 retranchée (2026-11-16, demande de Fabien : « refusionner en retirant seulement la batterie »). Lecture stéréo à fréquence donnée (`audio_decode.decode_stereo`, un mp3 garde ses deux canaux) ; jamais écrêté. Le process `remix` du composer la lit. Le MIXAGE EN TEMPS RÉEL (2026-11-17, page d'édition) joue la MÊME formule dans le navigateur (`wama-stem-mix.js`, WebAudio) : toutes les sources parties au même échantillon, une piste décodée seulement quand elle quitte 100 % (borne de 1,5 Go, dite), le mixage étant une version de plus que l'axe suit ; la brique `stem_mixer` écrit les niveaux sur la card (`remix_levels`), que la refusion relit. TROIS MODES (Fabien, 2026-11-17, `WamaStemMix.modeFor`) : rien touché → l'original en <audio> ; touché à ×1 → cette formule exacte ; touché à une autre vitesse → l'ADDITION Σ gain · piste, un <audio> par piste attaché à l'axe (hauteur gardée, ~10-20 ms entre lecteurs, accepté en édition) — chaque fichier téléchargé une fois et joué depuis la mémoire (`blob:`) : six lecteurs tenaient les six connexions de l'hôte. 2026-11-18 : le SOLO (bouton S, Fabien) — une aide d'écoute, jamais écrite : les niveaux restent ce qui s'écrit et se rend. 2026-12-31 : une piste AJOUTÉE (`added_parts`) s'y additionne, à son niveau et à son départ, et peut dépasser la fin du morceau
 
 - **Domicile** : `wama/common/utils/stem_mix.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : RECOMPOSER un morceau depuis ses pistes séparées (2026-11-16, demande de Fabien : « refusionner les stems pour recréer un audio complet ou partiel — par exemple en retirant seulement la batterie »).
-- **API publique** (2) :
-  - `mix(original: str, stems: dict, gains: dict, rate: int=44100, kept=None)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
+- **API publique** (3) :
+  - `laid(out, part, start: float, rate: int, kept=None, open_end: bool=True)` — `out` avec `part` ajoutée à partir de `start` (secondes de l'ORIGINAL ; négatif : son début ne s'entend pas). `kept` :
+  - `mix(original: str, stems: dict, gains: dict, rate: int=44100, kept=None, added=(), open_end: bool=True)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
   - `write_wav(path, samples, rate: int) -> None`
 
 ### Relevés de fond d'un fichier (contenu d'une base de données)
@@ -7028,7 +7064,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False, to_gesture: int=0) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
   - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
   - `get_item_files(user, app: str, pk: int) -> dict` — The FILES an existing item works on, input by input, and what can be changed on it. Use it before
-  - `change_item_files(user, app: str, pk: int, file: str='', port: str='', rank: int=None, remove: bool=False) -> dict` — REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
+  - `change_item_files(user, app: str, pk: int, file: str='', port: str='', rank: int=None, remove: bool=False, start: float=None) -> dict` — REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
   - `add_file_to_batch(user, app: str, batch_id: int, file: str) -> dict` — ADD a file to one of the user's batches of different files. In such a batch a file is an item: this
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int=0, second: int=0, other: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,

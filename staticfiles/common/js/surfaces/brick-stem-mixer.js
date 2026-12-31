@@ -13,6 +13,8 @@
  *     se RETIRE en désactivant sa card, qui l'écrit dans « Pistes à retirer » (2026-12-02 : un
  *     seul fait ; chaque piste arrive avec son état, `active`) — la brique ne l'écrit jamais, et ne
  *     LISTE pas une piste désactivée (2026-12-24, décision de Fabien) : elle la retranche seulement ;
+ *   • une piste AJOUTÉE (`added`, 2026-12-31) a en plus son DÉPART dans le morceau, écrit sur sa card (`start_url`, la
+ *     route des fichiers d'une card) ;
  *   • `process` : l'étape qui écrit le fichier du mixage (« Rendre le mixage », `ctx.run`).
  * Le son se fait dans la page (`wama-stem-mix.js`) avec la règle de la refusion : ce qu'on entend
  * est ce que l'étape rendra.
@@ -97,7 +99,8 @@
             '<div class="wama-mixer-rows"></div>' +
             '<div class="d-flex gap-1 mt-2">' +
             '  <button type="button" class="btn btn-sm btn-outline-secondary" data-mixer="reset" ' +
-            '          title="Toutes les pistes à 100 % : le morceau d\'origine">' +
+            '          title="Toutes les pistes à 100 %' +
+            (listed.some(function (t) { return t.added; }) ? '' : ' : le morceau d\'origine') + '">' +
             '    <i class="fas fa-arrow-rotate-left"></i> Tout à 100 %</button>' +
             (canRender ? '  <button type="button" class="btn btn-sm btn-success flex-grow-1" data-mixer="render" ' +
                          '          title="Écrire ce mixage dans un fichier : une sortie de l’étape, sur cette card">' +
@@ -137,8 +140,52 @@
                 '<span class="small text-end text-nowrap" style="flex:0 0 3.6em" data-mixer="value"></span>';
             rows.appendChild(row);
             show(t.key, g);
+            if (t.added) startRow(t);
         });
 
+        // Le DÉPART d'une piste ajoutée : sous sa ligne, en secondes du morceau.
+        function startRow(t) {
+            var line = document.createElement('div');
+            line.className = 'd-flex align-items-center gap-1 mb-2 small text-body-secondary wama-mixer-start';
+            line.innerHTML = '<label for="mixer-start-' + esc(t.card) + '">Départ de « ' + esc(t.label) + ' »</label>' +
+                '<input type="number" step="0.1" class="form-control form-control-sm py-0" style="width:6em" ' +
+                '       id="mixer-start-' + esc(t.card) + '" data-mixer-start="' + esc(t.key) + '"' +
+                (canWrite && t.start_url ? '' : ' disabled') +
+                '       title="L’instant du morceau où cette piste commence ; négatif, son début ne s’entend pas"> s';
+            rows.appendChild(line);
+            line.querySelector('input').value = String(t.start || 0);
+        }
+        function startField(t) { return rows.querySelector('[data-mixer-start="' + t.key + '"]'); }
+        function heardFrom(t, start) {
+            t.start = Number(start) || 0;
+            if (startField(t)) startField(t).value = String(t.start);
+            mix.setStart(t.key, t.start);
+        }
+        function saveStart(t, field) {
+            var App = global.WamaApp, body = new FormData();
+            body.append('start', field.value);
+            body.append('place', ctx.place || 'preview');
+            App.csrfFetch(t.start_url, App.csrfToken(), { method: 'POST', body: body }).then(App.jsonOrExplain).then(function (d) {
+                heardFrom(t, d.start);
+                listenLive();
+                if (ctx.emit) ctx.emit('gesture');
+            }).catch(function (e) {
+                field.value = String(t.start || 0);
+                App.toast(e && e.message || 'Départ non enregistré.', 'error');
+            });
+        }
+        /** Un pas de l'historique a pu changer un départ : chacun se relit sur sa card. */
+        function rereadStarts() {
+            listed.filter(function (t) { return t.added && t.start_url; }).forEach(function (t) {
+                global.WamaApp.csrfFetch(t.start_url, '', {}).then(global.WamaApp.jsonOrExplain).then(function (d) {
+                    if (Number(d.start) !== t.start) heardFrom(t, d.start);
+                }).catch(function () { /* le départ montré reste celui d'avant, le serveur garde le juste */ });
+            });
+        }
+        rows.addEventListener('change', function (ev) {
+            var field = ev.target.closest('[data-mixer-start]');
+            if (field) saveStart(listed.filter(function (t) { return t.key === field.dataset.mixerStart; })[0], field);
+        });
         function rowOf(key) { return rows.querySelector('[data-track="' + key + '"]'); }
         function heard(key) { return heardLevel(levels, solo, key, off); }
         function show(key, g) {
@@ -214,11 +261,17 @@
         // Un pas de l'historique a changé les niveaux (2026-12-27) : le mixeur les montre et les joue, sinon la prochaine
         // piste touchée renverrait les niveaux défaits. Le niveau à peine touché part d'abord (`flush`), page quittée comprise.
         if (ctx.on) ctx.on('history', function (said) {
+            if (((said && said.targets) || []).some(function (t) { return String(t).indexOf('start:') === 0; })) rereadStarts();
             var back = ((said && said.settings) || {})[options.levels];
             if (back === undefined) return;
             data.tracks.forEach(function (t) { levels[t.key] = back && t.key in back ? Number(back[t.key]) : 1; });
             hearAll();
         });
+        if (listed.some(function (t) { return t.added; }) && global.document.addEventListener) {
+            global.document.addEventListener('wama:card-step', function (e) {        // un pas parti d'ailleurs (volet, aperçu)
+                if (body.isConnected && e.detail && e.detail.over) e.detail.over.then(rereadStarts);
+            });
+        }
         if (ctx.on) ctx.on('flush', function () { if (timer) save(); });
         function toggleSolo(key) {
             solo[key] = !solo[key];
