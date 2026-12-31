@@ -88,7 +88,11 @@ def instruction_watched(app: str) -> tuple:
     for tgt in prompt_targets(app):
         # L'enrichi gardé n'existe que pour une cible qui s'ENRICHIT (`enrich`, l'ingestion l'écrit).
         names += [tgt['field']] + ([f"{tgt['field']}{PROCESSED_SUFFIX}"] if tgt.get('enrich') else [])
-    return tuple(dict.fromkeys(names + ['prompt_keywords']))
+    # Un champ-consigne qui est un RÉGLAGE du schéma dit lui-même ce qu'il périme (`Param.stales`,
+    # le prompt négatif de l'Imager) : `watched_of` l'y lit, il ne se redit pas ici (2026-12-31).
+    from wama.common.services.process_pipeline import declared_stales
+    said = declared_stales(app).get(INSTRUCTION_KEY, ())
+    return tuple(n for n in dict.fromkeys(names + ['prompt_keywords']) if n not in said)
 
 
 def instruction_spec(app: str, *, depends_on=(), share: int = 1, **spec):

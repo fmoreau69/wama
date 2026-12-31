@@ -629,9 +629,6 @@ class NoEngineNamedInADispatchTest(SimpleTestCase):
     #: Not a MODEL engine : the comparison names a tool or a kind, with nothing to draw from the
     #: catalogue — `(file, literal)`.
     NOT_A_MODEL_ENGINE = {
-        **{('wama/converter/backends/document_backend.py', latex):
-           "the PDF engine pandoc is given (a LaTeX binary found on the machine)"
-           for latex in ('xelatex', 'pdflatex', 'lualatex')},
         ('wama/model_manager/management/commands/backup_db.py', 'postgresql'): "the database engine",
         ('wama/model_manager/management/commands/restore_db.py', 'postgresql'): "the database engine",
         ('wama/accounts/views.py', 'LDAPBackend'): "the authentication backend of the session",
