@@ -503,6 +503,7 @@ def _separate(gen, ctx):
     ctx.console(f"[Composer] {step_label('separate')} : {separator_key} — {os.path.basename(audio_abs)}"
                 + (f" ({', '.join(requested)})" if requested else ''))
     backend = backend_class()
+    kept = _heard_kept(gen, ctx, audio_abs)
     work = tempfile.mkdtemp(prefix='wama_stems_')
     try:
         # Ce que la card GARDE de son entrée (`cut_inputs`), en pointages : ses pistes ne couvrent
@@ -510,8 +511,7 @@ def _separate(gen, ctx):
         try:
             written = backend.separate_sources(model_id=model_id(separator_key), audio_path=audio_abs,
                                                output_dir=work, progress_callback=ctx.progress,
-                                               stems=requested,
-                                               **_cut(_heard_kept(gen, ctx, audio_abs)))
+                                               stems=requested, **_cut(kept))
         except Exception:
             ctx.reset_progress()
             raise
@@ -531,7 +531,7 @@ def _separate(gen, ctx):
         shutil.rmtree(work, ignore_errors=True)       # le dossier jetable que la glu a créé
 
     cards = derive_stem_cards(gen, parts)
-    index = {'model': separator_key,
+    index = {'model': separator_key, 'kept': kept,          # ce que les pistes tiennent du morceau (`separated_kept`)
              'stems': [{'stem': stem, 'label': stem_label(stem), 'path': rel, 'card': card.pk}
                        for (stem, rel), card in zip(parts, cards)]}
     index_rel, index_abs = ctx.output_place('.json', nature='stems', model=model_id(separator_key))
@@ -628,20 +628,44 @@ def level_bounds() -> tuple:
     return float(declared.min), float(declared.max)
 
 
+def _stems_index(gen) -> dict:
+    """Ce que la séparation de `gen` a écrit de ses pistes (`stems_index`) ; {} sans séparation."""
+    import json
+    from django.conf import settings
+    if not getattr(getattr(gen, 'stems_index', None), 'name', ''):
+        return {}
+    try:
+        with open(os.path.join(settings.MEDIA_ROOT, gen.stems_index.name), encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def separated_kept(gen) -> list:
+    """Les plages du morceau que tiennent ses pistes séparées, bout à bout : ce que la card en gardait quand elles l'ont été
+    ([] : le morceau entier). La coupe a pu changer depuis. Un index d'avant le 2026-12-31 ne le dit pas : la coupe présente."""
+    from wama.common.utils.media_cut import card_kept
+    index = _stems_index(gen)
+    return index['kept'] if 'kept' in index else card_kept(gen, 'work_audio').get('kept') or []
+
+
+def beyond_separation(gen, kept) -> str:
+    """Ce qu'on dit quand la card garde (`kept`) des moments du morceau que ses pistes séparées ne tiennent pas — remis après la
+    séparation ; '' sinon. La page et la refusion le disent de la même phrase : on n'y retire rien."""
+    from wama.common.utils.intervals import subtract_intervals
+    held = separated_kept(gen)
+    if not held or (kept and not subtract_intervals(kept, held, min_len=0.05)):
+        return ''
+    return ("Des moments du morceau ont été remis depuis la séparation : ses pistes ne les tiennent pas, aucune n'y est "
+            "retirée. Relancer la séparation pour les y avoir.")
+
+
 def stem_files(gen) -> list:
     """Les pistes séparées de `gen` dont le fichier existe encore, telles que son index les range
     (`stems_index`, écrit par `_separate`) : `[{stem, label, path}]`, chemins relatifs à
     MEDIA_ROOT. [] sans séparation. Une piste dont la card a été retirée (fichier libéré) sort."""
-    import json
     from django.conf import settings
-    if not getattr(getattr(gen, 'stems_index', None), 'name', ''):
-        return []
-    try:
-        with open(os.path.join(settings.MEDIA_ROOT, gen.stems_index.name), encoding='utf-8') as handle:
-            stems = json.load(handle).get('stems', ())
-    except (OSError, ValueError):
-        return []
-    return [s for s in stems if s.get('stem') and s.get('path')
+    return [s for s in _stems_index(gen).get('stems', ()) if s.get('stem') and s.get('path')
             and os.path.isfile(os.path.join(settings.MEDIA_ROOT, s['path']))]
 
 
@@ -672,11 +696,14 @@ def stem_tracks(gen):
     donnerait (`remix_gains`, la même règle : la page part de ce que la card dit). None sans
     pistes ou sans entrée. Un réglage illisible laisse toutes les pistes à 1 et le DIT (`error`).
     Une piste AJOUTÉE (2026-12-31) y dit en plus `added`, son départ (`start`), sa coupe (`kept`) et l'adresse où son
-    départ se règle (`start_url`, les fichiers de sa card)."""
+    départ se règle (`start_url`, les fichiers de sa card).
+    Un morceau COUPÉ (2026-12-31) dit sa coupe (`cut`, ce que l'axe saute quand on écoute le mixage), et chaque piste séparée les
+    plages du morceau qu'elle tient (`laid`) : la page l'y remet en place, sinon elle partait en avance dès la première coupe."""
     from django.core.files.storage import default_storage
     from django.urls import reverse
     from wama.common.services import added_parts
-    from wama.common.utils.media_cut import CutRefused
+    from wama.common.utils.media_cut import CutRefused, card_kept
+    from wama.common.utils.media_marks import axis_cut, card_cut
     files, added = stem_files(gen), added_tracks(gen)
     if not (files or added) or not getattr(gen.melody_reference, 'name', ''):
         return None
@@ -709,11 +736,18 @@ def stem_tracks(gen):
                        'gain': gains.get(role, 1.0), 'active': role not in off, 'added': True, 'card': card.pk,
                        'start': place['start'], 'kept': place['kept'],
                        'start_url': reverse('common:api_card_inputs', args=[gen._meta.app_label, card.pk])})
-    return {'original': original, 'error': error,
+    laid, note = [], ''
+    try:
+        laid = separated_kept(gen) if files else []
+        note = beyond_separation(gen, card_kept(gen, 'work_audio').get('kept')) if files else ''
+    except CutRefused as refused:
+        error = error or str(refused)
+    cut = axis_cut(card_cut(gen, 'work_audio'))
+    return {'original': original, 'error': error, 'note': note, **({'cut': cut} if cut else {}),
             'playback': played(gen.melody_reference.name) if played else original,
             'tracks': [{'key': s['stem'], 'label': s.get('label') or part_label(s['stem']),
                         'url': default_storage.url(s['path']), 'gain': gains.get(s['stem'], 1.0),
-                        'active': s['stem'] not in off}
+                        'active': s['stem'] not in off, **({'laid': laid} if laid else {})}
                        for s in files] + joined}
 
 
@@ -812,7 +846,11 @@ def _remix(gen, ctx):
     # de cette zone.
     original = os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name)
     kept = _heard_kept(gen, ctx, original)
-    samples, rate = mix(original, stems, {key: gains[key] for key in stems}, kept=kept,
+    held = separated_kept(gen) if stems else kept
+    note = beyond_separation(gen, kept) if stems else ''
+    if note:
+        ctx.console(f"[Composer] {note}")
+    samples, rate = mix(original, stems, {key: gains[key] for key in stems}, kept=kept, held=held,
                         added=[{**added_parts.heard(added[key]), 'gain': gains[key]} for key in joined],
                         open_end=added_parts.reaches_end(gen, kept))
     ctx.progress(80)

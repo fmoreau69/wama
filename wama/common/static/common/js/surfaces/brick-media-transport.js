@@ -179,10 +179,22 @@
         buildPick();
         ctx.on('sources', function (p) { if (p && p.role === role) buildPick(); });
 
+        /** La COUPE d'une version (`version.cut`, la forme de `axis.setCut` : `{hidden, montage?}`, 2026-12-31, le mixage d'un
+         *  morceau coupé) : l'axe la saute tant qu'on écoute cette version, et retrouve ensuite celle qu'il avait. */
+        var cutBefore = null;
+        function applyCut(cut) {
+            if (!axis || !axis.setCut || !(cut || cutBefore)) return;
+            if (cut && !cutBefore) cutBefore = { hidden: axis.cut(), montage: axis.montage() };
+            var now = cut || cutBefore;
+            if (!cut) cutBefore = null;
+            axis.setCut(now.hidden || [], now.montage);
+        }
+
         /** La version choisie : jouée, ou RENDUE d'abord quand elle se fait dans la page (`render`) —
          *  le rendu dit d'où vient le son (`from`), jamais une substitution muette. Le rendu rend une
          *  adresse (`url`, la lecture MIDI) ou un média EN DIRECT (`media`, le mixage). */
         function play(version, bust) {
+            applyCut(version.cut);
             if (version.media) { attachLive(version); return; }
             if (version.url || !version.render) {
                 load(version.url, version.peaks, bust, version.start);

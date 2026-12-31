@@ -3927,10 +3927,10 @@ def _until(ready, page, tries: int = 60):
     return False
 
 
-def check_stem_mixer():
+def check_stem_mixer(page_hook=None):
     """Le mixeur des pistes séparées (Fabien, 2026-12-24) : une piste dont la card est DÉSACTIVÉE n'y est pas
-    listée ; bouger un niveau et « Tout à 100 % » n'écrivent jamais le sien ; toutes désactivées, il le dit.
-    (ok, detail)"""
+    listée ; bouger un niveau et « Tout à 100 % » n'écrivent jamais le sien ; toutes désactivées, il le dit. Le morceau est
+    COUPÉ (2026-12-31) : le mixage saute ce qui est masqué, et rien ne sort du volet. (ok, detail)"""
     from playwright.sync_api import sync_playwright
 
     from django.urls import reverse
@@ -3950,19 +3950,25 @@ def check_stem_mixer():
     song = _temoin(root, 'song.wav', '.wav')
     stems = [(key, f"{folder}/{_temoin(root, key + '.wav', '.wav').name}") for key in ('vocals', 'drums', 'bass')]
     index = root / 'stems.json'
-    index.write_text(json.dumps({'stems': [{'stem': key, 'path': path} for key, path in stems]}), encoding='utf-8')
+    # Le témoin dure 2 s ; sa partie du milieu est masquée, ses pistes n'en tiennent que le début et la fin.
+    index.write_text(json.dumps({'kept': [[0, 0.5], [1.5, 2]],
+                                 'stems': [{'stem': key, 'path': path} for key, path in stems]}), encoding='utf-8')
     gen = ComposerGeneration.objects.create(
         user_id=uid, prompt='Témoin mixeur', status='SUCCESS', separate_stems=True, stems_index=f'{folder}/{index.name}',
         melody_reference=f'{folder}/{song.name}', remix_levels={'drums': '0.4', 'bass': '0.5'})
-    made, before, verdicts, uploaded = [gen.pk], _session_keys(), [], []
+    made, before, verdicts, uploaded, marks_file = [gen.pk], _session_keys(), [], [], None
     rows = "() => [...document.querySelectorAll('.wama-brick-mixer [data-track]')].map(e => e.dataset.track)"
     try:
         cards = {card.derived_role: card for card in derive_stem_cards(gen, stems)}
         made += [card.pk for card in cards.values()]
         card_activity.set_active(cards['drums'], False)
+        marks_file, refused = _middle_masked(gen, f'{folder}/{song.name}')
+        verdicts.append((not refused, f'la partie du milieu est masquée ({refused or "oui"})'))
         url = BASE_URL.rstrip('/') + reverse('common:surface', args=['composer', 'score', gen.pk])
         with sync_playwright() as p:
             nav, page, errors = _ouvrir(p, token)
+            if page_hook:
+                page_hook(page)
             try:
                 resp = page.goto(url, wait_until='load', timeout=60000)
                 if not resp or resp.status != 200:
@@ -3970,6 +3976,7 @@ def check_stem_mixer():
                 page.wait_for_selector('.wama-brick-mixer [data-track]', state='attached', timeout=30000)
                 listed = page.evaluate(rows)
                 verdicts.append((sorted(listed) == ['bass', 'vocals'], f'la piste désactivée n’est pas listée ({listed})'))
+                verdicts += _cut_mix_verdicts(page)
                 sent = []
                 page.on('request', lambda r: sent.append(r.post_data or '') if r.method == 'POST' and 'remix_levels' in
                         (r.post_data or '') else None)
@@ -4005,12 +4012,46 @@ def check_stem_mixer():
         ComposerGeneration.objects.filter(pk__in=made).delete()
         for model, pk in lots:
             model.objects.filter(pk=pk).delete()
+        if marks_file:
+            marks_file.unlink(missing_ok=True)
         for name in ('song.wav', 'vocals.wav', 'drums.wav', 'bass.wav', 'mine.wav', index.name):
             (root / name).unlink(missing_ok=True)
         root.rmdir()
         for path in uploaded:                       # ce que le geste a téléversé, par son chemin exact
             _forget_file(path)
     return _bilan(verdicts)
+
+
+def _middle_masked(gen, song):
+    """Le morceau témoin (2 s) reçoit trois parties, celle du milieu masquée par le geste de la card. `(fichier des
+    marques, refus)`."""
+    from wama import tool_api
+    from wama.common.utils import media_marks
+    structure = media_marks.producers()['structure'].derived
+    structure.store(song, {'v': media_marks.STORED_VERSION, 'producer': 'structure', 'params': {}, 'marks': [
+        {'start': start, 'end': end, 'label': label} for start, end, label in
+        ((0.0, 0.5, 'début'), (0.5, 1.5, 'milieu'), (1.5, 2.0, 'fin'))]})
+    port = next(place for place, rel in media_marks.card_media(gen) if rel == song)
+    said = tool_api.edit_item_marks(gen.user, 'composer', gen.pk, f'{port}.structure', 'mask', mark=1)
+    return Path(settings.MEDIA_ROOT) / structure.rel(song), said.get('error', '')
+
+
+def _cut_mix_verdicts(page):
+    """Le mixage choisi au transport : l'horloge dit le morceau SANS sa partie masquée, la lecture va jusqu'au bout ; rien ne sort
+    du volet droit."""
+    from wama.common.services.ui_smoke_layout import JS_PAST_ITS_HOST
+    clock = "() => (document.querySelector('[data-transport=\"clock\"]') || {}).textContent || ''"
+    pick = '[data-transport="source"]'
+    page.wait_for_selector(f'{pick} option[value="live-mix"]', state='attached', timeout=20000)
+    page.wait_for_timeout(800)
+    whole = page.evaluate(clock)
+    page.evaluate("([s, v]) => { const p = document.querySelector(s); p.value = v; p.dispatchEvent(new Event('change')); }",
+                  [pick, 'live-mix'])
+    _until(lambda: page.evaluate(clock).endswith('0:01'), page, tries=40)
+    cut = page.evaluate(clock)
+    past = page.evaluate(JS_PAST_ITS_HOST, '#wama-right-panel .right-panel-content, #wama-right-panel .grid-stack-item-content')
+    return [(whole.endswith('0:02') and cut.endswith('0:01'), f'le mixage saute la partie masquée ({whole} → {cut})'),
+            (not past, f'rien ne sort du volet ({past or "0"})')]
 
 
 def _added_track_verdicts(token, gen, url, track_file, made, uploaded):

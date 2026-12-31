@@ -15,6 +15,7 @@
  *     LISTE pas une piste désactivée (2026-12-24, décision de Fabien) : elle la retranche seulement ;
  *   • une piste AJOUTÉE (`added`, 2026-12-31) a en plus son DÉPART dans le morceau, écrit sur sa card (`start_url`, la
  *     route des fichiers d'une card) ;
+ *   • la COUPE du morceau (`cut`, 2026-12-31) : le transport la pose sur l'axe tant qu'on écoute le mixage ;
  *   • `process` : l'étape qui écrit le fichier du mixage (« Rendre le mixage », `ctx.run`).
  * Le son se fait dans la page (`wama-stem-mix.js`) avec la règle de la refusion : ce qu'on entend
  * est ce que l'étape rendra.
@@ -114,6 +115,7 @@
             statusLine.classList.toggle('text-danger', kind === 'error');
         }
         if (data.error) say(data.error, 'error');
+        else if (data.note) say(data.note);
 
         // Le NIVEAU de chaque piste (ce qui s'écrit et se rend) et le SOLO (2026-11-18, Fabien : « un
         // bouton S à gauche du bouton speaker ») : une aide d'ÉCOUTE, comme sur une console — les
@@ -204,7 +206,7 @@
         // La version « Mixage » du média lu : le transport la joue comme une autre. Son « rendu » est
         // le décodage du morceau (le transport le dit en cours) ; les pistes viennent à la demande.
         ctx.addSource(role, {
-            key: LIVE_KEY, label: options.label || 'Mixage des pistes', url: '',
+            key: LIVE_KEY, label: options.label || 'Mixage des pistes', url: '', cut: data.cut,
             render: function () {
                 return mix.preload().then(function () {
                     if (mix.media.error) throw mix.media.error;

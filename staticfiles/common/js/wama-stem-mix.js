@@ -30,6 +30,11 @@
  * à 0, pas à 1. Sa propre coupe (`kept`) lui fait un tampon des seules plages gardées. Elle peut dépasser la fin du
  * morceau : la durée du mélange la suit. Hors de ×1, tant qu'aucune piste SÉPARÉE ne bouge, l'original joue, elle avec.
  *
+ * UN MORCEAU COUPÉ (2026-12-31) : ses pistes ont été séparées des seules plages qu'il gardait, mises bout à bout ; l'original,
+ * lui, joue au temps de son fichier. Chaque piste séparée dit donc les plages qu'elle TIENT (`laid`, dans l'ordre où elles s'y
+ * suivent) et son tampon les remet à leur place dans le morceau, silence ailleurs : tout reste sur l'axe de l'original, dont
+ * l'axe saute ce qui est masqué. Sans cela elle partait en avance dès la première coupe.
+ *
  * LE RÉSEAU : six <audio> en lecture tiendraient les six connexions HTTP/1.1 que le navigateur
  * ouvre vers un hôte (mesuré : l'appel suivant de la page attendait sans fin). Chaque fichier est
  * donc téléchargé UNE fois, gardé en Blob, et joué ou décodé depuis lui (`blob:`) — un lecteur ne
@@ -119,10 +124,12 @@
         function weight(key) { return gains[key] - neutral(key); }
         function moves(key) { return gains[key] !== neutral(key); }
         function startOf(key) { return starts[key] || 0; }
-        function keptOf(key) {
+        function rangesOf(key, name) {
             var t = tracks.filter(function (one) { return one.key === key; })[0];
-            return t && t.kept && t.kept.length ? t.kept : null;
+            return t && t[name] && t[name].length ? t[name] : null;
         }
+        function keptOf(key) { return rangesOf(key, 'kept'); }
+        function laidOf(key) { return rangesOf(key, 'laid'); }
 
         var ac = null, master = null;
         var files = {};            // '' = l'original ; sinon la clé de la piste → Blob
@@ -209,6 +216,21 @@
             }
             return out;
         }
+        /** Le tampon d'une piste qui tient les plages `ranges` du morceau bout à bout, chacune remise à sa place. */
+        function relaid(ctx, buffer, ranges) {
+            var sr = buffer.sampleRate, far = Math.max.apply(null, ranges.map(function (k) { return k[1]; }));
+            var out = ctx.createBuffer(buffer.numberOfChannels, Math.max(1, Math.round(far * sr)), sr);
+            for (var c = 0; c < buffer.numberOfChannels; c++) {
+                var from = buffer.getChannelData(c), to = out.getChannelData(c), read = 0;
+                ranges.forEach(function (k) {
+                    var at_ = Math.round(k[0] * sr), first = Math.round(read * sr);
+                    var n = Math.min(Math.round((k[1] - k[0]) * sr), buffer.length - first, out.length - at_);
+                    if (n > 0) to.set(from.subarray(first, first + n), at_);
+                    read += k[1] - k[0];
+                });
+            }
+            return out;
+        }
         /** Un tampon en WAV : ce que joue le lecteur d'une piste coupée, hors de ×1. */
         function wavOf(buffer) {
             var n = buffer.numberOfChannels, pcm = new Int16Array(buffer.length * n);
@@ -237,7 +259,8 @@
             }).then(function (buffer) {
                 delete loading[key];
                 if (released) throw new Error('mixage libéré');
-                buffers[key] = keptOf(key) ? spliced(ctx, buffer, keptOf(key)) : buffer;
+                buffers[key] = keptOf(key) ? spliced(ctx, buffer, keptOf(key))
+                    : laidOf(key) ? relaid(ctx, buffer, laidOf(key)) : buffer;
                 return buffers[key];
             }, function (error) {
                 delete loading[key];
@@ -356,7 +379,7 @@
          *  un gain au-delà de 1 compris). */
         function player(key) {
             if (players[key]) return players[key].ready;
-            var source = keptOf(key) ? load(key).then(wavOf) : file(key || PLAYBACK);
+            var source = keptOf(key) || laidOf(key) ? load(key).then(wavOf) : file(key || PLAYBACK);
             return source.then(function (blob) {
                 if (players[key]) return players[key].ready;
                 var el = makeAudio();

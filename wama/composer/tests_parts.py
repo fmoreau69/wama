@@ -834,6 +834,67 @@ class StemSeparationTest(_InputProcessCase):
         with self.assertRaisesRegex(RuntimeError, 'Voix'):
             remix_gains(stems, '', {'vocals': str(high + 0.5)})
 
+    def test_under_a_cut_the_stems_say_what_they_hold_and_the_remix_follows_a_cut_changed_since(self):
+        """2026-12-31 : the stems of a cut piece hold its kept parts end to end. The page is told which (`laid`) and what the
+        axis skips (`cut`) ; a cut changed SINCE the separation puts each stem back at its place in the remix — where the
+        stems hold nothing, nothing is taken out, and it is said."""
+        import numpy as np
+        import soundfile as sf
+        from django.urls import reverse
+        from wama.common.surfaces import surface
+        from wama.common.utils import media_marks
+        hidden, before = [[0.25, 0.5]], len(_Separator.calls)
+        def card_cut(card, port, rank=0):
+            return {'rel': card.melody_reference.name, 'hidden': hidden} if card.derived_from_id is None else {}
+        def page(card):
+            return surface('composer', 'score').context_of(ComposerGeneration.objects.get(pk=card.pk))['stems']
+        rate, t = 22050, np.arange(22050) / 22050
+        voice, drums = 0.3 * np.sin(2 * np.pi * 440 * t), np.where(t < 0.5, 0.1, 0.4)   # a level per half : a shift is heard
+        cover = self._cover()
+        sf.write(str(Path(self.tmp) / cover), np.stack([voice + drums] * 2, axis=1), rate, format='WAV')
+        with mock.patch.object(media_marks, 'card_cut', side_effect=card_cut):
+            gen = self._run(separate_stems=True, melody_reference=cover)
+            self.assertEqual('SUCCESS', gen.status, gen.error_message)
+            held = np.concatenate([np.arange(0, rate // 4), np.arange(rate // 2, rate)])
+            index = json.loads((Path(self.tmp) / gen.stems_index.name).read_text(encoding='utf-8'))
+            self.assertEqual([[0.0, 0.25], [0.5, 1.0]], index['kept'])
+            for s in index['stems']:
+                sf.write(str(Path(self.tmp) / s['path']), {'vocals': voice, 'drums': drums}[s['stem']][held], rate, format='WAV')
+            said = page(gen)
+            self.assertEqual(({'hidden': hidden}, ''), (said['cut'], said['note']))
+            self.assertEqual([index['kept']] * 2, [track['laid'] for track in said['tracks']])
+
+            def remixed():
+                # From the chosen stem : the stems are taken AS THEY ARE, the separation is not played again.
+                self.client.force_login(self.user)
+                with mock.patch.object(tasks.compose_task, 'apply_async', return_value=mock.Mock(id='composer-task-test')):
+                    res = self.client.post(reverse('common:api_process_on_selection', args=['composer', 'remix']),
+                                           {'ids': [self._stems(gen)['vocals'].pk]})
+                self.assertEqual(200, res.status_code, res.content)
+                made = self._run(ComposerGeneration.objects.get(pk=gen.pk), process='remix')
+                self.assertEqual(1, len(_Separator.calls) - before)
+                self.assertEqual(JOB_SUCCESS, self._states(made)['remix'], process_runs.line(made, 'remix').error_message)
+                return sf.read(str(Path(self.tmp) / made.remix_audio.name), always_2d=True)[0][:, 0]
+
+            def level(out, start, end):
+                return float(np.mean(out[int((start + 0.02) * 44100):int((end - 0.02) * 44100)]))
+            out = remixed()
+            self.assertAlmostEqual(0.75, len(out) / 44100, places=2)
+            self.assertLess(max(abs(level(out, 0, 0.25)), abs(level(out, 0.25, 0.75))), 0.01, 'the drums out, everywhere')
+            hidden = [[0.0, 0.1], [0.25, 0.5]]                   # tighter : every kept moment is held
+            self.assertEqual('', page(gen)['note'])
+            out = remixed()
+            self.assertAlmostEqual(0.65, len(out) / 44100, places=2)
+            self.assertLess(max(abs(level(out, 0, 0.15)), abs(level(out, 0.15, 0.65))), 0.01)
+            hidden = []                                          # the whole piece again
+            said = page(gen)
+            self.assertNotIn('cut', said)
+            self.assertIn('Relancer la séparation', said['note'])
+            out = remixed()
+            self.assertAlmostEqual(1.0, len(out) / 44100, places=2)
+            self.assertLess(max(abs(level(out, 0, 0.25)), abs(level(out, 0.5, 1.0))), 0.01)
+            self.assertAlmostEqual(0.1, level(out, 0.25, 0.5), delta=0.01, msg='held by no stem : nothing taken out')
+
     def test_the_page_mixes_what_the_remix_renders(self):
         """2026-11-17, Fabien : « le mixage temps réel va dans la page d'édition, la card porte les
         process ». The page reads the original and its stems with the gain the remix would give

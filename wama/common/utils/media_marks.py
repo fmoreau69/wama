@@ -518,7 +518,7 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
             # La COUPE de ce fichier dans la card : ce que l'aperçu saute, l'ORDRE où il enchaîne ce
             # qu'il garde quand une piste a été réordonnée (`cut_order`), et si un traitement de
             # l'app la reçoit (`ProcessSpec.cut_inputs`) — sinon la page le dit.
-            out['cut'] = {'hidden': cut, **({'montage': montage_of({'hidden': cut, 'order': order})} if order else {}),
+            out['cut'] = {**axis_cut({'hidden': cut, 'order': order}),
                           'received': cut_receiver(card)(place)}
         if any('extract' in (track.get('gestures') or ()) for track in filed if track.get('editable')):
             # Extraire des segments (`extract_segments`) : en card FILLE quand l'app la range sous
@@ -576,6 +576,14 @@ def montage_of(said: dict) -> List[List[Optional[float]]]:
     endless = float('inf')
     return [[low, None if high == endless else high]
             for low, high in ordered_kept(kept_ranges(said['hidden'], endless), said['order'])]
+
+
+def axis_cut(said: dict) -> dict:
+    """Une coupe (`cut_said`, `card_cut`) telle que l'AXE d'une page la reçoit (`axis.setCut`) : `{'hidden'}`, et `montage` quand une
+    piste a été réordonnée. {} quand rien n'est masqué ni réordonné."""
+    if not (said.get('hidden') or said.get('order')):
+        return {}
+    return {'hidden': said.get('hidden') or [], **({'montage': montage_of(said)} if said.get('order') else {})}
 
 
 def cuts_of(holder, tracks, edits) -> Dict[str, List[List[float]]]:
@@ -711,8 +719,7 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
 
     def cuts():
         found = cut_said(holder, tracks, edits) if edits else {}
-        return {place: {'hidden': said['hidden'],
-                        **({'montage': montage_of(said)} if said['order'] else {}),
+        return {place: {**axis_cut(said),
                         **({'received': bool(received(place))} if received else {})}
                 for place, said in found.items()}
 

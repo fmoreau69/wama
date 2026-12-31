@@ -1783,6 +1783,29 @@ JS_OUT_OF_SCREEN = """() => {
     return out; }"""
 
 
+#: Ce qui DÉPASSE du bord droit de chaque hôte (`sélecteur`) et le fait défiler de côté (2026-12-31, relevé par Fabien : la
+#: bande de lecture et les outils de la ligne de temps, au volet droit). Ce qu'un ancêtre coupe ou fait défiler exprès n'en est pas, ni un menu ouvert (il flotte).
+JS_PAST_ITS_HOST = """selector => {
+    const hosts = [...document.querySelectorAll(selector)].filter(h => h.clientWidth), out = [];
+    if (!hosts.length) return ['hôte absent : ' + selector];
+    for (const host of hosts) {
+    const edge = host.getBoundingClientRect().left + host.clientLeft + host.clientWidth;
+    const held = e => { for (let a = e.parentElement; a && a !== host; a = a.parentElement) {
+        const x = getComputedStyle(a).overflowX; if (x === 'hidden' || x === 'clip' || a.hasAttribute('data-scrolls-aside')
+            || a.classList.contains('dropdown-menu')) return true; }
+        return e.classList.contains('dropdown-menu'); };
+    for (const e of host.querySelectorAll('*')) {
+        const r = e.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1 || r.right <= edge + 1 || held(e)) continue;
+        if (e.checkVisibility && !e.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) continue;
+        const tool = e.dataset.transport || e.dataset.timeline || '';
+        out.push(e.tagName.toLowerCase() + [...e.classList].slice(0, 2).map(c => '.' + c).join('')
+                 + (tool ? '[' + tool + ']' : '') + ' +' + Math.round(r.right - edge) + ' px');
+        if (out.length >= 4) return out;
+    } }
+    return out; }"""
+
+
 def check_screen_layouts(paths: dict, page_hook=None):
     """La MISE EN PAGE de l'écran 21:9 au téléphone (2026-10-28, question de Fabien : « toute l'UI
     de WAMA sera bien propre quel que soit l'écran ») — (ok, détail).

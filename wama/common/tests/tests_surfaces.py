@@ -8673,6 +8673,48 @@ class StemMixTest(SimpleTestCase):
         self.engine.eval("mix.setGain('drums', 1); mix.setGain('added:1', 0);")
         self.assertEqual(['mix', 'blob:original'], self._eval(followers))
 
+    #: Decoded sounds that hold SAMPLES (10 a second, 1 2 3…) : what `relaid` puts where is read back.
+    REAL_SAMPLES = """
+        var laidOut = [];
+        FakeAC.prototype.decodeAudioData = function (bytes, ok) {
+            var n = bytes.key === '' ? 60 : 30, data = Float32Array.from({length: n}, function (_, i) { return (i + 1) / 100; });
+            ok({key: bytes.key, length: n, numberOfChannels: 1, sampleRate: 10, duration: n / 10,
+                getChannelData: function () { return data; }}); };
+        FakeAC.prototype.createBuffer = function (channels, length, rate) {
+            var data = new Float32Array(length);
+            var made = {key: 'laid', length: length, numberOfChannels: channels, sampleRate: rate, duration: length / rate,
+                        getChannelData: function () { return data; }};
+            laidOut.push(made); return made; };
+        // On the object the brick kept as its global, whatever a stand-in DOM made of `window` since.
+        globalThis.Blob = function (parts) { this.key = 'laid'; this.size = parts[0].length; };
+        globalThis.WamaApp = {Speech: {wavBytes: function (pcm) { return pcm; }}};
+        var LAID = [{key: 'drums', label: 'Batterie', url: '/drums.wav', gain: 0, laid: [[4, 5], [1, 3]]}];
+        function placed() { return laidOut.map(function (b) {
+            return Array.from(b.getChannelData(0)).map(function (v) { return Math.round(v * 100); }); }); }
+    """
+    #: Three seconds separated from [4, 5[ then [1, 3[ of a six-second piece : each back at its place.
+    AT_THEIR_PLACE = [0] * 10 + list(range(11, 31)) + [0] * 10 + list(range(1, 11))
+
+    def test_a_track_separated_from_a_cut_piece_is_laid_back_where_it_was_taken(self):
+        """2026-12-31 : a track separated from the kept parts of a piece holds them end to end, the original plays on the
+        time of its file. Subtracted as it was, it ran ahead from the first cut on."""
+        self.engine.eval(self.REAL_SAMPLES + 'var mix = mixer(LAID); mix.media.currentTime = 0; mix.media.play();')
+        exact = self._eval("""return {placed: placed(), started: ac.started.map(function (s) {
+            return [s.key, s.when, Math.round(s.offset * 1000) / 1000, s.to.gain.value]; }), duration: mix.media.duration};""")
+        self.assertEqual([self.AT_THEIR_PLACE], exact['placed'])
+        self.assertEqual([['', 10.05, 0.05, 1], ['laid', 10.05, 0.05, -1]], exact['started'],
+                         'both on the time of the original')
+        self.assertEqual(6, exact['duration'], 'the piece, not its track')
+
+    def test_off_unit_speed_the_same_track_plays_laid_back_too(self):
+        self._real_player_and_axis()
+        self.engine.eval(self.REAL_SAMPLES + """var P = window.WamaAudioPlayer;
+            var mix = mixer([Object.assign({}, LAID[0], {gain: 0.5})]); realAxis.setRate(2);
+            mix.preload().then(function () { P.followLive('mix', mix.media, realAxis, 0, window.WamaStemMix.SYNC); });""")
+        out = self._eval("""return {mode: mix.mode(), placed: placed(), followers: realAxis.medias().map(function (m) {
+            return m === mix.media ? 'mix' : m.src; })};""")
+        self.assertEqual({'mode': 'sum', 'placed': [self.AT_THEIR_PLACE], 'followers': ['mix', 'blob:laid']}, out)
+
     def test_every_source_starts_on_the_same_sample_and_only_what_moves_is_decoded(self):
         self.engine.eval('var mix = mixer(); mix.media.currentTime = 30; mix.media.play();')
         first = self._eval("""return {fetched: fetched.slice(), started: ac.started.map(function (s) {
@@ -8724,12 +8766,20 @@ class StemMixTest(SimpleTestCase):
             var ctx = window.WamaSurface.view({config: {pk: 7}, axis: realAxis, reads: {},
                 sources: {audio: [{key: 'input', label: 'Entrée', url: '/in.wav'}]}, chosen: {audio: 'input'},
                 slots: [{brick: 'media_transport', body: el('div'), head: el('span'), options: {role: 'audio'}}]});
-            ctx.addSource('audio', {key: 'live-mix', label: 'Mixage', url: '', render: function () {
+            ctx.addSource('audio', {key: 'live-mix', label: 'Mixage', url: '', cut: {hidden: [[5, 10]], montage: [[10, null], [0, 5]]},
+                render: function () {
                 return mix.preload().then(function () {
                     return {media: mix.media, sync: window.WamaStemMix.SYNC, from: 'mixage'}; }); }});
             log.length = 0;
+            realAxis.setCut([[1, 2]]);
             ctx.setSource('audio', 'live-mix');
         """)
+        # The CUT of the version (2026-12-31) : the axis skips it while it is the one heard, then takes its own back.
+        cut = 'return {cut: realAxis.cut(), montage: realAxis.montage()};'
+        self.assertEqual({'cut': [[5, 10]], 'montage': [[10, None], [0, 5]]}, self._eval(cut))
+        self.engine.eval("ctx.setSource('audio', 'input');")
+        self.assertEqual({'cut': [[1, 2]], 'montage': []}, self._eval(cut))
+        self.engine.eval("ctx.setSource('audio', 'live-mix');")
         out = self._eval("""var P = window.WamaAudioPlayer;
             var attached = realAxis.medias()[0] === mix.media;
             // Another sound of the page, playing on its own axis : the mix starting cuts it.

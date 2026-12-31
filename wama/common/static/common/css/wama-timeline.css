@@ -66,9 +66,18 @@
 .wama-time-zone-body[hidden] { display: none; }
 .wama-time-zone-view { display: flex; flex-direction: column; gap: .3rem; }
 .wama-time-zone-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
-.wama-time-zone-bar .wama-timeline-tools { display: flex; align-items: center; gap: .25rem; }
-.wama-time-zone-bar .btn { padding: .05rem .35rem; font-size: .7rem; }
+.wama-time-zone-bar .wama-timeline-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.wama-time-zone-bar .btn { padding: .05rem .35rem; font-size: .7rem; white-space: nowrap; }
 .wama-time-zone-bar .wama-timeline-zoom { min-width: 38px; font-size: .65rem; }
+/* Étroite (le volet droit), la rangée d'outils en prend deux dès que la piste visée offre ses gestes : leur place est tenue
+   d'avance, pour que les pistes ne bougent pas sous le pointeur entre deux clics (2026-12-31, la règle des puces ci-dessous). */
+.wama-time-zone-body { container-type: inline-size; }
+@container (max-width: 460px) {
+  .wama-time-zone-bar .wama-timeline-tools { min-height: 3.3rem; align-content: flex-start; }
+}
+@container (max-width: 250px) {
+  .wama-time-zone-bar .wama-timeline-tools { min-height: 4.6rem; }
+}
 /* Les puces des pistes sur LEUR ligne, toujours : partageant celle des outils, elles y tenaient ou
    non selon les gestes que la piste visée offre, et toute la zone montait ou descendait sous le
    pointeur — le second clic d'un repère ne le trouvait plus (vu par le scénario, 2026-12-09). */

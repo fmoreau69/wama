@@ -18,11 +18,14 @@ départ,
 
 — le résultat s'allonge jusqu'à son dernier son quand elle dépasse la fin du morceau. Sans piste ajoutée, rien ne change.
 
+Une piste séparée ne tient que ce que la card gardait du morceau AU MOMENT de la séparation (`held`), bout à bout. Quand la
+coupe a changé depuis, elle est remise à sa place dans le morceau avant d'être retranchée (`on_kept`).
+
 Les pistes d'une séparation sont calées à l'échantillon sur leur original : lues à la même
 fréquence (`audio_decode.decode_stereo`), elles se superposent sans décalage. Un mélange qui
 dépasserait la pleine échelle est ramené dessous (jamais écrêté).
 
-    mix(original, stems, gains, rate, kept, added, open_end) -> ((2, n) float32, rate)
+    mix(original, stems, gains, rate, kept, added, open_end, held) -> ((2, n) float32, rate)
     write_wav(path, samples, rate)
 """
 from __future__ import annotations
@@ -47,12 +50,38 @@ def laid(out, part, start: float, rate: int, kept=None, open_end: bool = True):
     return out
 
 
-def mix(original: str, stems: dict, gains: dict, rate: int = 44100, kept=None, added=(), open_end: bool = True):
+def on_kept(part, held, kept, length: int, rate: int):
+    """`part`, qui tient les plages `held` de l'original bout à bout (vide : l'original entier), telle qu'elle tombe dans ce qui en
+    est gardé AUJOURD'HUI (`kept`, bout à bout ; vide : l'original entier, `length` échantillons). Là où elle ne tient rien : du silence."""
+    import numpy as np
+    def windows(ranges, whole):
+        return [(round(a * rate), round(b * rate)) for a, b in ranges] if ranges else [(0, whole)]
+    out, at = np.zeros((part.shape[0], length), dtype=part.dtype), 0
+    for low, high in windows(kept, length):
+        read = 0
+        for first, last in windows(held, part.shape[1]):
+            begin, end = max(low, first), min(high, last)
+            source, place = read + begin - first, at + begin - low
+            count = min(end - begin, part.shape[1] - source, length - place)
+            if count > 0:
+                out[:, place:place + count] = part[:, source:source + count]
+            read += last - first
+        at += high - low
+    return out
+
+
+def _same_ranges(one, other) -> bool:
+    return [[float(a), float(b)] for a, b in one or ()] == [[float(a), float(b)] for a, b in other or ()]
+
+
+def mix(original: str, stems: dict, gains: dict, rate: int = 44100, kept=None, added=(), open_end: bool = True,
+        held=None):
     """L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
     (1 = telle quelle, 0 = retirée ; une clé sans gain reste à 1). `kept` : la coupe de la card en
     POINTAGES sur l'original (`TaskContext.kept_ranges`) — ses pistes ont été séparées de ces seules
     plages, bout à bout : l'original en est lu de même, en mémoire (`decode_kept`, deux canaux).
-    `added` : les pistes ajoutées, `[{'path', 'gain', 'start', 'kept'}]` (`laid`, sa propre coupe d'abord)."""
+    `added` : les pistes ajoutées, `[{'path', 'gain', 'start', 'kept'}]` (`laid`, sa propre coupe d'abord).
+    `held` : les plages dont les pistes ont été séparées, quand ce ne sont plus celles de `kept` (`on_kept`) ; None : les mêmes."""
     import numpy as np
     from .audio_decode import decode_kept, decode_stereo
     if kept:
@@ -65,6 +94,8 @@ def mix(original: str, stems: dict, gains: dict, rate: int = 44100, kept=None, a
         if not path or float(gain) == 1.0:
             continue
         part, _ = decode_stereo(path, rate)
+        if held is not None and not _same_ranges(held, kept):
+            part = on_kept(part, held, kept, out.shape[1], rate)
         n = min(out.shape[1], part.shape[1])
         out[:, :n] += (float(gain) - 1.0) * part[:, :n]
     for one in added or ():

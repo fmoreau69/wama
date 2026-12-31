@@ -1381,6 +1381,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
 
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.services.ui_smoke import _witness_video
+    from wama.common.services.ui_smoke_layout import JS_PAST_ITS_HOST
 
     apps = list(discoverable_apps())
     token = _test_session_key(apps[0][0]) if apps else None
@@ -2042,6 +2043,18 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                           else f"Ctrl+V : posté {sped[before:]}")
                     if shot:
                         page.locator('#wamaZoneProbe').screenshot(path=shot.replace('.png', '_clip.png'))
+                    narrow_gestures()
+
+                def narrow_gestures():
+                    """Du large à l'étroit (le volet droit, une card de grille), TOUS les outils montrés : la bande de
+                    lecture et la barre de la zone passent à la ligne, rien ne sort de la card (2026-12-31)."""
+                    page.evaluate("() => document.querySelectorAll('#wamaZoneProbe [data-timeline]').forEach("
+                                  "b => { b.hidden = false; })")
+                    for width in (460, 360, 330, 280, 230):
+                        page.evaluate("w => { document.getElementById('wamaZoneProbe').style.width = w + 'px'; }", width)
+                        page.wait_for_timeout(250)
+                        past = page.evaluate(JS_PAST_ITS_HOST, '#wamaZoneProbe .wama-card-preview')
+                        check(f"à {width} px, sort de la card : {past}" if past else '')
 
                 try:
                     (speed_gestures if speed else gestures)()
@@ -2063,7 +2076,8 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                       "consigne, la piste passe en Off (posté, dit) ; en Offset la consigne multiplie la "
                       "courbe sans rien poster ; en Touch une passe en lecture écrit la vitesse du transport ; "
                       "« Copier » au bout de la piste garde la copie au presse-papier commun, « Coller » "
-                      "se montre et pose le geste, Ctrl+V colle les automations de la card")
+                      "se montre et pose le geste, Ctrl+V colle les automations de la card ; "
+                      "de 460 à 230 px, rien ne sort de la card")
     return True, (f"{steps} gestes : zone repliée sans lecture, dépliée sous le média (ligne complète, "
                   "piste principale), piste dépliée à la demande et principale masquée, fenêtre du zoom "
                   "redimensionnée par ses bords et déplacée, clic / Ctrl+clic / Maj+clic / case du "
