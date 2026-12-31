@@ -1225,7 +1225,14 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       le mot « Extrait » est ôté d'un titre par son texte (`batch_identity.py`), pas par une déclaration ; une étape unique
       n'a pas de bande, donc pas de cadre : le lot se lance alors par son pied ; un lot qui MÊLE variations et extraits garde ses
       étapes dans son pied ouvert (les extraits n'ont qu'elles), avec un ▶ sur tout le lot ; une card reçue dit le compte de
-      toutes ses variations, même de celles qu'on ne lui a pas partagées.
+       toutes ses variations, même de celles qu'on ne lui a pas partagées (leur nombre et leur numéro, jamais leur nom ni
+      leur contenu) ; à qui collabore sur la SEULE source, ses variations rangées ailleurs n'étant pas partagées, le ▶ du cadre
+      s'offre et le serveur le refuse en disant pourquoi ; un geste de lot passe par `/common/api/…`, qu'aucun droit d'APP ne
+      juge (seulement celui de la card), alors que l'outil de l'assistant vérifie aussi l'app — antérieur à ce chantier.
+    - ✅ **L'évaluation et l'accord entre moteurs ne jugent que les cards ACTIVES** (2026-12-31, relecture à neuf), pour tout
+      lot, rangé sous sa source ou non, sur la page, dans l'état lu par l'assistant et à la référence du lot : une règle,
+      `batch_common.lot_measures`. Le pied dit la meilleure variante au taux que l'évaluation met en tête (« parole claire »
+      compris), jamais à un taux choisi par lui.
   - 🧭 **La chaîne au format du Studio tient sur UNE ligne** (Fabien, 2026-12-29 : *« le format studio devra aussi
     permettre de faire tenir tout le pipeline sur une seule ligne sans retour à la ligne. On avait déjà discuté de ça
     et c'est consigné et décidé quelque part […] A voir s'il y a des choses à redéfinir avec la nouvelle forme »*).
