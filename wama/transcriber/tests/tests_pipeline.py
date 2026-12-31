@@ -304,6 +304,60 @@ class OptionalProcessesTest(_Pipeline):
                          'who speaks changed: summary and coherence are stale')
 
 
+class TranslationTest(_Pipeline):
+    """2026-12-31 (Fabien) : the transcription in one's own language when the audio speaks another. The
+    COMMON step (`translation_process`), beside the heard text, which it never touches."""
+
+    options = {'enable_diarization': False, 'translate_transcript': True, 'output_language': 'en'}
+
+    def _translated(self, found='fr', process=None):
+        from wama.common.services import translation_process
+        from wama.common.utils.translator import TranslatorService
+        answer = {'ok': True, 'text': 'hello everyone', 'model': 'albert:mistral', 'relays': []}
+        with mock.patch('wama.common.utils.text_language.detect_text_language', return_value=found), \
+                mock.patch.object(translation_process, 'translator_for', return_value='albert:mistral'), \
+                mock.patch.object(TranslatorService, 'translate', return_value=answer) as asked:
+            return self._run(process), asked
+
+    def test_the_translation_is_kept_beside_the_heard_text(self):
+        item, asked = self._translated()
+        self.assertEqual(('SUCCESS', 'bonjour à tous', 'fr', 'hello everyone'),
+                         (item.status, item.text, item.language, item.translated_text))
+        asked.assert_called_once()
+        self.assertEqual({'transcribe': JOB_SUCCESS, 'translate': JOB_SUCCESS}, self._states())
+
+    def test_another_output_language_replays_the_translation_alone(self):
+        self._translated()
+        Transcript.objects.filter(pk=self.item.pk).update(output_language='es')
+        self.item.refresh_from_db()
+        self.assertEqual({'translate'}, PIPELINE.refresh(self.item))
+        item, asked = self._translated()
+        self.assertEqual((1, 1), (self.asr.transcribe.call_count, asked.call_count))
+        self.assertEqual('bonjour à tous', item.text)
+
+    def test_a_text_already_in_that_language_is_not_translated_again(self):
+        """`zh-cn` is what the select says, `zh` what the detection answers : one language."""
+        Transcript.objects.filter(pk=self.item.pk).update(output_language='zh-cn')
+        from wama.common.utils import spoken_language
+        with mock.patch.object(spoken_language, 'language_shares', return_value={'zh': 10.0}):
+            item, asked = self._translated(found='zh')
+        asked.assert_not_called()
+        self.assertEqual(item.text, item.translated_text)
+
+    def test_a_text_that_mixes_two_languages_is_translated(self):
+        """Read as a whole it is English, the output language ; a fifth of it was said in French."""
+        from wama.common.utils import spoken_language
+        with mock.patch.object(spoken_language, 'language_shares', return_value={'en': 80.0, 'fr': 20.0}):
+            item, asked = self._translated(found='en')
+        asked.assert_called_once()
+        self.assertEqual(('auto', 'en'), asked.call_args.args[1:3])
+        self.assertEqual('hello everyone', item.translated_text)
+        Transcript.objects.filter(pk=self.item.pk).update(status='PENDING', translated_text='')
+        with mock.patch.object(spoken_language, 'language_shares', return_value={'en': 99.0, 'fr': 1.0}):
+            _item, asked = self._translated(found='en', process='translate')
+        asked.assert_not_called()
+
+
 class TheCardShowsItsFourProcessesTest(_Pipeline):
 
     def _card(self):

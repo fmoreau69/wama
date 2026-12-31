@@ -1216,6 +1216,117 @@ def check_process_check_relaunch(path: str, page_hook=None):
     return True, ' → '.join(steps)
 
 
+def check_step_switches(path: str, page_hook=None):
+    """La CASE de chaque étape facultative d'une card, et ce que l'étape a rendu (2026-12-31, avec la
+    « Traduction » du Transcriber) — (ok, détail).
+
+    Une transcription du compte de test, déjà traduite. Chaque case de la bande que la card laisse libre
+    se coche puis se décoche : le réglage est ÉCRIT par la route de la card (requête réelle, relu en base)
+    et la card revient avec sa case à jour. Puis l'onglet de l'étape montre son résultat. Aucune étape ne
+    part : un lancement est intercepté. `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
+    import re
+
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services import process_runs
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.common.services.process_pipeline import pipeline_of
+    from .ui_smoke import (_deplier_autour, _garde_de_montage, _in_plain_thread, _test_account_id,
+                           _total_nettoye)
+
+    token, uid = _test_session_key('transcriber'), _test_account_id('transcriber')
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    sessions_before = _session_keys()
+    step, said = 'translate', 'one, two, three, a witness translation'
+    launches, steps, faults = [], [], []
+
+    def kept(field):
+        return _in_plain_thread(lambda: type(item).objects.values_list(field, flat=True).get(pk=item.pk))
+
+    with _garde_de_montage('transcriber', 'step_switches') as cleaned:
+        (item,) = _mount_transcripts(uid, count=1)
+        try:
+            item.text, item.translate_transcript, item.translated_text = 'un deux trois', True, said
+            item.output_language = 'en'
+            item.save()
+            pipeline = pipeline_of(item)
+            for done in ('transcribe', step):
+                process_runs.start(item, done, process_key='transcriber', task_id='smoke-switches',
+                                   settings_snapshot=pipeline.snapshot(pipeline.spec(done), item))
+                process_runs.succeed(item, done)
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                try:
+                    context = browser.new_context(viewport={'width': 1500, 'height': 1000})
+                    context.add_cookies(_cookie(token))
+                    page = context.new_page()
+                    page.set_default_timeout(15000)
+                    errors = []
+                    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+
+                    def intercept(route):
+                        launches.append(route.request.url)
+                        route.fulfill(status=200, content_type='application/json', body='{"success": true}')
+                    page.route(re.compile(rf'/start/{item.pk}/'), intercept)
+                    if page_hook:
+                        page_hook(page)
+                    page.goto(BASE_URL.rstrip('/') + path, wait_until='load', timeout=PAGE_TIMEOUT_MS)
+                    selector = f'.wama-card[data-id="{item.pk}"]'
+                    page.wait_for_selector(selector, state='attached', timeout=30000)
+                    _deplier_autour(page, selector)
+                    page.wait_for_timeout(800)
+                    tab = f'{selector} .wama-face-tab[data-side="{step}"]'
+                    page.wait_for_selector(tab, state='attached')
+                    page.locator(tab).first.click()
+                    try:
+                        page.wait_for_function(
+                            "([card, text]) => [...document.querySelectorAll(card + ' [data-card-preview]')]"
+                            ".some(e => e.innerText.includes(text))", arg=[selector, said], timeout=15000)
+                        steps.append("l'onglet de la traduction montre le texte traduit")
+                    except Exception:
+                        faults.append("l'onglet de la traduction ne montre pas son texte")
+                    free = page.evaluate("""(card) => [...document.querySelectorAll(card + ' .wcv3-proc-flow .wcv3-proc-toggle')]
+                        .filter(b => !b.disabled && b.offsetParent).map(b => b.dataset.toggleField)""", selector)
+                    if 'translate_transcript' not in free:
+                        faults.append(f"la case de la traduction manque à la bande ({free})")
+                    for field in free:
+                        box = f'{selector} .wcv3-proc-toggle[data-toggle-field="{field}"]'
+                        for _ in range(2):
+                            wanted = not kept(field)
+                            page.locator(box).first.click()
+                            for _ in range(40):
+                                page.wait_for_timeout(250)
+                                stored = kept(field)
+                                shown = page.evaluate("(b) => (document.querySelector(b) || {}).checked", box)
+                                if stored == wanted and shown == wanted:
+                                    break
+                            else:
+                                faults.append(f"« {field} » : {stored} en base, {shown} à "
+                                              f"l'écran, attendu {wanted}")
+                                break
+                            page.wait_for_timeout(600)         # la card se remplace après l'écriture
+                    steps.append(f"{len(free)} cases cochées et décochées, relues en base : {', '.join(free)}")
+                    if launches:
+                        faults.append(f"une case a lancé un traitement : {launches[:2]}")
+                    if errors:
+                        faults.append(f"erreurs JS {errors[:3]}")
+                finally:
+                    browser.close()
+        finally:
+            _drop_new_sessions(sessions_before)
+            process_runs.forget(item)
+            try:
+                item.audio.delete(save=False)
+            except Exception:
+                pass
+    if cleaned:
+        steps.append(f"{_total_nettoye(cleaned)} objet(s) de montage retiré(s)")
+    if faults:
+        return False, ' ; '.join(faults)
+    return True, ' → '.join(steps)
+
+
 #: La question commune (`WamaApp.ask`) telle qu'on la voit : son texte, sa case.
 _CONFIRM_JS = """() => {
     const modal = document.querySelector('.wama-confirm.show');
@@ -2331,6 +2442,14 @@ def register_layout_scenarios():
                      "le réglage proposé (le modèle local) puis joue le ▶ de CE process — lancement "
                      "intercepté, aucune transcription ne part"),
         run=(lambda p=path: (lambda ctx: check_process_check_relaunch(p)))(),
+        timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="transcriber.step_switches", app="transcriber", stage="ui",
+        description=("La case de chaque étape facultative d'une card s'écrit par la route de la card, "
+                     "relue en base, sans rien lancer ; l'onglet « Traduction » montre le texte traduit "
+                     "à côté du texte entendu"),
+        run=(lambda p=path: (lambda ctx: check_step_switches(p)))(),
         timeout_s=180, vram_gb=0.0,
     )
     register(

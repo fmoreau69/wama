@@ -87,10 +87,11 @@ ni badges brouillon/corrigé) — l'unification lui redonne tout.
                             {% if elem.enable_diarization %}<span class="wama-chip"><i class="fas fa-users"></i><span class="wama-chip-label">Diarisation{% if elem.speaker_count %} ({{ elem.speaker_count }} voix){% endif %}</span></span>{% endif %}
                             {% if elem.summary %}<span class="wama-chip"><i class="fas fa-file-lines"></i><span class="wama-chip-label">Résumé {{ elem.summary|wordcount }} mots</span></span>{% endif %}
                             {% if elem.coherence_score is not None %}<span class="wama-chip"><i class="fas fa-spell-check"></i><span class="wama-chip-label">Cohérence {{ elem.coherence_score }}/100</span></span>{% endif %}
+                            {% if elem.translated_text %}<span class="wama-chip"><i class="fas fa-language"></i><span class="wama-chip-label">Traduction {{ elem.translated_text|wordcount }} mots</span></span>{% endif %}
                         </div>
                         {% else %}
                         <div class="wcv3-out">
-                            <span class="wama-chip wama-chip--blueprint"><i class="fas fa-align-left"></i><span class="wama-chip-label">Transcription{% if elem.enable_diarization %} + diarisation{% endif %}{% if elem.generate_summary %} + résumé{% endif %}</span></span>
+                            <span class="wama-chip wama-chip--blueprint"><i class="fas fa-align-left"></i><span class="wama-chip-label">Transcription{% if elem.enable_diarization %} + diarisation{% endif %}{% if elem.generate_summary %} + résumé{% endif %}{% if elem.translate_transcript %} + traduction{% endif %}</span></span>
                             {% comment %} Icône export (pas celle du bouton Télécharger) : le chip
                             précède les actions dans le DOM et l'ordre canonique ⚙▶⬇⧉🗑 est MESURÉ
                             sur la première occurrence de chaque icône (btn_order). {% endcomment %}
@@ -181,10 +182,10 @@ ni badges brouillon/corrigé) — l'unification lui redonne tout.
                         </div>
                     </div>
                     {% comment %}PROCESS de la card (2026-10-03, `ROUTE §10.6` 5.1) : transcription,
-                    locuteurs, résumé, cohérence — une ligne chacun, générée des lignes d'exécution
+                    locuteurs, résumé, cohérence, traduction — une ligne chacun, générée des lignes d'exécution
                     (`function_specs.PIPELINE`, `views._pipeline_view`). ▶ et ⚙ par process, et une
-                    CASE À COCHER pour les trois optionnels (leurs interrupteurs sont les réglages
-                    `enable_diarization` / `generate_summary` / `verify_coherence`, écrits par la
+                    CASE À COCHER pour les optionnels (leurs interrupteurs sont les réglages
+                    `enable_diarization` / `generate_summary` / `verify_coherence` / `translate_transcript`, écrits par la
                     route de réglages de la card). Absente d'une card à résultat existant.{% endcomment %}
                     {% url 'transcriber:update_settings' elem.id as url_settings %}
                     {% include 'common/_card_processes.html' with processes=elem.processes card_id=elem.id settings_url=url_settings %}

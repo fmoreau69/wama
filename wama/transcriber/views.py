@@ -80,6 +80,7 @@ SETTINGS_FIELDS = ('backend', 'quality_intent', 'usage', 'fidelity', 'hotwords',
                    'enable_diarization', 'diarization_model',
                    'generate_summary', 'summary_type', 'verify_coherence', 'coherence_rewording',
                    'llm_model',
+                   'translate_transcript', 'output_language', 'translation_model',
                    'temperature', 'max_tokens')
 #: Réglages d'UN élément seulement (le document de sortie : titre, date, noms des intervenants —
 #: page de correction, 2026-10-21) : la route d'un élément les écrit, celle d'un lot jamais.
@@ -133,6 +134,7 @@ _bv = make_batch_views(
     # Ni la durée ni les propriétés de l'audio : le double a le même (2026-12-28, `WAMA_QUALITE §10.14`).
     reset_on_duplicate={**DEFAULT_RESET, 'language': '', 'text': '', 'used_backend': '',
                         'summary': '', 'coherence_notes': '', 'coherence_suggestion': '',
+                        'translated_text': '',
                         # La CORRECTION est celle du résultat de la source, que la copie n'a pas :
                         # gardée, elle masquait la transcription du double une fois relancé (lot
                         # #358 : un « Compacter » de la card #172 repris par trois doubles, Fabien,

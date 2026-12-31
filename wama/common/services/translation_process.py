@@ -100,17 +100,32 @@ def translator_chosen(item, model_field: str) -> bool:
     return bool(value) and not is_auto(value)
 
 
+#: Part de la parole qu'une AUTRE langue doit tenir pour qu'un texte se traduise quand même (posée, pas
+#: mesurée) : en deçà, c'est un mot étranger ou un passage trop court pour être bien reconnu.
+OTHER_LANGUAGE_SHARE = 0.05
+
+
+def _other_language(shares: dict, target: str) -> bool:
+    """`shares` (`{langue: poids}`) porte-t-il une autre langue que `target`, assez pour compter ?"""
+    from wama.common.utils.model_capabilities import language_base
+    foreign = sum(weight for lang, weight in shares.items() if language_base(lang) != language_base(target))
+    return foreign > OTHER_LANGUAGE_SHARE * (sum(shares.values()) or 1.0)
+
+
 def translate_step(source_field: str, output_field: str, *, language_field: str = 'output_language',
-                   model_field: str = 'translation_model'):
+                   model_field: str = 'translation_model', shares_of=None):
     """La GLU du process de traduction, au contrat du squelette (`glu(item, ctx) -> dict`).
 
     `source_field` : le champ texte que l'amont a RÉDIGÉ ; `output_field` : le champ texte rendu
     dans la langue de sortie ; `language_field` : le réglage de la langue de sortie ;
-    `model_field` : le select du traducteur (« auto » par défaut). Un élément rédigé avant
+    `model_field` : le select du traducteur (« auto » par défaut) ; `shares_of(élément)` : la part de chaque
+    langue du texte, quand l'app la connaît — lu d'un bloc, un texte qui en mêle deux n'en dit qu'une, et
+    resterait à moitié non traduit. Un élément rédigé avant
     l'adoption du process n'a pas de texte rédigé : son texte rendu en tient lieu."""
 
     def step(item, ctx):
         from wama.common.services.revisions import text_fingerprint
+        from wama.common.utils.model_capabilities import language_base
         from wama.common.utils.text_language import detect_text_language
         source = (getattr(item, source_field, '') or '').strip() or (
             getattr(item, output_field, '') or '').strip()
@@ -119,7 +134,11 @@ def translate_step(source_field: str, output_field: str, *, language_field: str 
                     'output_fingerprint': text_fingerprint('')}
         target = (getattr(item, language_field, '') or '').strip()
         found = detect_text_language(source)
-        if not target or target == 'auto' or found == target:
+        # `zh-cn` au select, `zh` à la détection : une même langue (`language_base`, 2026-12-31).
+        same = bool(found) and language_base(found) == language_base(target)
+        if same and target and shares_of is not None and _other_language(shares_of(item) or {}, target):
+            same, found = False, ''
+        if not target or target == 'auto' or same:
             ctx.console(f"Traduction : texte déjà en « {found or target or '?'} » — rien à traduire")
             return {'fields': {output_field: source},
                     'label': f"déjà en {found or target}" if (found or target) else 'langue gardée',

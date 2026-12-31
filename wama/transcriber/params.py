@@ -5,6 +5,7 @@ modèle `Transcript` ; seule la surcouche UI (libellés, options dynamiques, vis
 conditionnelle, basique/avancé) est déclarée ici. Voir `common/utils/param_schema.py`.
 """
 
+from wama.common.services.translation_process import translator_param
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import derive_from_model, schema_to_dicts
 from .utils.model_config import DENOISE_RESOLUTION, DENOISE_TASK, LANGUAGE_TASK
@@ -54,6 +55,10 @@ PARAMS = derive_from_model(
         "coherence_rewording",
         # Le modèle de langage de ces deux process (2026-12-12) — le select du Reader et du Describer.
         "llm_model",
+        # La traduction (2026-12-31) : son interrupteur, sa langue, son modèle — l'étape du Describer.
+        "translate_transcript",
+        "output_language",
+        "translation_model",
         # Le document de sortie (2026-10-21, page de correction devenue SURFACE — décision de
         # Fabien : des réglages de la card, rendus sur la surface par la brique « Réglages de
         # l'élément ») : titre, date, noms des intervenants. Contexte `surface` SEUL : ni la
@@ -129,8 +134,10 @@ PARAMS = derive_from_model(
                              {"all": ["preprocess_audio",
                                       {"field": "denoise_model", "equals": "auto"}]},
                              {"all": [{"any": ["generate_summary", "verify_coherence"]},
-                                      {"field": "llm_model", "equals": "auto"}]}]},
-            stales=("transcribe", "denoise", "summarize", "coherence"),
+                                      {"field": "llm_model", "equals": "auto"}]},
+                             {"all": ["translate_transcript",
+                                      {"field": "translation_model", "equals": "auto"}]}]},
+            stales=("transcribe", "denoise", "summarize", "coherence", "translate"),
         ),
         "usage": dict(
             type="select", label="Usage de l'enregistrement", icon="fa-people-group",
@@ -304,6 +311,15 @@ PARAMS = derive_from_model(
             show_if={"any": ["generate_summary", "verify_coherence"]},
             stales=("summarize", "coherence"),
         ),
+        "translate_transcript": dict(
+            chip=True, chip_label="Traduction", label="Traduire la transcription", icon="fa-language",
+            help="Ajoute la transcription dans une autre langue. Le texte entendu reste celui de la "
+                 "card, celui que l'on corrige et que l'on mesure ; la traduction est à côté."),
+        "output_language": dict(
+            type="select", label="Traduire en", icon="fa-globe", show_if="translate_transcript",
+            help="Un texte déjà dans cette langue n'est pas retraduit.", stales=("translate",)),
+        "translation_model": translator_param(
+            help_source="transcriber", show_if="translate_transcript", stales=("translate",)),
         "title": dict(type="text", label="Titre du document", icon="fa-heading",
                       contexts=("surface",), help="ex. Réunion projet WAMA"),
         "meeting_date": dict(label="Date", icon="fa-calendar", contexts=("surface",)),

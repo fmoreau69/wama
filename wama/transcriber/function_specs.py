@@ -4,7 +4,7 @@
 un registre de process en code, chaque process un `FunctionSpec binding: app`, le registre
 exporté en manifeste `pipeline`. `load_all()` importe ce module ; `workers.py` en lit `PIPELINE`.
 
-HUIT process (point 3.2 de la route : « une app Médias = `required` + `optional` ») :
+NEUF process (point 3.2 de la route : « une app Médias = `required` + `optional` ») :
   • `level`      — l'audio → la parole nivelée, GARDÉE sur la card (`leveled_audio`). OPTIONNEL,
     interrupteur `level_speech` — IMPOSÉ quand le débruitage est activé, qui n'écoute jamais un
     audio non nivelé (`required_by_steps`, 2026-11-18).
@@ -25,6 +25,9 @@ HUIT process (point 3.2 de la route : « une app Médias = `required` + `optiona
     interrupteur `generate_summary`.
   • `coherence`  — le texte → score, remarques, version proposée, et cohérence par segment
     (LLM). OPTIONNEL, interrupteur `verify_coherence`.
+  • `translate`  — le process COMMUN « Traduction » (`translation_process`, 2026-12-31) : le texte →
+    le même dans la langue choisie, gardé À CÔTÉ du texte entendu. OPTIONNEL, interrupteur
+    `translate_transcript`.
 
 Ce que la séparation apporte, et que la tâche unique ne savait pas faire :
   - changer le type de résumé ne rejoue QUE le résumé ; la transcription reste valide ;
@@ -46,6 +49,7 @@ from wama.common.catalog.function_catalog import (Binding, FunctionCategory as F
                                                   PortSpec, register)
 from wama.common.services.process_pipeline import ProcessSpec, register_app_pipeline
 from wama.common.services.process_runs import OPTIONAL
+from wama.common.services.translation_process import TRANSLATION_KEY, TRANSLATION_LABEL
 
 _APP = 'transcriber'
 _IMPL = 'transcriber.workers:transcribe'
@@ -183,6 +187,17 @@ register(FunctionSpec(
     outputs=[PortSpec('report', 'document', description="Score, remarques et version proposée.")]))
 
 
+register(FunctionSpec(
+    key='transcriber.translate', name='Transcriber — traduire la transcription',
+    description="Rend la transcription dans la langue choisie, à côté du texte entendu, qui ne change "
+                "pas : sa langue est détectée, un texte déjà dans cette langue passe tel quel ; sinon le "
+                "modèle de traduction de la card (ou le tirage automatique) la traduit.",
+    category=FC.ENRICHER, binding=Binding.APP, app=_APP, impl=_IMPL,
+    tags=['text', 'llm', 'translation'],
+    inputs=[PortSpec('transcript', 'document', description="La transcription à traduire.")],
+    outputs=[PortSpec('translation', 'document', description="La transcription traduite.")]))
+
+
 #: `watched` : les champs HORS schéma (le résultat importé). Les RÉGLAGES déclarent eux-mêmes ce
 #: qu'ils périment (`Param.stales`, params.py, 2026-10-05) — transcription : modèle, mots-clés,
 #: prétraitement, nivellement, filtre de parole, langues ; locuteurs : modèle de diarisation ;
@@ -270,7 +285,12 @@ PIPELINE = register_app_pipeline(_APP, (
                 degree=OPTIONAL, toggle='verify_coherence', gpu=True, share=1,
                 eta='transcriber.workers:coherence_eta', result=f'{_DOCUMENTS}:coherence_report',
                 result_format='coherence'),
+    ProcessSpec(TRANSLATION_KEY, label=TRANSLATION_LABEL,
+                depends_on=('transcribe', 'import', 'best_version'),
+                degree=OPTIONAL, toggle='translate_transcript', gpu=True, share=1,
+                eta='common.services.translation_process:translation_eta',
+                result=f'{_DOCUMENTS}:translated_text'),
 ), label='Transcriber — nivellement, débruitage, transcription ou import, alignement, '
-         'locuteurs, meilleure version, résumé, cohérence',
+         'locuteurs, meilleure version, résumé, cohérence, traduction',
    source_ref='transcriber.function_specs:PIPELINE',
    model_of=lambda t: _requested_model(t))

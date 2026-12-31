@@ -10,6 +10,7 @@ from wama.common.backends.pyannote_diarizer import (
     DEFAULT_MODEL as DEFAULT_DIARIZATION_MODEL, pipeline_choices,
 )
 from wama.common.manifests.builtin.dataset import fidelity_choices, usage_choices
+from wama.common.tts.constants import LANGUAGE_CHOICES
 
 
 # `DerivedCardMixin` (2026-12-21, `WAMA_QUALITE §10.12.1`, marche 7 de l'ordonnanceur de lot) : les
@@ -205,6 +206,15 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
     # service insère sans cette colonne.
     llm_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
                                  help_text="Clé de catalogue du modèle de langage, ou « auto ».")
+
+    # La TRADUCTION, étape optionnelle (2026-12-31, décision de Fabien : une transcription dans sa propre
+    # langue quand l'audio en parle une autre) : le texte entendu reste le résultat de la card, celui-ci
+    # est à côté. Le process commun `translation_process` ; `db_default` : le code en service insère sans.
+    translate_transcript = models.BooleanField(default=False, db_default=False)
+    output_language = models.CharField(max_length=16, choices=LANGUAGE_CHOICES, default='fr', db_default='fr')
+    translation_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
+                                         help_text="Clé de catalogue du modèle qui traduit, ou « auto ».")
+    translated_text = models.TextField(blank=True, default='', db_default='')
 
     # Couche de correction manuelle (éditeur /edit/<id>/) — la sortie ASR
     # (segments_json) reste IMMUABLE ; la version corrigée est stockée à part.

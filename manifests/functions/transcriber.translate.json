@@ -1,0 +1,55 @@
+{
+  "body": {
+    "app": "transcriber",
+    "binding": "app",
+    "category": "enricher",
+    "cost": {},
+    "impl": "transcriber.workers:transcribe",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "La transcription à traduire.",
+        "group": "travail",
+        "key": "transcript",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "key": "transcriber.translate",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "document",
+        "description": "La transcription traduite.",
+        "key": "translation",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [],
+    "tags": [
+      "text",
+      "llm",
+      "translation"
+    ]
+  },
+  "description": "Rend la transcription dans la langue choisie, à côté du texte entendu, qui ne change pas : sa langue est détectée, un texte déjà dans cette langue passe tel quel ; sinon le modèle de traduction de la card (ou le tirage automatique) la traduit.",
+  "key": "transcriber.translate",
+  "manifest_kind": "function",
+  "name": "Transcriber — traduire la transcription",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:transcriber.translate",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "media"
+}

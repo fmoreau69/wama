@@ -91,6 +91,21 @@
         "from": "best_version",
         "to": "coherence",
         "to_port": null
+      },
+      {
+        "from": "transcribe",
+        "to": "translate",
+        "to_port": null
+      },
+      {
+        "from": "import",
+        "to": "translate",
+        "to_port": null
+      },
+      {
+        "from": "best_version",
+        "to": "translate",
+        "to_port": null
       }
     ],
     "nodes": [
@@ -290,13 +305,33 @@
             "llm_model"
           ]
         }
+      },
+      {
+        "app": null,
+        "function": "transcriber.translate",
+        "id": "translate",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "degree": "optional",
+          "eta": "common.services.translation_process:translation_eta",
+          "gpu": true,
+          "label": "Traduction",
+          "result": "transcriber.utils.transcript_documents:translated_text",
+          "toggle": "translate_transcript",
+          "watched": [
+            "quality_intent",
+            "output_language",
+            "translation_model"
+          ]
+        }
       }
     ]
   },
   "description": "Pipeline déclaré en code : chaque process est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "transcriber",
   "manifest_kind": "pipeline",
-  "name": "Transcriber — nivellement, débruitage, transcription ou import, alignement, locuteurs, meilleure version, résumé, cohérence (9 process)",
+  "name": "Transcriber — nivellement, débruitage, transcription ou import, alignement, locuteurs, meilleure version, résumé, cohérence, traduction (10 process)",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",

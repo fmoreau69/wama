@@ -79,10 +79,18 @@ class ResultSectionsTest(TestCase):
                           'suggestion': 'Bonjour à tous !', 'original': 'Bonjour à tous.'},
                          docs.coherence_report(t))
 
+    def test_the_translation_is_a_section_of_its_own_at_the_end(self):
+        from wama.transcriber.utils import transcript_documents as docs
+        t = self._transcript(output_language='en', translated_text='Hello everyone.')
+        self.assertEqual('Hello everyone.', docs.translated_text(t))
+        self.assertEqual(GOLDEN_TEXT_ONLY + '\n'.join(
+            ['', SEP, 'TRADUCTION — ENGLISH', SEP, 'Hello everyone.', '']), docs.enriched_text(t))
+
     def test_a_process_that_left_nothing_has_no_readable_result(self):
         from wama.transcriber.utils import transcript_documents as docs
         t = self._transcript()
         self.assertIsNone(docs.diarization_segments(t), 'no speaker named : nothing to show')
         self.assertIsNone(docs.summary_text(t))
         self.assertIsNone(docs.coherence_report(t))
+        self.assertIsNone(docs.translated_text(t))
         self.assertIsNone(docs.transcription_text(self._transcript(text='')))

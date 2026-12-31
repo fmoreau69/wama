@@ -1934,7 +1934,7 @@ panoramas) : la liste vit au §34.2, avec le dossier de l'app Editor.
 
 ### Phase 4 — Vidéo sous-titrée et transcription traduite ⏳ *(décisions de Fabien du 2026-11-25)*
 > Des COMBINAISONS d'apps, offertes depuis la page d'arrivée (`CARD_DESIGN §11.8` exigence 6) et
-> faites par le PIPELINE commun (`ROUTE §10.6`), jamais dans la page. Rien de codé.
+> faites par le PIPELINE commun (`ROUTE §10.6`), jamais dans la page. La vidéo : rien de codé.
 - **Garder la vidéo, sur demande** — mesuré le 2026-11-25 : l'import par URL ne prend que l'audio
   (`Transcript.WAMA_INGEST`, mode `audio`, `transcriber/models.py:20-23`) et un fichier vidéo
   déposé est réduit à son audio, la vidéo jetée (`transcriber/views.py:311-331`). La vidéo se
@@ -1947,11 +1947,11 @@ panoramas) : la liste vit au §34.2, avec le dossier de l'app Editor.
   (2) MP4 aux sous-titres INCRUSTÉS dans la langue choisie (réencodage). Rangées parmi les
   formats DÉCLARÉS du ⬇ de la card (aujourd'hui TXT · SRT…), comme le ZIP de lot les lit
   (`WAMA_APP_CONVENTIONS §9.10`).
-- **La transcription traduite** — le transcriber n'a pas d'étape de traduction (ses process :
-  nivellement, débruitage, transcription, import, alignement, locuteurs, résumé, cohérence —
-  `transcriber/function_specs.py`) : une étape qui emprunte la brique de traduction
-  (`common/utils/translator.translate_text`) et le choix de langues de l'utilisateur. Préalable :
-  la langue d'une lecture (`WAMA_QUALITE §2` M4, ordre texte → profil → autre).
+- ✅ **La transcription traduite** *(2026-12-31, accord de Fabien : « Ok pour tout ça »)* — étape facultative « Traduction »
+  du transcriber (`function_specs.py`, `transcriber.translate`), éteinte par défaut : l'étape COMMUNE du Describer
+  (`translation_process.translate_step`) appliquée au texte de la card, dans la langue de sortie choisie. Le texte entendu
+  n'est jamais touché : la traduction a son champ (`translated_text`), son onglet et sa section dans le TXT enrichi. Le SRT et
+  le VTT restent dans la langue entendue ; les pistes de sous-titres par langue relèvent des deux sorties vidéo ci-dessus.
 - **Les PAROLES d'une chanson en sous-titres** ✅ *(question de Fabien, 2026-12-04 : « exporter les
   paroles en srt pour sous-titrer un clip musical […] ou pour permettre de les afficher sur un
   prompteur […] Ou bien vaut-il mieux laisser ça au Transcriber » — tranché et livré le même jour, plus bas)*.

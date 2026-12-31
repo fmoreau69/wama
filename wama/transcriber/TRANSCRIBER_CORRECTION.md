@@ -378,6 +378,15 @@ détectée ; la card ne gardait que la langue du **premier** passage (`workers._
   langues » dès qu'une seconde apparaît dans les segments, même une fois (`_span_options`) ; elle ne demande pas ses modèles à
   la route (absents, elle s'arrête en le disant) ; pendant une attente, la barre du Composer, de l'Avatarizer et du Synthesizer
   revient à zéro.
+- ✅ **Les cards d'avant cette règle sont complétées, sans réécoute** (2026-12-31, accord de Fabien) : 70 cards d'évaluation de
+  quatre moteurs qui ne disent pas leur langue (FrWhisper 30, Kyutai 23, Cohere 15, VibeVoice 2). La sonde a réécouté chaque
+  audio, puis chaque passage s'est lu à son texte — la règle de `workers._completed`, celle d'un lancement. Lire le texte d'un
+  bloc donnait des langues fausses sur les audios mêlés (quechua, latin, kirghiz). 56 notes ont bougé, de 0,1 à 3 points :
+  les nombres se comparent dans la langue du texte.
+- ✅ **La transcription dans sa propre langue** (2026-12-31, question de Fabien : « comment fait-on si on veut une transcription
+  dans sa propre langue si l'audio d'origine ne l'est pas ? ») : étape facultative « Traduction », après la cohérence. Le texte
+  entendu, sa correction, le SRT et la mesure ne changent pas ; la traduction a son onglet et sa section dans le TXT enrichi.
+  Changer de langue de sortie ne rejoue que cette étape.
 - ⏳ **Ce qui ne lit encore qu'UNE langue** : résumé, cohérence, aligneur acoustique (choisi par
   langue) et mesure `text_v2` (nombres en chiffres dans la langue de la card). Les faire lire la
   langue PAR SEGMENT est l'étape suivante ; et Canary serait plus sûr découpé AUX CHANGEMENTS de

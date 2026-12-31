@@ -1869,7 +1869,9 @@ console sous une card « terminée »). Gardes : `describer/tests_pipeline` (`Vi
 tests, tâche entière). ✅ *(relevé du 2026-12-26 : le process « Consigne » est livré le 21/12
 (`97eb190a3`) ; les autres adopteurs restent.)* Le process AMONT (la consigne des apps de
 `PROMPT_TARGETS`) ; les autres
-apps à sortie texte (transcriber, reader…) ; la jumelle `describer_01` régénérée.
+apps à sortie texte (transcriber, reader…) ; la jumelle `describer_01` régénérée. ✅ *(2026-12-31 : le Transcriber l'adopte,
+étape facultative éteinte par défaut, `transcriber.translate` ; il traduit à côté du texte entendu, `translated_text`, sans le
+remplacer. Au passage, deux graphies d'une même langue — `zh-cn` au menu, `zh` à la détection — ne se retraduisent plus.)*
 **2026-12-21 (soir) — l'ENTRÉE est un process de card : « Consigne »** (Fabien : « on aligne avec un
 process Consigne, parfaitement aligné sur l'existant, parfaitement schéma-driven, sans rien
 réinventer » ; « ce qui a déjà été fait tient et il faut le garder »). `wama/common/services/

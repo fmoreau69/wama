@@ -300,12 +300,21 @@ def _summary_title(transcript) -> str:
     return "COMPTE-RENDU DE RÉUNION" if transcript.summary_type == 'meeting' else "RÉSUMÉ"
 
 
+def _translation_body(transcript) -> list:
+    return transcript.translated_text.split('\n') if (transcript.translated_text or '').strip() else []
+
+
+def _translation_title(transcript) -> str:
+    return f"TRADUCTION — {transcript.get_output_language_display()}".upper()
+
+
 #: (titre — constant ou `callable(transcript)`, corps) de chaque section, dans l'ordre de l'export.
 _SECTIONS = (
     ('TRANSCRIPTION', _transcription_body),
     ('DIARISATION — LOCUTEURS', _diarization_body),
     (_summary_title, _summary_body),
     ('VÉRIFICATION DE COHÉRENCE', _coherence_body),
+    (_translation_title, _translation_body),
 )
 
 
@@ -357,6 +366,11 @@ def summary_text(transcript) -> Optional[str]:
         if entries:
             parts += ['', f'### {title}', *[f'- {entry}' for entry in entries]]
     return '\n'.join(parts)
+
+
+def translated_text(transcript) -> Optional[str]:
+    """Résultat lisible du process `translate` — la transcription traduite, ou None."""
+    return _text_or_none(_translation_body(transcript))
 
 
 def coherence_report(transcript) -> Optional[dict]:

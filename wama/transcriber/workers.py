@@ -1328,10 +1328,25 @@ def _keep_best_version(t, fused, members, ctx):
 from wama.common.services.fusion_process import FUSION_KEY, fusion_step  # noqa: E402
 
 #: La glu de chaque process du pipeline (`function_specs.PIPELINE`).
+from wama.common.services.translation_process import TRANSLATION_KEY, translate_step  # noqa: E402
+
+
+def _translate_step(t, ctx):
+    """Process `translate` (optionnel) : l'étape COMMUNE, du texte de la card vers `translated_text` —
+    puis les fichiers de sortie, que chaque process qui change le contenu réécrit."""
+    from wama.common.utils.spoken_language import language_shares
+    line = translate_step('text', 'translated_text',
+                          shares_of=lambda item: language_shares(item.segments_json))(t, ctx)
+    t.translated_text = line['fields']['translated_text']
+    _set_partial_text(t.id, t.text)          # l'aperçu « pendant » montrait la traduction qui s'écrit
+    _save_output_files(t, t.used_backend)
+    return line
+
 PROCESSES = {'level': _level_step, 'denoise': _denoise_step, 'transcribe': _transcribe_step,
              'import': _import_step, 'align': _align_step, 'diarize': _diarize_step,
              FUSION_KEY: fusion_step(_keep_best_version),
-             'summarize': _summarize_step, 'coherence': _coherence_step}
+             'summarize': _summarize_step, 'coherence': _coherence_step,
+             TRANSLATION_KEY: _translate_step}
 for _glue in PROCESSES.values():
     _glue.forget = _forget_run
 

@@ -894,6 +894,90 @@
             },
             {
               "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "translate_transcript"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "choices": {
+                  "expr": "[('fr', 'Français'), ('en', 'English'), ('es', 'Español'), ('de', 'Deutsch'), ('it', 'Italiano'), ('pt', 'Português'), ('pl', 'Polski'), ('tr', 'Türkçe'), ('ru', 'Русский'), ('nl', 'Nederlands'), ('cs', 'Čeština'), ('ar', 'العربية'), ('zh-cn', '中文'), ('ja', '日本語'), ('ko', '한국어')]",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'fr'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'fr'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "16",
+                  "imports": []
+                }
+              },
+              "name": "output_language"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Clé de catalogue du modèle qui traduit, ou « auto ».'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "translation_model"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.TextField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "''",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "''",
+                  "imports": []
+                }
+              },
+              "name": "translated_text"
+            },
+            {
+              "args": [],
               "class": "django.db.models.JSONField",
               "kwargs": {
                 "blank": {
@@ -1349,7 +1433,8 @@
           "action_items",
           "coherence_score",
           "coherence_notes",
-          "coherence_suggestion"
+          "coherence_suggestion",
+          "translated_text"
         ],
         "result_text": "text",
         "source_file": "audio",
@@ -1487,6 +1572,7 @@
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
         "ollama:qwen4:latest",
+        "ollama:translategemma:12b",
         "transcriber:canary-1b-v2",
         "transcriber:parakeet-tdt-0.6b-v3",
         "transcriber:pyannote-diarization",
@@ -1709,6 +1795,15 @@
                       "field": "llm_model"
                     }
                   ]
+                },
+                {
+                  "all": [
+                    "translate_transcript",
+                    {
+                      "equals": "auto",
+                      "field": "translation_model"
+                    }
+                  ]
                 }
               ]
             },
@@ -1716,7 +1811,8 @@
               "transcribe",
               "denoise",
               "summarize",
-              "coherence"
+              "coherence",
+              "translate"
             ],
             "step": 1,
             "stores_unchecked": false,
@@ -3167,6 +3263,288 @@
             "applies_if": null,
             "auto_combines": false,
             "cap_from": null,
+            "chip": true,
+            "chip_label": "Traduction",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": false,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "Ajoute la transcription dans une autre langue. Le texte entendu reste celui de la card, celui que l'on corrige et que l'on mesure ; la traduction est à côté.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-language",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Traduire la transcription",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "translate_transcript",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": null,
+            "stales": null,
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": [
+              [
+                "fr",
+                "Français"
+              ],
+              [
+                "en",
+                "English"
+              ],
+              [
+                "es",
+                "Español"
+              ],
+              [
+                "de",
+                "Deutsch"
+              ],
+              [
+                "it",
+                "Italiano"
+              ],
+              [
+                "pt",
+                "Português"
+              ],
+              [
+                "pl",
+                "Polski"
+              ],
+              [
+                "tr",
+                "Türkçe"
+              ],
+              [
+                "ru",
+                "Русский"
+              ],
+              [
+                "nl",
+                "Nederlands"
+              ],
+              [
+                "cs",
+                "Čeština"
+              ],
+              [
+                "ar",
+                "العربية"
+              ],
+              [
+                "zh-cn",
+                "中文"
+              ],
+              [
+                "ja",
+                "日本語"
+              ],
+              [
+                "ko",
+                "한국어"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "fr",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "Un texte déjà dans cette langue n'est pas retraduit.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-globe",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Traduire en",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "output_language",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": "translate_transcript",
+            "stales": [
+              "translate"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au moment de traduire, selon les notes du modèle sur la paire de langues du texte : un modèle local, ou distant si votre profil autorise le cloud."
+            },
+            "help_html": "",
+            "help_source": "transcriber",
+            "icon": "fa-language",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de traduction",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "translation_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": "silent",
+            "options_cloud": true,
+            "options_from": null,
+            "options_group": "",
+            "options_install_first": false,
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "translation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "several": false,
+            "show_if": "translate_transcript",
+            "stales": [
+              "translate"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "auto_combines": false,
+            "cap_from": null,
             "chip": false,
             "chip_label": "",
             "choices": null,
@@ -3714,6 +4092,9 @@
             "verify_coherence",
             "coherence_rewording",
             "llm_model",
+            "translate_transcript",
+            "output_language",
+            "translation_model",
             "title",
             "meeting_date",
             "speaker_map",
@@ -3977,12 +4358,15 @@
             "llm_model": "select — Modèle de langage (n'agit que si generate_summary est posé ou verify_coherence est posé) (défaut : 'auto')",
             "meeting_date": "date — Date",
             "one_card": "bool (défaut : False)",
+            "output_language": "select — Un texte déjà dans cette langue n'est pas retraduit. (choix : fr | en | es | de | it | pt | pl | tr …) (n'agit que si translate_transcript est posé) (défaut : 'fr')",
             "preprocess_audio": "toggle — Prétraitement audio — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » (défaut : False)",
-            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si backend = \"auto\" ou language_model = \"auto\" ou (preprocess_audio est posé et denoise_model = \"auto\") ou ((generate_summary est posé ou verify_coherence est posé) et llm_model = \"auto\")) (défaut : 50)",
+            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si backend = \"auto\" ou language_model = \"auto\" ou (preprocess_audio est posé et denoise_model = \"auto\") ou ((generate_summary est posé ou verify_coherence est posé) et llm_model = \"auto\") ou (translate_transcript est posé et translation_model = \"auto\")) (défaut : 50)",
             "reference_result": "str",
             "speaker_map": "mapping — Renommez chaque intervenant. Les noms apparaissent dans le document de sortie (l'audio et les segments ne sont pas modifiés).",
             "summary_type": "radio (choix : structured | meeting) (n'agit que si generate_summary est posé) (défaut : 'structured')",
             "title": "text — ex. Réunion projet WAMA",
+            "translate_transcript": "toggle — Ajoute la transcription dans une autre langue. Le texte entendu reste celui de la card, celui que l'on corrige et que l'on mesure ; la traduction est à côté. (défaut : False)",
+            "translation_model": "select — Modèle de traduction (n'agit que si translate_transcript est posé) (défaut : 'auto')",
             "usage": "select — Réunion, entretien, conférence… Il propose la fidélité ci-dessous, et guide le modèle « auto » : choisi sur ce que WAMA a mesuré pour des enregistrements de ce genre, quand il en a mesuré ; sinon sur toute sa mesure. (choix : auto | meeting | interview | lecture | podcast | phone) (défaut : 'auto')",
             "use_prepared_audio": "toggle — Décoché : l'audio nivelé ou débruité reste produit et écoutable (aperçu, page de correction — pour mieux entendre en corrigeant), mais la transcription et les locuteurs écoutent l'original. (défaut : True)",
             "vad_mode": "select — Whisper et Albert sautent les passages jugés sans parole. « Auto » vérifie d'abord que le filtre ne rejette pas une parole lointaine (entretien enregistré à distance) et le désactive alors. « Désactivé » garde tout, au risque de texte inventé dans les longs silences. (choix : auto | on | off) — accepte PLUSIEURS valeurs (une liste) : au lancement, une variation de la card par valeur, croisée avec les autres réglages qui en tiennent plusieurs, puis la « Meilleure version » (défaut : 'auto')",
@@ -4130,6 +4514,10 @@
     },
     {
       "key": "ollama:qwen4:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:translategemma:12b",
       "kind": "model"
     },
     {
