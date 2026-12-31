@@ -493,6 +493,31 @@ class WhatCameFromTheFormerFileTest(_Cards):
         note()
         self.assertEqual(set(), asked())
 
+    def test_a_result_is_made_again_once_every_step_that_gives_it_has_played(self):
+        from django.utils import timezone
+
+        from wama.common.services import process_runs
+        from wama.common.services.process_pipeline import pipeline_of
+        card = self.born('anonymizer', 'visual', 'work_file', 'a.png')
+        pipeline, steps = pipeline_of(card), ('detect', 'blur', 'output')
+        for step in steps:
+            process_runs.succeed(card, step)
+        since = timezone.now()
+        self.assertFalse(pipeline.made_again(card, since))
+        process_runs.lines(card).update(status='STALE')
+        for step, made in zip(steps, (False, False, True)):
+            process_runs.succeed(card, step)
+            self.assertEqual(made, pipeline.made_again(card, since), step)
+        process_runs.lines(card).update(status='STALE')          # a setting changed since: still made from the new file
+        self.assertTrue(pipeline.made_again(card, since))
+        text = self.transcribed(generate_summary=True)           # an optional step gives no result of its own
+        for step in ('transcribe', 'summarize'):
+            process_runs.succeed(text, step)
+        since = timezone.now()
+        process_runs.lines(text).update(status='STALE')
+        process_runs.succeed(text, 'transcribe')
+        self.assertTrue(pipeline_of(text).made_again(text, since))
+
     def test_the_source_of_a_deleted_version_is_released_and_not_erased(self):
         from wama.common.models import ReleasedFile
         from wama.common.services import revisions
@@ -538,6 +563,57 @@ class CardsBornOfAnotherTest(_Cards):
         self.assertEqual((source.audio.name, source.duration_display),
                          (follower.audio.name, follower.duration_display))
         self.assertEqual(former, part.audio.name)
+
+    def test_a_result_of_the_former_file_is_neither_measured_compared_nor_fused(self):
+        """Still read on its card, it is no longer a result of the file the card carries: the reference one gives now
+        is the one of the new file, and the variations made again from it are the only ones that vote."""
+        from wama.common.services import result_evaluation as evaluation
+        from wama.common.services import process_runs, revisions
+        from wama.common.services.batch_plan import fusion_members
+        from wama.common.services.process_pipeline import pipeline_of
+        source = self.source()
+        family = [source, *(self.derived(source, f'variation:m{rank}') for rank in range(3))]
+
+        def heard(card, text):
+            type(card).objects.filter(pk=card.pk).update(status='SUCCESS', text=text, segments_json=[
+                {'start_time': 0.0, 'end_time': 1.0, 'text': text}])
+            card.refresh_from_db()
+            pipeline = pipeline_of(card)
+            spec = pipeline.spec('transcribe')
+            process_runs.succeed(card, spec.key, process_key=pipeline.function_key(spec),
+                                 settings_snapshot=pipeline.snapshot(spec, card))
+            # The skeleton measures BEFORE it records the run.
+            measured = evaluation.evaluate('transcriber', card)
+            revisions.record_revision('transcriber', card, output_fields=['text'])
+            return [row.value for row in measured if row.metric == 'wer']
+
+        for card in family:
+            heard(card, 'le chat dort sur le tapis')
+        card_inputs.change(source, 'work_audio', self.received('b.wav'), user=self.user)
+        for card in family:
+            card.refresh_from_db()
+        former, again = family[1], family[2:]
+        attach = lambda: evaluation.attach_reference('transcriber', [source], SimpleUploadedFile(
+            'new.txt', 'il est parti hier matin'.encode()))
+        self.assertEqual(0, attach()['measured'], 'no text of the former file is measured against the new reference')
+        for card in again:
+            self.assertEqual([0.0], heard(card, 'il est parti hier matin'), 'made again, it is measured at once')
+        self.assertEqual(2, attach()['measured'])
+        for card in family:
+            card.refresh_from_db()
+        self.assertEqual([[], [], 0.0, 0.0], [
+            next((row.value for row in evaluation.evaluate('transcriber', card) if row.metric == 'wer'), [])
+            for card in family])
+
+        members = fusion_members(source, 'transcriber')
+        self.assertEqual(({c.pk for c in again}, [former]), ({c.pk for c in members['kept']}, members['missing']))
+        agreement = evaluation.batch_agreement('transcriber', family[1:])
+        self.assertEqual([{c.pk for c in again}], [{e['pk'] for e in g['engines']} for g in agreement['groups']])
+        self.assertIsNone(evaluation.batch_agreement('transcriber', family[:3]), 'one result of the new file only')
+        offered = lambda card: {one['key'] for one in evaluation.compared_sources(card, self.user)}
+        self.assertEqual({f'card:{again[1].pk}', 'reference', 'output'}, offered(again[0]))
+        self.assertEqual(set(), offered(source))
+        self.assertEqual('le chat dort sur le tapis', source.text)
 
     def test_a_running_variation_holds_the_file_of_its_source(self):
         source = self.source()

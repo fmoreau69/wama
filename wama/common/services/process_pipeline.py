@@ -2307,10 +2307,17 @@ class AppPipeline:
                 setattr(target, name, value)
         return lent
 
-    def has_stale(self, item) -> bool:
-        """Une étape de la card, encore en jeu, reste-t-elle périmée ? (lu en base : la fin d'un passage vient d'écrire)"""
+    def made_again(self, item, since) -> bool:
+        """Le RÉSULTAT de la card a-t-il été refait depuis `since` ? Ce sont ses étapes REQUISES encore en jeu qui le
+        rendent (sans aucune, toutes ses étapes en jeu) : l'une a rendu depuis, et aucune ne reste périmée d'avant. Un
+        résumé pas encore refait n'y change rien, ni une étape que le changement ne touchait pas. Lu en base : la fin
+        d'un passage vient d'écrire, et la mesure la demande AVANT que la révision de ce passage existe."""
+        from wama.common.services.process_runs import RENDERED_STATES
         live = self._live_rows(type(item)._base_manager.get(pk=item.pk))
-        return any(row.status == JOB_STALE for row in live.values())
+        rows = [row for key, row in live.items() if self.spec(key).degree == REQUIRED] or list(live.values())
+        later = [row for row in rows if row.finished_at is not None and row.finished_at > since]
+        return (any(row.status in RENDERED_STATES for row in later)
+                and not any(row.status == JOB_STALE and row not in later for row in rows))
 
     def release_intermediates(self, item, *, source: bool = True) -> list:
         """La card a changé de FICHIER (`services/card_inputs`, décision de Fabien du 2026-12-31) : ce que ses étapes

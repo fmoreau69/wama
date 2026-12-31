@@ -1201,12 +1201,16 @@ def fusion_members(source, surface: str) -> dict:
     actives RÉUSSIES, la moins isolée d'abord (`result_evaluation.batch_agreement`, M6 — la médiane de
     ses désaccords deux à deux), moins celles qui divergent trop (`wama_data.functions.fusion.versions.
     set_aside` : au-delà de 2 écarts-types, mesuré). Écarter n'est pas désactiver : l'écartée reste
-    active et lisible, son texte reste une alternative. Rend `{'kept': [cards], 'set_aside': [cards],
+    active et lisible, son texte reste une alternative. Une variation dont le résultat vient d'un fichier REMPLACÉ
+    depuis (elle n'a pas pu repartir) n'en rend aucun : elle manque. Rend `{'kept': [cards], 'set_aside': [cards],
     'isolation': {pk: isolement}, 'missing': [cards actives sans résultat]}`."""
     from wama.common.services.result_evaluation import batch_agreement
+    from wama.common.services.revisions import results_of_another_file
     from wama_data.functions.fusion.versions import set_aside
     active = variations_of(source)
     done = [card for card in active if card.status == 'SUCCESS']
+    former = results_of_another_file(surface, done)
+    done = [card for card in done if card.pk not in former]
     agreement = batch_agreement(surface, done) or {}
     isolation = {engine['pk']: engine['isolation'] for group in agreement.get('groups') or ()
                  for engine in group['engines']}

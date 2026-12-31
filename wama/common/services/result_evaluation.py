@@ -231,17 +231,25 @@ def clear(surface: str, item) -> None:
         logger.debug('[evaluation] effacement %s#%s impossible : %s', surface, item.pk, exc)
 
 
+def _of_another_file(surface: str, items) -> set:
+    """Les pk des cards dont le résultat présent vient d'un fichier REMPLACÉ depuis (`revisions.results_of_another_file`,
+    2026-12-31) : il se lit encore, il ne se mesure, ne se compare ni ne se fusionne plus."""
+    from wama.common.services.revisions import results_of_another_file
+    return results_of_another_file(surface, items)
+
+
 def evaluate(surface: str, item) -> List:
     """Mesure le résultat COURANT de `item` contre sa référence ; rend les lignes écrites.
 
     Sans référence ou sans résultat, il n'y a rien à mesurer : la mesure précédente est retirée
-    (elle décrirait un état qui n'existe plus). Best-effort : ne lève jamais.
+    (elle décrirait un état qui n'existe plus). De même pour un résultat tiré d'un fichier que la card ne porte
+    plus (`_of_another_file`) : la référence est celle du fichier neuf. Best-effort : ne lève jamais.
     """
     spec = evaluation_spec(surface)
     if spec is None or item is None:
         return []
     try:
-        measures = _measures(spec, item)
+        measures = None if _of_another_file(surface, [item]) else _measures(spec, item)
         if measures is None:
             clear(surface, item)
             return []
@@ -1004,6 +1012,11 @@ def batch_agreement(surface: str, items: Iterable) -> Optional[dict]:
             continue
         groups.setdefault(key, []).append((item, text))
     groups = {k: v for k, v in groups.items() if len(v) >= 2}
+    # Leur fichier d'aujourd'hui est le même ; un résultat tiré de l'ancien ne se compare pas aux neufs.
+    former = _of_another_file(surface, [item for v in groups.values() for item, _ in v]) if groups else ()
+    if former:
+        groups = {k: [(item, text) for item, text in v if item.pk not in former] for k, v in groups.items()}
+        groups = {k: v for k, v in groups.items() if len(v) >= 2}
     if not groups:
         return None
 
@@ -1069,14 +1082,17 @@ _COMPARED_KEYS = ('start_time', 'end_time', 'text', 'speaker_id', 'confidence', 
 
 def _same_entry(spec: EvaluationSpec, item) -> list:
     """Les AUTRES cards abouties de la même entrée : la famille d'un plan d'essais, actives ou non, et les
-    cards du lot faites du même fichier (`EvaluationSpec.input_identity`). Sans leurs champs lourds."""
+    cards du lot faites du même fichier (`EvaluationSpec.input_identity`). Sans leurs champs lourds. Aucune dont le
+    résultat vient d'un fichier remplacé depuis, et rien pour une card qui est dans ce cas."""
     from wama.common.services.batch_plan import lot_cards
     entry = spec.input_identity(item) if spec.input_identity else None
     found = {card.pk: card for card in reference_family([item], light=True)}
     for card in lot_cards(item, light=True) if entry else ():
         if spec.input_identity(card) == entry:
             found.setdefault(card.pk, card)
-    return [card for pk, card in sorted(found.items()) if pk != item.pk and card.status == 'SUCCESS']
+    others = [card for pk, card in sorted(found.items()) if pk != item.pk and card.status == 'SUCCESS']
+    former = _of_another_file(spec.surface, [item, *others])
+    return [] if item.pk in former else [card for card in others if card.pk not in former]
 
 
 def _compared_cards(item, viewer) -> tuple:
@@ -1104,7 +1120,8 @@ def compared_sources(item, viewer) -> List[dict]:
     out = [{'key': f'{CARD_SOURCE}{card.pk}',
             'label': labels[card.pk] + (f' (#{card.pk})' if shown.count(labels[card.pk]) > 1 else '')
             + (' — écartée de la fusion' if str(card.pk) in aside else '')} for card in cards]
-    if spec.read_reference_segments is not None and has_reference(spec.surface, item):
+    if (spec.read_reference_segments is not None and has_reference(spec.surface, item)
+            and not _of_another_file(spec.surface, [item])):
         out.append({'key': REFERENCE_SOURCE, 'label': 'Référence'})
     if out:
         out.append({'key': OUTPUT_SOURCE, 'label': f'Avant correction · {labels[item.pk]}'})

@@ -146,7 +146,8 @@ PARAMS = derive_from_model(
             help="Verbatim : chaque mot compte, hésitations et répétitions comprises. Cohérence : seul "
                  "le sens compte. « Selon l'usage » : verbatim pour un entretien, cohérence pour tout le "
                  "reste. Choisit le taux d'erreur mis en avant et les petits écarts montrés à la "
-                 "correction ; ne relance pas la transcription."),
+                 "correction ; ne relance pas la transcription.",
+            stales=()),
         "hotwords": dict(
             chip=True,
             type="textarea", label="Mots-clés contextuels", icon="fa-tags",

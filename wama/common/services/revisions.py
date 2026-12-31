@@ -58,7 +58,7 @@ OPTIONS_CONTAINER = 'options'
 #: Ce qui décrit le TRAITEMENT d'une card, pas son résultat.
 RUN_FIELDS = frozenset({'status', 'progress', 'task_id', 'error_message'})
 #: La référence d'une révision qui dit DE QUOI est né son résultat quand la card a changé de fichier depuis
-#: (`note_source`) : `{files, facts, inputs, reference}`. Ni `field` ni `path`, comme l'empreinte d'un process.
+#: (`note_source`) : `{at, files, facts, inputs, reference}`. Ni `field` ni `path`, comme l'empreinte d'un process.
 MADE_FROM = 'made_from'
 #: Suffixe d'une entrée de `kept_outputs` qui garde un fichier d'ENTRÉE d'une version (`hold_sources`).
 SOURCE_SUFFIX = '/source'
@@ -454,12 +454,19 @@ def _still_made_from(app_id: str, item, origin: str) -> list:
     made = _made_from(current_revision(app_id, item))
     if not made or origin == ItemRevision.ORIGIN_RESTORED or made.get('files') == _files_now(app_id, item):
         return []
-    if origin == ItemRevision.ORIGIN_PROCESS:
-        from wama.common.services.process_pipeline import pipeline_of
-        pipeline = pipeline_of(item)
-        if pipeline is None or not pipeline.has_stale(item):
-            return []
+    from wama.common.services.process_pipeline import pipeline_of
+    if (origin == ItemRevision.ORIGIN_PROCESS and pipeline_of(item) is None) or _made_again(item, made):
+        return []
     return [{'path': '', MADE_FROM: made}]
+
+
+def _made_again(item, made: dict) -> bool:
+    """Le résultat a-t-il été refait depuis que la card a changé de fichier (`AppPipeline.made_again`) ? Une card sans
+    étapes ne le dit que par la révision de son passage."""
+    from django.utils.dateparse import parse_datetime
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(item)
+    return pipeline is not None and pipeline.made_again(item, parse_datetime(made['at']))
 
 
 def results_of_another_file(app_id: str, items) -> set:
@@ -468,7 +475,8 @@ def results_of_another_file(app_id: str, items) -> set:
     Une requête pour toutes. Une version qu'on regarde (`item_at`) porte le sien : elle n'y est jamais."""
     items = {item.pk: item for item in items if not getattr(item, 'version_shown', None)}
     return {row.object_id for row in current_revisions(app_id, items.values(), only=('outputs',))
-            if (made := _made_from(row)) and made.get('files') != _files_now(app_id, items[row.object_id])}
+            if (made := _made_from(row)) and made.get('files') != _files_now(app_id, items[row.object_id])
+            and not _made_again(items[row.object_id], made)}
 
 
 def note_source(app_id: str, item) -> None:
@@ -484,9 +492,11 @@ def note_source(app_id: str, item) -> None:
     revision = current_revision(app_id, item) or record_revision(app_id, item, output_fields=fields)
     if revision is None or _made_from(revision):
         return
+    from django.utils import timezone
     from wama.common.services.process_runs import address
     at = address(item)
     revision.outputs = [*(revision.outputs or []), {'path': '', MADE_FROM: {
+        'at': timezone.now().isoformat(),
         'files': _files_now(app_id, item), 'facts': _facts(app_id, item, names),
         'reference': _reference_name(app_id, item),
         'tracks': setting_tracks.tracks_of(item), 'track_bases': setting_tracks.bases_of(item),

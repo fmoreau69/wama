@@ -1228,6 +1228,10 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       · une version faite d'un autre fichier se mesure contre SA référence ; la reprendre rend aussi son fichier, et la fenêtre
         d'accord le dit ;
       · tant que le résultat n'a pas été refait, `revisions.results_of_another_file` le dit de l'ancien fichier, même corrigé.
+        Refait = une étape REQUISE a rendu depuis et aucune ne reste périmée d'avant (`AppPipeline.made_again`) ; un résumé
+        en attente n'y change rien. Jusque-là, ce résultat ne se mesure pas contre la référence du fichier neuf, ne se compare
+        pas à ceux du fichier neuf et n'entre pas dans une fusion (`result_evaluation._of_another_file`,
+        `batch_plan.fusion_members`) ;
       Pour essayer un autre fichier avec les mêmes réglages sans toucher à la card : la dupliquer d'abord, l'onglet le rappelle.
     - *Card née d'une autre* : le fichier de sa source, à revoir, avec un lien.
     - *Lot sans source* (`services/lot_inputs.py`, route `common:api_lot_inputs`) : un bouton « Éléments d'entrée » sous la
