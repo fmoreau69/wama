@@ -865,6 +865,88 @@ class ThePreparationIsDeclaredTest(_Pipeline):
         self.assertEqual((False, 'auto', {}), (self.item.preprocess_audio, self.item.vad_mode,
                                                several_settings(self.item)))
 
+    def _same_file_lot(self, *settings):
+        """An old « same file » lot: the piece and its duplicates, each with its own settings, all done."""
+        from wama.common.utils.batch_common import attach_to_batch, batch_of, open_lot
+        from wama.common.utils.batch_views import element_declaration
+        from wama.common.utils.queue_duplication import duplicate_instance
+        declared = element_declaration(Transcript)
+        lot = open_lot(declared['batch_model'], self.item.user, total=len(settings))
+        cards = []
+        for row, values in enumerate(settings):
+            card = duplicate_instance(self.item, reset_fields={**values, 'status': 'SUCCESS', 'text': f'text {row}'})
+            attach_to_batch(card, lot, row, **declared['link'])
+            cards.append(card)
+        self.assertEqual({lot.pk}, {batch_of(Transcript.objects.get(pk=c.pk)).pk for c in cards})
+        return lot, cards
+
+    def test_an_old_same_file_lot_becomes_a_source_and_its_variations_and_back(self):
+        """2026-12-31 (decision (3) of 2026-12-08, Fabien on the 29th: « chacun après son accord »): the lot keeps its
+        number, its cards and their results; ONE card is born above, which holds the values tried and would derive
+        exactly these cards; undone, everything is as before."""
+        from wama.common.services import lot_alignment
+        from wama.common.utils.batch_common import batch_of
+        from wama.common.utils.derived_cards import derive_variations, several_settings
+        lot, cards = self._same_file_lot({'level_speech': False}, {'level_speech': True})
+        type(lot).objects.filter(pk=lot.pk).update(queue_index=7)
+        before = list(Transcript.objects.filter(pk__in=[c.pk for c in cards]).order_by('pk').values())
+        done = lot_alignment.align(lot, Transcript)
+        source = Transcript.objects.get(pk=done['source'])
+        self.assertEqual(('PENDING', '', cards[0].audio.name), (source.status, source.text, source.audio.name))
+        self.assertEqual({'level_speech': [False, True]}, several_settings(source))
+        self.assertEqual((7, 1), (batch_of(source).queue_index, batch_of(source).items.count()), 'in the place of the lot')
+        self.assertEqual([c.pk for c in cards], [c.pk for c in derive_variations(source)],
+                         'a ▶ on the source gives birth to nothing')
+        after = list(Transcript.objects.filter(pk__in=[c.pk for c in cards]).order_by('pk').values())
+        said = ('derived_from_id', 'derived_role')
+        self.assertEqual([{k: v for k, v in row.items() if k not in said} for row in before],
+                         [{k: v for k, v in row.items() if k not in said} for row in after], 'nothing else is written')
+        self.assertEqual({lot.pk}, {batch_of(Transcript.objects.get(pk=c.pk)).pk for c in cards})
+        self.assertIsNone(lot_alignment.judge(lot, Transcript), 'it is no longer an old lot')
+        self.assertEqual({'cards': 2, 'source_removed': True}, lot_alignment.undo(done))
+        self.assertEqual(before, list(Transcript.objects.filter(pk__in=[c.pk for c in cards]).order_by('pk').values()))
+        self.assertFalse(Transcript.objects.filter(pk=source.pk).exists())
+        self.assertTrue(cards[0].audio.storage.exists(cards[0].audio.name), 'the shared file stays')
+
+    def test_a_source_that_has_served_stays_when_its_lot_is_given_back(self):
+        from wama.common.services import lot_alignment
+        lot, _cards = self._same_file_lot({'level_speech': False}, {'level_speech': True})
+        done = lot_alignment.align(lot, Transcript)
+        Transcript.objects.filter(pk=done['source']).update(status='SUCCESS')
+        self.assertEqual({'cards': 2, 'source_removed': False}, lot_alignment.undo(done))
+        self.assertTrue(Transcript.objects.filter(pk=done['source']).exists())
+
+    def test_a_lot_that_is_not_a_plan_is_listed_with_its_reason_and_left_alone(self):
+        """A ▶ on its source would launch combinations nobody asked for, or rewrite a card already processed."""
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+        from wama.common.services import lot_alignment
+        apart = {'copies': ({}, {}),
+                 'jamais été': ({'level_speech': False, 'vad_mode': 'auto'}, {'level_speech': True, 'vad_mode': 'off'}),
+                 'les mêmes réglages': ({'level_speech': False}, {'level_speech': True}, {'level_speech': True}),
+                 'plusieurs valeurs': ({'verify_coherence': False}, {'verify_coherence': True}),
+                 'Auto': ({'backend': 'auto'}, {'backend': 'transcriber:whisper'})}
+        for reason, settings in apart.items():
+            with self.subTest(reason):
+                lot, cards = self._same_file_lot(*settings)
+                self.assertIn(reason, lot_alignment.judge(lot, Transcript)['why'])
+                count = Transcript.objects.count()
+                with self.assertRaises(CommandError):
+                    call_command('align_variation_lots', apply=f'transcriber:{lot.pk}', stdout=StringIO())
+                self.assertEqual(count, Transcript.objects.count())
+                self.assertFalse(Transcript.objects.filter(pk__in=[c.pk for c in cards]).exclude(derived_from=None))
+        lot, cards = self._same_file_lot({'level_speech': False}, {'level_speech': True})
+        Transcript.objects.filter(pk=cards[1].pk).update(status='RUNNING')
+        self.assertIn('en cours', lot_alignment.judge(lot, Transcript)['why'])
+        Transcript.objects.filter(pk=cards[1].pk).update(status='SUCCESS', visibility='public')
+        self.assertIn('partagé', lot_alignment.judge(lot, Transcript)['why'])
+        out = StringIO()
+        count = Transcript.objects.count()
+        call_command('align_variation_lots', user=self.item.user.username, stdout=out)
+        self.assertIn('restent tels quels', out.getvalue())
+        self.assertEqual(count, Transcript.objects.count(), 'the list changes nothing')
+
     def test_the_skeleton_measures_how_much_speech_the_transcription_covers(self):
         """The declared measure (`ProcessSpec.checks`) is played by the skeleton at the end of the
         launch, on the audio the transcription HEARD — here the leveled one —, and kept on its

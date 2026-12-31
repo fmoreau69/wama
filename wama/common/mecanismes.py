@@ -3547,6 +3547,14 @@ MECHANISMS = (
               annexes=('wama/common/templates/common/_batch_processes.html',),
               depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',
                           'process_runs', 'eta', 'auto_model', 'account_limits')),
+    Mechanism('lot_alignment', "Un ancien lot « même fichier » rangé en source et variations",
+              "Liste les lots dont toutes les cards portent la même entrée, et transforme CELUI qu'on nomme : une card "
+              "source naît à sa place, qui tient les valeurs essayées ; ses cards en deviennent les variations. Seulement "
+              "si le lot est déjà ce plan, une card par combinaison ; réversible, rien n'est déplacé ni effacé "
+              "(2026-12-31, `WAMA_QUALITE §10.12` marche 3).",
+              'wama/common/services/lot_alignment.py', 'docs/construction/ia/WAMA_QUALITE.md §10.12',
+              annexes=('wama/common/management/commands/align_variation_lots.py',),
+              depends_on=('derived_cards', 'batch')),
     Mechanism('queue_order', 'Ordre MANUEL de la file',
               "Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin."
               "queue_index`, 13 modèles de batch) + 6ᵉ tri « Manuel » — le SEUL tri qui LIT une "

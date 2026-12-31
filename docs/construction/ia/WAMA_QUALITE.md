@@ -3957,6 +3957,14 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
   le plan REMPLI et prend la place du lot dans la file ; les cards existantes en `variation` sous elle,
   rôles calculés par la fonction de (3) — un ▶ ne redérive rien ; rien n'est effacé, mesures et
   révisions restent sur leurs cards.
+- ✅ **Écrit le 2026-12-31** (`common/services/lot_alignment.py`, commande `align_variation_lots`) : la liste par défaut ; un
+  lot ne se transforme que NOMMÉ (`--apply transcriber:442`), et se rend (`--revert <compte rendu>`). *Une seule règle* : les
+  variations que la source ferait naître sont exactement les cards du lot, une pour une — la combinaison jamais jouée,
+  « à trancher au moment du script », fait donc rester le lot. *Rien ne bouge* : le lot garde son numéro, son nom et ses
+  cards ; UNE card naît, la source, à sa place dans la file ; les cards disent qu'elles en viennent. *Mesuré ce jour-là, en
+  lecture seule* : 53 lots portent une même entrée, **2 sont prêts** (Transcriber 442 et 443) ; 51 restent : réglage qu'une
+  card ne tient pas en plusieurs valeurs (11), combinaisons jamais jouées (16), cards équivalentes (9), copies (5), app sans
+  lien de famille (7), autres fichiers reçus (2), modèle « Auto » (1).
 
 > ⚠ **Mesuré le 2026-12-24 sur la base réelle, AVANT d'écrire le script (lecture seule) — ⏳ décision de
 > Fabien.** Le plan d'essais ne porte aujourd'hui que le réglage de MODÈLE : `Param.several` est déduit
