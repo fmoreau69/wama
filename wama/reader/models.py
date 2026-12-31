@@ -47,7 +47,7 @@ class ReadingItem(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # téléchargé — items d'un batch d'URLs sans entrée, bug identifié 2026-07-25).
     WAMA_INGEST = {
         'source': 'source_url', 'target': 'input_file', 'mode': 'smart',
-        'name_field': 'original_filename',
+        'name_field': 'original_filename', 'derive': 'wama.reader.tasks._ingested_pages',
     }
 
     user          = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reading_items')

@@ -54,10 +54,11 @@ def _batch_item_extra(generation: ComposerGeneration) -> dict:
 def _ingested_name(generation: ComposerGeneration, path, fname) -> list:
     """`derive` de l'ingest commun (`WAMA_INGEST`) : le morceau repris vient d'arriver de son URL —
     la card prend son nom (le titre de la vidéo, que porte le fichier), comme un cover déposé.
-    Seul un nom DÉRIVÉ est remplacé : un nom donné par une ligne de lot ou à la main reste. Le lien
-    de lot n'est pas un champ de la génération : rien à ajouter à son enregistrement."""
+    Seul un nom DÉRIVÉ est remplacé — il finit par le numéro de la card (`_output_name`), celui d'un
+    morceau remplacé depuis compris (2026-12-31) : un nom donné par une ligne de lot ou à la main reste.
+    Le lien de lot n'est pas un champ de la génération : rien à ajouter à son enregistrement."""
     link = ComposerBatchItem.objects.filter(generation_id=generation.pk).first()
-    if link is not None and link.output_filename in ('', _output_name(generation, ingested=False)):
+    if link is not None and (not link.output_filename or link.output_filename.endswith(f'_{generation.pk}.wav')):
         link.output_filename = _output_name(generation)
         link.save(update_fields=['output_filename'])
     return []

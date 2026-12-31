@@ -28,7 +28,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from wama.common.models import JOB_FAILURE, JOB_SUCCESS
 from wama.common.services import process_runs
 from wama.composer import tasks
-from wama.composer.models import ComposerGeneration
+from wama.composer.models import ComposerBatchItem, ComposerGeneration
 from wama.composer.tests_pipeline import (COVER_MODEL as MELODY_MODEL, ENGINES, PLAIN_MODEL,
                                           SCORE_MODEL, _PlainEngine, _ScoreEngine,
                                           _VendoredPipeline, catalogue_rows)
@@ -553,6 +553,25 @@ class ABatchLineCoversItsSongTest(TestCase):
         self.assertEqual((MELODY_MODEL, 15), (gen.model, gen.duration), 'what the line says wins')
         self.assertTrue(any('ne prend pas' in w and 'Ligne 1' in w for w in out['warnings']),
                         out['warnings'])
+
+    def test_a_song_replaced_renames_the_output_the_card_had_named_itself(self):
+        """2026-12-31 (`services/card_inputs`) : the output takes the name of the song played now ; a name
+        the line gave stays."""
+        from wama.common.services import card_inputs
+        from wama.common.utils.media_paths import designate
+        from wama.composer.views import _output_name
+        other = self.song.replace('theme.wav', 'waltz.wav')
+        root = str(self.tmp)
+        shutil.copy(f'{root}/{self.song}', f'{root}/{other}')
+        out = self._import(f'-p "jazz over this" -r "{self.song}"\n-p "named" -r "{self.song}" -o "mine.wav"\n')
+        names = []
+        for pk in out['created']:
+            gen = ComposerGeneration.objects.get(pk=pk)
+            if pk == out['created'][0]:                    # named by the card itself, as at its deposit
+                ComposerBatchItem.objects.filter(generation=gen).update(output_filename=_output_name(gen))
+            card_inputs.change(gen, 'work_audio', [designate(other, self.user, 'composer')], user=self.user)
+            names.append(ComposerBatchItem.objects.get(generation_id=pk).output_filename)
+        self.assertEqual([f"waltz_{out['created'][0]}.wav", 'mine.wav'], names)
 
     def test_an_address_becomes_the_source_downloaded_at_launch(self):
         out = self._import('-p "remote" -r "https://example.org/song.mp3"\n')

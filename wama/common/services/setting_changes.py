@@ -287,7 +287,10 @@ def shown_pair(item, name: str, old, new, schema: dict = None) -> dict:
     la card montre. `{}` quand un écran ne le montre pas, ou que les deux se liraient pareil."""
     from wama.common.services.version_compare import shown_value, texts_apart
     from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.utils.port_fields import port_of_field
     field = (_schema(item) if schema is None else schema).get(name)
+    if field is None:                            # une étape surveille le fichier par sa COLONNE ou par son port
+        name = port_of_field(item, name) or name
     if field is not None:
         label = field.get('label') or name
         if all(isinstance(v, str) and len(v) > SHOWN_CHARS for v in (old, new)):

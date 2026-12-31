@@ -114,7 +114,9 @@
           "share": 2,
           "split_from": "transcribe",
           "toggle": "level_speech",
-          "watched": []
+          "watched": [
+            "audio"
+          ]
         }
       },
       {
@@ -136,7 +138,8 @@
           "toggle": "preprocess_audio",
           "watched": [
             "quality_intent",
-            "denoise_model"
+            "denoise_model",
+            "audio"
           ]
         }
       },
@@ -169,7 +172,8 @@
             "clean_mode",
             "vad_mode",
             "language_mode",
-            "language_model"
+            "language_model",
+            "audio"
           ]
         }
       },
@@ -201,7 +205,9 @@
           "gpu": true,
           "label": "Alignement",
           "share": 2,
-          "watched": []
+          "watched": [
+            "audio"
+          ]
         }
       },
       {
@@ -223,7 +229,8 @@
           "toggle": "enable_diarization",
           "upstream_switch": "use_prepared_audio",
           "watched": [
-            "diarization_model"
+            "diarization_model",
+            "audio"
           ]
         }
       },

@@ -6029,6 +6029,89 @@ def _versioned_item(user, app: str, pk, *, write: bool):
 
 
 @tool_effect(READ)
+def get_item_files(user, app: str, pk: int) -> dict:
+    """
+    The FILES an existing item works on, input by input, and what can be changed on it. Use it before
+    `change_item_files`, and to answer "which file is this item made from?".
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id.
+
+    Returns:
+        {"app","id","fixed": why its files never change on it ("" when they do — an item born of
+        another gets its file from it),"busy": why not right now,"ports":[{"id","label","accept",
+        "several": does it keep several files,"required","replaceable","files":[{"rank","name",
+        "path","nature"}]}]} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=False)
+    if refusal:
+        return refusal
+    from wama.common.services.card_inputs import held
+    return held(item)
+
+
+@tool_effect(WRITE)
+def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', rank: int = None,
+                      remove: bool = False) -> dict:
+    """
+    REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
+    replace or remove one. The item keeps its settings and its place; its present result stays readable
+    and becomes STALE: say so, and offer to relaunch it (`start_<app>`). The former file is released, not
+    deleted. Refused while the item runs (stop it first). To work on ANOTHER file without losing this
+    item, add a new item instead (`add_to_<app>`).
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        file:   the new file: a path (find_user_files), an http(s) URL or a media-library asset name.
+        port:   input id, as `get_item_files` gives it; empty = the one input that can be changed.
+        rank:   on an input that keeps several files, which one to replace or remove; empty = add.
+        remove: true to remove the file at `rank` instead.
+
+    Returns:
+        {"app","id","ports":[…],"changed":[{"port","files","kept_version": number of the version that
+        keeps the former result (when versions are on),"variations": items that followed}]} or
+        {"error","new_cards": true when these files would make new items}
+    """
+    from wama.common.utils.app_modes import element_domain
+    from wama.common.utils.media_paths import InputRefused, designation_field
+    if refusal := _refus_app(user, app):
+        return refusal
+    read = get_item_files(user, app, pk)
+    if read.get('error'):
+        return read
+    offered = [p for p in read['ports'] if p['replaceable']]
+    if not port:
+        held = [p for p in offered if p['files']] or offered
+        if len(held) != 1:
+            return {'error': read['fixed'] or "Dites quelle entrée changer (`port`).",
+                    'ports': [p['id'] for p in offered]}
+        port = held[0]['id']
+    data = {} if rank is None else {'rank': int(rank)}
+    if remove:
+        data['remove'] = port
+    else:
+        if not file:
+            return {'error': "Donnez le fichier (`file`)."}
+        from wama.common.app_registry import studio_node_ports
+        declared = next((p for p in (studio_node_ports(app) or {}).get('inputs') or [] if p.get('id') == port),
+                        {'id': port, 'types': []})
+        item, _refusal = _versioned_item(user, app, pk, write=False)
+        try:
+            data[designation_field(port)] = _port_file(user, app, element_domain(item) or '', declared, file)
+        except InputRefused as refused:
+            return {'error': str(refused)}
+    status_code, payload = _route_view(user, 'common:api_card_inputs', [app, pk], data=data)
+    if status_code != 200:
+        return {'error': (payload or {}).get('error') or f'HTTP {status_code}',
+                **({'new_cards': True} if (payload or {}).get('new_cards') else {})}
+    return payload
+
+
+@tool_effect(READ)
 def list_item_versions(user, app: str, pk: int) -> dict:
     """
     List the VERSIONS of an item: the results the user chose to keep. An item has none until
@@ -10747,6 +10830,8 @@ TOOL_REGISTRY = {
     'undo_item_gestures': undo_item_gestures,
     # Une card DÉSACTIVÉE dans ce qui la compose (2026-12-01, `card_activity`).
     'set_card_active':  set_card_active,
+    'get_item_files': get_item_files,
+    'change_item_files': change_item_files,
     'list_item_versions': list_item_versions,
     'compare_item_versions': compare_item_versions,
     'keep_item_version': keep_item_version,
@@ -13653,6 +13738,7 @@ ROUTE_TOOLS = {
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',
+    'common:api_card_inputs': 'change_item_files',             # the tool posts the card's view
     'common:api_card_versions_compare': 'compare_item_versions',
     # « Partager… » of an item or a batch (2026-12-22) : the tool posts the modal's view.
     'common:api_partage': 'share_item',

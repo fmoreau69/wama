@@ -123,14 +123,21 @@ def _audio_engine(ae) -> str:
 # ── Glu MÉDIA ───────────────────────────────────────────────────────────────────────────
 
 def _derive_media_type(inst, path, fname):
-    """Hook `derive` de l'ingest URL (WAMA_INGEST) : renseigne media_type au téléchargement.
+    """Hook `derive` de l'ingest (WAMA_INGEST) : la nature et les dimensions, relues du fichier qui vient
+    d'arriver — par son adresse, ou à la place d'un autre (2026-12-31 : celles du dépôt, `views._analyze_media`).
     La lecture du DÉPÔT (`app_modes.surface_file_nature` : le domaine que sert la surface de
     l'élément, et sa lecture des extensions) — '' pour ce qu'il ne prend pas."""
-    if inst.media_type:
-        return []
     from wama.common.utils.app_modes import surface_file_nature
-    inst.media_type = surface_file_nature('enhancer', 'enhancer', fname) or ''
-    return ['media_type'] if inst.media_type else []
+    from wama.common.utils.video_utils import get_media_info
+    inst.media_type = surface_file_nature('enhancer', 'enhancer', fname) or inst.media_type
+    try:
+        info = get_media_info(path)
+    except Exception as exc:
+        logger.warning('[enhancer] dimensions de %s illisibles : %s', fname, exc)
+        info = {}
+    for name in ('width', 'height', 'file_size'):
+        setattr(inst, name, info.get(name) or 0)
+    return ['media_type', 'width', 'height', 'file_size']
 
 
 def _store_output(item, local_path: str, storage_name: str) -> str:

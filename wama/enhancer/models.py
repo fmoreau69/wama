@@ -158,7 +158,7 @@ class AudioEnhancement(KeptOutputsMixin, MediaDurationMixin, ProcessingTimeMixin
         'source': 'source_url',
         'target': 'input_file',
         'mode': 'audio',
-        'duration_field': 'duration',
+        'size_field': 'file_size', 'duration_field': 'duration',
     }
 
     # La LISTE des moteurs ne vit plus ici depuis la route F4b ⑤ (2026-10-07) : elle vient du

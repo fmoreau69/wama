@@ -82,6 +82,35 @@ from wama.common.utils.batch_common import (attach_to_batch, consolidate_into_ba
 
 #: Le regroupement À L'ARRIVÉE de chaque modèle d'élément, inscrit par sa fabrique.
 _ARRIVALS = {}
+#: Ce qui range chaque modèle d'élément dans ses lots : `(group_key, batch_extra)`, inscrit au même endroit.
+_NATURES = {}
+
+
+def _declared(registry: dict, work_model):
+    """Ce que la fabrique de `work_model` a inscrit dans `registry`. La vue qui la porte est importée si besoin (un
+    worker, l'assistant n'ont pas chargé les URLs)."""
+    if work_model not in registry:
+        import importlib
+        from django.apps import apps as django_apps
+        importlib.import_module(f'{django_apps.get_app_config(work_model._meta.app_label).name}.views')
+    return registry.get(work_model)
+
+
+def nature_refusal(work, members) -> str:
+    """Pourquoi `work`, tel qu'il est, n'aurait pas sa place parmi `members` ('' s'il l'a) — la règle du
+    glisser-déposer, pour un geste qui change la nature d'une card DANS son lot (son fichier remplacé)."""
+    group_key, _extra = _declared(_NATURES, type(work)) or (None, None)
+    return _refus_de_groupe(group_key, work, [m for m in members if m.pk != work.pk]) or ''
+
+
+def lot_nature_follows(work, lot) -> None:
+    """Le lot d'UNE card porte la nature de cette card (`batch_extra`) : elle vient de changer, il la suit."""
+    group_key, extra = _declared(_NATURES, type(work)) or (None, None)
+    if lot is None or group_key is None or extra is None:
+        return
+    values = {name: value for name, value in (extra(work) or {}).items() if getattr(lot, name, value) != value}
+    if values:
+        type(lot).objects.filter(pk=lot.pk).update(**values)
 
 
 def consolidate_arrival(work_model, ids, user) -> list:
@@ -89,14 +118,8 @@ def consolidate_arrival(work_model, ids, user) -> list:
     NATURE (`group_key` déclaré à la fabrique ; aucune nature = un seul lot), dans l'ordre des
     `ids` ; un élément seul est rangé dans son lot d'un. Rend les lots créés.
 
-    La déclaration est celle que l'app donne à `make_queue_manipulation_views[_direct]` : la vue
-    qui la porte est importée si besoin (un worker, l'assistant n'ont pas chargé les URLs)."""
-    arrive = _ARRIVALS.get(work_model)
-    if arrive is None:
-        import importlib
-        from django.apps import apps as django_apps
-        importlib.import_module(f'{django_apps.get_app_config(work_model._meta.app_label).name}.views')
-        arrive = _ARRIVALS.get(work_model)
+    La déclaration est celle que l'app donne à `make_queue_manipulation_views[_direct]`."""
+    arrive = _declared(_ARRIVALS, work_model)
     if arrive is None:
         raise LookupError(f"{work_model._meta.label} : aucune fabrique de file déclarée")
     return arrive(list(ids or []), user)
@@ -318,6 +341,7 @@ def make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_nam
                 link_item=_link, unwrap_singletons=_unwrap(user))
 
     _ARRIVALS[work_model] = arrival
+    _NATURES[work_model] = (group_key, batch_extra)
 
     @require_POST
     def consolidate(request):
@@ -486,6 +510,7 @@ def make_queue_manipulation_views_direct(*, work_model, batch_model,
         return batches
 
     _ARRIVALS[work_model] = arrival
+    _NATURES[work_model] = (group_key, batch_extra)
 
     @require_POST
     def consolidate(request):

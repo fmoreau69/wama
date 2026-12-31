@@ -1,0 +1,339 @@
+"""THE FILES OF AN EXISTING CARD — `services/card_inputs`, its route and its two tools (2026-12-31).
+
+The contract, on the declarations of every app: a card whose file is replaced is, its settings aside,
+the card that would have been born with that file. What the card KNOWS of its file (name, size, length,
+dimensions, nature, pages) is read again; the former file is released; the present result stays.
+"""
+import os
+import shutil
+import tempfile
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+
+from wama.common import app_registry
+from wama.common.services import card_inputs
+from wama.common.tests.tests_port_fields import _corpus_capabilities
+from wama.common.utils import app_modes
+from wama.common.utils.media_paths import ReceivedInput
+
+#: What a card keeps that is not said of its file, whatever the app.
+NOT_THE_FILE = {'id', 'uuid', 'order', 'queue_order', 'row_index'}
+
+
+def _bytes_of(name: str) -> bytes:
+    """A REAL file of this name — `a.*` and `b.*` differ by what a card reads of them."""
+    import io
+    big = os.path.basename(name).startswith('b')
+    ext = os.path.splitext(name)[1]
+    if ext == '.wav':
+        from wama.common.services.ui_smoke import _pcm_wav
+        rate = 16000 if big else 8000
+        return _pcm_wav(b'\x00\x00' * rate * (3 if big else 1), rate)
+    if ext == '.png':
+        from PIL import Image
+        out = io.BytesIO()
+        Image.new('RGB', (96, 64) if big else (32, 48), 'red').save(out, 'PNG')
+        return out.getvalue()
+    if ext == '.pdf':
+        import fitz
+        with fitz.open() as pdf:
+            for _page in range(3 if big else 1):
+                pdf.new_page(width=200, height=200)
+            return pdf.tobytes()
+    return ('Bonjour à tous, voici un texte plus long que le premier.' if big else 'Bonjour.').encode()
+
+
+#: The file a port of this nature is given here. A nature missing from it is not exercised — said below.
+SAMPLES = {'audio': '.wav', 'image': '.png', 'document': '.txt'}
+
+
+def _deposit_url(app, domain) -> str:
+    from django.urls import reverse
+
+    from wama.common.manifests.codegen.urls_gen import served_route
+    prefix = app_modes.route_prefix(app, domain)
+    return reverse(f"{app}:{served_route(app, 'upload', prefix=f'{prefix}_' if prefix else '')}")
+
+
+class _Cards(TestCase):
+    """Cards deposited by the gesture of their app, on a throw-away media folder and the versioned corpus."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_superuser('card_inputs_test', 'ci@test.local', 'x')
+
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        corpus = _corpus_capabilities()
+        for patch in (override_settings(MEDIA_ROOT=self.media),
+                      mock.patch.object(app_registry, 'app_model_capabilities',
+                                        lambda app_id: list(corpus.get(app_id, []))),
+                      mock.patch('wama.common.utils.console_utils.push_console_line')):
+            patch.enable() if hasattr(patch, 'enable') else patch.start()
+            self.addCleanup(patch.disable if hasattr(patch, 'disable') else patch.stop)
+        self.client.force_login(self.user)
+
+    def upload(self, name):
+        return SimpleUploadedFile(name, _bytes_of(name))
+
+    def received(self, name):
+        return [ReceivedInput(name, self.upload(name))]
+
+    def born(self, app, domain, port, name, **others):
+        """The card the deposit view of `app` creates from the file `name` given to `port` (`others` : the
+        files of its other ports)."""
+        from wama.common.utils.detail_registry import DetailRegistry
+        model = DetailRegistry.get(app_modes.domain_surface(app, domain) or app)['model']
+        known = set(model.objects.values_list('pk', flat=True))
+        response = self.client.post(_deposit_url(app, domain), {
+            port: self.upload(name), **{one: self.upload(file) for one, file in others.items()}})
+        made = model.objects.exclude(pk__in=known)
+        self.assertEqual(1, made.count(), f'{app}/{domain}/{port} : {response.status_code} '
+                                          f'{response.content[:200]!r}')
+        return made.get()
+
+
+def _real_ports():
+    """Each `(app, domain, port, extension)` of the real apps whose card is born of ONE work file."""
+    for app in sorted(app_registry.APP_CATALOG):
+        if app[-3:-2] == '_':
+            continue
+        for domain in [d['id'] for d in app_modes.get_domains(app)]:
+            for port in app_registry.card_input_ports(app, domain):
+                if port.get('group') != 'travail' or port.get('id') == 'work_result':
+                    continue
+                for nature in app_registry.file_natures(port):
+                    ext = SAMPLES.get(nature)
+                    if ext and app_registry.port_takes(app, [nature], f'x{ext}'):
+                        yield app, domain, port, ext
+
+
+#: What a card needs BESIDE the port under test to be born at all (« an avatar AND what it says »).
+COMPANIONS = {('avatarizer', 'work_audio'): {'work_image': 'c.png'}, ('avatarizer', 'work_image'): {'work_audio': 'c.wav'}}
+#: Not born here, with the reason ; can only shrink.
+NOT_BORN_HERE = {
+    ('composer', 'work_audio'): 'its « auto » needs an installed model that covers a song ; its replacement is kept '
+                                'by `composer/tests_extract_score`, which declares that catalogue',
+}
+
+
+class ReplacedIsLikeBornWithItTest(_Cards):
+
+    def test_a_card_whose_file_is_replaced_is_the_card_born_with_that_file(self):
+        from django.db.models import DateTimeField, FileField
+        seen = set()
+        for app, domain, port, ext in _real_ports():
+            if (app, port['id']) in NOT_BORN_HERE:
+                continue
+            with self.subTest(app=app, domain=domain, port=port['id'], ext=ext):
+                beside = COMPANIONS.get((app, port['id']), {})
+                first = self.born(app, domain, port['id'], f'a{ext}', **beside)
+                wanted = self.born(app, domain, port['id'], f'b{ext}', **beside)
+                card_inputs.change(first, port['id'], self.received(f'b{ext}'), user=self.user)
+                settings_ = {p.get('name') for p in app_modes.element_schema(first)}
+                for field in type(first)._meta.concrete_fields:
+                    if (field.is_relation or field.name in NOT_THE_FILE or field.name in settings_
+                            or isinstance(field, (FileField, DateTimeField))):
+                        continue
+                    self.assertEqual(getattr(wanted, field.name), getattr(first, field.name), field.name)
+                seen.add(app)
+        self.assertGreaterEqual(len(seen), 8, f'measured on {sorted(seen)} only')
+
+
+class ReplacingAFileTest(_Cards):
+    """On one card, what the gesture promises — the Reader: one work file, a name, pages, a pipeline."""
+
+    def reading(self, name='a.pdf', **fields):
+        card = self.born('reader', 'lecture', 'work_file', name)
+        if fields:
+            type(card).objects.filter(pk=card.pk).update(**fields)
+            card.refresh_from_db()
+        return card
+
+    def url(self, card):
+        return f'/common/api/card/reader/{card.pk}/inputs/'
+
+    def test_the_former_file_stays_on_the_disk_and_is_released(self):
+        from wama.common.models import ReleasedFile
+        card = self.reading()
+        former = card.input_file.path
+        card_inputs.change(card, 'work_file', self.received('b.pdf'), user=self.user)
+        self.assertTrue(os.path.exists(former))
+        self.assertTrue(ReleasedFile.objects.filter(path__endswith=os.path.basename(former)).exists())
+        self.assertNotEqual(former, card.input_file.path)
+
+    def test_the_result_stays_and_the_step_that_read_the_file_becomes_stale_and_says_why(self):
+        from wama.common.services import process_runs
+        from wama.common.services.process_pipeline import pipeline_of
+        card = self.reading(status='SUCCESS', result_text='lu')
+        pipeline = pipeline_of(card)
+        spec = pipeline.spec('read')
+        process_runs.lines(card).delete()
+        process_runs.start(card, 'read', process_key='read', settings_snapshot=pipeline.snapshot(spec, card))
+        row = process_runs.line(card, 'read')
+        self.assertIsNotNone(row)
+        type(row).objects.filter(pk=row.pk).update(status='SUCCESS')
+        card_inputs.change(card, 'work_file', self.received('b.pdf'), user=self.user)
+        card = type(card).objects.get(pk=card.pk)
+        self.assertEqual('lu', card.result_text)
+        pipeline.refresh(card)
+        self.assertEqual('STALE', process_runs.line(card, 'read').status)
+        why = pipeline.stale_reasons(card, pipeline.rows(card))['read']
+        self.assertIn('b', why['title'])
+        self.assertIn('.pdf', why['title'])
+
+    def test_nothing_changes_on_a_running_card(self):
+        card = self.reading(status='RUNNING')
+        former = card.input_file.name
+        answer = self.client.post(self.url(card), {'work_file': self.upload('b.pdf')})
+        self.assertEqual(409, answer.status_code)
+        self.assertIn('arrêtez', answer.json()['error'])
+        card.refresh_from_db()
+        self.assertEqual(former, card.input_file.name)
+
+    def test_several_files_on_a_card_of_one_file_change_nothing_and_offer_new_cards(self):
+        card = self.reading()
+        answer = self.client.post(self.url(card), {'work_file': [self.upload('b.pdf'), self.upload('b.png')]})
+        self.assertEqual((409, True), (answer.status_code, answer.json()['new_cards']))
+        card.refresh_from_db()
+        self.assertEqual(1, card.page_count)
+
+    def test_a_file_the_entry_does_not_take_is_refused_by_its_name(self):
+        answer = self.client.post(self.url(self.reading()), {'work_file': self.upload('b.wav')})
+        self.assertEqual(409, answer.status_code)
+        self.assertIn('b.wav', answer.json()['error'])
+
+    def test_the_card_of_someone_else_is_not_found(self):
+        card = self.reading()
+        other = get_user_model().objects.create_user('card_inputs_other', password='x')
+        self.client.force_login(other)
+        self.assertEqual(404, self.client.post(self.url(card), {'work_file': self.upload('b.pdf')}).status_code)
+
+    def test_the_route_reads_what_it_wrote(self):
+        card = self.reading()
+        self.client.post(self.url(card), {'work_file': self.upload('b.pdf')})
+        ports = {p['id']: p for p in self.client.get(self.url(card)).json()['ports']}
+        self.assertTrue(ports['work_file']['replaceable'])
+        self.assertEqual(['b.pdf'], [os.path.splitext(f['name'])[0][:1] + '.pdf' for f in ports['work_file']['files']])
+
+    def test_a_title_the_person_gave_stays_and_the_name_of_the_former_file_goes(self):
+        from wama.common.utils.source_ingest import learn_file_facts
+        card = self.reading()
+        for held, expected in ((os.path.basename(card.input_file.name), 'b.pdf'), ('Mon rapport', 'Mon rapport')):
+            card.original_filename = held
+            learn_file_facts(card, card.input_file.path, 'b.pdf', former={os.path.basename(card.input_file.name)})
+            self.assertEqual(expected, card.original_filename)
+
+    def test_the_present_result_is_kept_with_its_file_when_versions_are_on(self):
+        from wama.common.services import revisions
+        card = self.reading(status='SUCCESS', result_text='lu')
+        revisions.set_versions('reader', card, True)
+        card.refresh_from_db()
+        former = card.input_file.name
+        done = card_inputs.change(card, 'work_file', self.received('b.pdf'), user=self.user)
+        self.assertEqual(former, revisions.item_at('reader', card, done['kept_version']).input_file.name)
+
+    def test_the_tool_replaces_through_the_same_gesture(self):
+        from wama.tool_api import change_item_files, get_item_files
+        card, folder = self.reading(), os.path.join(self.media, 'users', str(self.user.pk), 'temp')
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, 'b.pdf'), 'wb') as out:
+            out.write(_bytes_of('b.pdf'))
+        answer = change_item_files(self.user, 'reader', card.pk, file=f'users/{self.user.pk}/temp/b.pdf')
+        self.assertNotIn('error', answer)
+        card.refresh_from_db()
+        self.assertEqual(3, card.page_count)
+        self.assertEqual(['b.pdf'], [f['name'] for f in get_item_files(self.user, 'reader', card.pk)['ports'][0]['files']])
+
+
+class CardsBornOfAnotherTest(_Cards):
+
+    def source(self):
+        return self.born('transcriber', 'audio', 'work_audio', 'a.wav')
+
+    def derived(self, source, role):
+        from wama.common.utils.queue_duplication import duplicate_instance
+        card = duplicate_instance(source)
+        type(card).objects.filter(pk=card.pk).update(derived_from=source, derived_role=role)
+        card.refresh_from_db()
+        return card
+
+    def test_they_get_their_file_from_their_source(self):
+        source = self.source()
+        for role, said in (('variation:m', 'card source'), ('segment:0-1', 'extrait'), ('vocals', 'piste')):
+            with self.subTest(role=role):
+                card = self.derived(source, role)
+                self.assertIn(said, card_inputs.held(card)['fixed'])
+                with self.assertRaises(card_inputs.InputsRefused):
+                    card_inputs.change(card, 'work_audio', self.received('b.wav'), user=self.user)
+
+    def test_the_variations_follow_the_file_of_their_source_and_the_parts_keep_theirs(self):
+        source = self.source()
+        follower, part = self.derived(source, 'variation:m'), self.derived(source, 'vocals')
+        former = part.audio.name
+        done = card_inputs.change(source, 'work_audio', self.received('b.wav'), user=self.user)
+        follower.refresh_from_db()
+        part.refresh_from_db()
+        self.assertEqual([follower.pk], done['variations'])
+        self.assertEqual((source.audio.name, source.duration_display),
+                         (follower.audio.name, follower.duration_display))
+        self.assertEqual(former, part.audio.name)
+
+    def test_a_running_variation_holds_the_file_of_its_source(self):
+        source = self.source()
+        card = self.derived(source, 'variation:m')
+        type(card).objects.filter(pk=card.pk).update(status='RUNNING')
+        with self.assertRaises(card_inputs.InputsRefused):
+            card_inputs.change(source, 'work_audio', self.received('b.wav'), user=self.user)
+
+
+class ALotKeepsItsNatureTest(_Cards):
+
+    def test_a_file_of_another_nature_leaves_the_lot_as_it_is(self):
+        from wama.common.utils.queue_manipulation import consolidate_arrival
+        cards = [self.born('converter', 'conversion', 'work', name) for name in ('a.png', 'b.png')]
+        consolidate_arrival(type(cards[0]), [c.pk for c in cards], self.user)
+        card = type(cards[0]).objects.get(pk=cards[0].pk)
+        with self.assertRaises(card_inputs.InputsRefused) as refused:
+            card_inputs.change(card, 'work', self.received('b.wav'), user=self.user)
+        self.assertTrue(refused.exception.new_cards)
+        card.refresh_from_db()
+        self.assertEqual('image', card.media_type)
+
+    def test_the_lot_of_one_card_follows_the_nature_of_its_card(self):
+        from wama.common.utils.batch_common import batch_of
+        from wama.common.utils.queue_manipulation import consolidate_arrival
+        card = self.born('converter', 'conversion', 'work', 'a.png')
+        consolidate_arrival(type(card), [card.pk], self.user)
+        card_inputs.change(card, 'work', self.received('b.wav'), user=self.user)
+        self.assertEqual(('audio', 'audio'), (card.media_type, batch_of(card).media_type))
+
+
+class SeveralFilesOnOneEntryTest(_Cards):
+    """The context of a Describer card keeps several files: one is added, replaced or removed, the others stay."""
+
+    def names(self, card):
+        return [f['name'] for p in card_inputs.held(card)['ports'] if p['id'] == 'context_document' for f in p['files']]
+
+    def test_one_is_added_replaced_then_removed(self):
+        card = self.born('describer', 'description', 'work_file', 'a.png')
+        change = lambda *a, **k: card_inputs.change(card, 'context_document', *a, user=self.user, **k)
+        change(self.received('a.txt'))
+        change(self.received('c.txt'))
+        change(self.received('d.txt'))
+        self.assertEqual(['a.txt', 'c.txt', 'd.txt'], self.names(card))
+        change(self.received('b.txt'), rank=1)
+        self.assertEqual(['a.txt', 'b.txt', 'd.txt'], self.names(card))
+        change(rank=0, remove=True)
+        self.assertEqual(['b.txt', 'd.txt'], self.names(card))
+        change(rank=1, remove=True)
+        self.assertEqual(['b.txt'], self.names(card))
+
+    def test_the_file_a_card_works_on_is_never_removed(self):
+        card = self.born('describer', 'description', 'work_file', 'a.png')
+        with self.assertRaises(card_inputs.InputsRefused):
+            card_inputs.change(card, 'work_file', rank=0, remove=True, user=self.user)

@@ -24,6 +24,18 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+def _ingested_audio(transcript: Transcript, path: str, _name: str = '') -> list:
+    """Ce que la card dit de l'audio reçu (durée affichée, codec, fréquence, canaux) — le `derive` de
+    `Transcript.WAMA_INGEST` : lu au dépôt, à l'arrivée d'une adresse et quand le fichier est remplacé
+    (2026-12-31). Un audio que la sonde ne lit pas ne garde rien de celui d'avant."""
+    from wama.common.utils.media_probe import probe_audio
+    info = probe_audio(path)
+    transcript.duration_seconds = info.get('duration') or 0
+    transcript.duration_display = info.get('duration_display') or ''
+    transcript.properties = info.get('properties') or ''
+    return ['duration_seconds', 'duration_display', 'properties']
+
+
 def _set_progress(transcript: Transcript, value: int, *, force: bool = False) -> None:
     """Update transcript progress in cache and database."""
     key = f"transcriber_progress_{transcript.id}"

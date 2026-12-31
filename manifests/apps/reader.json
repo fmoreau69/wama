@@ -2452,6 +2452,7 @@
         }
       ],
       "ingest": {
+        "derive": "wama.reader.tasks._ingested_pages",
         "mode": "smart",
         "name_field": "original_filename",
         "source": "source_url",

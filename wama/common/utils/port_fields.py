@@ -203,6 +203,17 @@ def port_field(model, port: str) -> str:
     return port if port in names else ''
 
 
+def port_of_field(model, name: str) -> str:
+    """Le port dont la colonne FICHIER `name` garde l'entrée ('' : ce n'en est pas une) — l'inverse de
+    `port_field`. Une colonne que plusieurs ports se partagent rend le premier déclaré."""
+    from django.db.models import FileField
+    from wama.common.utils.app_modes import INPUT_TYPES
+    column = next((f for f in model._meta.concrete_fields if f.name == name), None)
+    if not isinstance(column, FileField):
+        return ''
+    return next((port for port in (*port_field_map(model), *INPUT_TYPES) if port_field(model, port) == name), '')
+
+
 def ports_sharing(model, field: str) -> list:
     """Les ports que le modèle range dans le MÊME champ `field` (déclarés), dans l'ordre déclaré."""
     model = model if isinstance(model, type) else type(model)
@@ -413,8 +424,6 @@ def store_port_inputs(element, port: str, received) -> int:
             _rows(element, canonical_port(element, port)).delete()
             _followed(element)
         return 1 if received else 0
-    from wama.common.models import ElementInput
-    from wama.common.services.process_runs import address
     with transaction.atomic():
         release_inputs(element, port)
         forget_port_provenance(element, port)
@@ -427,18 +436,66 @@ def store_port_inputs(element, port: str, received) -> int:
             setattr(element, old, None)
             element.save(update_fields=[old])
         for rank, item in enumerate(received):
-            row = ElementInput(**address(element), port=port, rank=rank,
-                               original_name=(item.name or '')[:255], user_id=element.user_id)
-            if item.designated:
-                row.file = item.value
-            else:
-                row.file.save(item.name, item.value, save=False)
-            row.save()
-            # La PROVENANCE d'un fichier désigné, sous le nom du PORT (rien pour un téléversement :
-            # il n'a pas de source dans WAMA) — comme `ReceivedInput.assign` pour une colonne.
-            item.record(element, port_provenance_field(port, rank))
+            _lay_row(element, port, rank, item)
     _followed(element)
     return len(received)
+
+
+def _lay_row(element, port: str, rank: int, item) -> None:
+    """Pose le fichier reçu `item` au rang `rank` d'un port de la table."""
+    from wama.common.models import ElementInput
+    from wama.common.services.process_runs import address
+    row = ElementInput(**address(element), port=port, rank=rank,
+                       original_name=(item.name or '')[:255], user_id=element.user_id)
+    if item.designated:
+        row.file = item.value
+    else:
+        row.file.save(item.name, item.value, save=False)
+    row.save()
+    # La PROVENANCE d'un fichier désigné, sous le nom du PORT (rien pour un téléversement :
+    # il n'a pas de source dans WAMA) — comme `ReceivedInput.assign` pour une colonne.
+    item.record(element, port_provenance_field(port, rank))
+
+
+def store_port_rank(element, port: str, item, rank: int = None) -> int:
+    """UN fichier d'un port de la table qui en garde plusieurs (le contexte d'une card) : `item` prend la place de
+    celui du rang `rank`, ou s'AJOUTE à la suite (None) — les autres ne bougent pas. Rend son rang. Lève `ValueError`
+    pour un rang que le port n'a pas."""
+    from django.db import transaction
+    port = canonical_port(element, port)
+    with transaction.atomic():
+        rows = [row for row in input_rows(element, port) if row.file]
+        if rank is None:
+            rank = max((row.rank for row in rows), default=-1) + 1
+        elif rank not in {row.rank for row in rows}:
+            raise ValueError(f"le port « {port} » ne porte aucun fichier au rang {rank}")
+        _release_rows(element, [row for row in input_rows(element, port) if row.rank == rank])
+        _lay_row(element, port, rank, item)
+    _followed(element)
+    return rank
+
+
+def drop_port_rank(element, port: str, rank: int) -> None:
+    """RETIRE le fichier du rang `rank` d'un port de la table : il est libéré, et ceux qui le suivent se resserrent —
+    un rang est une PLACE (`port_files`), une place vide décalerait les gestes et la provenance des suivants."""
+    from django.db import transaction
+    from wama.common.models import InputProvenance
+    from wama.common.services.process_runs import address
+    from wama.common.utils.provenance import forget_provenance
+    port = canonical_port(element, port)
+    with transaction.atomic():
+        rows = input_rows(element, port)
+        gone = [row for row in rows if row.rank == rank and row.file]
+        if not gone:
+            raise ValueError(f"le port « {port} » ne porte aucun fichier au rang {rank}")
+        _release_rows(element, gone)
+        forget_provenance(element, port_provenance_field(port, rank))
+        for row in (row for row in rows if row.rank > rank):
+            traces = InputProvenance.objects.filter(**address(element), field=port_provenance_field(port, row.rank))
+            row.rank -= 1
+            row.save(update_fields=['rank'])
+            traces.update(field=port_provenance_field(port, row.rank))
+    _followed(element)
 
 
 def _followed(element) -> None:
@@ -519,10 +576,14 @@ def release_inputs(element, port=None) -> int:
     (`queue_duplication.release_held_file` : il appartient à la card, aucune autre ligne ne le
     porte) — annoncé, jamais effacé en silence. Rend le nombre de fichiers libérés ; ne lève
     jamais."""
+    return _release_rows(element, input_rows(element, port))
+
+
+def _release_rows(element, rows) -> int:
     released = 0
     try:
         from wama.common.utils.queue_duplication import release_held_file
-        for row in input_rows(element, port):
+        for row in rows:
             # (Une ligne d'emploi sans fichier ne libère rien : la règle refuse un nom vide.)
             if release_held_file(element, row.file.name, holder=row, holder_field='file',
                                  origin=f'port {row.port}'):

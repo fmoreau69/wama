@@ -418,6 +418,13 @@ def _order_lot_by_read_pages(item, fields: dict, ctx) -> None:
         ctx.console(f"[Reader] Pages du lot non rangées ({exc}).")
 
 
+def _ingested_pages(inst, path, fname) -> list:
+    """`derive` de l'ingest commun (`WAMA_INGEST`) : le document vient d'arriver — ses pages se comptent, comme au
+    dépôt. 0 pour ce qui n'en a pas : le compte du fichier qu'il remplace ne vaut plus."""
+    inst.page_count = (_count_pdf_pages(path) or 0) if fname.lower().endswith('.pdf') else 0
+    return ['page_count']
+
+
 def _ensure_page_count(item) -> None:
     """Le nombre de pages d'un PDF, compté une fois — l'ETA des deux lectures en dépend."""
     if item.page_count == 0 and item.input_file.name.lower().endswith('.pdf'):

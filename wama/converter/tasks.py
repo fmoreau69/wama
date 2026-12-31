@@ -41,12 +41,13 @@ def _derive_media_type(inst, path, fname):
     """Hook `derive` de l'ingest URL (WAMA_INGEST) : renseigne media_type au téléchargement — et,
     la nature connue, le format AUTOMATIQUE qui en découle s'il n'y en a pas encore (la règle de
     toutes les voies, `format_router.output_format_for`)."""
-    from .utils.format_router import detect_media_type, output_format_for
+    from .utils.format_router import detect_media_type, get_output_formats, output_format_for
     touched = []
-    if not inst.media_type:
-        inst.media_type = detect_media_type(fname) or ''
+    nature = detect_media_type(fname) or ''
+    if nature and nature != inst.media_type:             # inconnue jusque-là, ou celle du fichier remplacé
+        inst.media_type = nature
         touched.append('media_type')
-    if inst.media_type and not inst.output_format:
+    if inst.media_type and inst.output_format not in get_output_formats(inst.media_type):
         inst.output_format = output_format_for(inst.user, inst.media_type)
         touched.append('output_format')
     if 'media_type' in touched and inst.media_type:

@@ -218,11 +218,11 @@ PIPELINE = register_app_pipeline(_APP, (
     # (`required_by_steps`, 2026-11-18). Cette règle vivait dans l'`applies` du nivellement, qui
     # jugeait alors le choix de l'utilisateur au lieu de l'élément : son interrupteur n'était pas
     # déclaré (`toggle`), et la modale le rangeait dans le corps de la section, pas dans son en-tête.
-    ProcessSpec('level', label='Nivellement', degree=OPTIONAL, toggle='level_speech',
+    ProcessSpec('level', label='Nivellement', degree=OPTIONAL, toggle='level_speech', watched=('audio',),
                 required_by_steps=('denoise',), applies=_transcribes, share=2,
                 outputs=('leveled_audio',), split_from='transcribe',
                 eta='transcriber.workers:level_eta'),
-    ProcessSpec('denoise', label='Débruitage', depends_on=('level',), degree=OPTIONAL,
+    ProcessSpec('denoise', label='Débruitage', depends_on=('level',), degree=OPTIONAL, watched=('audio',),
                 toggle='preprocess_audio', applies=_transcribes, gpu=True, share=2,
                 outputs=('denoised_audio',), split_from='transcribe',
                 eta='transcriber.workers:denoise_eta'),
@@ -235,7 +235,7 @@ PIPELINE = register_app_pipeline(_APP, (
     # préparation (nivellement, débruitage) traite l'audio entier : sa sortie garde l'axe de la
     # source, que la transcription lit coupé. L'alignement d'un texte importé suit le texte, qui
     # couvre l'enregistrement entier.
-    ProcessSpec('transcribe', label='Transcription', depends_on=('level', 'denoise'),
+    ProcessSpec('transcribe', label='Transcription', depends_on=('level', 'denoise'), watched=('audio',),
                 upstream_switch='use_prepared_audio', checks=('speech_coverage',),
                 applies=_transcribes, gpu=True, card_model=True, share=17,
                 eta='transcriber.workers:transcribe_eta',
@@ -243,9 +243,9 @@ PIPELINE = register_app_pipeline(_APP, (
     # L'import relit un document (quelques secondes) : pas d'ETA propre, sa dernière durée suffit.
     ProcessSpec('import', label='Import', watched=('work_result',),
                 applies=_has_existing_result, share=1, result=f'{_DOCUMENTS}:transcription_text'),
-    ProcessSpec('align', label='Alignement', depends_on=('import',), degree=OPTIONAL,
+    ProcessSpec('align', label='Alignement', depends_on=('import',), degree=OPTIONAL, watched=('audio',),
                 applies=_align_applies, gpu=True, share=2, eta='transcriber.workers:align_eta'),
-    ProcessSpec('diarize', label='Locuteurs', depends_on=('transcribe', 'import', 'align'),
+    ProcessSpec('diarize', label='Locuteurs', depends_on=('transcribe', 'import', 'align'), watched=('audio',),
                 degree=OPTIONAL, toggle='enable_diarization', upstream_switch='use_prepared_audio',
                 applies=_diarize_applies, gpu=True, share=1, eta='transcriber.workers:diarize_eta',
                 result=f'{_DOCUMENTS}:diarization_segments', result_format='segments',

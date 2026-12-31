@@ -547,13 +547,16 @@ class MediaRouteHelpersTest(SimpleTestCase):
     def test_the_ingest_hook_classifies_only_images_and_videos(self):
         from wama.enhancer.tasks import _derive_media_type
         item = type('E', (), {'media_type': ''})()
-        self.assertEqual(_derive_media_type(item, '/x/a.mp4', 'a.mp4'), ['media_type'])
+        _derive_media_type(item, '/x/a.mp4', 'a.mp4')
         self.assertEqual(item.media_type, 'video')
         item2 = type('E', (), {'media_type': ''})()
-        self.assertEqual(_derive_media_type(item2, '/x/a.wav', 'a.wav'), [])
+        _derive_media_type(item2, '/x/a.wav', 'a.wav')
         self.assertEqual(item2.media_type, '')
-        item3 = type('E', (), {'media_type': 'image'})()
-        self.assertEqual(_derive_media_type(item3, '/x/a.mp4', 'a.mp4'), [])
+        # The file says its nature, also in place of another (2026-12-31, `services/card_inputs`) ;
+        # its size and dimensions are read with it, none left from the former file.
+        item3 = type('E', (), {'media_type': 'image', 'width': 640})()
+        self.assertIn('width', _derive_media_type(item3, '/x/a.mp4', 'a.mp4'))
+        self.assertEqual(('video', 0), (item3.media_type, item3.width))
         # Le GIF par la route vidéo, comme aux autres portes (`extension_natures`, 2026-11-01).
         item4 = type('E', (), {'media_type': ''})()
         _derive_media_type(item4, '/x/a.gif', 'a.gif')

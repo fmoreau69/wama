@@ -33,15 +33,9 @@ from wama.common.utils.subtitles import SUBTITLE_FORMATS, render_subtitles
 
 
 def _describe_audio(transcript: Transcript) -> None:
-    """Renseigne durée/propriétés du média sur le Transcript (sonde commune media_probe)."""
-    from wama.common.utils.media_probe import probe_audio
-    info = probe_audio(transcript.audio.path)
-    if not info:
-        return
-    transcript.duration_seconds = info['duration']
-    transcript.duration_display = info['duration_display']
-    transcript.properties = info['properties']
-    transcript.save(update_fields=['duration_seconds', 'duration_display', 'properties'])
+    """Renseigne durée/propriétés du média sur le Transcript (`workers._ingested_audio`)."""
+    from wama.transcriber.workers import _ingested_audio
+    transcript.save(update_fields=_ingested_audio(transcript, transcript.audio.path))
 
 
 def _reset_for_relaunch(t):

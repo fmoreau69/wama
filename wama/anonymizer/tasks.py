@@ -215,7 +215,7 @@ def _ingested_metadata(inst, save_path, fname):
     l'ingestion commune (`source_ingest.ensure_local_input`, `derive=`)."""
     from wama.anonymizer.views import add_media_to_db, new_media_settings
     add_media_to_db(inst, save_path)
-    inst.file_ext = os.path.splitext(save_path)[1].lstrip('.').lower()
+    inst.file_ext = os.path.splitext(save_path)[1].lower()       # avec son point, comme au dépôt
     fields = ['file_ext', 'width', 'height', 'fps',
               'duration_inSec', 'duration_inMinSec', 'media_type']
     if inst.media_type == 'document':

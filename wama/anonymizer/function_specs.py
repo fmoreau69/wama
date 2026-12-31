@@ -154,7 +154,7 @@ DOCUMENT_DOMAINS = ('document',)
 DETECT_WATCHED = ('file',)
 #: Les corrections humaines (2026-10-10) : les modifier rend le floutage périmé, jamais la
 #: détection — corriger ne redétecte rien.
-BLUR_WATCHED = ('detection_corrections',)
+BLUR_WATCHED = ('detection_corrections', 'file')
 
 from wama.common.services.ocr_process import OCR_KEY, OCR_LABEL  # noqa: E402
 from wama.common.services.fusion_process import FUSION_KEY, FUSION_LABEL  # noqa: E402

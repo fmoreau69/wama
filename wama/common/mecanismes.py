@@ -5673,6 +5673,19 @@ MECHANISMS = (
               'wama/common/services/card_activity.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('derived_cards', 'process_pipeline', 'tool_api')),
+    Mechanism('card_inputs', "Fichiers d'une card existante (voir, remplacer, ajouter, retirer)",
+              "Changer le FICHIER d'une card sans en refaire une autre (2026-12-31, décisions de Fabien des "
+              "26/11 et 29/12). Contrat : une card dont on remplace le fichier est, à ses réglages près, celle "
+              "qui serait née avec lui — même porte (`media_paths.received_port`), même rangement "
+              "(`port_fields`), même lecture (`source_ingest.learn_file_facts` et le `derive` de l'app). Jamais "
+              "sous un traitement ; le résultat reste lisible et les étapes qui lisaient l'ancien fichier se "
+              "périment (elles le SURVEILLENT) ; versions activées, il est d'abord gardé ; l'ancien fichier est "
+              "libéré ; les variations suivent leur source ; une card née d'une autre le tient d'elle ; un fichier "
+              "d'une autre nature que son lot est refusé et proposé en nouvelle card. Route "
+              "`common:api_card_inputs`, outils `get_item_files` et `change_item_files`",
+              'wama/common/services/card_inputs.py', 'docs/construction/ui/CARD_DESIGN.md',
+              annexes=('wama/common/input_views.py',),
+              depends_on=('derived_cards', 'process_pipeline', 'item_revisions', 'tool_api')),
     Mechanism('binders', 'Classeurs (ranger des éléments sans les déplacer)',
               "Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). "
               "Classer n'écrit qu'un LIEN (`BinderEntry` : famille, nature, clé en texte) : un "

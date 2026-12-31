@@ -27,6 +27,7 @@ class Transcript(DerivedCardMixin, KeptOutputsMixin, ProcessingTimeMixin, Scoped
     WAMA_INGEST = {
         'source': 'source_url', 'target': 'audio', 'mode': 'audio',
         'title_field': 'title', 'duration_field': 'duration_seconds',
+        'derive': 'wama.transcriber.workers._ingested_audio',
     }
 
     #: Champs LOURDS que la FILE n'affiche pas — différés par la brique commune

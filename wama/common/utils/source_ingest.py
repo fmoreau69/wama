@@ -316,6 +316,42 @@ def _learn_missing_duration(instance, spec) -> None:
         logger.warning("[source_ingest] durée de %s illisible : %s", instance.pk, exc)
 
 
+def learn_file_facts(instance, path, fname, *, title='', derive=None, former=None) -> list:
+    """Ce que la card SAIT de son fichier d'entrée (`WAMA_INGEST` : nom, taille, titre, durée, et ce que son app en
+    DÉRIVE — nature, dimensions, pages), relu de `path` : le fichier vient d'arriver de son adresse, ou d'en
+    remplacer un autre (`services/card_inputs`, 2026-12-31). Pose sans enregistrer ; rend les champs touchés.
+
+    `former` : les noms du fichier REMPLACÉ. Un nom ou un titre qui n'était que le sien laisse la place à celui du
+    neuf ; un titre donné par la personne reste. Sans lui (une première arrivée), seul un champ vide se remplit."""
+    spec, touched = _spec(instance) or {}, []
+    names = {str(name) for name in former or () if name}
+    names |= {os.path.splitext(name)[0] for name in names}
+
+    def lay(field, value):
+        setattr(instance, field, value)
+        touched.append(field)
+
+    for key, value in (('name_field', fname), ('title_field', title or fname)):
+        field = spec.get(key)
+        if field and (not getattr(instance, field, '') or getattr(instance, field) in names):
+            lay(field, value)
+    if spec.get('size_field'):
+        lay(spec['size_field'], os.path.getsize(path))
+    # La durée du média, quand le modèle la porte (2026-12-16 : une card de l'Enhancer née d'une
+    # URL restait à 0,0 s). Déclarée, jamais déduite de `MediaDurationMixin` : la `duration` du
+    # Composer est la durée DEMANDÉE, pas celle de sa référence.
+    if spec.get('duration_field'):
+        from wama.common.utils.media_probe import learn_duration
+        if learn_duration(instance, path, spec['duration_field'], save=False):
+            touched.append(spec['duration_field'])
+        elif names:                        # celle du fichier remplacé ne vaut pas pour celui-ci
+            lay(spec['duration_field'], 0)
+    derive = derive or _declared_derive(spec)
+    if derive:
+        touched.extend(derive(instance, path, fname) or [])
+    return list(dict.fromkeys(touched))
+
+
 def ensure_local_input(instance, *, console=None, derive=None):
     """Si `instance` déclare `WAMA_INGEST` et a une URL dans son champ source mais
     pas de fichier dans son champ target, télécharge et sauve. No-op sinon.
@@ -355,42 +391,13 @@ def ensure_local_input(instance, *, console=None, derive=None):
         instance.refresh_from_db(fields=[target_field])
         if _has_target(instance, spec):
             return None
-        derive = derive or _declared_derive(spec)
         path, title = _download(url, mode, temp_dir)
         fname = os.path.basename(path)
         target = getattr(instance, target_field)
 
         with open(path, 'rb') as fh:
             target.save(fname, File(fh), save=False)
-        update_fields = [target_field]
-
-        name_field = spec.get('name_field')
-        if name_field and not getattr(instance, name_field, ''):
-            setattr(instance, name_field, fname)
-            update_fields.append(name_field)
-
-        size_field = spec.get('size_field')
-        if size_field:
-            setattr(instance, size_field, os.path.getsize(path))
-            update_fields.append(size_field)
-
-        title_field = spec.get('title_field')
-        if title_field and not getattr(instance, title_field, ''):
-            setattr(instance, title_field, title or fname)
-            update_fields.append(title_field)
-
-        # La durée du média, quand le modèle la porte (2026-12-16 : une card de l'Enhancer née d'une
-        # URL restait à 0,0 s). Déclarée, jamais déduite de `MediaDurationMixin` : la `duration` du
-        # Composer est la durée DEMANDÉE, pas celle de sa référence.
-        duration_field = spec.get('duration_field')
-        if duration_field:
-            from wama.common.utils.media_probe import learn_duration
-            if learn_duration(instance, path, duration_field, save=False):
-                update_fields.append(duration_field)
-
-        if derive:
-            update_fields.extend(derive(instance, path, fname) or [])
-
+        update_fields = [target_field, *learn_file_facts(instance, path, fname, title=title, derive=derive)]
         instance.save(update_fields=update_fields)
         cache.delete(_key(instance, 'failed'))
         # Provenance (troisième site annoncé par `utils/provenance.py`, câblé le 2026-09-22) :

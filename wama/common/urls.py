@@ -11,6 +11,7 @@ from .utils import preview_utils
 from .utils import detail_registry
 from . import scene_views
 from . import surface_views
+from . import input_views
 from . import version_views
 from . import history_views
 from . import binder_views
@@ -43,6 +44,9 @@ urlpatterns = [
     # `set_card_active`, adressé comme l'aperçu.
     path('api/card/<str:app_name>/<item:pk>/active/', preview_utils.card_active,
          name='api_card_active'),
+    # Les FICHIERS d'une card : les voir, les remplacer, en ajouter, en retirer (2026-12-31, `services/card_inputs`)
+    # — jumeau des outils `get_item_files` et `change_item_files`.
+    path('api/card/<str:app_name>/<item:pk>/inputs/', input_views.card_inputs, name='api_card_inputs'),
     # Les VERSIONS d'une card (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat, supprimer
     # une version ; on les regarde par l'aperçu et les infos (`?version=N`).
     path('api/card/<str:app_name>/<item:pk>/versions/', version_views.keep_card_version,

@@ -1,0 +1,351 @@
+"""
+Les FICHIERS d'une card qui existe déjà : les voir, les remplacer, en ajouter, en retirer (2026-12-31,
+`CARD_DESIGN` « La card d'entrée imbriquée », décisions de Fabien des 2026-11-26 et 2026-12-29).
+
+Rien de neuf à côté des ports : le dépôt d'une card et son remplacement passent par la même porte
+(`media_paths.received_port` / `designate`), le même rangement (`port_fields`) et la même lecture du fichier
+(`source_ingest.learn_file_facts`). Une card dont on remplace le fichier est, à ses réglages près, celle qui serait
+née avec lui : c'est le contrat que tient `tests_card_inputs`.
+
+Ce que le geste garantit :
+  • rien ne change sous un traitement : la card s'arrête d'abord ;
+  • le résultat présent reste lisible ; ce qui lisait l'ancien fichier se dit PÉRIMÉ (les étapes le surveillent) ;
+    versions activées, il est d'abord GARDÉ comme version, avec le fichier qui l'a produit ;
+  • l'ancien fichier est LIBÉRÉ, jamais effacé (`release_card_file`) ;
+  • les VARIATIONS d'une card source travaillent sur le même fichier : elles suivent ;
+  • une card née d'une autre ne choisit pas son fichier : il lui vient de sa source ;
+  • une card reste dans son domaine et dans la nature de son lot : un fichier d'une autre sorte fait une autre card.
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+logger = logging.getLogger(__name__)
+
+
+class InputsRefused(ValueError):
+    """Le geste refusé, avec sa raison lisible. `new_cards` : ces fichiers feraient de NOUVELLES cards."""
+
+    def __init__(self, reason: str, *, new_cards: bool = False):
+        super().__init__(reason)
+        self.new_cards = new_cards
+
+
+# ── Lire ─────────────────────────────────────────────────────────────────────────────────────────
+
+def _ports(card) -> list:
+    """Les ports de FICHIER que la card d'entrée montre dans le domaine de `card`."""
+    from wama.common.app_registry import card_input_ports, file_natures
+    from wama.common.utils.app_modes import element_domain_or_first
+    ports = card_input_ports(card._meta.app_label, element_domain_or_first(card))
+    return [port for port in ports if file_natures(port)]
+
+
+def _several(card, port: dict) -> bool:
+    """La card garde-t-elle PLUSIEURS fichiers sur ce port ? (son contexte, ou une entrée qui les tient côte à côte)"""
+    from wama.common.app_registry import holds_several
+    from wama.common.utils.app_modes import element_domain_or_first
+    from wama.common.utils.gathered_files import gathering
+    from wama.common.utils.port_fields import port_field
+    if port_field(card, port['id']):
+        return False
+    return holds_several(port) or gathering(
+        card._meta.app_label, port, element_domain_or_first(card) or '').get('how') == 'kept'
+
+
+def fixed_reason(card) -> str:
+    """Pourquoi les fichiers de cette card ne se changent pas SUR ELLE ('' : ils se changent). Ce qui passera (un
+    traitement en cours) n'en est pas : `busy_reason`."""
+    from wama.common.utils.derived_cards import SEGMENT, VARIATION, role_kind
+    kind = role_kind(getattr(card, 'derived_role', '')) if getattr(card, 'derived_from_id', None) else ''
+    if kind == VARIATION:
+        return ("Cette card essaie d'autres réglages sur le fichier de sa card source : remplacez-le sur la card "
+                "source, ses variations suivront.")
+    if kind == SEGMENT:
+        return "Cette card est un extrait du fichier de sa card source : son fichier lui vient d'elle."
+    if kind:
+        return ("Cette piste a été séparée du fichier de sa card source : elle ne se remplace pas. "
+                "Vous pouvez la désactiver.")
+    return ''
+
+
+def busy_reason(card) -> str:
+    """Un traitement en cours lit le fichier : lui, ou celui d'une variation qui le suivrait."""
+    from wama.common.services.process_runs import OPEN_STATES
+    if getattr(card, 'status', None) in OPEN_STATES:
+        return "Cette card est en cours de traitement : arrêtez-la avant de changer ses fichiers."
+    if any(getattr(one, 'status', None) in OPEN_STATES for one in _variations(card)):
+        return "Une variation de cette card est en cours de traitement : arrêtez-la avant de changer ce fichier."
+    return ''
+
+
+def _variations(card) -> list:
+    from wama.common.utils.derived_cards import VARIATION, role_kind
+    if not hasattr(type(card), 'derived_from') or card.pk is None:
+        return []
+    return [one for one in type(card).objects.filter(derived_from=card).order_by('pk')
+            if role_kind(one.derived_role) == VARIATION]
+
+
+def _alternative_held(card, port: dict, held: dict) -> bool:
+    """Un port vide dont l'ALTERNATIVE est remplie (« une image OU un objet 3D ») : le remplir changerait la card."""
+    return not held.get(port['id']) and any(held.get(other) for other in port.get('one_of') or () if other != port['id'])
+
+
+def held(card) -> dict:
+    """`{app, id, fixed, busy, ports: [{id, label, accept, several, required, replaceable, files: [{rank, name, path,
+    nature}]}]}` — ce que la card a reçu, port par port, et ce qui peut s'y changer."""
+    from wama.common.app_registry import category_of_path, port_accept
+    from wama.common.utils.app_modes import INPUT_TYPES
+    from wama.common.utils.port_fields import input_rows, ranked_files
+    app, fixed = card._meta.app_label, fixed_reason(card)
+    named = {(row.port, row.rank): row.original_name for row in input_rows(card)}
+    files = {}
+    for port, rank, value in ranked_files(card):
+        files.setdefault(port, []).append({
+            'rank': rank, 'path': value.name, 'nature': category_of_path(value.name),
+            'name': named.get((port, rank)) or os.path.basename(value.name)})
+    ports = []
+    for port in _ports(card):
+        from wama.common.app_registry import file_natures
+        ports.append({'id': port['id'], 'label': port.get('label') or port['id'],
+                      'accept': port_accept(app, file_natures(port)), 'several': _several(card, port),
+                      'required': bool(port.get('required')), 'files': files.pop(port['id'], []),
+                      'replaceable': not fixed and not _alternative_held(card, port, _held_names(card))})
+    # Un fichier que la card d'entrée ne propose pas ici : il se voit, il se change où il se choisit (la ⚙).
+    for port, kept in files.items():
+        ports.append({'id': port, 'label': (INPUT_TYPES.get(port) or {}).get('label') or port, 'accept': '',
+                      'several': False, 'required': False, 'files': kept, 'replaceable': False})
+    return {'app': app, 'id': card.pk, 'fixed': fixed, 'busy': '' if fixed else busy_reason(card), 'ports': ports}
+
+
+def _held_names(card) -> dict:
+    from wama.common.utils.port_fields import ranked_files
+    out = {}
+    for port, _rank, value in ranked_files(card):
+        out.setdefault(port, []).append(value.name)
+    return out
+
+
+# ── Juger ────────────────────────────────────────────────────────────────────────────────────────
+
+def _port(card, port_id: str) -> dict:
+    from wama.common.utils.port_fields import canonical_port
+    port = next((p for p in _ports(card) if p['id'] == canonical_port(card, port_id)), None)
+    if port is None:
+        raise InputsRefused("Cette entrée ne se change pas ici.")
+    return port
+
+
+def check(card, port_id: str, received) -> dict:
+    """Le port que `received` peut remplir sur `card`, sans rien écrire. Lève `InputsRefused`."""
+    from wama.common.app_registry import file_natures, port_takes
+    if reason := fixed_reason(card) or busy_reason(card):
+        raise InputsRefused(reason)
+    port = _port(card, port_id)
+    if _alternative_held(card, port, _held_names(card)):
+        raise InputsRefused("Cette card travaille déjà sur une autre sorte d'entrée : ce fichier ferait une "
+                            "nouvelle card.", new_cards=True)
+    if len(received) > 1 and not _several(card, port):
+        raise InputsRefused(f"Cette card travaille sur un seul fichier, vous en donnez {len(received)} : rien n'a "
+                            "changé.", new_cards=True)
+    for item in received:
+        if not port_takes(card._meta.app_label, file_natures(port), item.name):
+            raise InputsRefused(f"« {item.name} » n'est pas un fichier que cette card peut prendre à cette place.")
+    if len(received) == 1:
+        _same_lot_nature(card, port, received[0])
+    return port
+
+
+def _feeds_ingest(card, port_id: str) -> bool:
+    from wama.common.utils.port_fields import port_field
+    return bool(port_field(card, port_id)) and port_field(card, port_id) == (
+        getattr(card, 'WAMA_INGEST', None) or {}).get('target')
+
+
+def _same_lot_nature(card, port: dict, item) -> None:
+    """Un lot ne mêle pas les natures : la règle du glisser-déposer, posée à la card telle que ce fichier la ferait.
+    Essayé dans une transaction ANNULÉE : une lecture d'app enregistre parfois ce qu'elle relève."""
+    import copy
+
+    from django.db import transaction
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    from wama.common.utils.queue_manipulation import nature_refusal
+    from wama.common.utils.source_ingest import learn_file_facts
+    lot = batch_of(card) if _feeds_ingest(card, port['id']) else None
+    members = [one for one in batch_elements(lot, type(card)) if one.pk != card.pk] if lot is not None else []
+    if not members:
+        return
+    probe = copy.copy(card)
+    probe._state = copy.copy(card._state)
+    with item.readable_path() as path, transaction.atomic():
+        learn_file_facts(probe, path, item.name, former=_former_names(card, port['id'], 0))
+        refusal = nature_refusal(probe, members)
+        transaction.set_rollback(True)
+    if refusal:
+        raise InputsRefused(f"« {item.name} » n'est pas de la même nature que les autres cards de ce lot : il ferait "
+                            "une nouvelle card.", new_cards=True)
+
+
+def _former_names(card, port_id: str, rank: int) -> set:
+    """Les noms sous lesquels la card connaît le fichier qu'elle a : celui du disque et celui de son origine."""
+    from wama.common.utils.port_fields import port_field, port_files, port_provenance_field
+    from wama.common.utils.provenance import provenance_of
+    files = port_files(card, port_id)
+    names = {os.path.basename(files[rank].name)} if rank < len(files) else set()
+    trace = provenance_of(card, port_field(card, port_id) or port_provenance_field(port_id, rank))
+    if trace is not None and trace.original_name:
+        names.add(trace.original_name)
+    return names
+
+
+# ── Écrire ───────────────────────────────────────────────────────────────────────────────────────
+
+def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = False, user=None,
+           place: str = 'settings') -> dict:
+    """Change les fichiers de `port_id` sur `card` (celle que `user` peut écrire, `forks.writing`) :
+      • une entrée d'UN fichier : `received` prend sa place ;
+      • une entrée qui en garde plusieurs : `rank` nomme celui qu'on remplace, sinon ils s'ajoutent ;
+      • `remove` retire celui du `rank` — jamais une entrée dont la card a besoin.
+    Rend `{port, files, kept_version, variations}`. Lève `InputsRefused`, rien n'a changé."""
+    from django.db import transaction
+    received = [item for item in received or () if item is not None]
+    port = check(card, port_id, received)
+    if remove:
+        _may_remove(card, port, rank)
+    elif not received:
+        raise InputsRefused("Aucun fichier reçu.")
+    kept = _keep_result(card, user)
+    with transaction.atomic():
+        # Relue sous le verrou qu'un lancement prend aussi : un ▶ parti entre-temps l'emporte.
+        present = type(card).objects.select_for_update().get(pk=card.pk)
+        if reason := busy_reason(present):
+            raise InputsRefused(reason)
+        followers = [one for one in _variations(present) if _same_files(present, one, port['id'])]
+        before = _columns(present)
+        _lay(present, port['id'], received, rank=rank, remove=remove, several=_several(present, port))
+        changed = _finish(present, before, user=user, place=place)
+        for one in followers:
+            _follow(present, one, port['id'], changed, user=user)
+    _evaluate(present, port['id'])
+    card.refresh_from_db()
+    return {'port': port['id'], 'kept_version': kept, 'variations': [one.pk for one in followers],
+            'files': next((p['files'] for p in held(present)['ports'] if p['id'] == port['id']), [])}
+
+
+def _columns(card) -> dict:
+    from wama.common.utils.batch_views import columns_snapshot
+    return columns_snapshot(card)
+
+
+def _may_remove(card, port: dict, rank) -> None:
+    from wama.common.utils.port_fields import port_field
+    if rank is None:
+        raise InputsRefused("Dites quel fichier retirer.")
+    if port_field(card, port['id']) or (port.get('group') == 'travail' and len(_held_names(card).get(port['id'], ())) < 2):
+        raise InputsRefused("Cette card a besoin de ce fichier : remplacez-le, ou retirez la card.")
+
+
+def _keep_result(card, user):
+    """Versions ACTIVÉES : le résultat présent se garde AVANT le changement, avec le fichier qui l'a produit
+    (`revisions._facts`). Une version qui ne se garde pas arrête le geste, comme elle arrête une relance."""
+    from wama.common.services import revisions
+    from wama.common.utils.detail_registry import DetailRegistry
+    surface = DetailRegistry.surface_or_label(type(card))
+    if not revisions.versions_on(surface, card) or not revisions.result_fields(
+            surface, card, revisions._result_names(surface, card)):
+        return None
+    try:
+        return revisions.keep_version(surface, card, user=user).number
+    except ValueError as refused:
+        raise InputsRefused(f"Le résultat présent n'a pas pu être gardé comme version, rien n'a changé : {refused}")
+
+
+def _lay(card, port_id: str, received, *, rank, remove: bool, several: bool) -> None:
+    """Range les fichiers, puis relit du disque ce que la card dit d'eux."""
+    from wama.common.utils import port_fields
+    if remove:
+        port_fields.drop_port_rank(card, port_id, rank)
+        return
+    if several:
+        try:
+            for item in received:
+                port_fields.store_port_rank(card, port_id, item, rank)
+                rank = None                           # les suivants s'ajoutent
+        except ValueError as refused:
+            raise InputsRefused(str(refused))
+        return
+    former = _former_names(card, port_id, 0)
+    port_fields.store_port_inputs(card, port_id, received)
+    value = port_fields.port_value(card, port_id)
+    if _feeds_ingest(card, port_id):
+        from wama.common.utils.source_ingest import learn_file_facts
+        # L'adresse d'où venait l'ancien fichier ne dit plus rien de celui-ci (et ne doit pas le retélécharger).
+        setattr(card, card.WAMA_INGEST.get('source', 'source_url'), '')
+        learn_file_facts(card, value.path, received[0].name, former=former)
+    cache = port_fields.typed_content_cache(card)
+    if cache and port_id == port_fields.typed_content_port(card):
+        # Le fichier fait foi, le texte en base est son cache (`INPUT_MODEL_MATCHING §6.13`).
+        setattr(card, cache, port_fields.content_file_text(card) or '')
+        if callable(getattr(card, 'update_metadata', None)):
+            card.update_metadata(save=False)
+
+
+def _finish(card, before: dict, *, user, place: str) -> list:
+    """Enregistre ce que la lecture du fichier a changé, puis la fin de tout écrivain de réglages. Rend les colonnes."""
+    from wama.common.utils.batch_common import batch_of
+    from wama.common.utils.batch_views import columns_changed, settings_saved
+    from wama.common.utils.queue_manipulation import lot_nature_follows
+    changed = columns_changed(card, before)
+    if changed:
+        card.save(update_fields=changed)
+    lot = batch_of(card)
+    if lot is not None and (getattr(lot, 'total', None) or 1) <= 1:
+        lot_nature_follows(card, lot)
+    settings_saved(card, changed, before=before, user=user, place=place)
+    return changed
+
+
+def _same_files(source, other, port_id: str) -> bool:
+    from wama.common.utils.port_fields import port_files
+    return [f.name for f in port_files(source, port_id)] == [f.name for f in port_files(other, port_id)]
+
+
+def _follow(source, other, port_id: str, changed, *, user) -> None:
+    """Une VARIATION tient le fichier de sa source : elle prend le neuf, et ce que la source vient d'en lire. Ses
+    réglages à elle restent (`derived_cards.settings_follow` a déjà donné ceux que la source a changés)."""
+    from django.db.models import FileField
+    from wama.common.services import setting_changes
+    from wama.common.utils.port_fields import copy_inputs, port_field, release_inputs
+    from wama.common.utils.provenance import copy_provenance, forget_provenance
+    from wama.common.utils.queue_duplication import release_card_file
+    other.refresh_from_db()
+    before, field = _columns(other), port_field(source, port_id)
+    if field:
+        release_card_file(other, field)
+        setattr(other, field, getattr(source, field).name)
+        release_inputs(other, port_id)                # les gestes posés sur l'ancien fichier
+        forget_provenance(other, field)
+        copy_provenance(source, other, fields=[field])
+    else:
+        release_inputs(other, port_id)
+        copy_inputs(source, other, port=port_id)
+    settings = setting_changes._schema(source)
+    columns = {f.name: f for f in type(source)._meta.concrete_fields}
+    for name in changed:
+        column = columns.get(name)
+        if column is not None and name not in settings and not isinstance(column, FileField) and not column.is_relation:
+            setattr(other, name, getattr(source, name))
+    _finish(other, before, user=user, place='source')
+
+
+def _evaluate(card, port_id: str) -> None:
+    """La RÉFÉRENCE d'une évaluation vient de changer : la mesure du résultat présent se refait."""
+    from wama.common.services.result_evaluation import evaluate, evaluation_spec
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.port_fields import port_field
+    surface = DetailRegistry.surface_or_label(type(card))
+    spec = evaluation_spec(surface)
+    if spec is not None and spec.reference_field in (port_id, port_field(card, port_id)):
+        evaluate(surface, card)

@@ -59,6 +59,34 @@ class EverySettingSaysWhatItMakesStaleTest(SimpleTestCase):
                                     'declare `stales=(<process>,)`, or `stales=()` for a '
                                     'display setting')
 
+    def test_the_file_a_card_works_on_is_watched_by_the_steps_that_read_it(self):
+        """2026-12-31 : the file of a card can be replaced (`services/card_inputs`) ; the Transcriber watched
+        its audio nowhere, its text would have stayed up to date on another recording. Every work file port is
+        watched by a step, and every step that says which input it reads (`cut_inputs`) watches that one."""
+        from wama.common.app_registry import file_natures
+        from wama.common.tests.tests_port_fields import _CardPorts
+        from wama.common.utils.port_fields import port_field
+        measured, pipelines = 0, _real_pipelines()
+        for app, domain, model, ports, _carried in _CardPorts.rows():
+            pipe = pipelines.get(app)
+            if pipe is None:
+                continue
+            fields = {p['id']: port_field(model, p['id']) for p in ports
+                      if p.get('group') == 'travail' and p['id'] != 'work_result' and file_natures(p)}
+            specs = [s for s in pipe.specs if not s.domains or domain in s.domains]
+            watched = {w for spec in specs for w in pipe.watched_of(spec)}
+            for port, field in fields.items():
+                if field:
+                    measured += 1
+                    with self.subTest(app=app, domain=domain, port=port):
+                        self.assertIn(field, watched)
+            for spec in specs:
+                for port in spec.cut_inputs or ():
+                    if fields.get(port):
+                        with self.subTest(app=app, process=spec.key, reads=port):
+                            self.assertIn(fields[port], pipe.watched_of(spec))
+        self.assertGreaterEqual(measured, 7, 'too few ports measured')
+
     def test_a_stales_names_a_process_of_the_pipeline(self):
         for app, pipe in _real_pipelines().items():
             keys = {spec.key for spec in pipe.specs}

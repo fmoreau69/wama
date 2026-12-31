@@ -251,6 +251,15 @@ class FourProcessesTest(_Pipeline):
                          'the line says the speakers were attributed — by the engine')
 
 
+class ReplacingTheAudioTest(_Pipeline):
+
+    def test_every_step_that_listens_watches_the_audio(self):
+        """2026-12-31 : the audio of a card can be replaced ; the alignment listens too, without the
+        `cut_inputs` by which the common guard (`tests_process_watched`) knows the other listeners."""
+        listening = {'level', 'denoise', 'transcribe', 'align', 'diarize'}
+        self.assertEqual(listening, {s.key for s in PIPELINE.specs if 'audio' in s.watched})
+
+
 class OptionalProcessesTest(_Pipeline):
 
     def test_a_summary_that_fails_shows_on_its_line_and_leaves_the_card_to_be_completed(self):

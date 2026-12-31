@@ -39,8 +39,11 @@ def _derive_detected_type(inst, path, fname):
     """Hook `derive` de l'ingest URL, DÉCLARÉ dans `WAMA_INGEST` : renseigne detected_type au
     téléchargement (une page web gardée en `.html` est un document)."""
     from .utils.content_analyzer import file_nature
+    from .views import get_file_properties
     inst.detected_type = file_nature(fname)
-    return ['detected_type']
+    inst.duration_seconds, inst.duration_display = 0, ''
+    inst.properties = get_file_properties(inst)          # ce que le dépôt lit (2026-12-31)
+    return ['detected_type', 'properties', 'duration_seconds', 'duration_display']
 
 
 def _settle_nature(description_id: int) -> None:

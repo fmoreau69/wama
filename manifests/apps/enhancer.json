@@ -2789,6 +2789,7 @@
           "ingest": {
             "duration_field": "duration",
             "mode": "audio",
+            "size_field": "file_size",
             "source": "source_url",
             "target": "input_file"
           },
