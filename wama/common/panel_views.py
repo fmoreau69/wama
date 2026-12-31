@@ -21,6 +21,7 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
 from django.views.decorators.http import require_GET, require_POST
 
+from wama.common.utils.settings_order import in_order, page_of
 
 @login_required
 @require_GET
@@ -36,6 +37,7 @@ def brick_palette(request, page: str):
 
 @login_required
 @require_POST
+@in_order
 def panel_layout(request, page: str):
     """Garde la disposition du volet de la page `page` pour ce compte : une préférence de
     LECTURE, comme la disposition d'une surface — rien d'autre ne change."""
@@ -45,7 +47,7 @@ def panel_layout(request, page: str):
         raise Http404('page inconnue')
     try:
         # Une disposition qui ne change rien au défaut n'est pas gardée : le compte suit le défaut.
-        kept = keep_sent(request.user, home, json.loads(request.body or b'{}'))
+        kept = keep_sent(request.user, home, json.loads(request.body or b'{}'), page_of(request))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
     return JsonResponse({**kept, **(_cards_shown(request.user, page) if kept['ok'] else {})})

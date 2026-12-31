@@ -2329,7 +2329,9 @@ class CentreBricksTest(TestCase):
         """2026-12-24 — a page sends its WHOLE layout : open while another tab, or the assistant, arranges the
         same page, its next gesture would erase that without a word. It sends back the mark of what it read ; the
         server refuses, writes nothing and says so. Every page, app or surface, and the cards of a queue ; a
-        page of before the mark still saves."""
+        page of before the mark still saves. Left in the middle of two gestures (2026-12-31), a page sends the second
+        before it reads the mark the first gives back : its own writing is not someone else's, and the first, if it
+        arrives last, does not win."""
         import json
 
         from django.urls import reverse
@@ -2354,6 +2356,18 @@ class CentreBricksTest(TestCase):
                 self.assertIn('ailleurs', late['error'])
                 self.assertEqual(set(bricks), set(home['layout']()['collapsed']), 'nothing is written')
                 self.assertTrue(send(fold(bricks[1]))['ok'], 'a page served before the mark')
+
+                def leaving(order, *ids):
+                    return self.client.post(url, json.dumps({**fold(*ids), 'mark': read}), content_type='application/json',
+                                            HTTP_X_WAMA_ORDER=order).json()
+                read = volet.layout_mark(home['layout']())
+                self.assertTrue(leaving('pageaaaa.1', bricks[0])['ok'])
+                self.assertTrue(leaving('pageaaaa.3', *bricks)['ok'], 'the second gesture of the same page')
+                self.assertTrue(leaving('pageaaaa.2', bricks[0])['superseded'])
+                self.assertEqual(set(bricks), set(home['layout']()['collapsed']))
+                self.assertIn('ailleurs', leaving('pagebbbb.1', bricks[1])['error'], 'another page')
+                self.assertTrue(send({**fold(bricks[0]), 'mark': volet.layout_mark(home['layout']())})['ok'])
+                self.assertIn('ailleurs', leaving('pageaaaa.4', *bricks)['error'], 'arranged elsewhere since')
 
     def test_the_centre_is_mounted_by_the_panel_module_on_the_common_engine(self):
         """Le module du volet monte aussi le centre (une seule disposition par page) ; la barre

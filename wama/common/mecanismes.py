@@ -5635,7 +5635,7 @@ MECHANISMS = (
     Mechanism('settings_order', "Réglages rangés dans l'ordre de leur envoi",
               "Chaque envoi d'un volet porte son rang dans la page (`WamaApp.sendLine`) ; `in_order` écarte celui qu'un "
               "plus récent a dépassé (page quittée derrière un serveur lent). Posé par les fabriques communes "
-              "(élément, lot, compte), jamais par une app. Un pas d'historique passe derrière eux (`WamaApp.stepHistory`)",
+              "(élément, lot, compte) et sur les routes de la disposition, jamais par une app. Un pas d'historique passe derrière eux (`WamaApp.stepHistory`)",
               'wama/common/utils/settings_order.py', 'docs/construction/ui/CARD_DESIGN.md',
               depends_on=('cache_entry_writer', 'app_base_js')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la contient)',

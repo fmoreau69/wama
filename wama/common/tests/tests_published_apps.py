@@ -189,10 +189,11 @@ class FrozenForItsUsersTest(_Published):
 
 class UnlockedByItsAuthorTest(_Published):
 
-    def _keep(self, user, page, layout, reset=False):
+    def _keep(self, user, page, layout, reset=False, order=''):
         self.client.force_login(user)
         url = reverse('common:published_layout', args=[self.row.slug, page])
-        return self.client.post(url + ('?reset=1' if reset else ''), json.dumps(layout), content_type='application/json')
+        return self.client.post(url + ('?reset=1' if reset else ''), json.dumps(layout), content_type='application/json',
+                                **({'HTTP_X_WAMA_ORDER': order} if order else {}))
 
     def test_its_author_finds_the_frame_of_wama_and_the_padlock_back(self):
         page = self._open(self.author, edit=1)
@@ -223,6 +224,11 @@ class UnlockedByItsAuthorTest(_Published):
         self.assertEqual({'bottom': [['actions']]}, volet.layout_of(self.author, self.page)['docked'])
         self.assertFalse(self._keep(self.author, self.page, moved).json()['ok'], 'prepared on a layout since changed')
         self.assertTrue(self._keep(self.author, self.page, {**moved, 'mark': kept['mark']}).json()['ok'])
+        # Left in the middle of two gestures, the page sends the second without the mark the first gave back.
+        opened = {'mark': kept['mark']}
+        self.assertTrue(self._keep(self.author, self.page, {**opened, 'docked': {'top': [['settings']]}}, order='pageaaaa.1').json()['ok'])
+        self.assertTrue(self._keep(self.author, self.page, {**opened, 'docked': {'left': [['settings']]}}, order='pageaaaa.2').json()['ok'])
+        self.assertFalse(self._keep(self.author, self.page, {**opened, **moved}, order='pagebbbb.1').json()['ok'], 'another page')
         self.assertEqual(404, self._keep(self.author, 'imager', DOCKED).status_code, 'a page of another app')
 
     def test_its_cards_are_arranged_there_too(self):

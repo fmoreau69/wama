@@ -16,6 +16,7 @@ from django.urls import resolve
 from django.views.decorators.http import require_GET, require_POST
 
 from wama.common.services import published_apps
+from wama.common.utils.settings_order import in_order, page_of
 
 
 @login_required
@@ -37,10 +38,12 @@ def published_app(request, slug: str):
 
 @login_required
 @require_POST
+@in_order
 def published_layout(request, slug: str, page: str):
     try:
         raw = None if request.GET.get('reset') else json.loads(request.body or b'{}')
-        return JsonResponse(published_apps.keep_layout(request.user, slug, page, raw if raw is None or isinstance(raw, dict) else {}))
+        return JsonResponse(published_apps.keep_layout(request.user, slug, page, raw if raw is None or isinstance(raw, dict) else {},
+                                                       page_of(request)))
     except published_apps.PublicationRefused as exc:
         return JsonResponse({'error': str(exc)}, status=exc.status)
     except ValueError as exc:

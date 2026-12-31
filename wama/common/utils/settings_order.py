@@ -20,6 +20,12 @@ KEPT_S = 600
 WAIT_S, HOLD_S = 10, 30
 
 
+def page_of(request) -> str:
+    """La page OUVERTE d'où part un envoi rangé (`<page>` de l'en-tête) ; '' pour un envoi sans rang."""
+    stamp = _STAMP.fullmatch(request.headers.get(HEADER, ''))
+    return stamp.group(1) if stamp else ''
+
+
 def in_order(view):
     """La vue d'enregistrement `view`, un envoi à la fois par page et par adresse, jamais un ancien après un
     plus récent. Un envoi sans rang (une modale, l'assistant, un script) passe tel quel."""

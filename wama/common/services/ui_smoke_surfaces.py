@@ -5994,6 +5994,21 @@ def _saving_gestures(page, url, uid, app, stored, verdict):
     page.wait_for_timeout(700)
     opened()
     verdict(folded() == {one}, f"repliée puis la page quittée aussitôt : c'est gardé ({one} ; {folded()})")
+    # Deux gestes, la page quittée quand le serveur a gardé le PREMIER sans qu'elle ait lu sa réponse.
+    page.evaluate("""ids => { const real = window.fetch; let gone = false;
+        const fold = id => document.querySelector(`.wama-brick-section[data-slot="${id}"] > .wama-brick-head > .wama-brick-fold`).click();
+        window.fetch = function (url, sent) { const reply = real.apply(window, arguments);
+            if (gone || !sent || sent.method !== 'POST' || !/layout/.test(url)) return reply;
+            gone = true;
+            return reply.then(() => { fold(ids[1]); location.replace('about:blank'); return new Promise(() => {}); }); };
+        fold(ids[0]); }""", [one, other])
+    page.wait_for_url('about:blank')
+    page.wait_for_timeout(1500)
+    opened()
+    verdict(folded() == {other}, f"deux gestes, la page quittée entre eux : le second est gardé aussi ({other} ; {folded()})")
+    fold(other)
+    fold(one)
+    page.wait_for_timeout(1200)
 
     route = re.compile(r'/panel/layout|/panel/.*/layout|layout/' + re.escape(app))
     lost = []
@@ -6556,10 +6571,11 @@ def _card_layout_gestures(page, url, stored, verdict):
     name = other.get_attribute('data-value')
     dense = settled(other.click)
     if page.is_visible('#wamaLayoutToggle'):
-        page.click('#wamaLayoutToggle')
+        settled(lambda: page.click('#wamaLayoutToggle'))
         page.wait_for_timeout(2500)
         covered = page.locator('.wama-card-organiser').is_visible()
-        page.click('#wamaLayoutToggle')
+        # Gardé AVANT de recharger : sinon la page rechargée peut avoir été lue avant l'envoi, cadenas encore ouvert.
+        settled(lambda: page.click('#wamaLayoutToggle'))
         verdict(not covered, "derrière une densité, le cadenas ne range pas l'agencement qu'on ne voit pas")
         _open_cards(page, url)
     densities()
@@ -6568,10 +6584,9 @@ def _card_layout_gestures(page, url, stored, verdict):
             f"une densité passe devant, « Mon agencement » revient tel quel ({name} ; {own[0]['at']})")
 
     if page.is_visible('#wamaLayoutToggle'):
-        page.click('#wamaLayoutToggle')
+        settled(lambda: page.click('#wamaLayoutToggle'))
         page.wait_for_function("() => { const l = document.querySelector('.wama-card-organiser'); return l && !l.hidden; }", timeout=30000)
-        page.click('#wamaLayoutToggle')
-        page.wait_for_timeout(300)
+        settled(lambda: page.click('#wamaLayoutToggle'))
         verdict(not page.locator('.wama-card-organiser').is_visible(), "le cadenas montre les mêmes prises, et les range")
         _open_cards(page, url)
 

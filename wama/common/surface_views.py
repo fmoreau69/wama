@@ -43,6 +43,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from wama.common.surfaces import arranging
 from wama.common.surfaces import surface as find_surface
+from wama.common.utils.settings_order import in_order, page_of
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,7 @@ def _layout_of(found, user) -> dict:
 
 @login_required
 @require_POST
+@in_order
 def surface_layout(request, app: str, key: str):
     """Garde la disposition de l'utilisateur : une préférence de LECTURE, pas une édition — qui
     ouvre la page en lecture seule dispose et fige aussi la sienne. Rien ne touche l'élément."""
@@ -195,7 +197,7 @@ def surface_layout(request, app: str, key: str):
     try:
         # Une disposition qui ne change rien au défaut n'est pas gardée (`volet.keep_layout`).
         return JsonResponse(keep_sent(request.user, layout_home(found.id, request.user),
-                                      json.loads(request.body or b'{}')))
+                                      json.loads(request.body or b'{}'), page_of(request)))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
 

@@ -293,12 +293,12 @@ def layout_of(row, page: str, declared) -> dict:
         return declared_layout_of(declared)
 
 
-def keep_layout(user, slug: str, page: str, raw: dict | None) -> dict:
+def keep_layout(user, slug: str, page: str, raw: dict | None, sender: str = '') -> dict:
     """Garde sur la publication la disposition `raw` de `page` — jugée comme celle d'un compte (`volet.checked_layout`), et
     la réponse de `volet.keep_sent`, empreinte comprise : une page ouverte ailleurs ne l'écrase pas en silence. None : elle
     reprend la disposition que la page déclare (« Par défaut »)."""
     from wama.common.utils import card_layout
-    from wama.common.utils.volet import checked_layout, layout_home, layout_mark
+    from wama.common.utils.volet import arranged_by, arranged_elsewhere, checked_layout, layout_home, layout_mark
     home = layout_home(page, user)
     cards = page == card_layout.CARD_PAGE
     with transaction.atomic():
@@ -307,7 +307,8 @@ def keep_layout(user, slug: str, page: str, raw: dict | None) -> dict:
             raise PublicationRefused("Page inconnue.", status=404)
         page = home['page']
         now = _cards_of(row, stored=True)['layout'] if cards else dict(layout_of(row, page, home['declaration']), stored=True)
-        if raw is not None and raw.get('mark') is not None and raw['mark'] != layout_mark(now):
+        where = f'published:{row.pk}:{page}'
+        if raw is not None and arranged_elsewhere(where, raw.get('mark'), layout_mark(now), sender):
             return {'ok': False, 'error': "cette page a été réorganisée ailleurs (un autre onglet) — rechargez-la pour "
                                           "repartir de là."}
         try:
@@ -323,6 +324,7 @@ def keep_layout(user, slug: str, page: str, raw: dict | None) -> dict:
     if cards:
         state = Shown(row, editing=True).card_state(user, None)
         return {'ok': True, 'layout': done, 'mark': state['config']['mark'], 'card': {**state['config'], 'css': state['css']}}
+    arranged_by(where, sender, layout_mark(done))
     return {'ok': True, 'layout': layout or done, 'mark': layout_mark(done)}
 
 

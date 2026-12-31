@@ -4319,7 +4319,10 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       rien et la page dit de recharger. Pages d'app, d'édition et cards : la même fonction. L'onglet montré et le
       cadenas n'entrent pas dans la marque ;
     - **un geste s'enregistre, ou dit pourquoi** : les envois se suivent dans l'ordre, une page quittée aussitôt
-      envoie son dernier geste, un refus ou un serveur injoignable s'affiche ;
+      envoie son dernier geste, un refus ou un serveur injoignable s'affiche. ✅ **2026-12-31, deux gestes rapprochés** : la page
+      quittée entre les deux perdait le SECOND (4 fois sur 4) — envoyé avec la marque d'avant le premier, il était pris pour un
+      rangement fait ailleurs. Chaque envoi porte son rang (`settings_order.in_order` sur les trois routes), le serveur reconnaît
+      ce que CETTE page vient d'écrire (`volet.arranged_elsewhere`), et le départ vide la file (`sendLine().leave`) ;
     - **Échap pendant un glisser l'annule** (il jouait quand même le lâcher) ;
     - une sœur qui n'a rien à montrer ne compte plus au clavier ; sur un écran étroit, le glisser d'un panneau
       n'est plus proposé ; l'assistant retaille une brique épinglée dans les bornes de l'écran ;

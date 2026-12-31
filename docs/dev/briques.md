@@ -4684,7 +4684,9 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `checked_layout(home: dict, raw: dict) -> dict` — La disposition `raw` de la page `home`, validée : lisible (`clean_layout`), et dans ce que la page laisse faire.
   - `keep_layout(user, home: dict, raw: dict) -> dict` — GARDE pour `user` la disposition `raw` de la page `home` (`layout_home`) : validée par la
   - `layout_mark(layout: dict) -> str` — L'EMPREINTE de la disposition qu'un compte garde, telle qu'on vient de la lire ; '' quand il n'en garde
-  - `keep_sent(user, home: dict, raw: dict) -> dict` — L'enregistrement d'une PAGE ouverte (`home` lue pour `user`) : elle envoie sa disposition entière, qui
+  - `arranged_elsewhere(where: str, seen, now: str, sender: str='') -> bool` — La disposition gardée à `where` (empreinte `now`) vient-elle d'AILLEURS que de la page ouverte `sender`, qui avait lu
+  - `arranged_by(where: str, sender: str, now: str) -> None` — Retient que la page ouverte `sender` vient d'écrire à `where` la disposition d'empreinte `now`.
+  - `keep_sent(user, home: dict, raw: dict, sender: str='') -> dict` — L'enregistrement d'une PAGE ouverte (`home` lue pour `user`) : elle envoie sa disposition entière, qui
   - `reset_to(page: str, declared, layout: dict) -> dict | None` — Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est un
   - `declared_layout_of(declared) -> dict` — La disposition que la page `declared` DÉCLARE (`surfaces.declared_layout`), avec la composition dont
   - `served_layout(declared, layout: dict) -> dict` — La disposition `layout` telle que la PAGE la reçoit : avec ce que la page laisse faire de ses briques, son
@@ -6324,11 +6326,12 @@ Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026
 
 ### Réglages rangés dans l'ordre de leur envoi
 
-Chaque envoi d'un volet porte son rang dans la page (`WamaApp.sendLine`) ; `in_order` écarte celui qu'un plus récent a dépassé (page quittée derrière un serveur lent). Posé par les fabriques communes (élément, lot, compte), jamais par une app. Un pas d'historique passe derrière eux (`WamaApp.stepHistory`)
+Chaque envoi d'un volet porte son rang dans la page (`WamaApp.sendLine`) ; `in_order` écarte celui qu'un plus récent a dépassé (page quittée derrière un serveur lent). Posé par les fabriques communes (élément, lot, compte) et sur les routes de la disposition, jamais par une app. Un pas d'historique passe derrière eux (`WamaApp.stepHistory`)
 
 - **Domicile** : `wama/common/utils/settings_order.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 - **Module** : Des réglages envoyés DANS L'ORDRE se rangent dans l'ordre (2026-12-27).
-- **API publique** (1) :
+- **API publique** (2) :
+  - `page_of(request) -> str` — La page OUVERTE d'où part un envoi rangé (`<page>` de l'en-tête) ; '' pour un envoi sans rang.
   - `in_order(view)` — La vue d'enregistrement `view`, un envoi à la fois par page et par adresse, jamais un ancien après un
 
 ### Réglages utilisateur par app

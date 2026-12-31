@@ -2750,7 +2750,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # browser), converts what it receives or finds kept here in another row.
         grid_engine = _js(LAYOUT_JS)
         for said in ("var CELL_HEIGHT = opts.rowHeight || Layout.ROW_HEIGHT;",
-                     "body: JSON.stringify({ mark: layout.mark, slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,",
+                     "var body = JSON.stringify({ mark: layout.mark, slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,",
                      "{ columns: COLUMNS, row_height: CELL_HEIGHT, slots: places }",
                      "layout.slots = Layout.inRows(layout.slots, layout.row_height, CELL_HEIGHT);",
                      "here.row_height, CELL_HEIGHT) : null;"):

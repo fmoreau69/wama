@@ -653,16 +653,38 @@ def layout_mark(layout: dict) -> str:
     return hashlib.sha1(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def keep_sent(user, home: dict, raw: dict) -> dict:
+def arranged_elsewhere(where: str, seen, now: str, sender: str = '') -> bool:
+    """La disposition gardée à `where` (empreinte `now`) vient-elle d'AILLEURS que de la page ouverte `sender`, qui avait lu
+    `seen` ? Non si c'est elle qui vient de l'écrire (`arranged_by`) : quittée dans la foulée de deux gestes, elle envoie le
+    second avant d'avoir lu l'empreinte que rend le premier (2026-12-31). Un compte, une app publiée : la même question."""
+    from django.core.cache import cache
+    if seen is None or seen == now:
+        return False
+    return not (sender and cache.get(f'layout_sender:{where}') == [sender, now])
+
+
+def arranged_by(where: str, sender: str, now: str) -> None:
+    """Retient que la page ouverte `sender` vient d'écrire à `where` la disposition d'empreinte `now`."""
+    from django.core.cache import cache
+
+    from wama.common.utils.settings_order import KEPT_S
+    if sender:
+        cache.set(f'layout_sender:{where}', [sender, now], KEPT_S)
+
+
+def keep_sent(user, home: dict, raw: dict, sender: str = '') -> dict:
     """L'enregistrement d'une PAGE ouverte (`home` lue pour `user`) : elle envoie sa disposition entière, qui
     écraserait en silence ce qu'un autre onglet, ou l'assistant, a gardé depuis qu'elle s'est ouverte. `raw['mark']`
     dit ce qu'elle avait lu (`layout_mark`) : autre chose est gardé → `{'error'}`, rien n'est écrit. Sinon `{'ok',
-    'layout', 'mark'}` ; `ValueError` si elle est illisible (`keep_layout`)."""
-    seen = raw.get('mark') if isinstance(raw, dict) else None
-    if seen is not None and seen != layout_mark(home['layout']()):
+    'layout', 'mark'}` ; `ValueError` si elle est illisible (`keep_layout`). `sender` : la page ouverte qui envoie
+    (`settings_order.page_of`)."""
+    where = f"{user.pk}:{home['page']}"
+    if arranged_elsewhere(where, raw.get('mark') if isinstance(raw, dict) else None, layout_mark(home['layout']()), sender):
         return {'ok': False, 'error': "cette page a été réorganisée ailleurs (un autre onglet, l'assistant) — "
                                       "rechargez-la pour repartir de là."}
-    return {'ok': True, 'layout': keep_layout(user, home, raw), 'mark': layout_mark(home['layout']())}
+    layout, mark = keep_layout(user, home, raw), layout_mark(home['layout']())
+    arranged_by(where, sender, mark)
+    return {'ok': True, 'layout': layout, 'mark': mark}
 
 
 def reset_to(page: str, declared, layout: dict) -> dict | None:

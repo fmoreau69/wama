@@ -2164,35 +2164,40 @@
         function sendLayout() {
             clearTimeout(persistTimer);
             persistTimer = null;
-            persisting = layoutLine(function () { return postLayout(); });
+            persisting = layoutLine(postLayout);
             persisting.catch(function (e) {
                 if (App.toast) App.toast('Disposition non enregistrée : ' + (e && e.message || e), 'warning');
             });
             return persisting;
         }
-        // Quitter la page dans la foulée d'un geste ne le perd pas (`keepalive`, comme la cloche).
+        // Quitter la page dans la foulée d'un geste ne le perd pas : l'envoi en route lui survit, et ce qui attend — la
+        // minuterie, la file — part sans attendre sa réponse (2026-12-31 : le second de deux gestes rapprochés se perdait).
+        var leaving = false;
         global.addEventListener('pagehide', function () {
-            if (!persistTimer) return;
-            clearTimeout(persistTimer);
-            persistTimer = null;
-            postLayout(true).catch(function () {});
+            leaving = true;
+            if (persistTimer) sendLayout();
+            layoutLine.leave();
+            leaving = false;                    // la page peut revenir du cache du navigateur
         });
-        function postLayout(leaving) {
+        /** `order` : son rang dans la page. Le serveur écarte un ancien envoi qui arriverait après, et reconnaît les
+         *  écritures de CETTE page : le second geste part avant d'avoir lu l'empreinte que rend le premier. */
+        function postLayout(order) {
             // Une page que personne ne range (`none`) ne garde rien : ce qu'on y lit ne dure que la visite.
             if (Layout.levelOf(layout) === 'none') return Promise.resolve();
             if (!opts.url) { keepHere(layout.slots); return Promise.resolve(); }
+            // L'unité des places (2026-12-20, 2026-12-21) : sans elle, le serveur les lit en
+            // douzièmes et en rangées de 46 px.
+            var body = JSON.stringify({ mark: layout.mark, slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,
+                                        frozen: !!layout.frozen,
+                                        docked: layout.docked || {},
+                                        nests: withAway('nests') || {},
+                                        tabs: withAway('tabs') || {},
+                                        removed: layout.removed || [],
+                                        added: addedNow(), collapsed: layout.collapsed,
+                                        side_panels: layout.side_panels || {} });
             return App.csrfFetch(opts.url, App.csrfToken(), {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: !!leaving,
-                // L'unité des places (2026-12-20, 2026-12-21) : sans elle, le serveur les lit en
-                // douzièmes et en rangées de 46 px.
-                body: JSON.stringify({ mark: layout.mark, slots: withAway('slots'), columns: COLUMNS, row_height: CELL_HEIGHT,
-                                       frozen: !!layout.frozen,
-                                       docked: layout.docked || {},
-                                       nests: withAway('nests') || {},
-                                       tabs: withAway('tabs') || {},
-                                       removed: layout.removed || [],
-                                       added: addedNow(), collapsed: layout.collapsed,
-                                       side_panels: layout.side_panels || {} }),
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wama-Order': order },
+                keepalive: leaving || App.outlives(body), body: body,
             }).catch(function (e) { keepHere(layout.slots); throw e; }).then(App.jsonOrExplain).then(function (res) {
                 if (res && res.error) throw new Error(res.error);
                 if (res && res.mark !== undefined) layout.mark = res.mark;
