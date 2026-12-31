@@ -901,7 +901,7 @@ class SurfaceLayoutTest(TestCase):
         from wama.common.surfaces import mother_names
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': _home(),
                           'home': _home(), 'names': mother_names(), 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'opacity': {}, 'side_panels': {}, 'stored': False, 'arranging': levels, 'mark': ''}, self._config(self.user)['layout'])
+                          'added': [], 'collapsed': {}, 'opacity': {}, 'sections': {}, 'side_panels': {}, 'stored': False, 'arranging': levels, 'mark': ''}, self._config(self.user)['layout'])
         place ={'image': {'x': 12, 'y': 0, 'w': 36, 'h': 12}, 'actions': {'x': 0, 'y': 0, 'w': 12, 'h': 5}}
         res = self._post({'slots': place, 'columns': 48, 'row_height': 11.5, 'frozen': True})
         self.assertEqual(200, res.status_code, res.content)
@@ -911,7 +911,7 @@ class SurfaceLayoutTest(TestCase):
         # What it does not say of the explorer, the page says again (2026-12-28 : « Mes fichiers »).
         self.assertEqual({'slots': kept, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {},
                           'nests': _home(), 'home': _home(), 'names': mother_names(), 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'opacity': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, layout)
+                          'added': [], 'collapsed': {}, 'opacity': {}, 'sections': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, layout)
         from wama.common.models import UserAppSetting
         (row,) = UserAppSetting.objects.filter(user=self.user, app='anonymizer')
         self.assertEqual('surface_layout.review', row.name)
@@ -920,7 +920,7 @@ class SurfaceLayoutTest(TestCase):
         from wama.common.surfaces import surface
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': True, 'docked': {}, 'nests': _home(),
                           'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'opacity': {}, 'side_panels': {}, 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
+                          'added': [], 'collapsed': {}, 'opacity': {}, 'sections': {}, 'side_panels': {}, 'stored': False}, _layout_of(surface('anonymizer', 'review'), self.other))
 
     def test_a_place_that_does_not_say_its_unit_is_read_in_twelfths(self):
         """The grid went from 12 to 48 columns on 2026-12-20 (Fabien : « il nous faut de la
@@ -972,7 +972,7 @@ class SurfaceLayoutTest(TestCase):
         layout.pop('names')
         self.assertEqual({'slots': None, 'columns': 48, 'row_height': 11.5, 'frozen': False, 'docked': {},
                           'nests': _home(), 'home': _home(), 'tabs': {}, 'removed': [],
-                          'added': [], 'collapsed': {}, 'opacity': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, layout)
+                          'added': [], 'collapsed': {}, 'opacity': {}, 'sections': {}, 'side_panels': {}, 'stored': True, 'arranging': levels}, layout)
 
     def test_a_folded_brick_is_kept_where_it_differs_from_what_the_page_says(self):
         """FOLD a brick to its title, by choice (2026-12-23, `WAMA_VOLETS §3-ter`, first need of the
@@ -1296,7 +1296,8 @@ class SurfaceLayoutTest(TestCase):
         # … a tab, a part, since 2026-12-23 the border of two sisters of a composition, and since
         # 2026-12-24 a side panel, by its title
         self.assertEqual(5, engine.count('global.WamaGestures.track('))
-        self.assertEqual(2, common.count('global.WamaGestures.track('))
+        # … and a section of a brick, by its grip (2026-12-31)
+        self.assertEqual(3, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
                     "addEventListener('touchmove'", "addEventListener('touchstart'"):
@@ -3599,7 +3600,7 @@ class LayoutInterfaceTest(SimpleTestCase):
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
     DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow',
                  'superpose', 'showTab', 'leaveTab', 'resize', 'resizePart', 'insert', 'shift', 'reorderTab',
-                 'collapse', 'expand', 'rename', 'setOpacity']
+                 'collapse', 'expand', 'rename', 'setOpacity', 'orderSections']
 
     #: The gestures of the contract that ask no permission of the brick, each with its reason — every
     #: other gesture has its line in `WamaLayout.GATES`.
@@ -3608,7 +3609,8 @@ class LayoutInterfaceTest(SimpleTestCase):
                'showTab': 'a reading, frozen included',
                'collapse': 'a reading, frozen included where the page declares it',
                'expand': 'a reading, frozen included where the page declares it',
-               'setOpacity': 'a look, not a place : no brick refuses it'}
+               'setOpacity': 'a look, not a place : no brick refuses it',
+               'orderSections': 'inside the brick : it says itself that it is made of sections'}
 
     def test_every_engine_offers_the_whole_contract_or_says_what_it_lacks(self):
         """The interface declares the CONTRACT of an engine (`WamaLayout.CONTRACT`) : read, keep,
@@ -3643,7 +3645,7 @@ class LayoutInterfaceTest(SimpleTestCase):
         # Those that depend on no engine are the interface's (2026-12-23, `arranging`) : the page and
         # the engine without a screen (the assistant's) play the same ones, neither rewrites them.
         shared = ('nest', 'unnest', 'shift', 'superpose', 'showTab', 'leaveTab', 'reorderTab', 'collapse', 'expand', 'rename',
-                  'setOpacity')
+                  'setOpacity', 'orderSections')
         common, headless = _js('common/js/wama-layout.js'), _js('common/js/wama-layout-headless.js')
         body = common[common.index('function arranging(host) {'):common.index('function widthIn(')]
         for name in shared:

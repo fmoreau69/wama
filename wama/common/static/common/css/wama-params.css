@@ -41,13 +41,17 @@
 }
 .wama-param-group-title .fas { margin-right: .35rem; color: var(--wama-accent-text); }
 /* Groupe replié (ex. « Avancé ») : details natif, chevron du summary. */
-details.wama-param-group > summary.wama-param-group-title { cursor: pointer; list-style: none; }
-details.wama-param-group > summary.wama-param-group-title::-webkit-details-marker { display: none; }
-details.wama-param-group > summary.wama-param-group-title::after {
+details.wama-param-group > summary.wama-param-group-title,
+details.right-panel-section > summary.right-panel-section-title { cursor: pointer; list-style: none; }
+details.wama-param-group > summary.wama-param-group-title::-webkit-details-marker,
+details.right-panel-section > summary.right-panel-section-title::-webkit-details-marker { display: none; }
+details.wama-param-group > summary.wama-param-group-title::after,
+details.right-panel-section > summary.right-panel-section-title::after {
     content: "\f078"; font-family: "Font Awesome 6 Free"; font-weight: 900;
     float: right; transition: transform .15s; color: var(--wama-param-note);
 }
-details.wama-param-group[open] > summary.wama-param-group-title::after { transform: rotate(180deg); }
+details.wama-param-group[open] > summary.wama-param-group-title::after,
+details.right-panel-section[open] > summary.right-panel-section-title::after { transform: rotate(180deg); }
 
 /* SECTION D'UNE ÉTAPE (2026-11-07, décision de Fabien) : une section repliable par étape, dans
    l'ordre chronologique du pipeline, son INTERRUPTEUR dans l'en-tête — repliées, les en-têtes

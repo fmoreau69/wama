@@ -4431,8 +4431,9 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         zone de dépôt et l'adresse avec les fichiers, le geste qui connecte un dossier avec les dossiers connectés. La zone de
         dépôt défile donc avec l'arbre sur toute page, comme elle le faisait déjà une fois la page agencée ;
       - **l'opacité se règle** (`volet.brick_opacity`, 0 à 100 %, 35 % par défaut) : au Profil, « Apparence », et sur la
-        page Agencements, la même pièce (`_brick_opacity.html`) ; elle se voit pendant qu'on la glisse. UNE valeur pour le
-        compte, ni par page ni par brique : la même allure partout. L'assistant l'a (`set_brick_opacity`) ;
+        page Agencements, la même pièce (`_brick_opacity.html`) ; elle se voit pendant qu'on la glisse. ~~UNE valeur pour le
+        compte, ni par page ni par brique~~ *(remplacé par Fabien le 2026-12-31 : le réglage du compte reste, une brique peut
+        avoir le sien — « L'ALLURE D'AVANT… » ci-dessous)*. L'assistant l'a (`set_brick_opacity`) ;
       - **les noms des sections** : « Fichiers », « Classeurs », « Dossiers connectés », « Applications » — ce qu'elles
         rangent, sans possessif (un classeur peut avoir été reçu). Le titre affiché est le nom de la brique au registre.
         Le lien « Mes classeurs », qui se lisait comme un sous-titre, dit « Ouvrir la page des classeurs » (devenu une icône du titre le 2026-12-27).
@@ -4462,7 +4463,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
         titre replie ou déplie ses filles ; en briques, il la TIRE d'un bloc, et une fille en sort seule par le sien. Dans la
         disposition gardée, une composition de rangées peut porter un `name`, la clé de sa mère : elle le garde tant que
         deux de ses filles sont ensemble. Les CLÉS n'ont pas changé : une disposition gardée reste lisible ;
-      - **la page repart de cette composition** (`volet.left_nests`, `served_layout`), et cela seul n'est pas un agencement.
+      - **la page repart de cette composition** (`volet.side_nests`, `served_layout`), et cela seul n'est pas un agencement.
         ⚠ Un compte qui avait déjà rangé ces briques garde SA disposition : elles y restent séparées jusqu'à « Disposition
         par défaut » ;
       - **« Temporaires »** : le niveau de trop de l'arbre a disparu ; son « + » ouvre le dépôt en fenêtre (zone et adresse),
@@ -4645,7 +4646,7 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   pages, dans l'ordre de chacune (`volet.CATALOG_BRICKS` ; un seul ordre depuis l'étape ③) :
   l'en-tête `catalog_header`, les compteurs `catalog_stats`, la présentation `catalog_intro`, le filtre `toolbar`, la grille
   `catalog_grid` ; et, là où la page en a une : le formulaire d'ajout `catalog_addition` (sources et serveurs MCP, un
-  administrateur seulement : `centre_access` de l'entrée du menu ; la page se lit pour LE compte,
+  administrateur seulement : `brick_access` de l'entrée du menu ; la page se lit pour LE compte,
   `declaration(page, user)`, et l'assistant n'en dit ni n'en range rien aux autres) et le réglage `brick_opacity` (agencements).
     - **Une pièce commune par partie, et la marque dans la pièce** : `_catalog_stats.html`, `_catalog_intro.html`,
       `_catalog_addition.html`, à côté de l'en-tête et de la grille ; toute page du catalogue écrit sa grille par la pièce,
@@ -4732,13 +4733,45 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
       suivait la route, l'en-tête commun suit le registre.
     - Constat, sans fuite de donnée : l'assistant décrit les briques d'une page (`get_page_bricks`) sans dire qu'elle est fermée au compte ;
       vrai des pages d’administration du menu comme des pages ouvertes déclarées à l'étape ④ (la vue, elle, refuse).
-    - ⏳ Relevé, non corrigé : l'option neutre d'une liste (« Tous ») compte comme un choix fait quand une tuile se cherche par son texte ;
-      un envoi de réglages reçu après la fin de la session est lu comme accepté (`WamaApp.postSettings` prend la page de connexion pour une
-      réponse vide) — antérieur au portage, et commun à toutes les pages.
+    - ✅ L'option neutre d'une liste (« Tous ») ne compte plus comme un choix fait quand une tuile se cherche par son texte (2026-12-31).
+    - ⏳ `decision:envoi-apres-session` Un envoi de réglages reçu après la fin de la session est lu comme accepté (`WamaApp.postSettings`
+      prend la page de connexion pour une réponse vide) : le dire à l'écran ? Antérieur au portage, commun à toutes les pages.
+
+  🎛 **L'ALLURE D'AVANT, L'OPACITÉ PAR BRIQUE, LES SECTIONS QUI SE RANGENT** (2026-12-31, Fabien : « retrouver l'esthétique
+  d'avant pour les pages en gardant l'alignement parfait des briques ») — livré :
+    - **L'opacité d'une brique se lit dans cet ordre** : ce que l'agencement de la page lui donne (l'outil ◐ de son titre), sinon
+      ce que la brique DÉCLARE (`UIBrick.opacity`), sinon le réglage du compte. Une brique mère la donne à ses filles. Déclarée à 0 : les
+      briques des pages de liste, celles du Profil, « Nouvel élément » — leur contenu a déjà ses cadres. L'agencement ne garde que ce qui
+      s'écarte de la déclaration (`layout.opacity`) ; « Par défaut » la rend. Remplace la décision du 26/12 (« ni par page ni par brique »).
+    - **Les pages de liste retrouvent leur allure** : compteurs à trait fin, barre de filtre sur des lignes régulières, trois tuiles de
+      front, la liste plus haut. Mesuré contre les captures d'avant le portage.
+    - **« Détail de l'élément » ne nomme que la fiche de l'élément choisi.** Ce qui gère la page a sa brique et son nom, après elle,
+      déclaré à l'entrée du menu (`panel=`, `volet.PANEL_TOOLS`) : aux modèles, « Gestion des modèles » et ses six briques.
+    - **Une SECTION se range** : une brique déclare qu'elle est faite de sections (`UIBrick.sections` : les paramètres du volet, les infos
+      de l'élément, les réglages de l'élément) ; chaque section porte sa clé (`data-wama-section`), posée par les rendus communs — un groupe titré et une
+      étape (`WamaParams`), une part de fiche (`WamaDetails.section`), l'entrée, les réglages et la sortie d'une card. Cadenas ouvert,
+      une poignée la tire, les flèches haut et bas la déplacent. L'agencement ne garde que l'ORDRE, par brique (`layout.sections`) : une clé que la page
+      ne montre pas en ce moment est gardée, une section neuve apparaît à sa place. L'assistant range aussi (`arrange_page_brick`,
+      `orderSections`).
+    - **Pourquoi pas une brique du registre par section** : une section naît de la donnée montrée (les réglages d'un modèle, les faits d'une
+      source) ; la page la rend à neuf à chaque élément choisi, et l'ordre doit tenir pour le suivant. Elle se range donc DANS sa brique et n'en
+      sort pas.
+    - **Le titre d'une section la replie**, au volet d'une app comme dans une fiche ; une fiche repliée le reste pour l'élément suivant (ce
+      navigateur, cette page).
+    - **Gardes** : `tests_volet` (l'opacité et les sections, de la page à l'assistant), `tests_surfaces` (le contrat des moteurs) ; au
+      navigateur `common.brick_sections` (deux apps, une page de liste) et `common.catalog_layout`, contre-épreuves rouges.
+
+  📍 **LE POINT DU PORTAGE** (mesuré le 2026-12-31 sur les 68 adresses de page que WAMA sert, avec un compte administrateur) :
+    - **en briques, volet et centre** : les dix apps, la médiathèque, l'accueil, le Profil, les pages de liste et de registre, les
+      pages d'administration, et les pages ouvertes depuis une autre ;
+    - **le volet seul** : le Studio (son canevas n'est pas une brique, ⑥) et le Lab (cinq pages, ⑤) ;
+    - **ni l'un ni l'autre, voulu** : la connexion et l'inscription (aucun compte à qui garder une disposition), les scènes et la
+      présentation, qui couvrent la fenêtre, et la page de démonstration des modes.
 
   **Ordre proposé** : ① ✅ les quatre points ci-dessus, sans effet visible (2026-12-30) ; ② ✅ la pièce commune de la grille sur
   les autres catalogues, puis la marque (et `centre=` à leur entrée du menu) sur les pages à une grille, un seul scénario
-  (2026-12-30) ; ③ ✅ les catalogues à plusieurs parties, puis les six à leur façon (2026-12-30) ; ④ ✅ les pages uniques (2026-12-30) ; ⑤ 🔚 le Lab, session à part (Fabien), le face_analyzer d'abord ;
+  (2026-12-30) ; ③ ✅ les catalogues à plusieurs parties, puis les six à leur façon (2026-12-30) ; ④ ✅ les pages uniques (2026-12-30) ; ⑤ 🔚 le Lab, session à part (Fabien), le face_analyzer d'abord —
+  « ce n'est pas seulement passer en agencement, c'est aussi passer en cards sur le schéma du monde data+media » (2026-12-31) ;
   ⑥ le Studio.
 
   **La méthode qui a tenu** : une brique se marque dans la PIÈCE COMMUNE (`data-wama-brick`), jamais page par page ; elle

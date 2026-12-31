@@ -4573,7 +4573,9 @@ MECHANISMS = (
               "disposition de la page (`follow`, `surfaces.SIDE_PANELS`) et posée avant le premier "
               "rendu (`_side_panels.html`). LA PLACE (`place`, 2026-12-25) : un volet se range comme une "
               "brique épinglée — à tout bord, contre l'autre volet (`inner`), en onglet de l'autre, dans une "
-              "autre fenêtre (`sendAway`)",
+              "autre fenêtre (`sendAway`). L'OPACITÉ d'une brique (2026-12-31) : son agencement, sinon "
+              "`UIBrick.opacity`, sinon le compte. Ses SECTIONS (`UIBrick.sections`, `data-wama-section`) se "
+              "rangent, leur ordre gardé avec la page (`WamaLayout.sections`)",
               'wama/common/static/common/js/wama-panel-toggle.js', 'docs/construction/ui/WAMA_VOLETS.md',
               annexes=('wama/common/static/common/css/wama-panel-toggle.css',
                        # l'allure d'une brique cadenas fermé, montée ou non, et son réglage de compte

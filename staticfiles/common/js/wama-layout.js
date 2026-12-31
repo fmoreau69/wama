@@ -3175,7 +3175,7 @@
      *  le moteur sans écran (`wama-layout-headless.js`, l'assistant) joue les mêmes. `host` :
      *  `{layout, nesting, tabbing (les deux briques ci-dessus), keyOf(id) — le panneau de la brique,
      *  null si la page ne la porte pas —, canArrange(key), folds (`WamaLayout.folds`), refolded(ids) —
-     *  ces briques viennent de se replier ou de se déplier —, opacities (`WamaLayout.opacities`), repainted(ids) — leur opacité a changé —, showSide(volet, key) — le volet montre cet
+     *  ces briques viennent de se replier ou de se déplier —, opacities (`WamaLayout.opacities`), repainted(ids) — leur opacité, ou l'ordre de leurs sections (`sections`), a changé —, showSide(volet, key) — le volet montre cet
      *  onglet, '' lui-même ; vrai s'il a changé —, pin(id, bord, à côté de?, avant?) — le geste nommé
      *  du moteur —, mayFold(id), facultatif}`. Chacun rend vrai
      *  s'il a eu lieu. */
@@ -3278,7 +3278,166 @@
                 host.repainted(ids);
                 return true;
             },
+            /** L'ORDRE des sections de la brique `id` (2026-12-31) : leurs clés, dans l'ordre voulu ; `null` : celui de la page. */
+            orderSections: function (id, keys, natural) {
+                if (!keyOf(id) || !may(layout, 'orderSections') || !host.sections.set(id, keys, natural)) return false;
+                host.repainted([id]);
+                return true;
+            },
         };
+    }
+
+    // ── Les SECTIONS d'une brique (2026-12-31, décision de Fabien : « les sections doivent être des sous-briques ») ──
+    // Un groupe de réglages, une étape, une part de fiche : la page rend chacune avec sa clé (`data-wama-section`) à
+    // chaque élément choisi. L'agencement ne garde que leur ORDRE, par brique (`layout.sections`, `{id: [clé, …]}`).
+    var SECTION = '[data-wama-section]';
+    var SECTION_TITLE = '.right-panel-section-title, .wama-param-group-title, .wai-section-title, .wama-insp-sec-lbl';
+    /** L'ordre de `keys` (celui de la page) quand le compte a dit `said` : les clés dites se rangent entre elles, aux
+     *  places qu'elles occupaient ; une clé que `said` ne nomme pas ne bouge pas. Pure. */
+    function sectionOrder(keys, said) {
+        var known = keys.filter(function (k) { return said.indexOf(k) !== -1; })
+            .sort(function (a, b) { return said.indexOf(a) - said.indexOf(b); });
+        var next = 0;
+        return keys.map(function (k) { return said.indexOf(k) === -1 ? k : known[next++]; });
+    }
+    /** L'ordre gardé des sections, pour tout moteur : `{of(id), set(id, clés, celles de la page dans leur ordre) — vrai s'il
+     *  a changé ; `null` : l'ordre de la page —, clear()}`. Pure. */
+    function sections(layout, slotOf) {
+        layout.sections = layout.sections || {};
+        function of(id) { return layout.sections[id] || []; }
+        return {
+            of: of,
+            set: function (id, keys, natural) {
+                if (!(slotOf(id) || {}).sections) return false;
+                var before = of(id).join();
+                var others = keys ? of(id).filter(function (k) { return keys.indexOf(k) === -1; }) : [];
+                var kept = !keys || (natural && natural.join() === keys.join()) ? others : others.concat(keys);
+                if (kept.length) layout.sections[id] = kept; else delete layout.sections[id];
+                return of(id).join() !== before;
+            },
+            clear: function () { layout.sections = {}; },
+        };
+    }
+    /** Les sections sœurs que porte `root`, un groupe par parent, dans l'ordre de la PAGE (retenu à leur arrivée). */
+    function sectionGroups(root) {
+        var groups = [];
+        root.querySelectorAll(SECTION).forEach(function (el) {
+            var group = groups.filter(function (one) { return one[0].parentNode === el.parentNode; })[0];
+            if (group) group.push(el); else groups.push([el]);
+        });
+        return groups.map(function (group) {
+            var last = group.reduce(function (rank, el) { return Math.max(rank, el.wamaRank || 0); }, 0);
+            group.forEach(function (el) { if (!el.wamaRank) el.wamaRank = ++last; });
+            return { shown: group, natural: group.slice().sort(function (a, b) { return a.wamaRank - b.wamaRank; }) };
+        });
+    }
+    function sectionKey(el) { return el.dataset.wamaSection; }
+    /** Range des sœurs `shown` dans l'ordre `wanted` : chacune prend la place d'une autre, ce qui les sépare ne bouge pas. */
+    function placeSections(shown, wanted) {
+        if (wanted.every(function (el, i) { return el === shown[i]; })) return;
+        var marks = shown.map(function (el) {
+            var mark = document.createComment('');
+            el.parentNode.insertBefore(mark, el);
+            return mark;
+        });
+        wanted.forEach(function (el, i) { marks[i].parentNode.replaceChild(el, marks[i]); });
+    }
+    /** Montre les sections de `root` dans l'ordre `said`. */
+    function arrangeSections(root, said) {
+        sectionGroups(root).forEach(function (group) {
+            var left = group.natural.slice();
+            placeSections(group.shown, sectionOrder(group.natural.map(sectionKey), said).map(function (key) {
+                return left.splice(left.map(sectionKey).indexOf(key), 1)[0];
+            }));
+        });
+    }
+    /** La POIGNÉE de chaque section de `root` (`on` : on peut les ranger) : on la tire, ou les flèches haut et bas la
+     *  déplacent. `moved(clés, clés dans l'ordre de la page)` quand l'ordre a changé. */
+    function sectionGrips(root, on, moved) {
+        sectionGroups(root).forEach(function (group) {
+            group.shown.forEach(function (el) {
+                // Son titre, ou celui de la seule section qu'elle contient : la poignée se retient par SA section.
+                var title = el.querySelector(SECTION_TITLE), grip = el.contains(el.wamaGrip || null) && el.wamaGrip;
+                if (!title || !on || group.shown.length < 2) { if (grip) grip.remove(); return; }
+                if (grip) return;
+                var name = title.textContent.trim().replace(/\s+/g, ' ');
+                grip = headButton('fa-grip-vertical', 'Déplacer la section « ' + name + ' » (glisser, ou flèches haut et bas)',
+                                  function () {});
+                grip.classList.add('wama-section-grip');
+                el.wamaGrip = grip;
+                grip.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+                if (global.WamaGestures) pullSection(root, el, grip, moved);
+                grip.addEventListener('keydown', function (e) {
+                    var step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+                    if (!step) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    shiftSection(root, el, step, moved);
+                    grip.focus();
+                });
+                title.insertBefore(grip, title.firstChild);
+            });
+        });
+    }
+    /** Le groupe de `el`, et ses sœurs VISIBLES : une étape sans objet, un domaine caché ne comptent pas pour une place. */
+    function sistersOf(root, el) {
+        var group = sectionGroups(root).filter(function (one) { return one.shown.indexOf(el) !== -1; })[0];
+        return group && Object.assign(group, { visible: group.shown.filter(function (s) { return s === el || s.offsetParent; }) });
+    }
+    /** `el` juste avant (`-1`) ou juste après (`1`) la sœur `beside`. */
+    function besideSection(shown, el, beside, side) {
+        var order = shown.filter(function (s) { return s !== el; });
+        order.splice(order.indexOf(beside) + (side > 0 ? 1 : 0), 0, el);
+        placeSections(shown, order);
+    }
+    function saySections(root, el, moved) {
+        var group = sistersOf(root, el);
+        if (group) moved(group.shown.map(sectionKey), group.natural.map(sectionKey));
+    }
+    function shiftSection(root, el, step, moved) {
+        var group = sistersOf(root, el), beside = group && group.visible[group.visible.indexOf(el) + step];
+        if (!beside) return;
+        besideSection(group.shown, el, beside, step);
+        saySections(root, el, moved);
+    }
+    /** Tire `el` par sa poignée : elle prend la place de la sœur dont le pointeur passe le milieu. */
+    function pullSection(root, el, grip, moved) {
+        function middle(s) { var box = s.getBoundingClientRect(); return box.top + box.height / 2; }
+        global.WamaGestures.track(grip, {
+            start: function () {
+                var group = sistersOf(root, el);
+                return group ? { shown: group.shown.slice() } : false;
+            },
+            move: function (e) {
+                var now = sistersOf(root, el);
+                if (!now) return;                            // la page a rendu sa fiche à neuf sous la main
+                el.classList.add('is-pulled');
+                var at = now.visible.indexOf(el), before = now.visible[at - 1], after = now.visible[at + 1];
+                if (before && e.clientY < middle(before)) besideSection(now.shown, el, before, -1);
+                else if (after && e.clientY > middle(after)) besideSection(now.shown, el, after, 1);
+            },
+            end: function (e, start, how) {
+                el.classList.remove('is-pulled');
+                var now = how.moved && sistersOf(root, el);
+                if (!now) return;
+                if (how.cancelled) placeSections(now.shown, start.shown);
+                else if (now.shown.some(function (s, i) { return s !== start.shown[i]; })) saySections(root, el, moved);
+            },
+        });
+    }
+    /** Tient les sections du corps `root` d'une brique dans l'ordre du compte (`said()`), à chaque rendu de la page, avec
+     *  leurs poignées tant qu'on peut les ranger (`on()`). Rend de quoi les repeindre. */
+    function watchSections(root, said, on, moved) {
+        var seen = new MutationObserver(paint);
+        function paint() {
+            if (root.querySelector(SECTION + '.is-pulled')) return;      // sous la main : l'ordre se dit au lâcher
+            arrangeSections(root, said());
+            sectionGrips(root, on(), moved);
+            seen.takeRecords();                              // ce qu'on vient de déplacer n'est pas un rendu de la page
+        }
+        seen.observe(root, { childList: true, subtree: true });
+        paint();
+        return paint;
     }
 
     /** L'OPACITÉ des briques, cadenas fermé (2026-12-31, décision de Fabien : « permettre une surcharge par brique UI
@@ -3876,6 +4035,7 @@
      *                                      une LISTE : toutes ;
      *    setOpacity(id, valeur)            l'opacité de son cadre et de son fond, cadenas fermé, 0 à 100 (2026-12-31) ;
      *                                      `null` : son défaut ; une LISTE : toutes ;
+     *    orderSections(id, clés)           l'ordre de ses sections (2026-12-31) ; `null` : celui de la page ;
      *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
      *    openWindow(id) / closeWindow(id)  une autre fenêtre — un volet aussi (2026-12-25).
      *  Un geste vaut pour le PANNEAU de la brique. Tirer une PART — un onglet, une fille — se dit en
@@ -3884,7 +4044,7 @@
     var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
                     'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
                     'remove', 'openWindow', 'closeWindow', 'superpose', 'showTab', 'leaveTab',
-                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand', 'rename', 'setOpacity'];
+                    'resize', 'resizePart', 'insert', 'shift', 'reorderTab', 'collapse', 'expand', 'rename', 'setOpacity', 'orderSections'];
     function missing(layout) {
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
@@ -4532,7 +4692,7 @@
         nestFromShape: nestFromShape, groupOf: groupOf, cleanNests: cleanNests, narrowsOf: narrowsOf,
         composed: composed, openTabs: openTabs, reopenTabs: reopenTabs, ownAll: ownAll,
         headButton: headButton, brickSection: brickSection, foldButton: foldButton, paintFold: paintFold,
-        arranging: arranging, folds: folds, opacities: opacities, paintOpacity: paintOpacity, accountOpacity: accountOpacity, widthIn: widthIn, freeColumns: freeColumns,
+        arranging: arranging, folds: folds, opacities: opacities, paintOpacity: paintOpacity, sections: sections, sectionOrder: sectionOrder, arrangeSections: arrangeSections, watchSections: watchSections, accountOpacity: accountOpacity, widthIn: widthIn, freeColumns: freeColumns,
         superposing: superposing, cleanTabs: cleanTabs, tabGroupOf: tabGroupOf, insertTabs: insertTabs,
         fillNest: fillNest, windows: windows, popup: popup,
         guard: guard, adopt: function (layout) { current = guard(layout); return current; },

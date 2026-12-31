@@ -1403,7 +1403,7 @@ def add_page_brick(user, page: str, brick: str) -> dict:
 
 @tool_effect(WRITE)
 def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = '', side: str = '',
-                       index: int = None, zone: str = '', width: float = 0, rows: int = 0, title: str = '') -> dict:
+                       index: int = None, zone: str = '', width: float = 0, rows: int = 0, title: str = '', sections: str = '') -> dict:
     """
     Rearrange a page of this user by ONE gesture on one brick, as its title, its border or its menu
     does: move it, put it inside another brick, stack it as a tab, pin it to an edge, resize
@@ -1424,7 +1424,9 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
                  `side`: back in the page; `side` 'left_panel' or 'right_panel': as a tab of that
                  side panel; `index` 0: before `target` instead of after it), 'resize', 'collapse' (fold to its title), 'expand'
                  (unfold), 'rename' (give the group of nested bricks `brick` belongs to, or that the listed
-                 bricks form, the name `title`, shown above them; empty `title`: take that name away).
+                 bricks form, the name `title`, shown above them; empty `title`: take that name away),
+                 'orderSections' (put the sections of `brick` in the order `sections`: the groups and steps
+                 of its settings, the parts of a sheet; empty: the order of the page).
         brick:   a panel id, or a brick key the page shows once; several ids separated by commas:
                  the composition, or the tab, they form, as one block. For 'resize', 'pin', 'superpose' and
                  'showTab' also a side panel of the page: 'left_panel' or 'right_panel' (pinned at the top
@@ -1443,6 +1445,8 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
         rows:    for 'resize': the height in rows of 11.5 px. Neither width nor rows: the brick
                  follows its content again, a side panel takes back the width of the page.
         title:   for 'rename': the name of the group, 40 characters at most.
+        sections: for 'orderSections': section keys separated by commas ("sections" of the panel in
+                 get_page_bricks); those you do not name keep their place.
 
     Returns:
         {"page", "arrangement": {place: str}, "message"} or {"error"} (what the gesture needs).
@@ -1459,6 +1463,7 @@ def arrange_page_brick(user, page: str, gesture: str, brick: str, target: str = 
         return {'error': "L'opacité d'une brique se règle par set_brick_opacity (page, brick)."}
     done = arrange_brick(user, page, gesture, brick, target, side=side, index=index, zone=zone,
                          width=max(float(width or 0), 0), title=str(title or ''),
+                         sections=[k.strip() for k in str(sections or '').split(',') if k.strip()] or None,
                          rows=int(rows or 0) or (0 if width else 'content'))
     if 'error' in done:
         return done

@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**96** décision(s) en attente.
+**97** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -36,6 +36,7 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:volet-panneaux-de-reglages` — Décision ouverte, pour Fabien : « Paramètres du volet » et « Réglages de l'élément » (brique de SURFACE) sont de même nature — une seule…
   - `decision:menu-affichage-suite` — ce que ce menu pourrait offrir d'autre (un seul volet, la densité des cards, le thème, l'opacité du cadre, la page Agencements). Gardes :…
   - `decision:actualiser-les-modeles` — Un développeur peut-il actualiser le catalogue des modèles depuis sa page ? Le registre le réserve à l'administration (une entrée sans…
+  - `decision:envoi-apres-session` — Un envoi de réglages reçu après la fin de la session est lu comme accepté (WamaApp.postSettings prend la page de connexion pour une réponse…
 - **[Vues 3D : tri et proximité](../ui/WAMA_SCENES_3D.md)**
   - `decision:architecture-en-constellation` — à concevoir avec Fabien avant d'écrire. Le risque est la pelote : 212 mécanismes, des dizaines d'apps, des centaines de modèles d'un coup.…
   - `decision:constellation-des-cards-par-texte` — La proximité sémantique des cards : vectoriser aussi leur TEXTE (transcriptions, descriptions) dans l'espace text, et calculer les voisins…
@@ -839,3 +840,13 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
 - ✅ **Lots 442 et 443 transformés** ; leur première fusion reprend les transcriptions déjà faites (`WAMA_QUALITE §10.12`, marche 3).
 - Deux idées de Fabien à trancher, écrites à leur domicile : les modes des pistes de segments (`ROUTE §10.7`, modes d'écriture) et l'onglet
   « Éléments » (`CARD_DESIGN`). Rien n'en est écrit.
+
+## §PALIER — 2026-12-31, « L'ALLURE D'AVANT, L'OPACITÉ PAR BRIQUE, LES SECTIONS QUI SE RANGENT » — ✅ livré
+
+- **Demande de Fabien** : retrouver l'esthétique d'avant sur les pages en gardant l'alignement des briques ; une opacité par brique ;
+  « Détail de l'élément » pour l'élément seulement ; les sections en sous-briques, pages d'app comprises ; le point du portage.
+- **Livré** : `WAMA_VOLETS §3-ter`, « L'ALLURE D'AVANT… » (opacité : agencement, sinon la brique, sinon le compte ; volet droit : la fiche,
+  puis ce qui gère la page ; `UIBrick.sections`, `layout.sections`, `orderSections`) et « LE POINT DU PORTAGE », mesuré page par page.
+- **Prouvé** : `common.brick_sections` 26/26, `common.catalog_layout` sur les pages touchées, contre-épreuves rouges (opacité, ordre du
+  volet, ordre des sections).
+- 🔴 Relancer web + workers. 🔚 Le Lab, en commençant par le face_analyzer : l'agencement ET les cards, sur le schéma data + média.

@@ -2289,6 +2289,77 @@ class CentreBricksTest(TestCase):
                 clean_layout(home['declaration'], {'slots': None, 'opacity': wrong})
         self.assertEqual({}, clean_layout(home['declaration'], {'slots': None, 'opacity': {'nowhere': 20}})['opacity'])
 
+    def test_the_sections_of_a_brick_are_put_in_order_by_the_arrangement(self):
+        """2026-12-31 (Fabien : « les sections doivent être des sous-briques […] pour permettre leur réorganisation ») : a
+        brick DECLARES that it is made of sections, the arrangement keeps their order, and the page (mounted or not), the
+        engine without a screen, the history and the assistant say the same. A key the page does not show now is kept."""
+        from wama.common.surfaces import BRICKS, MAX_SECTIONS, clean_layout
+        from wama.common.utils.volet import _arranged_slots, arrangement, is_arranged, layout_changes, layout_home, layout_mark
+        from wama.tool_api import arrange_page_brick, reset_page_layout
+        self.assertEqual({'item_details', 'settings_panel', 'item_settings'},
+                         {key for key, brick in BRICKS.items() if brick.sections})
+        read = lambda page: arrangement(page, self.account)['panels']                                        # noqa: E731
+        page, panel = next((page, p) for page, _label in self._apps() for p in read(page) if len(p.get('sections') or []) > 2)
+        home = layout_home(page, self.account)
+        slots = {s.id: s for s in _arranged_slots(home, home['layout']())}
+        self.assertTrue(slots[panel['id']].to_dict()['sections'])
+        plain = next(i for i, s in slots.items() if s.kind == 'queue')
+        self.assertNotIn('sections', slots[plain].to_dict())
+        mark, keys = layout_mark(home['layout']()), [s['key'] for s in panel['sections']]
+        self.assertTrue(all(s['name'] for s in panel['sections']))
+        put = lambda brick, *said: arrange_page_brick(self.account, page, 'orderSections', brick, sections=','.join(said))    # noqa: E731
+        self.assertNotIn('error', put(panel['id'], keys[2], keys[0]))
+        kept = home['layout']()
+        self.assertEqual({panel['id']: [keys[2], keys[0]]}, kept['sections'])
+        self.assertTrue(is_arranged(kept), 'only the mounted page knows how to order them')
+        self.assertNotEqual(mark, layout_mark(kept))
+        self.assertIn('sections', {e['key'] for e in layout_changes(home['declaration'], kept)})
+        # The two said change places between them ; the one in the middle, not named, stays.
+        shown = next([s['key'] for s in p['sections']] for p in read(page) if p['id'] == panel['id'])
+        self.assertEqual([keys[2], keys[1], keys[0], *keys[3:]], shown)
+        self.assertIn('error', put(panel['id'], keys[2], keys[0]), 'the same order twice is no gesture')
+        self.assertIn('error', put(plain, *keys[:2]), 'a brick without sections has no order')
+        self.assertNotIn('error', put(panel['id']))
+        self.assertEqual({}, home['layout']()['sections'])
+        self.assertEqual(mark, layout_mark(home['layout']()))
+        self.assertNotIn('error', put(panel['id'], keys[1], keys[0]))
+        self.assertNotIn('error', reset_page_layout(self.account, page))
+        self.assertEqual({}, home['layout']()['sections'])
+        clean = lambda said: clean_layout(home['declaration'], {'slots': None, 'sections': said})['sections']                 # noqa: E731
+        for wrong in ({panel['id']: 'a'}, {panel['id']: ['<b>']}, {panel['id']: [1]}, [panel['id']]):
+            with self.assertRaises(ValueError):
+                clean(wrong)
+        self.assertEqual({}, clean({'nowhere': ['a'], plain: ['a'], panel['id']: []}))
+        self.assertEqual(['later', 'a'], clean({panel['id']: ['later', 'a', 'later']})[panel['id']])
+        self.assertEqual(MAX_SECTIONS, len(clean({panel['id']: [f'k{n}' for n in range(200)]})[panel['id']]))
+
+    def test_the_sections_keep_their_places_and_the_common_renderers_name_them(self):
+        """Played in V8 on the SERVED files : `sectionOrder` moves only what is said, among the places it held ; a group of
+        settings with a title, a step and a part of a sheet carry the key the arrangement keeps, a group without a title
+        does not."""
+        import json
+        from pathlib import Path
+
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+        served = Path(settings.BASE_DIR) / 'staticfiles/common/js'
+        v8 = MiniRacer()
+        v8.eval("var window = {}; var location = {pathname: '/x/'};")
+        for name in ('wama-layout.js', 'wama-inspector-autofill.js'):
+            v8.eval((served / name).read_text(encoding='utf-8'))
+        order = lambda keys, said: json.loads(v8.eval(                                                        # noqa: E731
+            f'JSON.stringify(window.WamaLayout.sectionOrder({json.dumps(keys)}, {json.dumps(said)}))'))
+        self.assertEqual(['c', 'b', 'a'], order(['a', 'b', 'c'], ['c', 'a']))
+        self.assertEqual(['a', 'b', 'c'], order(['a', 'b', 'c'], []))
+        self.assertEqual(['a', 'new', 'b'], order(['a', 'new', 'b'], ['gone', 'a', 'b']))
+        self.assertEqual(['a', 'a', 'b'], sorted(order(['a', 'b', 'a'], ['b', 'a'])))
+        html = v8.eval("""window.WamaDetails.renderSections({d: 'Un texte'}, [{section: 'Accès & clé', code: 'd'}])""")
+        self.assertIn('data-wama-section="acces-cle" open', html)
+        self.assertNotIn('data-wama-section', v8.eval("window.WamaDetails.renderSections({d: 'Un texte'}, [{code: 'd'}])"))
+        params = (served / 'wama-params.js').read_text(encoding='utf-8')
+        self.assertIn("(meta.title ? ' data-wama-section=", params)
+        self.assertIn('data-wama-section="_process_', params)
+
     def test_a_brick_is_a_tab_of_a_side_panel_and_the_palette_starts_there(self):
         """2026-12-25 (Fabien : the palette « une vraie brique, en onglet avec l'explorateur par défaut et
         déplaçable ») : `docked` under the name of a side panel, played by the engine without a screen, as on

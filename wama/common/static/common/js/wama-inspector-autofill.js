@@ -126,8 +126,41 @@
         }).join('');
     }
 
-    function sectionTitle(t) {
-        return '<div class="wai-section-title">' + esc(t) + '</div>';
+    // ── UNE SECTION d'une fiche (2026-12-31) : son titre la replie d'un clic, et elle se range avec l'agencement de la
+    // page (`data-wama-section`, `WamaLayout.sections`). Repliée, elle le reste pour l'élément suivant et à la visite
+    // d'après (ce navigateur, cette page) : une préférence de lecture, comme le repli d'un lot.
+    const FOLDED = 'wama.sections.folded';
+    function foldedHere() {
+        try { return JSON.parse(localStorage.getItem(FOLDED) || '{}')[location.pathname] || []; } catch (e) { return []; }
+    }
+    function keepFolded(keys) {
+        try {
+            const all = JSON.parse(localStorage.getItem(FOLDED) || '{}');
+            if (keys.length) all[location.pathname] = keys; else delete all[location.pathname];
+            localStorage.setItem(FOLDED, JSON.stringify(all));
+        } catch (e) { /* navigation privée : le repli vaut pour cette visite de l'élément */ }
+    }
+    if (global.document && document.addEventListener) {
+        document.addEventListener('toggle', function (e) {
+            const box = e.target;
+            if (!box.matches || !box.matches('details.wai-section')) return;
+            const key = box.dataset.wamaSection, folded = foldedHere(), was = folded.indexOf(key) !== -1;
+            if (box.open === was) keepFolded(was ? folded.filter(function (k) { return k !== key; }) : folded.concat(key));
+        }, true);
+    }
+    function sectionKey(title) {
+        return String(title).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'section';
+    }
+    /** La section `title` d'une fiche et son contenu `inner` (du HTML) ; sans titre, le contenu seul. `opts` : `key`
+     *  (celle du titre par défaut), `icon`. */
+    function section(title, inner, opts) {
+        if (!title) return inner;
+        const key = (opts && opts.key) || sectionKey(title);
+        const icon = opts && opts.icon ? '<i class="fas ' + esc(opts.icon) + ' me-1"></i>' : '';
+        return '<details class="wai-section" data-wama-section="' + esc(key) + '"'
+            + (foldedHere().indexOf(key) === -1 ? ' open' : '') + '><summary class="wai-section-title">' + icon + esc(title)
+            + '</summary>' + inner + '</details>';
     }
 
     function renderSections(data, sections) {
@@ -153,21 +186,20 @@
             // Dict clé/valeur
             if (sec.kv !== undefined) {
                 const rows = kvRows(data ? data[sec.kv] : null);
-                if (rows) html += (sec.section ? sectionTitle(sec.section) : '') + rows;
+                if (rows) html += section(sec.section, rows, sec);
                 return;
             }
             // Faits SERVIS (2026-12-20) : la déclaration vit côté serveur, la page n'en nomme que la clé.
             if (sec.facts !== undefined) {
                 const rows = factRows(data ? data[sec.facts] : null);
-                if (rows) html += (sec.section ? sectionTitle(sec.section) : '') + rows;
+                if (rows) html += section(sec.section, rows, sec);
                 return;
             }
             // Bloc code
             if (sec.code !== undefined) {
                 const val = data ? data[sec.code] : '';
                 if (!isEmpty(val)) {
-                    html += (sec.section ? sectionTitle(sec.section) : '') +
-                        '<code class="wai-code">' + esc(val) + '</code>';
+                    html += section(sec.section, '<code class="wai-code">' + esc(val) + '</code>', sec);
                 }
                 return;
             }
@@ -177,7 +209,7 @@
                 const rows = (sec.rowsFrom(data) || []).map(function (r) {
                     return isEmpty(r.v) ? '' : rowHtml(r.k, esc(Array.isArray(r.v) ? r.v.join(', ') : r.v));
                 }).join('');
-                if (rows) html += (sec.section ? sectionTitle(sec.section) : '') + rows;
+                if (rows) html += section(sec.section, rows, sec);
                 return;
             }
             // Lignes
@@ -188,7 +220,7 @@
                 }).join('');
                 const hideIfEmpty = sec.hideIfEmpty !== false;
                 if (!rows && hideIfEmpty) return;
-                html += (sec.section ? sectionTitle(sec.section) : '') + rows;
+                html += section(sec.section, rows, sec);
             }
         });
         return html;
@@ -236,6 +268,7 @@
 
     global.WamaDetails = {
         renderSections: renderSections,
+        section: section,
         renderActions: renderActions,
         esc: esc,
         boolBadge: boolBadge,

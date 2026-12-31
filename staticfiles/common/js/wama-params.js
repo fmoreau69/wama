@@ -2195,7 +2195,9 @@
     if (!inner) return '';
     const ic = meta.icon ? '<i class="fas ' + esc(meta.icon) + ' me-1"></i>' : '';
     const title = ic + esc(meta.title || '');
-    const attrs = ' data-group="' + esc(meta.key) + '"' + _showIfAttr(meta.show_if);
+    // Un groupe TITRÉ est une section qu'on range (`WamaLayout.sections`) ; sans titre, il n'est qu'un corps.
+    const attrs = ' data-group="' + esc(meta.key) + '"' +
+      (meta.title ? ' data-wama-section="' + esc(meta.key) + '"' : '') + _showIfAttr(meta.show_if);
     const body = 'wama-param-group-body' + (meta.columns === 2 ? ' wama-param-group-cols-2' : '');
     if (meta.collapsed || meta.collapsible) {
       return '<details class="wama-param-group"' + attrs + (meta.collapsed ? '' : ' open') + '>' +
@@ -2245,7 +2247,7 @@
     // que la rangée des étapes ; il ouvre celle qu'il veut régler. Une étape qu'on ACTIVE
     // s'ouvre (`_bindProcessSwitches`) : ses réglages apparaissent sous son interrupteur.
     return '<details class="wama-param-group wama-proc-section' + (on ? '' : ' wama-proc-section--off') +
-      '" data-group="_process_' + esc(key) + '" data-process="' + esc(key) + '"' +
+      '" data-group="_process_' + esc(key) + '" data-wama-section="_process_' + esc(key) + '" data-process="' + esc(key) + '"' +
       (toggleP ? ' data-process-toggle="' + esc(toggleP.name) + '"' : '') + '>' +
       '<summary class="wama-param-group-title wama-proc-head"><span class="wama-proc-title">' +
       '<i class="fas fa-diagram-project me-1"></i>' + esc(section.label) +
@@ -2370,7 +2372,9 @@
       });
       html = flat.map(rowHtml).join('') +
         opts.groups.map(function (meta) {
-          return _groupWrap(meta, (byGroup[meta.key] || []).map(rowHtml).join(''));
+          // Au volet, le titre d'un groupe le replie d'un clic, comme celui d'une étape (2026-12-31).
+          return _groupWrap(ctx === 'panel' ? Object.assign({ collapsible: !!meta.title }, meta) : meta,
+                            (byGroup[meta.key] || []).map(rowHtml).join(''));
         }).join('') + advancedGroup(adv);
     } else {
       // Sans groupes déclarés ni pipeline à structurer, un `group` ne désigne rien : seul

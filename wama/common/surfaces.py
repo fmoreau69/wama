@@ -69,6 +69,7 @@ automatique, geste « Terminer » et sa suite côté serveur (`saved`), RÉGLAGE
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, fields as dataclass_fields, replace
 from typing import Callable, Optional
 
@@ -795,6 +796,11 @@ class UIBrick:
     #: déjà le sien (un bandeau, des tuiles, une card). `None` : le réglage du compte (`volet.brick_opacity`). Un
     #: agencement passe devant, brique par brique (`clean_layout`, `opacity`).
     opacity: Optional[int] = None
+    #: Son contenu est fait de SECTIONS qu'un compte range (2026-12-31, décision de Fabien : « les sections doivent être
+    #: des sous-briques […] pour permettre leur réorganisation ») : les groupes d'un schéma, les étapes d'un pipeline, les
+    #: parts d'une fiche. Elles viennent de la donnée montrée, pas du registre : chacune porte sa clé dans la page
+    #: (`data-wama-section`), leur ordre se garde avec l'agencement (`clean_layout`, `sections`).
+    sections: bool = False
 
     @property
     def is_page(self) -> bool:
@@ -877,6 +883,7 @@ class UIBrick:
                 'contains': list(self.contains), 'composition': self.composition,
                 'removable': self.removable, 'movable': self.movable, 'resizable': self.resizable,
                 'dockable': self.dockable, 'height': self.height, 'opacity': self.opacity,
+                'sections': self.sections,
                 # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
                 'shortcuts': [s.to_dict() for s in keys_of(self)]}
 
@@ -919,6 +926,14 @@ def brick_opacity_default(key: str) -> dict:
     compte. Ce que portent les emplacements envoyés à la page, à côté de `brick_limits`."""
     brick = BRICKS.get(key or '')
     return {} if brick is None or brick.opacity is None else {'opacity': brick.opacity}
+
+
+def brick_sections(key: str) -> dict:
+    """`{'sections': True}` pour une brique faite de sections qu'on range (`UIBrick.sections`), rien pour une autre. Ce
+    que portent les emplacements envoyés à la page, à côté de `brick_limits`."""
+    brick = BRICKS.get(key or '')
+    return {'sections': True} if brick is not None and brick.sections else {}
+
 
 #: La brique qui montre les PROPOSITIONS faites sur le texte édité (`services/text_proposals`) : sa
 #: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
@@ -970,7 +985,8 @@ class BrickSlot:
                 **({'face': self.face} if self.face else {}),
                 **({'added': True} if self.added else {}),
                 **({'collapsed': self.collapsed} if self.collapsed is not None else {}),
-                'height': brick_height(self.brick), **brick_opacity_default(self.brick), **brick_limits(self.brick)}
+                'height': brick_height(self.brick), **brick_opacity_default(self.brick), **brick_sections(self.brick),
+                **brick_limits(self.brick)}
 
 
 #: Ce qu'un emplacement DÉCLARE — les champs de `BrickSlot`, ceux qu'un manifeste d'app écrit. Le
@@ -1623,9 +1639,9 @@ def clean_layout(surface: Surface, payload) -> dict:
     chacun dispose ses panneaux puis FIGE sa disposition) : `{'slots': {id: {x, y, w, h, zone}}
     | None, 'frozen': bool, 'docked': {bord: [[id, …]]}, 'nests': {tête: composition},
     'tabs': {tête: {ids, active}}, 'removed': [id, …], 'added': [brique, …], 'collapsed': {id: bool},
-    'opacity': {id: 0 à 100},
+    'opacity': {id: 0 à 100}, 'sections': {id: [clé, …]},
     'side_panels': {volet: {width, height, edge, inner, front}}}` (`side_panels` le 2026-12-23, `_clean_side_panels`)
-    (`collapsed` le 2026-12-23, `_clean_collapsed` ; `opacity` le 2026-12-31, `_clean_opacity` ; `docked` le
+    (`collapsed` le 2026-12-23, `_clean_collapsed` ; `opacity` et `sections` le 2026-12-31, `_clean_opacity`, `_clean_sections` ; `docked` le
     2026-10-26, `_clean_docked` ; `removed` le 2026-12-01, `_clean_removed` ; `added` le 2026-12-05,
     `_clean_added` ; `tabs` le 2026-12-21, `_clean_tabs` ; `nests` le même soir, `_clean_nests`, à la
     place des piles `stacks` du 2026-10-26, relues dans la même forme).
@@ -1763,7 +1779,8 @@ def clean_layout(surface: Surface, payload) -> dict:
                 **{s.id: getattr(s, 'collapsed', None) is True for s in slots_here},
                 **{f'{ADDED_PREFIX}{key}': False for key in added}}),
             'opacity': _clean_opacity(payload.get('opacity'), {
-                i: brick_opacity_default(brick_of.get(i)).get('opacity') for i in declared})}
+                i: brick_opacity_default(brick_of.get(i)).get('opacity') for i in declared}),
+            'sections': _clean_sections(payload.get('sections'), {i for i in declared if brick_sections(brick_of.get(i))})}
 
 
 def _before_nest(slots: dict, node: dict, zone: str):
@@ -1815,7 +1832,7 @@ def declared_layout() -> dict:
     d'une page (`volet.layout_of`) et une surface (`surface_views._layout_of`)."""
     return {'slots': None, 'columns': GRID_COLUMNS, 'row_height': ROW_HEIGHT, 'frozen': True,
             'docked': {}, 'nests': {}, 'tabs': {}, 'removed': [], 'added': [], 'collapsed': {},
-            'opacity': {}, 'side_panels': {}, 'stored': False}
+            'opacity': {}, 'sections': {}, 'side_panels': {}, 'stored': False}
 
 
 def _clean_added(raw, removed, surface) -> list:
@@ -1879,6 +1896,26 @@ def _clean_opacity(raw, declared: dict) -> dict:
     if not isinstance(raw, dict) or not all(type(said) is int and 0 <= said <= 100 for said in raw.values()):
         raise ValueError('opacités illisibles')
     return {i: said for i, said in raw.items() if i in declared and said != declared[i]}
+
+
+#: La clé d'une section (`data-wama-section`) : un groupe de réglages, une étape, une part de fiche. Et combien une
+#: brique en garde : un compte n'écrit pas une liste sans fin.
+_SECTION_KEY = re.compile(r'[\w.:-]{1,80}')
+MAX_SECTIONS = 80
+
+
+def _clean_sections(raw, declared: set) -> dict:
+    """L'ORDRE que le compte a donné aux SECTIONS de briques de cette page (2026-12-31) : `{emplacement: [clé, …]}`, pour
+    les seules briques qui en ont (`declared`, `brick_sections`). Une clé que la page ne montre pas en ce moment est
+    gardée : les sections d'une fiche ou d'un domaine viennent avec l'élément choisi. Celle que la liste ne nomme pas
+    reste à sa place (`WamaLayout.sectionOrder`)."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict) or not all(
+            isinstance(keys, list) and all(isinstance(k, str) and _SECTION_KEY.fullmatch(k) for k in keys)
+            for keys in raw.values()):
+        raise ValueError('sections illisibles')
+    return {i: list(dict.fromkeys(keys))[:MAX_SECTIONS] for i, keys in raw.items() if i in declared and keys}
 
 
 def _clean_side_panels(raw, declared=(), docked=None) -> dict:
@@ -2756,7 +2793,7 @@ register_brick(UIBrick(
                Shortcut(('Escape',), 'revenir en Navigation', 'field'))))
 
 register_brick(UIBrick(
-    key='item_settings', name="Réglages de l'élément",
+    key='item_settings', name="Réglages de l'élément", sections=True,
     description="Des réglages de l'élément sur la page — ceux que l'emplacement nomme parmi ceux que "
                 "la surface déclare —, rendus par le moteur commun des réglages et écrits par la "
                 "route commune de l'app (la même que la modale ⚙) ; des faits en lecture seule. Un "
@@ -3140,7 +3177,7 @@ register_brick(UIBrick(
     contains=('media_transport',)))
 
 register_brick(UIBrick(
-    key='item_details', name="Infos de l'élément",
+    key='item_details', name="Infos de l'élément", sections=True,
     description="Dans le volet, les champs de détail de la card choisie, tels que l'app les "
                 "déclare (spec de détail) : formats, durée, modèle tiré, mesures. Se retire tant "
                 "que rien n'est choisi.",
@@ -3148,7 +3185,7 @@ register_brick(UIBrick(
     declarations=('app.inspector',)))
 
 register_brick(UIBrick(
-    key='settings_panel', name='Paramètres du volet',
+    key='settings_panel', name='Paramètres du volet', sections=True,
     description="Dans le volet, les paramètres de l'app rendus du schéma qu'elle déclare : ceux "
                 "des éléments à venir, puis ceux de la card choisie. Même nature que « Réglages de "
                 "l'élément », la brique d'une surface.",

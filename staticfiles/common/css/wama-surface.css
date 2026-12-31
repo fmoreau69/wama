@@ -244,6 +244,9 @@
 .wama-nest-title { flex: 0 0 auto; touch-action: none; border-bottom: none; }
 .wama-nest-title[hidden] { display: none; }
 .wama-nest-title.has-own-title > :first-child { flex: 1 1 auto; min-width: 0; }
+/* La POIGNÉE d'une section (`WamaLayout.sectionGrips`, 2026-12-31), disposition modifiable ; tirée, elle se détache. */
+.wama-section-grip.btn { cursor: grab; touch-action: none; padding: 0; margin-right: .5rem; border: 0; background: none; color: inherit; line-height: 1; }
+[data-wama-section].is-pulled { outline: 1px dashed var(--wama-edit-border-strong); outline-offset: 2px; cursor: grabbing; }
 /* Briques SUPERPOSÉES en onglets (2026-12-21, marche 3) : une barre d'onglets — son espace vide est
    la poignée du groupe entier —, une seule section montrée, dont le titre garde ses outils sans son
    nom (l'onglet le dit). Figée aussi, la barre reste : on y choisit ce qu'on lit. */

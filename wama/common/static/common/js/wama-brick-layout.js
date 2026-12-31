@@ -258,6 +258,8 @@
         var folds = Layout.folds(layout, function (id) { return frames[id] && frames[id].slot; });
         /** L'opacité de chacune, cadenas fermé (`WamaLayout.opacities`). */
         var opacities = Layout.opacities(layout, function (id) { return frames[id] && frames[id].slot; });
+        /** L'ordre des sections de chacune (`WamaLayout.sections`). */
+        var sections = Layout.sections(layout, function (id) { return frames[id] && frames[id].slot; });
         var openRows = {};
         Object.keys(saved).forEach(function (id) { if (saved[id] && saved[id].open) openRows[id] = saved[id].open; });
 
@@ -522,7 +524,18 @@
                 }));
             });
         }
-        function repainted() { paintOpacities(); persistLayout(); }
+        /** Les sections des briques qui en ont, à leur place, et leur poignée quand on peut les ranger. */
+        function paintSections() {
+            Object.keys(frames).forEach(function (id) {
+                var rec = frames[id];
+                if (!rec.slot.sections || !rec.body) return;
+                if (rec.paintSections) { rec.paintSections(); return; }
+                rec.paintSections = Layout.watchSections(rec.body, function () { return sections.of(id); },
+                    function () { return may('orderSections') && onFullGrid(); },
+                    function (keys, natural) { arranging.orderSections(id, keys, natural); });
+            });
+        }
+        function repainted() { paintOpacities(); paintSections(); persistLayout(); }
         /** « Cadre… » : l'opacité des briques `ids` — une seule, ou toutes celles d'une brique mère. */
         var OPACITY_STEPS = [0, 20, 35, 50, 75, 100];
         function opacityTool(ids) {
@@ -1748,6 +1761,7 @@
         }
         function poseLayoutTools() {
             paintOpacities();
+            paintSections();
             // Le titre d'une brique mère tire son panneau ; dans un groupe d'onglets, son onglet.
             Object.keys(shells).forEach(function (key) {
                 Layout.ownAll(shells[key], '.wama-nest-title').forEach(function (bar) {
@@ -2231,6 +2245,7 @@
                                         tabs: withAway('tabs') || {},
                                         removed: layout.removed || [],
                                         added: addedNow(), collapsed: layout.collapsed, opacity: layout.opacity,
+                                        sections: layout.sections,
                                         side_panels: layout.side_panels || {} });
             return App.csrfFetch(opts.url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Wama-Order': order },
@@ -2281,7 +2296,8 @@
             syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
             folds.clear();                       // repliée ou non : ce que la page en déclare
-            opacities.clear();                   // … et l'opacité de chacune
+            opacities.clear();                   // … l'opacité de chacune
+            sections.clear();                    // … et l'ordre de ses sections
             // Chaque volet, son bord et sa taille de la page, ni en onglet ni dans une autre fenêtre.
             layout.side_panels = {};
             Object.keys(Layout.SIDE_PANELS).forEach(function (id) { layout.docked = Docks.without(layout.docked, id); });
@@ -2744,7 +2760,7 @@
         var arranging = Layout.arranging({ layout: layout, nesting: nesting, tabbing: tabbing, isShown: isShown,
                                            keyOf: keyOf, canArrange: canArrange,
                                            folds: folds, refolded: refolded, mayFold: mayFold,
-                                           opacities: opacities, repainted: repainted, showSide: pins.showSide, pin: pinGesture });
+                                           opacities: opacities, sections: sections, repainted: repainted, showSide: pins.showSide, pin: pinGesture });
         /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le
          *  donne (après lui, avant si `before`) ; `edge` vide : il revient dans la page. Une
          *  préférence de LECTURE : vaut aussi disposition figée (le menu de l'épingle le permet), pas
@@ -2843,7 +2859,7 @@
                 return {
                     layout: { slots: layout.slots, frozen: !!layout.frozen, docked: layout.docked || {},
                               nests: layout.nests || {}, tabs: layout.tabs || {}, removed: layout.removed || [],
-                              collapsed: layout.collapsed, opacity: layout.opacity, side_panels: layout.side_panels || {} },
+                              collapsed: layout.collapsed, opacity: layout.opacity, sections: layout.sections, side_panels: layout.side_panels || {} },
                     slots: slots.map(function (s) {
                         return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone, dock: s.dock };
                     }),
@@ -2885,6 +2901,7 @@
             remove: removeGesture, superpose: arranging.superpose, showTab: arranging.showTab, leaveTab: arranging.leaveTab,
             resize: resizeGesture, resizeBy: resizeBy, resizePart: resizePartGesture, insert: insertGesture, shift: arranging.shift, reorderTab: arranging.reorderTab,
             collapse: arranging.collapse, expand: arranging.expand, rename: arranging.rename, setOpacity: arranging.setOpacity,
+            orderSections: arranging.orderSections,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

@@ -21,9 +21,19 @@
     letter-spacing: .05em;
     color: var(--wama-text-label);
     font-weight: 600;
-    margin: 1.1rem 0 .4rem;
+    margin: 0 0 .4rem;
 }
-.wai-section-title:first-child { margin-top: 0; }
+/* Une section d'une fiche se replie par son titre, et se range (`WamaDetails.section`, 2026-12-31). */
+.wai-section { margin-top: 1.1rem; }
+.wai-section:first-child { margin-top: 0; }
+.wai-section:not([open]) > .wai-section-title { margin-bottom: 0; }
+summary.wai-section-title { cursor: pointer; list-style: none; }
+summary.wai-section-title::-webkit-details-marker { display: none; }
+summary.wai-section-title::after {
+    content: "\f078"; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: .62rem;
+    float: right; transition: transform .15s; color: var(--wama-text-label);
+}
+.wai-section[open] > summary.wai-section-title::after { transform: rotate(180deg); }
 
 .wai-row {
     display: flex;

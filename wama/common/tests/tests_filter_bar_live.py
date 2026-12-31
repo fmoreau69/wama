@@ -99,15 +99,15 @@ class LiveTargetFilterTest(SimpleTestCase):
 
     def test_a_choice_list_is_searched_by_what_it_shows(self):
         """2026-12-31 — the text of an element holds every OPTION of its lists : looking for « admin » kept every
-        account of the users page. Only the choice made counts ; a word of the element is still found."""
+        account of the users page. Only the choice made counts — « Tous » is none ; a word of the element is still found."""
         import json
         ctx = self._mount(live=True)
         ctx.eval("""select.value = 'all';
           var field = { value: '', addEventListener: function () {}, setAttribute: function () {}, getAttribute: function () { return null; } };
           function account(name, chosen) {
-            var kinds = ['admin', 'user'];
+            var kinds = ['admin', 'user', 'tous'];
             function options(gone) { return kinds.map(function (k) {
-              return { selected: k === chosen, remove: function () { gone[k] = true; } }; }); }
+              return { selected: k === chosen, value: k === 'tous' ? '' : k, set textContent(t) { gone[k] = !t; } }; }); }
             var el = event(name);
             el.getAttribute = function () { return null; };
             el.textContent = name + ' ' + kinds.join(' ');
@@ -118,16 +118,17 @@ class LiveTargetFilterTest(SimpleTestCase):
                        get textContent() { return name + ' ' + kinds.filter(function (k) { return !gone[k]; }).join(' '); } }; };
             return el;
           }
-          listed = [account('ada', 'admin'), account('bob', 'user')];""")
+          listed = [account('ada', 'admin'), account('bob', 'user'), account('cyd', 'tous')];""")
         ctx.eval("""bar.querySelector = function (sel) { return sel === '[data-f-role="recherche"]' ? field : null; };
                     bar.attrs['data-f-translate'] = '0';
                     WamaFilterBar.init({ bar: bar });""")
         shown = {}
-        for word in ('admin', 'user', 'bob'):
+        for word in ('admin', 'user', 'bob', 'tous', 'cyd'):
             ctx.eval(f"field.value = {json.dumps(word)}; WamaFilterBar.refresh(bar);")
             shown[word] = json.loads(ctx.eval("JSON.stringify(listed.map(function (e) {"
                                               " return !e.classList.contains('wama-f-hors-filtre'); }))"))
-        self.assertEqual({'admin': [True, False], 'user': [False, True], 'bob': [False, True]}, shown)
+        self.assertEqual({'admin': [True, False, False], 'user': [False, True, False], 'bob': [False, True, False],
+                          'tous': [False, False, False], 'cyd': [False, False, True]}, shown)
 
     def test_a_list_rewritten_whole_still_says_it_found_nothing(self):
         """2026-12-31 — « Mon RAG » replaces its whole grid, the « Aucun résultat. » line with it : the bar held the

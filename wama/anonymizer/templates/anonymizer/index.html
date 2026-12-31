@@ -26,10 +26,10 @@ onglets — 2026-11-02, domaine `document`) : l'image / vidéo garde son volet ;
 GÉNÉRÉ de son schéma (`DOCUMENT_PARAMS`, script du bas).{% endcomment %}
 <div id="anonImageSettings" data-domain-settings="image_video">
 <!-- Section : désignation (MODE de l'élément) -->
-<div class="right-panel-section">
-    <div class="right-panel-section-title">
+<details class="right-panel-section" data-wama-section="target" open>
+    <summary class="right-panel-section-title">
         <i class="fas fa-bullseye"></i> Quoi flouter
-    </div>
+    </summary>
     {% comment %}Switch de MODE généré par la brique commune WamaModes depuis `app_modes.py`
     (2026-08-23). Depuis le 2026-09-27 il porte le RÉGLAGE du mode (`mode_param` =
     `target_mode`) : l'inspecteur le lit et l'applique comme tout réglage, et les sections
@@ -71,13 +71,13 @@ GÉNÉRÉ de son schéma (`DOCUMENT_PARAMS`, script du bas).{% endcomment %}
             <div class="list-group list-group-flush" id="sam3_examples_list"></div>
         </div>
     </div>
-</div>
+</details>
 
 <!-- Section : modèle — dans les deux modes ; le menu est borné par le mode (catalogue) -->
-<div class="right-panel-section">
-    <div class="right-panel-section-title">
+<details class="right-panel-section" data-wama-section="model" open>
+    <summary class="right-panel-section-title">
         <i class="fas fa-microchip"></i> Modèle
-    </div>
+    </summary>
     <div class="mb-2">
         <label class="form-label small fw-bold text-body-emphasis mb-0">
             <i class="fas fa-gauge-high"></i> Rapide ↔ Qualité
@@ -97,13 +97,13 @@ GÉNÉRÉ de son schéma (`DOCUMENT_PARAMS`, script du bas).{% endcomment %}
         <small id="modelToUseHelp" class="text-muted d-block mt-1"></small>
         <small id="inputMatchStatus" class="text-info d-block mt-1" style="display:none"></small>
     </div>
-</div>
+</details>
 
 <!-- Section: Comment flouter -->
-<div class="right-panel-section">
-    <div class="right-panel-section-title">
+<details class="right-panel-section" data-wama-section="blur" open>
+    <summary class="right-panel-section-title">
         <i class="fas fa-adjust"></i> Comment flouter
-    </div>
+    </summary>
 
     <!-- Blur Ratio -->
     <div class="mb-2">
@@ -170,15 +170,14 @@ GÉNÉRÉ de son schéma (`DOCUMENT_PARAMS`, script du bas).{% endcomment %}
             <span class="small text-body-emphasis">Seuil de floutage</span>
         </div>
     </div>
-</div>
+</details>
 
 {% comment %}Section SORTIE : GÉNÉRÉE du schéma (2026-10-28, brique `output_formats`) — rendue en bas
 de page, une fois le schéma posé (`WAMA_ANONYMIZER_SCHEMA`), avec les valeurs RETENUES de
 l'utilisateur. Elle était écrite ici à la main : 8 formats sur 13, d'autres libellés que la modale,
 la qualité toujours affichée, et une valeur figée — le choix retenu n'était jamais réaffiché. Ses
 ids (`output_format`, `output_quality`) sont ceux que lisent le dépôt et l'inspecteur.{% endcomment %}
-<hr class="border-secondary my-2">
-<div id="anonPanelOutput"></div>
+<div id="anonPanelOutput" data-wama-section="output"></div>
 </div>{# /#anonImageSettings #}
 
 <div id="anonDocumentSettings" data-domain-settings="document" style="display:none;">

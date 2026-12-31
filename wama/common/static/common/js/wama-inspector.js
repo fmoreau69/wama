@@ -370,8 +370,8 @@
   function _chipRow(chips) {
     return chips.length ? '<div class="d-flex flex-wrap gap-1">' + chips.join('') + '</div>' : '';
   }
-  function _section(label, inner) {
-    return inner ? '<div class="wama-insp-sec"><span class="wama-insp-sec-lbl">' + label + '</span>' + inner + '</div>' : '';
+  function _section(key, label, inner) {
+    return inner ? '<div class="wama-insp-sec" data-wama-section="' + key + '"><span class="wama-insp-sec-lbl">' + label + '</span>' + inner + '</div>' : '';
   }
   function renderDetailChips(d) {
     // Libellé ET classe viennent de la DÉCLARATION UNIQUE (2026-09-18). Ce bloc portait sa
@@ -410,7 +410,7 @@
     var inChips = [];
     if (d.source_duration_display) inChips.push(_detailChip(DETAIL_META.source_duration_display.icon, d.source_duration_display, DETAIL_META.source_duration_display.label));
     if (d.source_properties) inChips.push(_detailChip(d.source_properties_icon || 'fa-circle-info', d.source_properties, 'Propriétés'));
-    var secIn = _section('Entrée', srcLine + _chipRow(inChips));
+    var secIn = _section('input', 'Entrée', srcLine + _chipRow(inChips));
 
     // ── RÉGLAGES : moteur(s) + extras déclarés par l'app ─────────────────────
     var regChips = [];
@@ -423,19 +423,19 @@
     if (asked) regChips.push(_detailChip(DETAIL_META.engine.icon, used ? asked + ' → ' + used : asked, DETAIL_META.engine.label));
     else if (used) regChips.push(_detailChip(DETAIL_META.engine_effective.icon, used, DETAIL_META.engine_effective.label));
     if (d.extra) Object.keys(d.extra).forEach(function (lbl) { regChips.push(_detailChip('fa-sliders', _settingValue(d.extra[lbl]), lbl)); });
-    var secReg = _section('Réglages', _chipRow(regChips));
+    var secReg = _section('settings', 'Réglages', _chipRow(regChips));
 
     // ── SORTIE : format/qualité + fichier résultat ; l'ERREUR remplace (§11) ──
     var secOut;
     if (d.error_message) {
-      secOut = _section('Sortie', '<div class="small text-danger"><i class="fas fa-triangle-exclamation"></i> ' + escapeHtml(d.error_message) + '</div>');
+      secOut = _section('output', 'Sortie', '<div class="small text-danger"><i class="fas fa-triangle-exclamation"></i> ' + escapeHtml(d.error_message) + '</div>');
     } else {
       var outChips = [];
       ['output_format', 'output_quality'].forEach(function (k) {
         if (d[k]) outChips.push(_detailChip(DETAIL_META[k].icon, d[k], DETAIL_META[k].label));
       });
       if (d.result_file) { var rf = _basename(d.result_file); outChips.push('<a class="wama-chip" href="' + d.result_file + '" title="Résultat"><i class="fas fa-download"></i> ' + escapeHtml(rf) + '</a>'); }
-      secOut = _section('Sortie', _chipRow(outChips));
+      secOut = _section('output', 'Sortie', _chipRow(outChips));
     }
     return head + secIn + secReg + secOut;
   }

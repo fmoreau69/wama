@@ -70,7 +70,10 @@
         var options = el.querySelectorAll ? $$('option', el) : [];
         if (!options.length) { return el.textContent || ''; }
         var copy = el.cloneNode(true);
-        $$('option', copy).forEach(function (option, i) { if (!options[i].selected) { option.remove(); } });
+        $$('option', copy).forEach(function (option, i) {
+            var value = options[i].selected ? options[i].value : '';      // « Tous », « Aucun » : sans valeur, pas un choix
+            if (!value || value === 'all') { option.textContent = ''; }
+        });
         return copy.textContent || '';
     }
 

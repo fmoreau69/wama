@@ -1432,12 +1432,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 + (step.detail ? ' <span class="text-body-secondary">— ' + esc(step.detail) + '</span>' : '')
                 + '</div>';
         }).join('');
-        block.innerHTML = '<div class="fw-semibold mb-1">Route du modèle</div>' + rows
+        block.insertAdjacentHTML('afterend', WamaDetails.section('Route du modèle', rows
             + (plan.human_gesture
                 ? '<div class="mt-1"><span class="fw-semibold">Étape suivante :</span> '
                   + esc(plan.next_step || '') + ' — ' + esc(plan.human_gesture) + '</div>'
-                : '<div class="mt-1 text-body-secondary">Rien ne reste à faire.</div>');
-        mmRouteFollow(block, m, plan);
+                : '<div class="mt-1 text-body-secondary">Rien ne reste à faire.</div>')));
+        const box = block.nextElementSibling;
+        block.remove();
+        box.classList.add('small');
+        mmRouteFollow(box, m, plan);
     }
 
     // MENER la route (2026-12-04) : WAMA joue les étapes machine l'une après l'autre ; un « Valider »

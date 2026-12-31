@@ -125,7 +125,7 @@ class PanelSlot:
     dock: str = ''
 
     def to_dict(self) -> dict:
-        from wama.common.surfaces import brick_height, brick_limits, brick_opacity_default
+        from wama.common.surfaces import brick_height, brick_limits, brick_opacity_default, brick_sections
         return {'id': self.id, 'element': self.element, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'zone': self.zone, 'kind': self.kind, 'domain': self.domain,
                 'title': self.title, 'fit': self.fit, 'brick': self.brick,
@@ -134,7 +134,7 @@ class PanelSlot:
                 # Sa nature de hauteur (`surfaces.brick_height`, 2026-12-19) et ce que la brique du
                 # registre refuse (`surfaces.brick_limits`, 2026-12-16).
                 'height': brick_height(self.brick or self.kind),
-                **brick_opacity_default(self.brick or self.kind),
+                **brick_opacity_default(self.brick or self.kind), **brick_sections(self.brick or self.kind),
                 **brick_limits(self.brick or self.kind)}
 
 
@@ -693,8 +693,9 @@ def layout_mark(layout: dict) -> str:
     kept['side_panels'] = {panel: said for panel, said in (
         (panel, {k: v for k, v in said.items() if k != 'front'})
         for panel, said in (layout.get('side_panels') or {}).items()) if said} or None
-    if layout.get('opacity'):           # dite seulement quand elle l'est : l'empreinte d'avant reste la même
-        kept['opacity'] = layout['opacity']
+    for own in ('opacity', 'sections'):   # dits seulement quand ils le sont : l'empreinte d'avant reste la même
+        if layout.get(own):
+            kept[own] = layout[own]
     kept['nests'] = [nest_shape(node) for node in (layout.get('nests') or {}).values()]
     kept['tabs'] = [group['ids'] for group in (layout.get('tabs') or {}).values()]
     return hashlib.sha1(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
@@ -773,6 +774,7 @@ def is_arranged(layout: dict) -> bool:
                 and all(nest_shape(node) == own.get(head) for head, node in (layout.get('nests') or {}).items())
                 and not layout.get('tabs') and not layout.get('docked') and not layout.get('removed')
                 and not layout.get('added') and not layout.get('collapsed') and not layout.get('opacity')
+                and not layout.get('sections')
                 # Un volet en bande range ses sections côte à côte : c'est la grille qui le fait.
                 and all(panel_columns(layout.get('side_panels'), zone) == PANEL_COLUMNS for zone in SIDE_ZONES))
 
@@ -1319,6 +1321,9 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
                  said for p, name in SIDE_PANELS.items() for said in side_panel_said(p, name)]),
              ('opacity', 'Opacité', [
                  f'{title(i)} : {said(layout, i)}' for i in slots if said(layout, i) != said(base, i)]),
+             ('sections', 'Sections rangées', [
+                 title(i) for i in slots
+                 if (layout.get('sections') or {}).get(i) != (base.get('sections') or {}).get(i)]),
              ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
               if layout.get('frozen') is False else []))
     # `facet` : la facette de la tuile (`data-f-<facet>`), dont l'inspecteur de registre redit le
@@ -1432,7 +1437,8 @@ def _keep_bricks(user, home, current, **changes) -> dict:
     # `columns` (2026-12-20) et `row_height` (2026-12-21) : l'unité des places — sans elles,
     # `clean_layout` les relirait en douzièmes et en rangées de 46 px.
     payload = {k: current.get(k) for k in ('slots', 'columns', 'row_height', 'frozen', 'docked', 'nests',
-                                           'tabs', 'removed', 'added', 'collapsed', 'opacity', 'side_panels')}
+                                           'tabs', 'removed', 'added', 'collapsed', 'opacity', 'sections',
+                                           'side_panels')}
     try:
         return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:
@@ -1500,6 +1506,7 @@ GESTURE_NEEDS = {
     'expand': "la brique doit être sur la page, et repliée",
     'rename': "les briques doivent former un groupe imbriqué — pas des onglets, ni une brique qui a déjà son nom, "
               "comme « Mes fichiers » — et le nom doit changer",
+    'orderSections': "la brique doit être faite de sections (`sections`, get_page_bricks) et leur ordre changer",
     'setOpacity': "l'opacité doit changer (`set_brick_opacity` la donne, avec la page et la brique)",
 }
 
@@ -1539,7 +1546,8 @@ def arrangement(page: str, user) -> dict:
     return {'panels': [{'id': s.id, 'name': name(s),
                         **({'collapsed': True} if s.id in played['collapsed'] else {}),
                         **({'opacity': own} if (own := (current.get('opacity') or {}).get(
-                            s.id, s.to_dict().get('opacity'))) is not None else {})} for s in slots],
+                            s.id, s.to_dict().get('opacity'))) is not None else {}),
+                        **({'sections': rows} if (rows := _sections_of(home, s, current)) else {})} for s in slots],
             'side_panels': [{'id': p, 'name': name, **((current.get('side_panels') or {}).get(p) or {}),
                              'edge': side_panel_edge(current.get('side_panels'), p, current.get('docked')),
                              **({'tab_of': host} if (host := side_panel_host(current.get('docked'), p)) else {})}
@@ -1547,6 +1555,27 @@ def arrangement(page: str, user) -> dict:
             'groups': [{'name': title, 'bricks': ids} for node in (current.get('nests') or {}).values()
                        for title, ids in nest_groups(node)],
             'arrangement': played['said']}
+
+
+def _sections_of(home: dict, slot, layout: dict) -> list:
+    """Les SECTIONS de la brique de `slot`, `[{'key', 'name'}]`, dans l'ordre où la page les montre (`layout`) — pour
+    l'assistant, qui les nomme pour les ranger (`orderSections`). Celles des réglages d'une app se lisent de ses
+    déclarations : ses groupes et ses étapes. Les parts d'une fiche viennent de l'élément choisi : on n'en dit que
+    celles que le compte a déjà rangées."""
+    from wama.common.services.process_pipeline import app_pipeline
+    from wama.common.utils.app_modes import get_domains
+    from wama.common.utils.param_schema import groups_for_app
+    if not slot.to_dict().get('sections'):
+        return []
+    said, app, named = (layout.get('sections') or {}).get(slot.id) or [], home.get('app') or '', {}
+    if slot.brick in ('settings_panel', 'item_settings') and app:
+        schemas = dict.fromkeys(d.get('params_schema') or '' for d in get_domains(app) or [{}])
+        steps = app_pipeline(app)
+        named = {**{g['key']: g['title'] for schema in schemas for g in groups_for_app(app, schema) if g.get('title')},
+                 **{f'_process_{p.key}': p.label or p.key for p in (steps.ordered() if steps else ())}, '_advanced': 'Avancé'}
+    keys = list(dict.fromkeys([*named, *said]))
+    ranked = iter(sorted((k for k in keys if k in said), key=said.index))
+    return [{'key': k, 'name': named.get(k, k)} for k in (next(ranked) if k in said else k for k in keys)]
 
 
 def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', **how) -> dict:
@@ -1557,7 +1586,7 @@ def arrange_brick(user, page: str, gesture: str, brick: str, target: str = '', *
     qu'un sur la page ; plusieurs, séparés par des virgules, désignent la composition ou l'onglet
     qu'ils forment (pour `insert`, `target` : les deux voisines) ; un volet (`SIDE_PANELS`) se retaille,
     s'épingle à un autre bord, à côté de l'autre volet (`target`) ou en onglet de lui, et passe devant ses
-    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows, title, opacity}`. Rend
+    onglets ; au bord `left_panel` ou `right_panel`, un panneau en devient un. `how` : `{side, index, zone, width, rows, title, opacity, sections}`. Rend
     `{'arrangement'}` ou `{'error'}`."""
     from wama.common.surfaces import SIDE_PANELS, arranging
     from wama.common.utils.layout_engine import GESTURES, play

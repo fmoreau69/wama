@@ -450,13 +450,8 @@ document.addEventListener('DOMContentLoaded', function() {
             return el;
         };
         const section = (title, icon) => {
-            const box = node('div', 'mt-3 pt-2 border-top border-secondary');
-            const heading = node('h6', 'mb-1');
-            heading.appendChild(node('i', `fas ${icon} me-1`));
-            heading.appendChild(document.createTextNode(title));
-            box.appendChild(heading);
-            body.appendChild(box);
-            return box;
+            body.insertAdjacentHTML('beforeend', WamaDetails.section(title, '', { icon: icon }));
+            return body.lastElementChild;
         };
         const line = (box, text, cls) => box.appendChild(node('div', cls || 'small text-body-emphasis', text));
         const none = (box, text) => line(box, text, 'small text-body-secondary');

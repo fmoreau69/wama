@@ -6420,6 +6420,139 @@ _PANEL_READ_JS = """() => [...document.querySelectorAll('#wama-right-panel :is(.
 _REST_FRAME_JS = "id => getComputedStyle(window.WamaLayout.page().elementOf(id)).getPropertyValue('--wama-brick-opacity').trim()"
 
 
+#: Les sections MONTRÉES d'une brique, par groupe de sœurs, dans l'ordre de l'écran : `[[clé, …], …]`, et leurs poignées.
+_SECTIONS_JS = """root => { const groups = [];
+    document.querySelectorAll(root + ' [data-wama-section]').forEach(el => { if (!el.offsetHeight) return;
+        const one = groups.find(g => g.parent === el.parentNode);
+        if (one) one.keys.push(el.dataset.wamaSection); else groups.push({parent: el.parentNode, keys: [el.dataset.wamaSection]}); });
+    return groups.map(g => g.keys); }"""
+_SECTIONS_ROOT = '#settings-section'          # les réglages d'une app, la fiche de l'élément sur une page de liste
+
+
+def _sections_gestures(page, url, root, slot, pick, stored, verdict, label):
+    """Les SECTIONS d'une brique (2026-12-31, Fabien : « les sections doivent être des sous-briques […] pour permettre leur
+    réorganisation ») — `pick()` fait ce qui les montre (rien pour des réglages, un clic sur une tuile pour une fiche)."""
+    def sisters():
+        return max(page.evaluate(_SECTIONS_JS, root), key=len, default=[])
+
+    def wait_kept(test):
+        for _ in range(40):
+            if test(((stored() or {}).get('sections') or {}).get(slot)):
+                return True
+            page.wait_for_timeout(250)
+        return False
+
+    def opened():
+        page.goto(url, wait_until='domcontentloaded', timeout=45000)
+        page.wait_for_timeout(1200)
+        pick(0)
+
+    grip = lambda key: page.locator(f'{root} [data-wama-section="{key}"] .wama-section-grip').first         # noqa: E731
+
+    def lock(frozen):
+        page.click('#wamaLayoutToggle')
+        page.wait_for_function('on => !!(window.WamaLayout && window.WamaLayout.page() && window.WamaLayout.page().frozen() === on)',
+                               arg=frozen, timeout=30000)
+        page.wait_for_timeout(900)
+
+    opened()
+    natural = sisters()
+    fields = page.evaluate("root => document.querySelectorAll(root + ' :is(input, select, textarea)').length", root)
+    verdict(len(natural) > 1 and not page.locator(f'{root} .wama-section-grip').count(),
+            f'{label} : jamais disposée, ses sections dans leur ordre, sans poignée ({natural})')
+    lock(False)
+    first, second = natural[:2]
+    verdict(sisters() == natural and grip(first).count() == 1, f'{label} : cadenas ouvert, le même ordre, une poignée par section')
+    grip(first).focus()
+    page.keyboard.press('ArrowDown')
+    swapped = [second, first, *natural[2:]]
+    focused = page.evaluate("() => document.activeElement.classList.contains('wama-section-grip')")
+    verdict(sisters() == swapped and focused and wait_kept(lambda k: k == swapped), f'{label} : la flèche la descend, gardée ({sisters()})')
+    pick(1)                                                              # la page rend la fiche d'un autre élément à neuf
+    mine = [k for k in sisters() if k in swapped]
+    verdict(mine == [k for k in swapped if k in mine], f"{label} : l'élément suivant garde l'ordre ({mine})")
+    lock(True)
+    verdict(not page.locator(f'{root} .wama-section-grip').count(), f'{label} : cadenas fermé, plus de poignée')
+    opened()
+    page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())')
+    page.wait_for_timeout(600)
+    kept = sisters()
+    now = page.evaluate("root => document.querySelectorAll(root + ' :is(input, select, textarea)').length", root)
+    verdict(kept == swapped and now == fields, f'{label} : rechargée, le même ordre et tous ses réglages ({kept}, {fields} → {now})')
+    lock(False)
+    grip(first).scroll_into_view_if_needed()
+    page.evaluate("el => el.scrollIntoView({block: 'start'})", page.locator(f'{root} [data-wama-section="{second}"]').first.element_handle())
+    page.wait_for_timeout(300)
+    box, above = grip(first).bounding_box(), page.locator(f'{root} [data-wama-section="{second}"]').first.bounding_box()
+    page.mouse.move(box['x'] + 4, box['y'] + 4)
+    page.mouse.down()
+    page.mouse.move(box['x'] + 4, above['y'] + 2, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    verdict(sisters() == natural and wait_kept(lambda k: not k), f'{label} : tirée à sa place, plus rien à garder ({sisters()} ; de {box} à {above})')
+    grip(first).focus()
+    page.keyboard.press('ArrowDown')
+    wait_kept(bool)
+    page.evaluate('() => window.WamaLayout.page().reset()')
+    page.wait_for_timeout(900)
+    verdict(sisters() == natural and wait_kept(lambda k: not k), f"{label} : « Par défaut » rend l'ordre de la page ({sisters()})")
+
+
+def check_brick_sections(page_hook=None):
+    """LES SECTIONS D'UNE BRIQUE se rangent (2026-12-31, `WAMA_VOLETS §3-ter`) — (ok, détail). Sur les deux premières apps dont
+    les réglages ont plusieurs sections, puis sur une page de liste (la fiche de l'élément choisi) : la page jamais
+    disposée est telle qu'avant ; cadenas ouvert, chaque section a sa poignée ; les flèches et la souris la déplacent ;
+    l'ordre se garde par compte, tient pour l'élément suivant et au rechargement, sans perdre un réglage ; « Par défaut »
+    le rend ; le titre d'une section de fiche la replie, et l'élément suivant la garde repliée."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+
+    from .ui_smoke import discoverable_apps
+    token, uid = _test_session_key(), _test_account_id()
+    if not (token and uid):
+        raise SkipScenario("aucun compte de test disponible")
+    apps = [(label, path) for label, path in _in_plain_thread(discoverable_apps) if not label.rsplit('_', 1)[-1].isdigit()]
+    lists = [(entry, key, path) for entry, key, path in _arranged_pages() if entry['key'] == 'models' and path]
+    verdicts, errors, counted = [], [], {}
+    verdict = lambda ok, text: verdicts.append((bool(ok), text))                                             # noqa: E731
+    with _undisposed(uid, [*(label for label, _ in apps), *(key for _e, key, _p in lists)]) as kept, sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            context = browser.new_context(viewport={'width': 1500, 'height': 1400})
+            context.add_cookies(_cookie(token))
+            page = context.new_page()
+            page.set_default_timeout(10000)
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            if page_hook:
+                page_hook(page)
+            for label, path in apps:
+                page.goto(BASE_URL.rstrip('/') + path, wait_until='domcontentloaded', timeout=45000)
+                page.wait_for_timeout(700)
+                counted[label] = len(max(page.evaluate(_SECTIONS_JS, _SECTIONS_ROOT), key=len, default=[]))
+            for label, path in [row for row in apps if counted[row[0]] > 1][:2]:
+                _sections_gestures(page, BASE_URL.rstrip('/') + path, _SECTIONS_ROOT, 'settings', lambda n: None,
+                                   lambda key=label: kept(key), verdict, label)
+            for entry, key, path in lists:
+                def pick(n):
+                    tile = page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4:visible').nth(n)
+                    tile.click()
+                    page.wait_for_timeout(500)
+                _sections_gestures(page, BASE_URL.rstrip('/') + path, _SECTIONS_ROOT, 'settings', pick, lambda: kept(key), verdict, entry['key'])
+                title = page.locator(f'{_SECTIONS_ROOT} details.wai-section > summary').first
+                name = title.inner_text()
+                title.click(position={'x': 60, 'y': 6})
+                pick(1)
+                shut = page.evaluate("root => [...document.querySelectorAll(root + ' details.wai-section')].filter(d => !d.open).map(d => d.querySelector('summary').innerText)", _SECTIONS_ROOT)
+                verdict(shut == [name], f"{entry['key']} : repliée par son titre, elle le reste pour l'élément suivant ({shut})")
+        finally:
+            browser.close()
+    verdict(not [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)], f'aucune erreur JS ({errors[:3]})')
+    failed = [text for ok, text in verdicts if not ok]
+    return (not failed and len(verdicts) > 10), (f"sections des réglages : {counted} ; {len(verdicts) - len(failed)}/{len(verdicts)} constats"
+                                                 + (f" — ÉCHECS : {failed}" if failed else ''))
+
+
 def _own_opacity_gestures(page, brick, stored, reload, verdict):
     """L'opacité d'UNE brique dans son agencement (2026-12-31, Fabien : « un réglage porté par toutes les briques,
     ajustable par brique »), par l'outil de son titre : elle vaut pour elle, pas pour sa voisine, se garde avec la
@@ -6451,19 +6584,22 @@ def _own_opacity_gestures(page, brick, stored, reload, verdict):
     verdict(kept() is None and back == before[0], f"« Par défaut » la rend à ce qu'elle déclare ({back}, {kept()})")
 
 
-def _panel_tools_gestures(page, entry, verdict, state):
+def _panel_tools_gestures(page, entry, verdict, state, silent=None):
     """Le volet droit d'une page (2026-12-31) : la fiche de l'élément d'abord, puis les briques qui gèrent la page, chacune
-    à son nom, sous celui de leur mère — cadenas ouvert ou fermé."""
+    à son nom, sous celui de leur mère — cadenas ouvert ou fermé. Rend celles qui se taisent, lues sur la page jamais
+    disposée : rangée, une brique qui manquerait ne se confond pas avec elles (`silent`)."""
     from wama.common.surfaces import BRICKS
     said, wanted = page.evaluate(_PANEL_READ_JS), []
     # Une brique qui n'a rien à dire s'efface (aucune proposition à valider).
-    silent = page.evaluate("() => [...document.querySelectorAll('#wama-right-panel [data-wama-brick][hidden]')].map(e => e.dataset.wamaBrick)")
+    if silent is None:
+        silent = page.evaluate("() => [...document.querySelectorAll('#wama-right-panel [data-wama-brick][hidden]')].map(e => e.dataset.wamaBrick)")
     if 'catalog_grid' in entry['centre'] and entry['key'] != 'journal':
         wanted.append("Détail de l'élément")
     for key in [one for one in entry.get('panel') or () if one not in silent]:
         wanted += [BRICKS[key].name, *(BRICKS[one].name for one in BRICKS[key].contains if one not in silent)]
     at = [next((i for i, text in enumerate(said) if text.startswith(name)), None) for name in wanted]
     verdict(None not in at and at == sorted(at), f"{state}, le volet dit l'élément puis ce qui gère la page ({wanted} → {said})")
+    return silent
 
 
 def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
@@ -6476,7 +6612,7 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     centre = [k for k in entry['centre'] if k in plain[1] or k != 'record_sheet' or 'catalog_grid' not in entry['centre']]
     verdict(plain == [False, centre], f"jamais disposée, elle est telle qu'avant ({plain})")
     if entry.get('panel'):
-        _panel_tools_gestures(page, entry, verdict, 'jamais disposée')
+        silent = _panel_tools_gestures(page, entry, verdict, 'jamais disposée')
     # Un inspecteur se branche par l'attribut de la grille ou par le script de la page (les sources) : le clic le dit.
     tile = page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4:visible')
     # Une grille lue par le script (les modèles) : ses tuiles arrivent après la page.
@@ -6518,7 +6654,7 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     verdict(back['order'] == moved and not back['left'] and not back['cut'],
             f"rechargée, elle s'ouvre comme on l'a rangée ({back['order']} ; dehors {back['left']} ; coupées {back['cut']})")
     if entry.get('panel'):
-        _panel_tools_gestures(page, entry, verdict, 'rangée')
+        _panel_tools_gestures(page, entry, verdict, 'rangée', silent)
     if 'toolbar' in centre and 'catalog_grid' in centre:
         def reload():
             page.goto(url, wait_until='load', timeout=45000)
@@ -7967,6 +8103,13 @@ def register_surface_scenarios():
                      "et « Par défaut » y marchent encore"),
         run=lambda ctx: check_catalog_layout(),
         timeout_s=700, vram_gb=0.0,
+    )
+    register(
+        id='common.brick_sections', app='common', stage='ui',
+        description=("Sections d'une brique : sur deux apps et une page de liste, une poignée, les flèches et la souris les "
+                     "rangent, gardées par compte et pour l'élément suivant, aucun réglage perdu ; « Par défaut » les rend"),
+        run=lambda ctx: check_brick_sections(),
+        timeout_s=300, vram_gb=0.0,
     )
     # Une page par composition : celle qui s'ouvre d'elle-même avant celle qui s'ouvre sur un élément.
     rows = sorted((row for row in _arranged_pages() if row[0]['access'] != 'admin'), key=lambda row: not row[2])
