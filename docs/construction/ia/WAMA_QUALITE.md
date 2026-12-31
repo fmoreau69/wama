@@ -2034,19 +2034,22 @@ WER `text_v2`, 3 réunions SUMM-RE (13 584 mots) et 3 entretiens CFPP (34 034 mo
   Canary 1B v2 36,4 / 32,5 / 21,4 ; LinTO 42,1 / 39,6 / 27,6 ; Cohere 2.0 25,3 / 21,0 / 10,0 ; Whisper sur les entretiens
   29,0 / 24,3 / 18,7. La « parole claire » y est PLUS HAUTE que dans la ligne en gras ci-dessus, prise par un script
   d'essai : le recouvrement s'y lit mot par mot, et les accords y comptent. Ce sont ces chiffres-ci qui font foi.
-- **Nemotron 3.5 ASR, entré le 2026-12-31** (19 cards, moyenne simple des trois réunions ; les voisins relus de la même façon,
+- **Nemotron 3.5 ASR et Parakeet Ultra, entrés le 2026-12-31** (19 cards chacun, moyenne simple des trois réunions ; les voisins relus de la même façon,
   d'où des dixièmes d'écart avec la ligne ci-dessus) :
 
   | moteur | verbatim | cohérence | parole claire | FLEURS-CS, 15 audios (verbatim) |
   |---|---|---|---|---|
   | Cohere 2.0 | 25,3 | 20,7 | **10,2** | 7,7 |
   | VibeVoice-ASR-HF | 26,6 | 23,2 | 12,1 | 11,6 |
-  | Fluid Speech Pro | 29,2 | 24,3 | 12,9 | **7,2** |
-  | Whisper large v3 | 28,6 | 23,4 | 13,5 | **7,2** |
+  | Whisper large v3 | 28,6 | 23,4 | 13,5 | 7,2 |
+  | Fluid Speech Pro | 29,2 | 24,3 | 12,9 | 7,2 |
+  | **Parakeet Ultra** | 29,6 | 24,7 | 13,1 | **6,6** |
   | Parakeet v3 | 35,1 | 31,0 | 20,0 | 8,0 |
   | **Nemotron 3.5 ASR** | 34,8 | 31,4 | 20,3 | 11,3 |
 
-  Au niveau de Parakeet v3 sur les réunions, moins bon sur les phrases lues : rien ne le met devant un moteur en place. Son
+  **Parakeet Ultra** : le meilleur des moteurs mesurés sur les phrases lues ; en réunion, au niveau de Whisper et de Fluid
+  Speech, cinq points devant Parakeet v3 dont il est dérivé, pour 1,35 Go de carte. Cohere et VibeVoice restent devant en réunion.
+  **Nemotron** : au niveau de Parakeet v3 sur les réunions, moins bon sur les phrases lues : rien ne le met devant un moteur en place. Son
   intérêt serait le direct, que WAMA ne lui demande pas.
 - Le calcul est juste, c'est ce qu'il COMPTE qui trompe : le verbatim compte un « mh » comme un nom propre, et un tiers des
   mots de ces réunions (33 %) sont dits pendant qu'un autre parle. Le taux « cohérence » n'en retire qu'une petite part (24,1 %).
@@ -2106,6 +2109,7 @@ sous-agent (fichiers cités par lui, non relus ligne à ligne ici).
   proposé au catalogue. **Nemotron 3.5 ASR streaming 0.6B** : proposé, jamais installé ; fait pour le flux
   (80 à 1 120 ms), français 9,0 à 11,0 % sur FLEURS contre 5,2 % annoncés pour Parakeet v3 (protocoles
   différents) ; un candidat pour « Speak », pas pour les fichiers. `parakeet-ultra` : proposé aussi.
+  → *Les deux sont installés et mesurés depuis le 2026-12-31 (« Chiffres en service » ci-dessus).*
 - *Nos mesures* (protocole `text_v2`, meilleur passage de chaque moteur ; réglages et nombre de passages
   différents, donc un ordre de grandeur). Les deux corpus se lisent À PART, leur moyenne ne dit rien :
 
