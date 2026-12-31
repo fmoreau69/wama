@@ -97,8 +97,8 @@ def start_one_process(work_model, pk, process, *, user, task_for,
         # Sans ce refus la tâche partait et la card finissait en échec (`steps_to_run`).
         lot = (pipeline.lot_steps(item).get(process) or {}).get('lot')
         return None, None, (400, f"« {pipeline.spec(process).label or process} » est jouée par les cards du "
-                                 f"lot{f' #{lot}' if lot else ''} de cette card : lancez l'étape sur ce lot, "
-                                 "ou la card elle-même")
+                                 f"lot{f' #{lot}' if lot else ''} de cette card (source_id {item.pk}) : lancez "
+                                 "l'étape sur ce lot pour cette card, ou la card elle-même")
     key = pipeline.requested_model(item)
     if key is not None and process not in {s.key for s in pipeline.applicable(item, key)}:
         # La raison est celle que la bande donne (`step_state`, 2026-11-07) : une formulation.

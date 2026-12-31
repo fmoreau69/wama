@@ -399,7 +399,7 @@ def foot_of(row) -> dict:
     y varie (`details`) ou — mesuré sur les mêmes références — sa conclusion (`best`, `others`, `more`, au taux `rate`), et
     l'état de ses cards ACTIVES (`done` sur `active` : `count`, `ratio` ;
     `dots`, `running`, `failed`). Aucune requête : `row` porte ce que la file a lu
-    (`batch_common.nest_derived_lots`, cards désactivées comprises : `inactive`)."""
+    (`batch_common.build_batches_list`, cards désactivées comprises : `inactive`)."""
     from wama.common.models import normalize_job_status
     from wama.common.services.process_runs import OPEN_STATES, batch_step_status
     from wama.common.utils.derived_cards import SEGMENT, VARIATION, common_kind

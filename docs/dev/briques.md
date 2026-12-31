@@ -364,7 +364,8 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
 
 - **Domicile** : `wama/common/services/process_runs.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Lignes d'exécution des process — la pièce du MOTEUR COMMUN de pipeline qui dit « tel process, pour telle card, dans tel état ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 4.1 à 4.5 (marche P3).
-- **API publique** (38) :
+- **API publique** (39) :
+  - `batch_step_status(statuses) -> str` — L'état COMMUN d'une étape sur les cards d'un lot où elle a lieu : en vol (`OPEN_STATES`, attente
   - `address(item) -> dict` — Adresse d'un élément : `{app, object_type, object_id}` — dérivée de l'élément SEUL, pour
   - `lines(item)` — Les lignes d'exécution d'un élément (une requête, ordonnée par nœud).
   - `lines_by_item(items) -> dict` — `{pk (texte): [lignes]}` des éléments d'UN même modèle — UNE requête pour toute une page
@@ -3560,7 +3561,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
   - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True, order: str='') -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
   - `set_batch_order(user, app: str, batch_id: int, mode: str) -> dict` — Switch the order of a RUNNING batch — the button of the batch card's order line. Takes effect
-  - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
+  - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False, source_id: int=0) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
   - `delete_batch(user, app: str, batch_id: int, confirm: bool=False, with_drawn: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how
@@ -4027,17 +4028,18 @@ Les vues `start`, `start_all` et `clear_all` d'une app — `make_item_views` (20
 
 ### Cards dérivées — la FAMILLE d'une card (une card → N cards sous elle)
 
-Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien : séparer l'audio d'une card du composer en pistes, chacune une card, pour transcrire un instrument seul). Depuis le 2026-11-23 (décision du 19/11) les cards dérivées d'une card vivent dans un lot à elles (`family_lot`), que la file range SOUS elle (`batch_common.nest_derived_lots`, `_queue_entry.html`) — un lot comme un autre, dont ▶, ⚙, réaligner, ZIP et étapes portent sur les seules dérivées ; nommées par ce qu'elles sont de leur source (`card_label_of`, `derived_label`). À TOUTE PROFONDEUR depuis le 2026-11-24 : la source peut être seule, la fille d'un lot, ou elle-même dérivée (un film, ses séquences, leurs plans) ; les scripts lisent les filles d'un lot par UN lecteur qui laisse les lots rangés dessous (`WamaQueueActions.ownCards`), et ouvrir un lot rangé ne referme pas celui qui le contient (`WamaQueue.pilesToClose`). Annoncées par le suivi de leur source pendant que la page est ouverte, elles se POSENT EN PLACE sous elle, sans recharger (✅ 2026-12-25, joué au navigateur : `queue-actions.js::showBornCards` prend leurs lots du rendu serveur de la page, `WamaQueue.initPiles` leur donne repli et accordéon ; le rechargement reste le repli — `ROUTE §10.6`). Réflexion d'ensemble sur le temps et l'imbrication : `ROUTE §10.7`. Copie des réglages sans les résultats (`duplicate_instance`), lien card → card (`DerivedCardMixin` : `derived_from`, `derived_role`, qui fait l'identité — une relance REMPLACE l'entrée des cards existantes), provenance du fichier (`input_provenance`, kind `app`). Une card dérivée ne se lance pas seule. Les familles d'avant : `manage.py split_family_lots`. 1ᵉʳ consommateur : le process `separate` du composer
+Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien : séparer l'audio d'une card du composer en pistes, chacune une card, pour transcrire un instrument seul). Depuis le 2026-11-23 (décision du 19/11) les cards dérivées d'une card vivent dans un lot à elles (`family_lot`), que la file range SOUS elle (`batch_common.nest_derived_lots`, `_queue_entry.html`) — un lot comme un autre, dont ▶, ⚙, réaligner, ZIP et étapes portent sur les seules dérivées ; nommées par ce qu'elles sont de leur source (`card_label_of`, `derived_label`). À TOUTE PROFONDEUR depuis le 2026-11-24 : la source peut être seule, la fille d'un lot, ou elle-même dérivée (un film, ses séquences, leurs plans) ; les scripts lisent les filles d'un lot par UN lecteur qui laisse les lots rangés dessous (`WamaQueueActions.ownCards`), et ouvrir un lot rangé ne referme pas celui qui le contient (`WamaQueue.pilesToClose`). Annoncées par le suivi de leur source pendant que la page est ouverte, elles se POSENT EN PLACE sous elle, sans recharger (✅ 2026-12-25, joué au navigateur : `queue-actions.js::showBornCards` prend leurs lots du rendu serveur de la page, `WamaQueue.initPiles` leur donne repli et accordéon ; le rechargement reste le repli — `ROUTE §10.6`). Réflexion d'ensemble sur le temps et l'imbrication : `ROUTE §10.7`. La card SOURCE porte toute la chaîne : les étapes que ses variations jouent y sont encadrées (`AppPipeline.lot_steps`), et ses réglages les suivent (`settings_follow`) (2026-12-29). Copie des réglages sans les résultats (`duplicate_instance`), lien card → card (`DerivedCardMixin` : `derived_from`, `derived_role`, qui fait l'identité — une relance REMPLACE l'entrée des cards existantes), provenance du fichier (`input_provenance`, kind `app`). Une card dérivée ne se lance pas seule. Les familles d'avant : `manage.py split_family_lots`. 1ᵉʳ consommateur : le process `separate` du composer
 
 - **Domicile** : `wama/common/utils/derived_cards.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : CARDS DÉRIVÉES — les résultats d'une card deviennent des cards, rangées sous elle.
-- **API publique** (23) :
+- **API publique** (25) :
   - `role_kind(role) -> str` — La SORTE d'une card dérivée, lue sur son rôle : `SEGMENT` (extraite d'un ou plusieurs
   - `variation_role(model_key: str='', settings=None) -> str` — Le rôle d'une variation : `variation:<clé du modèle>`, puis `&<réglage>=<valeur>` pour chaque
   - `segment_role(start: float, end: float) -> str` — Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde).
   - `segments_role(spans) -> str` — Le rôle d'une card extraite des segments `spans` (`[[début, fin], …]`, dans l'ordre) : celui
   - `role_label(role: str) -> str` — Ce que DIT un rôle de card dérivée : « Extrait 0:12 – 0:30 » pour un segment extrait,
   - `variation_base(role) -> str` — Le rôle d'une variation sans sa marque de copie ⧉ (`COPY_MARK`) — le rôle tel quel sinon.
+  - `common_kind(cards) -> str` — La sorte que ces cards ont en COMMUN (`role_kind`) ; '' sans card, ou quand elles se mêlent.
   - `copy_role(card) -> str` — Le rôle d'une COPIE ⧉ de `card` (décision D-c du 2026-12-09) : une variation copiée devient une
   - `part_names(text) -> list` — Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
   - `names_part(name, role, label='') -> bool` — Ce nom tapé désigne-t-il cette partie ? Il égale son RÔLE (`derived_role`, la clé que le
@@ -4051,6 +4053,7 @@ Les résultats d'un process deviennent des cards (2026-11-12, demande de Fabien 
   - `element_schema(item) -> list` — Le schéma de réglages de l'ÉLÉMENT `item`, tel que sa fabrique de lot le déclare
   - `several_settings(item, schema=None) -> dict` — {nom: [valeurs]} des réglages que `item` tient en PLUSIEURS valeurs — ceux qui le peuvent
   - `varied_settings(card) -> tuple` — Les réglages qui DISTINGUENT une variation de ses sœurs : ceux que sa source tient en plusieurs
+  - `settings_follow(source, before: dict, *, user=None) -> list` — Un réglage changé sur la SOURCE d'un plan d'essais va à ses variations déjà nées (Fabien, 2026-12-29 :
   - `variation_parts(source, schema=None, *, user=None) -> list` — `[(rôle, {réglage: valeur})]` — une VARIATION par combinaison des valeurs que `source` tient en
   - `effective_combination(source, values: dict, model_name=None, first=None) -> tuple` — `(valeurs, réglages non lus)` — ce qu'une combinaison de valeurs du plan d'essais de `source`
   - `derive_variations(source, *, user=None) -> list` — Les VARIATIONS de `source` (`WAMA_QUALITE §10.12.1`, marche 7 de l'ordonnanceur de lot) : une
@@ -4093,11 +4096,11 @@ duplicate_instance(), release_card_files() (retirer une card libère TOUT ce qu'
 
 ### Identité d'un lot (titre, ce qui varie, nom donné)
 
-Ce que la card mère, le volet, le menu « Ajouter à un lot », le calendrier, la page des partages et les notifications DISENT d'un lot — tout LU, rien déclaré : l'ENTRÉE de chaque élément (spec de la fiche Infos, son vrai nom par la provenance), l'ORIGINE (fichier de lot, sinon dossier commun des sources), ce qui VARIE (réglages `chip=True`, `card_chips.varying_chips_for_items`), et le NOM donné à la main (`BatchLabel`, adressé comme `BatchSettings`), qui prime. Titre : nom donné, titre LU dans le contenu (spec `content_title`, le plus lu des éléments — les pages d'une partition, 2026-11-08 ; le numéro de page lu, spec `content_page`, les RANGE : `order_by_read_pages`), entrée commune, fichier de lot, dossier, sinon plage des entrées. Deux requêtes par page, posées par `batch_common.attach_identities` dans les TROIS constructeurs de file (`build_batches_list`, le converter, l'index généré en FK directe). Geste « Renommer le lot… » du menu de la card mère → `common:api_batch_label` (`editable_or_404`)
+Ce que la card mère, le volet, le menu « Ajouter à un lot », le calendrier, la page des partages et les notifications DISENT d'un lot — tout LU, rien déclaré : l'ENTRÉE de chaque élément (spec de la fiche Infos, son vrai nom par la provenance), l'ORIGINE (fichier de lot, sinon dossier commun des sources), ce qui VARIE (réglages `chip=True`, `card_chips.varying_chips_for_items`), et le NOM donné à la main (`BatchLabel`, adressé comme `BatchSettings`), qui prime. Titre : nom donné, titre LU dans le contenu (spec `content_title`, le plus lu des éléments — les pages d'une partition, 2026-11-08 ; le numéro de page lu, spec `content_page`, les RANGE : `order_by_read_pages`), entrée commune, fichier de lot, dossier, sinon plage des entrées. Deux requêtes par page, posées par `batch_common.attach_identities` dans les TROIS constructeurs de file (`build_batches_list`, le converter, l'index généré en FK directe). Geste « Renommer le lot… » du menu de la card mère → `common:api_batch_label` (`editable_or_404`). Rangé sous sa source, le lot en est le PIED, une ligne (`foot_of`, `_batch_foot.html`, 2026-12-29)
 
 - **Domicile** : `wama/common/services/batch_identity.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3quater](../construction/ui/CARD_DESIGN.md)
 - **Module** : IDENTITÉ D'UN LOT — ce que la card mère, le volet, le menu « Ajouter à un lot », le calendrier et la page des partages disent d'un lot (2026-10-19, demande de Fabien : « seul le numéro identifie un batch, pas son contenu »).
-- **API publique** (14) :
+- **API publique** (15) :
   - `entry_file(element) -> str` — Le fichier d'ENTRÉE déclaré d'un élément (`spec.source_file` de sa spec de détail), en
   - `element_entry(element, origins=None) -> dict` — L'entrée DÉCLARÉE d'un élément : `{'name', 'text', 'nature', 'origin'}` (`''` / None quand
   - `element_entries(elements) -> list` — Les entrées déclarées de `elements`, dans leur ordre — leurs provenances lues en UNE
@@ -4112,6 +4115,7 @@ Ce que la card mère, le volet, le menu « Ajouter à un lot », le calendrier, 
   - `label_of(batch) -> str` — Le nom donné à la main à ce lot, ou ''.
   - `rename(batch, label: str) -> str` — Donne (ou efface, `label` vide) le nom d'un lot. Rend le nom retenu ('' = effacé).
   - `forget(batch) -> int` — Le nom part avec le lot (appelé par la suppression du lot, comme `batch_settings.forget`).
+  - `foot_of(row) -> dict` — Ce que DIT le pied d'un lot rangé sous sa card source (`_batch_foot.html`, `CARD_DESIGN §11`, accord de
 
 ### Import par lot
 
@@ -4340,7 +4344,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `wait_lost(item, error_field: str='error_message') -> bool` — Une card qui a CÉDÉ dans son lot (`AWAITING_RESOURCES`, le message `WAITING_PREFIX` écrit en
   - `variation_steps(pipeline, item) -> set` — Les étapes que les VARIATIONS de `item` jouent à sa place : celles que la règle du lot fait
   - `await_variations(item, app_id: str, pipeline, launch: str) -> str` — La source `item` a joué son amont commun : ses VARIATIONS jouent le reste. À son premier appel
-  - `variations_of(source) -> list` — Les VARIATIONS ACTIVES de `source` (rôle `variation:`, `derived_cards.role_kind`), dans
+  - `variations_of(source, *, active: bool=True, light: bool=False) -> list` — Les VARIATIONS ACTIVES de `source` (rôle `variation:`, `derived_cards.role_kind`), dans
   - `fusion_members(source, surface: str) -> dict` — Ce que la FUSION de `source` lit (`WAMA_QUALITE §10.12.1` points 6-7, palier 4) : ses variations
   - `stop_variations(source, **stop) -> int` — La source arrêtée arrête ses VARIATIONS en cours (`WAMA_QUALITE §10.12.1` point 6) — par le même
   - `repetition(passes: int, user, mode: str, keep: bool)` — Le PREMIER passage d'une répétition que lance un geste (`passes` passages), ou None pour un seul :
@@ -4388,7 +4392,7 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
 
 - **Domicile** : `wama/common/utils/batch_views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Les VUES DE LOT : fabrique commune (`make_batch_views`).
-- **API publique** (18) :
+- **API publique** (19) :
   - `default_reset(progress_field: str='progress') -> dict` — `DEFAULT_RESET` d'un élément dont la progression porte un autre nom (anonymizer :
   - `read_settings_payload(request, schema=None, schema_names=(), list_names=(), held=None)` — Les RÉGLAGES postés à une vue d'édition — JSON ou formulaire, coercés selon le schéma.
   - `held_settings(items, schema) -> dict` — {nom: valeur} des réglages du schéma que TOUS ces éléments tiennent déjà — une card, ou les
@@ -4399,6 +4403,7 @@ Les six ACTIONS de lot en une fabrique — `make_batch_views` : batch_start, bat
   - `element_declaration(work_model)` — La déclaration d'élément de `work_model` (`_ELEMENT_DECLARATIONS`), ou None. Inscrite au
   - `discard_entry(entry, work_model, *, on_delete=None) -> None` — Retirer une ENTRÉE de file — un lot et ses éléments, ou un élément seul : chaque élément par
   - `settings_saved(item, touched, *, before=None, user=None, place: str='settings') -> None` — Une fois les réglages d'un élément ENREGISTRÉS — par ses trois écrivains (la ⚙ de sa card,
+  - `lay_settings(item, values: dict, *, user=None, place: str='settings') -> None` — Pose sur `item` des réglages TELS QU'UNE AUTRE CARD LES TIENT (`{colonne ou option: valeur}` : l'originale
   - `write_element_settings(item, data, *, user=None, place: str='settings') -> list` — Pose `data` sur l'élément `item` par l'écrivain de réglages DÉCLARÉ de son app — celui de sa
   - `element_label(item, item_label=None) -> str` — Le nom LISIBLE d'un élément : celui que l'app déclare (`item_label`), sinon le premier de ses
   - `own_name(item) -> str` — Le nom que l'utilisateur a DONNÉ à l'élément par un de ses réglages (une colonne de
@@ -5429,7 +5434,7 @@ Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce 
 - **API publique** (10) :
   - `composing_setting(card) -> tuple` — `(source, nom du réglage)` quand `card` est une card DÉRIVÉE dont un process de la source
   - `is_active(card, _depth: int=0) -> bool` — La card est-elle active ? Active dans son contenant (le réglage de la source qui compose ses
-  - `inactive_ids(items) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées — les lots et leurs
+  - `inactive_ids(items, _depth: int=0) -> set` — Les identifiants (texte) des cards de `items` qui sont désactivées — les lots et leurs
   - `active_only(items) -> list` — `items` sans ses cards désactivées, dans leur ordre — ce que lancent « Tout lancer » et le
   - `active_extracts(cards, user) -> list` — Les EXTRAITS encore actifs des cards `cards` que `user` peut modifier : ce que la désactivation
   - `nothing_to_launch(items) -> str` — Pourquoi un lancement n'a rien lancé quand TOUTES ses cards sont désactivées ; '' sinon. Dit par
@@ -6976,7 +6981,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `request_text_changes(user, app: str, pk: int, instruction: str) -> dict` — Ask for changes on the text of one of the user's items: « shorten it », « write the section on the
   - `launch_batch(user, app: str, batch_id: int, passes: int=1, keep_versions: bool=True, order: str='') -> dict` — Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
   - `set_batch_order(user, app: str, batch_id: int, mode: str) -> dict` — Switch the order of a RUNNING batch — the button of the batch card's order line. Takes effect
-  - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
+  - `start_process_on_batch(user, app: str, batch_id: int, process: str, upstreams: str='', confirm: bool=False, source_id: int=0) -> dict` — Run ONE step on every item of one of the user's batches — the ▶ of a step in the band of the
   - `update_batch_settings(user, app: str, batch_id: int, settings: dict=None, promote_from: int=None, realign: bool=False, scope: str='', replace_own: list=None) -…` — Set the settings of a whole batch — ONE of three gestures:
   - `duplicate_batch(user, app: str, batch_id: int) -> dict` — Duplicate one of the user's batches with all its items, to run it again with other
   - `delete_batch(user, app: str, batch_id: int, confirm: bool=False, with_drawn: bool=False) -> dict` — Delete one of the user's batches AND all its items. Destructive and not undoable: say how

@@ -4032,8 +4032,8 @@ def api_process_on_batch(request, surface: str, pk: int, process: str):
     batch_model = batch_model_for_app(surface)
     if work_model is None or batch_model is None:
         return JsonResponse({'error': f"{surface} n'a pas de lot"}, status=404)
-    of = request.GET.get('of') or request.POST.get('of') or ''
-    if of:                       # le droit se juge sur la SOURCE, puis card par card ; le lot tient l'une d'elles
+    of = request.GET.get('of', request.POST.get('of'))
+    if of is not None:           # le droit se juge sur la SOURCE, puis card par card ; le lot tient l'une d'elles
         if not of.isdecimal():
             return JsonResponse({'error': 'card source inconnue'}, status=404)
         elements = variations_of(editable_or_404(work_model, request.user, pk=of), active=False)
@@ -4344,7 +4344,7 @@ def api_result_reference(request, surface: str, nature: str, pk: int):
     """
     from django.shortcuts import get_object_or_404
     from wama.common.services import result_evaluation as evaluation
-    from wama.common.utils.batch_common import batch_elements, batch_model_for_app
+    from wama.common.utils.batch_common import batch_elements, batch_model_for_app, lot_measures
     from wama.common.utils.preview_registry import PreviewRegistry
 
     if nature not in ('element', 'lot'):
@@ -4366,7 +4366,7 @@ def api_result_reference(request, surface: str, nature: str, pk: int):
 
     def state():
         if nature == 'lot':
-            return {'batch': evaluation.batch_evaluation(surface, targets)}
+            return {'batch': lot_measures(targets)[0]}           # ce que dit sa card mère
         return {'item': evaluation.item_evaluation(surface, targets[0])}
 
     if request.method == 'GET':

@@ -4221,9 +4221,18 @@ class VariationsOfACardTest(TestCase):
                 self.assertEqual(4, len(launched.call_args.args[1]))
                 path = row['url'].split('?')[0]
                 foreign = reverse('common:api_process_on_batch', args=[app, 10 ** 8, played[0].key])
-                for wrong in (path + '?of=0', path + '?of=%C2%B2', foreign + f'?of={source.pk}'):
+                for wrong in (path + '?of=', path + '?of=0', path + '?of=%C2%B2', foreign + f'?of={source.pk}'):
                     self.assertEqual(404, self.client.post(wrong).status_code, wrong)
-                self.assertIn(f"lot #{row['lot']} ", refusal[1], 'the refusal names the lot to launch')
+                self.assertIn(f"lot #{row['lot']} de cette card (source_id {source.pk})", refusal[1],
+                              'the refusal names the lot to launch, and for which card')
+                with mock.patch('wama.common.utils.process_views.start_on_batch',
+                                return_value=({'started': [1], 'skipped': []}, None)) as launched, \
+                        mock.patch('wama.tool_api._batch_write_refusal', return_value=None):
+                    from wama.tool_api import start_process_on_batch
+                    told = start_process_on_batch(user, app, row['lot'], played[0].key, confirm=True, source_id=source.pk)
+                self.assertEqual([1], told.get('started'), told)
+                self.assertEqual({d.VARIATION}, {d.role_kind(c.derived_role) for c in launched.call_args.args[1]},
+                                 'the assistant launches what the page launches')
 
                 for card in batch_plan.variations_of(source):
                     card_activity.set_active(card, False, user=user)

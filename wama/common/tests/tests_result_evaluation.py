@@ -849,6 +849,49 @@ class AgreementWithoutReferenceTest(_WitnessSurface):
         self.assertIsNotNone(row['evaluation'])
         self.assertIsNone(row['agreement'], 'with a reference, the measure speaks, not the agreement')
 
+    def test_an_engine_put_aside_concludes_nothing_wherever_the_lot_is_read(self):
+        """Fresh reviewer, 2026-12-31: only a lot filed under its source left its deactivated cards out, and only for
+        the page. One rule (`batch_common.lot_measures`), three doors: the queue, the state read by the assistant
+        (`_batch_measures`), the reference of the lot ; for the measure and for the agreement alike."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from django.urls import reverse
+        from wama import tool_api
+        from wama.common.services import card_activity
+        from wama.common.utils.batch_common import build_batches_list
+        from wama.composer.models import ComposerBatch, ComposerBatchItem
+        self.client.force_login(self.user)
+
+        def lot(*cards):
+            batch = ComposerBatch.objects.create(user=self.user)
+            for row, card in enumerate(cards):
+                ComposerBatchItem.objects.create(batch=batch, generation=card, row_index=row)
+            return batch
+
+        def queue():
+            return {row['obj'].pk: row for row in build_batches_list(
+                self.user, batch_model=ComposerBatch, work_attr='generation')}
+
+        def engines(measured):
+            return [m['model_key'] for m in (measured or {}).get('models') or ()]
+        cards = [self._item(text, model=name) for text, name in (
+            ('le chat dort', 'a'), ('le chien dort', 'b'), ('le loup court', 'c'))]
+        batch = lot(*cards)
+        self.assertEqual(3, len(queue()[batch.pk]['agreement']['groups'][0]['engines']))
+        card_activity.set_active(cards[0], False, user=self.user)
+        self.assertEqual(2, len(queue()[batch.pk]['agreement']['groups'][0]['engines']))
+        evaluation.attach_reference(SURFACE, cards, self._upload('le chat dort'))
+        kept = ['composer:b', 'composer:c']
+        told = tool_api._batch_measures(SURFACE, {'items': [{'id': card.pk} for card in cards]})
+        state = self.client.get(reverse('common:api_result_reference', args=[SURFACE, 'lot', batch.pk])).json()
+        self.assertEqual([kept] * 3, [engines(queue()[batch.pk]['evaluation']), engines(told['evaluation']),
+                                      engines(state['batch'])], 'the best engine is put aside')
+        # Read once for the page: another lot costs its own measure, never one more reading of what is put aside.
+        lot(self._item('le chat dort', model='d'))
+        with CaptureQueriesContext(connection) as seen:
+            queue()
+        self.assertEqual(1, sum('common_batchactivity' in q['sql'].lower() for q in seen.captured_queries))
+
     def test_a_failing_declaration_never_takes_the_queue_down(self):
         from wama.common.utils.batch_common import build_batches_list
         from wama.composer.models import ComposerBatch, ComposerBatchItem

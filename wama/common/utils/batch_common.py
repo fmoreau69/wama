@@ -396,10 +396,24 @@ def _batch_agreement(works):
         return None
 
 
-def lot_measures(works) -> tuple:
+def _put_aside(works) -> set:
+    """Les identifiants (texte) des cards désactivées parmi `works` ; vide, et dit au journal, si leur état est illisible."""
+    from wama.common.services.card_activity import inactive_ids
+    try:
+        return inactive_ids(works)
+    except Exception:
+        logger.warning('[batch] cards désactivées illisibles', exc_info=True)
+        return set()
+
+
+def lot_measures(works, off=None) -> tuple:
     """`(évaluation, accord)` d'un lot — ce que dit la ligne « Évaluation » de sa card mère : la
     comparaison contre la référence, sinon, et seulement sinon, l'accord ENTRE les moteurs. Lue par la
-    file (`build_batches_list`) et par l'assistant (`tool_api.get_batch_state`)."""
+    file (`build_batches_list`), par l'assistant (`tool_api.get_batch_state`) et par la référence du lot
+    (`api_result_reference`). Ses cards ACTIVES seules (2026-12-31), comme son pied et la fusion : un moteur
+    laissé de côté ne conclut rien. `off` : les désactivées, déjà lues pour toute la page."""
+    off = _put_aside(works) if off is None else off
+    works = [work for work in works if str(work.pk) not in off]
     evaluation = _batch_evaluation(works)
     return evaluation, None if evaluation else _batch_agreement(works)
 
@@ -485,6 +499,9 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
     batches = list(batches)
     references = references_for(batch_model, [b.pk for b in batches])
     kept_limits = {}
+    # Les cards désactivées, lues ENSEMBLE pour la page : ni l'évaluation d'un lot ni son pied ne les comptent.
+    off = _put_aside([work for batch in batches for it in getattr(batch, items_related).all()
+                      if (work := getattr(it, work_attr, None) if work_attr else it) is not None])
     result = []
     for batch in batches:
         arrangement = entry_arrangement(user, batch, received_lines)
@@ -525,8 +542,8 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
             batch.total = len(items)
         works = [it.elem for it in items if it.elem]
         statuses = normalized_statuses(works)
-        evaluation, agreement = lot_measures(works)
-        row = {'obj': batch, 'items': items, **status_counts(works),
+        evaluation, agreement = lot_measures(works, off)
+        row = {'obj': batch, 'items': items, 'inactive': off, **status_counts(works),
                'evaluation': evaluation, 'agreement': agreement,
                # ETA AGRÉGÉE de la card mère (`_batch_card.html`, `data-eta-ids`, lue par
                # `wama-eta.js`) — un CSV. Posée ICI le 2026-10-16 : huit apps la recalculaient
@@ -613,7 +630,7 @@ def nest_derived_lots(rows):
         host = hosts.get(next(iter(sources))) if len(sources) == 1 else None
         if host is not None and host[0] is not row:
             above[id(row)] = (host, next(iter(sources)))
-    top, nested = [], []
+    top = []
     for row in rows:
         # Remonter la lignée : elle doit finir sur une ligne du niveau supérieur, jamais revenir.
         seen, cursor = {id(row)}, above.get(id(row))
@@ -626,35 +643,13 @@ def nest_derived_lots(rows):
         (_, item), source = above[id(row)]
         row['derived_of'] = source
         item.derived_lots = getattr(item, 'derived_lots', []) + [row]
-        nested.append(row)
         # La source DIT ses cards dérivées : la décoration de la page (`decorate_cards`) les atteint
         # par elle — les vues ne décorent que les lignes du niveau supérieur rendues ici.
         host = getattr(item, 'elem', item)
         if host is not None:
             host.derived_elements = list(getattr(host, 'derived_elements', None) or ()) + [
                 e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
-    _mark_inactive(nested)
     return top
-
-
-def _mark_inactive(rows):
-    """Pose `inactive` sur chaque lot rangé sous une source : ses cards désactivées, lues ensemble pour la page —
-    le pied du lot (`batch_identity.foot_of`) ne compte que les actives."""
-    if not rows:
-        return
-    from wama.common.services.card_activity import inactive_ids
-    try:
-        off = inactive_ids([e for row in rows for e in (getattr(it, 'elem', it) for it in row.get('items') or ())
-                            if e is not None])
-    except Exception:
-        logger.warning('[batch] cards désactivées illisibles', exc_info=True)
-        off = set()
-    for row in rows:
-        row['inactive'] = off
-        cards = [e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
-        kept = [e for e in cards if str(e.pk) not in off]
-        if row.get('evaluation') and len(kept) < len(cards):   # le pied et sa ligne « Évaluation » : les actives seules
-            row['evaluation'] = _batch_evaluation(kept)
 
 
 def card_label_of(element, link=None, lot_mates=None) -> str:

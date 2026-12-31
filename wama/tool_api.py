@@ -7013,6 +7013,7 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str, upstream
         confirm:   true once the user has agreed to that choice.
         source_id: id of the SOURCE card whose variations this batch holds — runs the step on all its
                    variations, whatever batch they are in, and on no other card (the ▶ framed on the source).
+                   Give it whenever start_process refused a card because its batch plays the step.
 
     Returns:
         {"started": [ids], "skipped": [{"id", "reason"}], "app", "batch_id", "process"} or {"error"}
