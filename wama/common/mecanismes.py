@@ -5684,7 +5684,7 @@ MECHANISMS = (
               "d'une autre nature que son lot est refusé et proposé en nouvelle card. Dans la page : "
               "l'onglet « Éléments d'entrée » de la card. Un lot sans source montre un fichier par card "
               "(`lot_inputs`) : en ajouter fait une card du lot, en retirer supprime la sienne. Routes "
-              "`common:api_card_inputs` et `common:api_lot_inputs`, outils `get_item_files` et `change_item_files`",
+              "`common:api_card_inputs` et `common:api_lot_inputs`, outils `get_item_files`, `change_item_files` et `add_file_to_batch`",
               'wama/common/services/card_inputs.py', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/input_views.py', 'wama/common/services/lot_inputs.py',
                        'wama/common/static/common/js/wama-card-inputs.js'),

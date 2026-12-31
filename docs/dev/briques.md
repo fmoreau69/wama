@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**318 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**319 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -2844,7 +2844,7 @@ Télécharge une source distante vers le FileField, déclaré par WAMA_INGEST. �
 
 - **Domicile** : `wama/common/utils/source_ingest.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : source_ingest — Ingest média DÉCLARATIF et COMMUN (hors common/manifests/**).
-- **API publique** (14) :
+- **API publique** (15) :
   - `is_remote(ref) -> bool` — Cette entrée est-elle une URL à télécharger (http, https) plutôt qu'un chemin ?
   - `declared_mode(model) -> str` — Le mode (`audio` | `smart` | `media`) qu'un modèle d'élément DÉCLARE pour son entrée
   - `app_mode(app_id) -> str` — Le mode d'une URL destinée à l'app `app_id` : celui que son modèle d'élément déclare
@@ -2854,6 +2854,7 @@ Télécharge une source distante vers le FileField, déclaré par WAMA_INGEST. �
   - `download_to_user(user, url, mode='media') -> str` — Télécharge `url` dans l'espace temporaire de `user` et rend son chemin (relatif à
   - `queue_sas_download(user, url) -> str` — Met en file le téléchargement d'une ADRESSE dans le sas de `user`, sans créer de card — le
   - `download_to_sas_now(user_id, url)` — Le corps de `common.download_to_sas` : télécharge au sas, puis PRÉVIENT — l'arrivée (le nom
+  - `learn_file_facts(instance, path, fname, *, title='', derive=None, former=None) -> list` — Ce que la card SAIT de son fichier d'entrée (`WAMA_INGEST` : nom, taille, titre, durée, et ce que son app en
   - `ensure_local_input(instance, *, console=None, derive=None)` — Si `instance` déclare `WAMA_INGEST` et a une URL dans son champ source mais
   - `ingest_state(instance)` — Ce que l'Entrée d'une card peut dire de sa SOURCE distante tant que le fichier manque :
   - `ingest_now(instance)` — Le téléchargement DE CRÉATION (tâche `common.ingest_source`) : `ensure_local_input`, avec
@@ -2895,7 +2896,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
 
 - **Domicile** : `wama/common/utils/port_fields.py` · **doc** : [docs/construction/ui/INPUT_MODEL_MATCHING.md](../construction/ui/INPUT_MODEL_MATCHING.md)
 - **Module** : OÙ SE RANGE LA VALEUR D'UN PORT — le lecteur commun des entrées d'un élément (2026-11-24).
-- **API publique** (38) :
+- **API publique** (41) :
   - `register_port_fields(model, mapping: dict, *, table=(), legacy: dict=None, aliases: dict=None, caches: dict=None) -> None` — Déclare, pour le modèle d'élément `model` (classe, instance ou `'app.Modèle'`), le champ des
   - `registered_caches() -> dict` — Les caches texte déclarés des contenus, par étiquette de modèle (`_CACHES`).
   - `registered_aliases() -> dict` — Les anciens noms des ports renommés, par étiquette de modèle (`_ALIASES`).
@@ -2909,6 +2910,7 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `watched_value(element, name: str)` — La valeur qu'un process SURVEILLE sous `name` (`process_runs.snapshot`) : celle
   - `port_field_map(model) -> dict` — `{port: champ}` que le modèle d'élément déclare (`register_port_fields`), ou {}.
   - `port_field(model, port: str) -> str` — Le champ du modèle d'élément `model` (classe ou instance) qui porte la valeur de `port` —
+  - `port_of_field(model, name: str) -> str` — Le port dont la colonne FICHIER `name` garde l'entrée ('' : ce n'en est pas une) — l'inverse de
   - `ports_sharing(model, field: str) -> list` — Les ports que le modèle range dans le MÊME champ `field` (déclarés), dans l'ordre déclaré.
   - `port_value(element, port: str)` — La valeur de `port` sur `element` : le fichier (`FieldFile`) ou le texte du champ qui le
   - `input_rows(element, port=None) -> list` — Les lignes de la table commune des entrées de cette card (d'un port, ou de tous), par port
@@ -2919,6 +2921,8 @@ Où se range la valeur d'un port d'entrée sur un élément : `register_port_fie
   - `card_inputs(element) -> list` — Ce que la card a REÇU, port par port : `[(port, valeur)]` — un fichier par rang pour un port
   - `ranked_files(element) -> list` — `[(port, rang, fichier)]` de ce que la card a reçu, dans son ordre — le RANG est celui de sa ligne
   - `store_port_inputs(element, port: str, received) -> int` — Range sur `element` (déjà créé) ce qu'il a REÇU sur `port` — des `ReceivedInput`
+  - `store_port_rank(element, port: str, item, rank: int=None) -> int` — UN fichier d'un port de la table qui en garde plusieurs (le contexte d'une card) : `item` prend la place de
+  - `drop_port_rank(element, port: str, rank: int) -> None` — RETIRE le fichier du rang `rank` d'un port de la table : il est libéré, et ceux qui le suivent se resserrent —
   - `store_received_ports(request, user, element, app_name: str, ports=None) -> str` — Range sur `element` (déjà créé) ce que la requête de dépôt a reçu sur chacun des ports que
   - `store_by_nature(element, ports, received) -> str` — UNE entrée que plusieurs ports se disputent (l'avatar : photo OU objet 3D) : `received`
   - `release_inputs(element, port=None) -> int` — La card part (ou un port est remplacé) : ses lignes de la table s'oublient, et chacun de
@@ -3426,7 +3430,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (255) :
+- **API publique** (258) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -3545,6 +3549,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_item_history(user, app: str, pk: int, limit: int=50, offset: int=0) -> dict` — The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
   - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False, to_gesture: int=0) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
   - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
+  - `get_item_files(user, app: str, pk: int) -> dict` — The FILES an existing item works on, input by input, and what can be changed on it. Use it before
+  - `change_item_files(user, app: str, pk: int, file: str='', port: str='', rank: int=None, remove: bool=False) -> dict` — REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
+  - `add_file_to_batch(user, app: str, batch_id: int, file: str) -> dict` — ADD a file to one of the user's batches of different files. In such a batch a file is an item: this
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int=0, second: int=0, other: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings
@@ -4183,7 +4190,9 @@ Endpoints génériques : sortir une card d'un batch, réordonner DANS un lot, or
 
 - **Domicile** : `wama/common/utils/queue_manipulation.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : WAMA Common — Manipulation DIRECTE de la file (CARD_DESIGN §3bis) : vues génériques.
-- **API publique** (4) :
+- **API publique** (6) :
+  - `nature_refusal(work, members) -> str` — Pourquoi `work`, tel qu'il est, n'aurait pas sa place parmi `members` ('' s'il l'a) — la règle du
+  - `lot_nature_follows(work, lot) -> None` — Le lot d'UNE card porte la nature de cette card (`batch_extra`) : elle vient de changer, il la suit.
   - `consolidate_arrival(work_model, ids, user) -> list` — Range des éléments arrivés ENSEMBLE (un dépôt, un import, un fichier de lot) : un lot PAR
   - `ids_from_request(request)` — Identifiants postés — quelle que soit la FORME de la requête.
   - `make_queue_manipulation_views(*, work_model, batch_model, item_model, fk_name, get_user, item_extra=None, batch_extra=None, group_key=None)` — Retourne {'remove_from_batch', 'reorder', 'reorder_queue', 'move_to_batch',
@@ -4440,11 +4449,12 @@ La card, brique COMPOSÉE de sept parts (Entrée, Réglages, Sortie, État, Acti
 
 - **Domicile** : `wama/common/utils/card_layout.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
 - **Module** : L'agencement des CARDS d'une file (`WAMA_VOLETS §3-ter`, marche 6 — 2026-12-24).
-- **API publique** (10) :
+- **API publique** (11) :
   - `card_tree(layout: dict) -> dict` — L'arbre des parts d'une disposition gardée (`{'rows': [part, …]}`) : UNE card, donc une seule
+  - `with_inputs(layout: dict) -> dict` — La disposition `layout`, avec la part « Éléments d'entrée » quand elle a été gardée AVANT qu'elle n'existe
   - `canonical(declared, layout: dict) -> dict` — La disposition `layout` de la card, sous sa forme unique : UNE composition, toutes ses parts dedans — une
   - `card_css(layout: dict) -> str` — Les règles qui rendent l'agencement `layout` à toutes les cards d'une file. Large : une grille dont les
-  - `reading(user) -> dict` — Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu), `arranged`
+  - `reading(user) -> dict` — Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu, avec
   - `default_density() -> str`
   - `starting_layout(user) -> dict` — D'où part un geste sur les cards de `user`, à l'écran (`starting`, `wama-card-layout.js`) comme par
   - `always_kept(user) -> bool` — Un agencement de cards égal au défaut se garde-t-il ? Oui pour un compte d'une autre densité que celle par
@@ -4654,7 +4664,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (58) :
+- **API publique** (60) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True, header: bool=True, left: bool=True, footer: bo…` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module) — et, depuis le
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `card_bricks() -> dict` — Les briques de SURFACE que le volet monte pour la card qu'on y regarde, `{section: brique}` —
@@ -5708,6 +5718,25 @@ Profils DÉCLARÉS (bruit rose à un rapport signal/bruit donné, champ lointain
   - `add_noise(wave, sr: int, snr_db: float, rng) -> np.ndarray` — Ajoute un bruit rose tel que parole active / bruit = `snr_db`.
   - `reverberate(wave, sr: int, rt60_s: float, rng) -> np.ndarray` — Réverbération synthétique : réponse impulsionnelle = trajet direct + queue de bruit à
   - `degrade(wave, sr: int, profile: str) -> np.ndarray` — Applique le profil déclaré `profile` : réverbération, puis bruit, puis atténuation ;
+
+### Fichiers d'une card existante (voir, remplacer, ajouter, retirer)
+
+Changer le FICHIER d'une card sans en refaire une autre (2026-12-31, décisions de Fabien des 26/11 et 29/12). Contrat : une card dont on remplace le fichier est, à ses réglages près, celle qui serait née avec lui — même porte (`media_paths.received_port`), même rangement (`port_fields`), même lecture (`source_ingest.learn_file_facts` et le `derive` de l'app). Jamais sous un traitement ; le résultat reste lisible et les étapes qui lisaient l'ancien fichier se périment (elles le SURVEILLENT) ; versions activées, il est d'abord gardé ; l'ancien fichier est libéré ; les variations suivent leur source ; une card née d'une autre le tient d'elle ; un fichier d'une autre nature que son lot est refusé et proposé en nouvelle card. Dans la page : l'onglet « Éléments d'entrée » de la card. Un lot sans source montre un fichier par card (`lot_inputs`) : en ajouter fait une card du lot, en retirer supprime la sienne. Routes `common:api_card_inputs` et `common:api_lot_inputs`, outils `get_item_files`, `change_item_files` et `add_file_to_batch`
+
+- **Domicile** : `wama/common/services/card_inputs.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
+- **Module** : Les FICHIERS d'une card qui existe déjà : les voir, les remplacer, en ajouter, en retirer (2026-12-31, `CARD_DESIGN` « La card d'entrée imbriquée », décisions de Fabien des 2026-11-26 et 2026-12-29).
+- **API publique** (11) :
+  - `class InputsRefused(ValueError)` — Le geste refusé, avec sa raison lisible. `new_cards` : ces fichiers feraient de NOUVELLES cards.
+  - `fixed_reason(card) -> str` — Pourquoi les fichiers de cette card ne se changent pas SUR ELLE ('' : ils se changent). Ce qui passera (un
+  - `busy_reason(card) -> str` — Un traitement en cours lit le fichier : lui, ou celui d'une variation qui le suivrait.
+  - `held(card) -> dict` — `{app, id, fixed, source, busy, ports: [{id, label, accept, several, required, replaceable, removable, files:
+  - `read_only(payload: dict) -> dict` — `held`, pour qui la voit sans pouvoir la changer.
+  - `file_name(card, port: str, rank: int, value) -> str` — Le nom sous lequel la personne a donné ce fichier, sinon celui qu'il a sur le disque.
+  - `check(card, port_id: str, received) -> dict` — Le port que `received` peut remplir sur `card`, sans rien écrire. Lève `InputsRefused`.
+  - `change(card, port_id: str, received=(), *, rank: int=None, remove: bool=False, user=None, place: str='settings', keep: bool=True) -> dict` — Change les fichiers de `port_id` sur `card` (celle que `user` peut écrire, `forks.writing`) :
+  - `change_all(card, given=None, gone=(), *, rank: int=None, user=None, place: str='settings') -> list` — UN geste, plusieurs changements : `given` = `{port: fichiers reçus}`, `gone` = `[(port, rang)]` à retirer. Tout
+  - `fetch_address(card, port_id: str, address: str, *, user) -> None` — Télécharge `address` pour le port, hors de la requête (`common.fetch_card_input`) : la card garde son fichier
+  - `take_address(card, port_id: str, address: str, *, user) -> str` — Le corps de `common.fetch_card_input` : télécharge, range sur le port, PRÉVIENT. Rend '' ou la raison du refus —
 
 ### Garde-fou des médias (processus)
 
@@ -6875,7 +6904,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (255) :
+- **API publique** (258) :
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
   - `takes_confirm(fn) -> bool` — L'outil prend-il `confirm` — la forme par laquelle il exécute un geste à confirmer, une fois
@@ -6994,6 +7023,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_item_history(user, app: str, pk: int, limit: int=50, offset: int=0) -> dict` — The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
   - `undo_item_gestures(user, app: str, pk: int, redo: bool=False, track: str='', count: int=1, every: bool=False, confirm: bool=False, to_gesture: int=0) -> dict` — UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
   - `set_card_active(user, app: str, pk=0, active: bool=True, ids: list=None, only: bool=False) -> dict` — Turn an item OFF (or back ON) in what CONTAINS it, without removing it. An item of a batch
+  - `get_item_files(user, app: str, pk: int) -> dict` — The FILES an existing item works on, input by input, and what can be changed on it. Use it before
+  - `change_item_files(user, app: str, pk: int, file: str='', port: str='', rank: int=None, remove: bool=False) -> dict` — REPLACE the file an existing item works on — or, on an input that keeps several (its context), add,
+  - `add_file_to_batch(user, app: str, batch_id: int, file: str) -> dict` — ADD a file to one of the user's batches of different files. In such a batch a file is an item: this
   - `list_item_versions(user, app: str, pk: int) -> dict` — List the VERSIONS of an item: the results the user chose to keep. An item has none until
   - `compare_item_versions(user, app: str, pk: int, first: int=0, second: int=0, other: int=0) -> dict` — COMPARE two kept versions of an item, or one with its present result: the settings, models,
   - `keep_item_version(user, app: str, pk: int) -> dict` — KEEP the item's present result as a version — its files, texts, intermediate outputs, settings

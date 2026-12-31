@@ -44,6 +44,7 @@ class _Element:
         app_label = 'demo_pipeline'
         object_name = 'Element'
         label_lower = 'demo_pipeline.element'
+        concrete_fields = ()
 
     _next = 0
 

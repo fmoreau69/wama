@@ -6096,12 +6096,9 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
     else:
         if not file:
             return {'error': "Donnez le fichier (`file`)."}
-        from wama.common.app_registry import studio_node_ports
-        declared = next((p for p in (studio_node_ports(app) or {}).get('inputs') or [] if p.get('id') == port),
-                        {'id': port, 'types': []})
         item, _refusal = _versioned_item(user, app, pk, write=False)
         try:
-            data[designation_field(port)] = _port_file(user, app, element_domain(item) or '', declared, file)
+            data[designation_field(port)] = _held_file(user, read['app'], element_domain(item) or '', port, file)
         except InputRefused as refused:
             return {'error': str(refused)}
     status_code, payload = _route_view(user, 'common:api_card_inputs', [app, pk], data=data)
@@ -6109,6 +6106,51 @@ def change_item_files(user, app: str, pk: int, file: str = '', port: str = '', r
         return {'error': (payload or {}).get('error') or f'HTTP {status_code}',
                 **({'new_cards': True} if (payload or {}).get('new_cards') else {})}
     return payload
+
+
+def _held_file(user, app: str, domain: str, port: str, file: str) -> str:
+    """The path of `file`, given to the input `port` an existing item or batch holds (`_port_file`)."""
+    from wama.common.app_registry import studio_node_ports
+    declared = next((p for p in (studio_node_ports(app) or {}).get('inputs') or [] if p.get('id') == port),
+                    {'id': port, 'types': []})
+    return _port_file(user, app, domain, declared, file)
+
+
+@tool_effect(WRITE)
+def add_file_to_batch(user, app: str, batch_id: int, file: str) -> dict:
+    """
+    ADD a file to one of the user's batches of different files. In such a batch a file is an item: this
+    creates its item, with the settings the others share, and starts nothing. To take a file out, delete its
+    item (`delete_item`); to replace the file of one item, use `change_item_files`.
+
+    Args:
+        app:      app id the batch belongs to (e.g. transcriber, enhancer.audio).
+        batch_id: the batch id (`list_my_items` shows each item's batch).
+        file:     the file to add: a path (find_user_files), an http(s) URL or a media-library asset name.
+
+    Returns:
+        {"app","batch_id","added": [the new item's id],"apart": [{"name","reason"}] when the item was made
+        BESIDE the batch, its file being of another nature: say so} or {"error"}
+    """
+    from django.http import Http404
+    from wama.common.utils.media_paths import InputRefused, designation_field
+    if refusal := _batch_write_refusal(user, app, batch_id):
+        return refusal
+    if not file:
+        return {'error': "Donnez le fichier (`file`)."}
+    try:
+        _status, held = _route_view(user, 'common:api_lot_inputs', [app, int(batch_id)], method='get')
+        port = next((p['id'] for p in (held or {}).get('ports') or []), '')
+        if not port:
+            return {'error': "Ce lot ne travaille pas sur des fichiers."}
+        status_code, payload = _route_view(user, 'common:api_lot_inputs', [app, int(batch_id)], data={
+            designation_field(port): _held_file(user, held['app'], held['domain'], port, file)})
+    except InputRefused as refused:
+        return {'error': str(refused)}
+    except Http404:
+        return {'error': f"Fichiers : lot {app}#{batch_id} introuvable."}
+    return _verdict(status_code, payload, f"Fichiers du lot {app}#{batch_id}") or {
+        'app': app, 'batch_id': batch_id, 'added': payload['added'], 'apart': payload['apart']}
 
 
 @tool_effect(READ)
@@ -10832,6 +10874,7 @@ TOOL_REGISTRY = {
     'set_card_active':  set_card_active,
     'get_item_files': get_item_files,
     'change_item_files': change_item_files,
+    'add_file_to_batch': add_file_to_batch,
     'list_item_versions': list_item_versions,
     'compare_item_versions': compare_item_versions,
     'keep_item_version': keep_item_version,
@@ -13739,6 +13782,7 @@ ROUTE_TOOLS = {
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',
     'common:api_card_inputs': 'change_item_files',             # the tool posts the card's view
+    'common:api_lot_inputs': 'add_file_to_batch',               # the tool posts the batch's view ; removing : `delete_item`
     'common:api_card_versions_compare': 'compare_item_versions',
     # « Partager… » of an item or a batch (2026-12-22) : the tool posts the modal's view.
     'common:api_partage': 'share_item',

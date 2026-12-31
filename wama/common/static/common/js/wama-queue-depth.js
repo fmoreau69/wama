@@ -245,7 +245,6 @@
         var line = document.createElement('div');
         line.className = 'wama-depth-lineage';
         line.textContent = names.join(' › ') + ' ›';
-        line.title = line.textContent;
         host.prepend(line);
     }
 

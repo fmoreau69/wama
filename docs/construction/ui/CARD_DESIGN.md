@@ -1219,8 +1219,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     - *Lot sans source* (`services/lot_inputs.py`, route `common:api_lot_inputs`) : un bouton « Éléments d'entrée » sous la
       card mère, un fichier par card. En ajouter fait une card par le dépôt de l'app, qui entre dans le lot et prend les réglages
       que toutes ses sœurs partagent ; d'une autre nature, elle reste à côté et c'est dit. En retirer supprime sa card, après
-      accord ; jamais une card en cours, ni la dernière. Un lot reçu se regarde seulement. L'assistant a déjà ces gestes
-      (`add_to_<app>`, `move_item_to_batch`, `delete_item`).
+      accord ; jamais une card en cours, ni la dernière. Un lot reçu se regarde seulement. L'assistant ajoute par la même
+      route (`add_file_to_batch`) et retire par `delete_item`, qui demande l'accord.
   - ✅ **(1) construit le 2026-12-29** :
     - *Chaîne* : `AppPipeline.lot_steps` rend sur la source les étapes que ses variations jouent, encadrées, à leur place
       (« sur le lot, 2 cards sur 3 ») ; leur ▶ les relance sur les cards actives, la ⚙ de la source les règle. Une card

@@ -222,7 +222,8 @@ def _holds_tabs(node: dict) -> bool:
 
 
 def reading(user) -> dict:
-    """Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu), `arranged`
+    """Ce qui décide des cards de `user` : `density` (celle de son profil), `layout` (l'agencement lu, avec
+    les parts nées depuis qu'il l'a gardé), `arranged`
     (`stored`, `chosen`, `validated` ou '' : d'où il vient) et `own`, vrai quand c'est lui qui se montre — ni un
     défaut validé pour tous, ni un agencement gardé, ne passe devant une densité choisie."""
     from wama.common.utils.volet import DENSITY_FIRST, LAYOUT_SETTING, layout_of, read_layout_settings
@@ -231,7 +232,7 @@ def reading(user) -> dict:
     stored, choice, first = read_layout_settings(user, CARD_PAGE, LAYOUT_SETTING, CARD_PAGE, DENSITY_FIRST)
     layout = layout_of(user, CARD_PAGE, read=(stored, choice))
     arranged = next((source for source in ('stored', 'chosen', 'validated') if layout.get(source)), '')
-    return {'density': density, 'layout': layout, 'arranged': arranged,
+    return {'density': density, 'layout': with_inputs(layout), 'arranged': arranged,
             'own': bool(arranged) and not first and (arranged != 'validated' or density == default)}
 
 
@@ -246,7 +247,7 @@ def starting_layout(user) -> dict:
     from wama.common.utils.volet import declaration, declared_layout_of
     found = reading(user)
     if found['own'] or found['arranged'] in ('stored', 'chosen'):
-        return with_inputs(found['layout'])
+        return found['layout']
     return {**declared_layout_of(declaration(CARD_PAGE)), 'removed': list(DENSITY_HIDES.get(found['density'], ()))}
 
 
@@ -269,11 +270,10 @@ def card_state(user, page: str | None = None, seen: dict | None = None) -> dict:
     if not getattr(user, 'is_authenticated', False):
         return {'design': _density_field().default, 'arranged': '', 'css': '', 'config': {}}
     found = seen or reading(user)
-    layout, arranged = with_inputs(found['layout']), found['arranged']
+    layout, arranged = found['layout'], found['arranged']
     config = {
         'design': OWN_DESIGN if found['own'] else found['density'], 'density': found['density'], 'arranged': arranged,
-        'mark': layout_mark(found['layout']),              # de ce qui est GARDÉ, tel quel
-        'tabs': list(CARD_TABS), 'tree': card_tree(layout), 'removed': list(layout.get('removed') or []),
+        'mark': layout_mark(layout), 'tabs': list(CARD_TABS), 'tree': card_tree(layout), 'removed': list(layout.get('removed') or []),
         'collapsed': dict(layout.get('collapsed') or {}),
         'declared_tree': card_tree(declared_layout_of(declaration(CARD_PAGE))),
         'hides': {key: list(parts) for key, parts in DENSITY_HIDES.items()},

@@ -274,7 +274,8 @@ def _cards_of(row, stored: bool = False) -> dict:
     kept = (row.layouts or {}).get(card_layout.CARD_PAGE) or {}
     own = bool(kept.get('layout'))
     return {'density': kept.get('density') or card_layout.default_density(), 'own': own, 'arranged': 'stored' if own else '',
-            'layout': dict(layout_of(row, card_layout.CARD_PAGE, declaration(card_layout.CARD_PAGE)), stored=stored and own)}
+            'layout': dict(card_layout.with_inputs(
+                layout_of(row, card_layout.CARD_PAGE, declaration(card_layout.CARD_PAGE))), stored=stored and own)}
 
 
 def layout_of(row, page: str, declared) -> dict:

@@ -363,6 +363,18 @@ class CardArrangementTest(TestCase):
         self.assertEqual(list(CARD_TABS), [tab['brick'] for tab in rows[1]['tabs']])
         self.assertEqual(set(CARD_TABS), set(with_inputs({**before, 'removed': ['card_preview']})['removed']))
 
+    def test_an_arrangement_kept_before_a_part_was_born_can_still_be_changed(self):
+        """The page sends back the mark of what it read : a part added on reading changes both sides, or none."""
+        from wama.common.utils.card_layout import CARD_PAGE
+        from wama.common.utils.user_settings import save_user_app_settings
+        from wama.common.utils.volet import LAYOUT_SETTING, keep_sent, layout_home
+        old = {'nests': {'card_state': {'rows': [{'brick': 'card_state'}, {'brick': 'card_input'}, {'brick': 'card_preview'}]}}}
+        save_user_app_settings(self.user, CARD_PAGE, {LAYOUT_SETTING: old})
+        config = self._state()['config']
+        self.assertTrue(config['mark'])
+        home = layout_home(CARD_PAGE, self.user)
+        self.assertNotIn('error', keep_sent(self.user, home, {**home['layout'](), 'mark': config['mark']}))
+
     def test_a_gesture_starts_from_the_card_of_the_density_and_what_it_gives_is_kept(self):
         """The first gesture of an account whose density hides parts leaves them hidden, on the page and by the
         assistant ; a card brought back to the declared one is kept, or the density would come back instead."""

@@ -7074,7 +7074,7 @@ def check_app_inspector_actions(app: str, url_path: str):
     # au survol depuis le 2026-11-18 (`wama-reveal`), c'était la première feuille venue : le volet
     # restait « VIDE » sur toutes les pages alors qu'un clic sur la card le remplit (6 boutons).
     CIBLE = """(portee) => {
-        const IGNORE = 'button, a, input, select, textarea, .wama-card-preview, .btn-group-actions, .wama-select-box';
+        const IGNORE = 'button, a, input, select, textarea, .wama-card-preview, .wcv3-inputs, .btn-group-actions, .wama-select-box';
         const visible = (e) => { const r = e.getBoundingClientRect();
                                  return r.width > 4 && r.height > 4; };
         document.querySelectorAll('[data-wama-nightly-cible]')

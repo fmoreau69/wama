@@ -69,7 +69,7 @@ def card_inputs(request, app_name: str, pk):
 def lot_inputs(request, surface: str, pk: int):
     """Les fichiers d'un LOT de fichiers différents (`services/lot_inputs`), au même contrat que ceux d'une card : GET les
     rend, un par card ; POST en ajoute (une card chacun) et en retire (`remove=<port>:<card>` : sa card quitte la file).
-    Un refus n'arrête pas les autres : `{added, removed, apart: [{name, reason}], refused: [{name, reason}]}`."""
+    Outil : `add_file_to_batch`. Un refus n'arrête pas les autres : `{added, removed, apart: [{name, reason}], refused: [{name, reason}]}`."""
     from django.shortcuts import get_object_or_404
     from wama.common.services import lot_inputs as lots
     from wama.common.utils.batch_common import batch_model_for_app

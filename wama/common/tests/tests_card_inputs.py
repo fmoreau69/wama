@@ -61,6 +61,14 @@ def _deposit_url(app, domain) -> str:
 class _Cards(TestCase):
     """Cards deposited by the gesture of their app, on a throw-away media folder and the versioned corpus."""
 
+    def temp_file(self, name):
+        """`name` in the account's own temporary files ; its path, as the assistant gives it."""
+        folder = os.path.join(self.media, 'users', str(self.user.pk), 'temp')
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), 'wb') as out:
+            out.write(_bytes_of(name))
+        return f'users/{self.user.pk}/temp/{name}'
+
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_superuser('card_inputs_test', 'ci@test.local', 'x')
@@ -311,11 +319,8 @@ class ReplacingAFileTest(_Cards):
 
     def test_the_tool_replaces_through_the_same_gesture(self):
         from wama.tool_api import change_item_files, get_item_files
-        card, folder = self.reading(), os.path.join(self.media, 'users', str(self.user.pk), 'temp')
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, 'b.pdf'), 'wb') as out:
-            out.write(_bytes_of('b.pdf'))
-        answer = change_item_files(self.user, 'reader', card.pk, file=f'users/{self.user.pk}/temp/b.pdf')
+        card = self.reading()
+        answer = change_item_files(self.user, 'reader', card.pk, file=self.temp_file('b.pdf'))
         self.assertNotIn('error', answer)
         card.refresh_from_db()
         self.assertEqual(3, card.page_count)
@@ -432,6 +437,17 @@ class TheFilesOfALotTest(_Cards):
         self.assertTrue(os.path.exists(kept), 'released, never erased')
         self.assertEqual(409, self.client.post(url, {'remove': f'work:{pks[1]}'}).status_code)
         self.assertTrue(model.objects.filter(pk=pks[1]).exists())
+
+    def test_the_assistant_adds_a_file_through_the_same_gesture(self):
+        from wama.common.utils.batch_common import batch_elements
+        from wama.tool_api import add_file_to_batch
+        model, lot, pks = self.lot('a.png', 'b.png')
+        path, stranger = self.temp_file('c.png'), get_user_model().objects.create_user('lot_inputs_tool', password='x')
+        self.assertIn('error', add_file_to_batch(stranger, 'converter', lot.pk, path))
+        answer = add_file_to_batch(self.user, 'converter', lot.pk, path)
+        self.assertEqual([*pks, *answer.get('added', ())],
+                         [c.pk for c in batch_elements(type(lot).objects.get(pk=lot.pk), model)], answer)
+        self.assertEqual([1, []], [len(answer['added']), answer['apart']])
 
     def test_a_running_card_and_the_lot_of_someone_else_stay(self):
         model, lot, pks = self.lot('a.png', 'b.png')

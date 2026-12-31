@@ -240,6 +240,8 @@ DIRECT_WRITES = {
     'set_batch_order', 'rename_batch',
     'start_process_on_items', 'request_text_changes', 'update_item_settings', 'update_batch_settings', 'set_card_active',
     'set_setting_track',
+    # les fichiers d'une card, d'un lot : l'ancien est libéré, jamais effacé, et le résultat reste lisible (2026-12-31)
+    'change_item_files', 'add_file_to_batch',
     'keep_item_version', 'keep_batch_versions', 'set_item_versions', 'make_own_version',
     'reorder_batch_items', 'reorder_my_queue', 'move_item_to_batch', 'remove_item_from_batch',
     'merge_items_into_batch', 'set_item_result_file', 'add_item_to_media_library',
