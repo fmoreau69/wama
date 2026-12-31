@@ -51,7 +51,7 @@ _ESCAPED = re.compile(r'\\u[0-9a-fA-F]{4}|\\.|.', re.S)
 
 #: Le nom qu'une personne lit pour une clé d'une donnée éditée — les noms COMMUNS : ceux des marques
 #: (`catalog/marks`), et ceux des briques communes des pages d'édition (les zones de `wama-detections.js`, la liste
-#: des segments). Une app qui en range un sous un autre nom le DÉCLARE déjà avec ses pistes : `words_of`.
+#: des segments). Une app qui en range un sous un autre nom le DÉCLARE déjà avec ses pistes : `field_names_of`.
 WORDS = {'text': 'texte', 'speaker': 'locuteur', 'start': 'début', 'end': 'fin', 'time': 'instant', 'label': 'étiquette',
          'box': 'cadre', 'reviewed': 'relu', 'i': 'image', 'added': 'ajout', 'removed': 'retrait'}
 
@@ -60,7 +60,7 @@ WORDS = {'text': 'texte', 'speaker': 'locuteur', 'start': 'début', 'end': 'fin'
 STATES = ('reviewed',)
 
 
-def words_of(card) -> dict:
+def field_names_of(card) -> dict:
     """`WORDS`, sous les noms RANGÉS par l'app de cette card (`Track.fields`, `Track.attributes`)."""
     from wama.common.catalog.marks import tracks_of
     out = dict(WORDS)

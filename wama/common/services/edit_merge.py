@@ -515,7 +515,7 @@ def merge(base, mine, theirs, choices: dict = None, words: dict = None) -> dict:
     ce qui se touche et n'a pas de choix dans `choices` (`{id: 'mine' | 'theirs' | 'both'}`). Un choix fait sur un
     état qui a bougé depuis ne porte plus le même `id` : il se redemande. Un texte se réunit mot à mot ; une donnée
     clé par clé, une liste élément par élément — ajouter une zone et en retirer une autre ne se touchent pas. `words` :
-    le nom de chaque clé (`edit_authors.words_of`). Pure."""
+    le nom de chaque clé (`edit_authors.field_names_of`). Pure."""
     asks = _Asks(choices, words)
     if isinstance(theirs, str) and isinstance(mine, str):       # un texte pas encore écrit : parti de rien
         value, asked = _by_writing(base if isinstance(base, str) else '', mine, theirs, 'text', (), asks)

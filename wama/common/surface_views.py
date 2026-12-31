@@ -987,11 +987,11 @@ def surface_save(request, app: str, key: str, pk: int):
 
     def join(current):
         """Les deux écritures réunies, et l'état auquel cela vaut. La page dit d'où elle partait (`base_value`)."""
-        from wama.common.services.edit_authors import words_of
+        from wama.common.services.edit_authors import field_names_of
         from wama.common.services.edit_merge import merge
         choices = payload.get('choices')
         return edit_lock.state_token(current), merge(payload['base_value'], value, current,
-                                                     choices if isinstance(choices, dict) else None, words_of(item))
+                                                     choices if isinstance(choices, dict) else None, field_names_of(item))
     # Réunies AVANT de tenir la card, sur l'état lu à l'instant ; refait sous le verrou s'il a encore bougé.
     current = _value_of(found, item, field)
     joined = (join(current) if 'base_value' in payload
@@ -1137,11 +1137,11 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
         told = _history_text(before), _history_text(after)
         patch = card_history.text_patch(*told)
         if patch['old'] != patch['new']:
-            from wama.common.services.edit_authors import lays_back, sentence, words_of
+            from wama.common.services.edit_authors import lays_back, sentence, field_names_of
             kind = 'text' if isinstance(after, str) else 'json'
             target = card_history.edit_target(field)
             card_history.record(item, target, {'gesture': 'write', 'surface': [app, found.key],
-                                               'kind': kind, 'patch': patch, 'said': sentence(*told, kind, words_of(item)),
+                                               'kind': kind, 'patch': patch, 'said': sentence(*told, kind, field_names_of(item)),
                                                'token': edit_lock.state_token(after), **({'save': save} if save else {}),
                                                **({'back': back} if back and lays_back(*told, back) else {})},
                                 user=user, place=place)

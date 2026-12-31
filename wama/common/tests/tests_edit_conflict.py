@@ -881,7 +881,7 @@ class WrittenStatesTest(SimpleTestCase):
     def test_the_bounds_of_one_element_are_never_taken_from_both(self):
         from wama.common.services.edit_merge import merge
         line = lambda start, end: {'text': 'un deux', 'start_time': start, 'end_time': end}
-        words = {'text': 'texte', 'start_time': 'début', 'end_time': 'fin'}         # what the app declares (`words_of`)
+        words = {'text': 'texte', 'start_time': 'début', 'end_time': 'fin'}         # what the app declares (`field_names_of`)
         (asked,) = merge([line(2, 12)], [line(10, 12)], [line(2, 8)], words=words)['conflicts']
         self.assertEqual({'début : 10', 'fin : 12'}, set(asked['mine'].split(' · ')))
         for choice, want in (('mine', line(10, 12)), ('theirs', line(2, 8))):
