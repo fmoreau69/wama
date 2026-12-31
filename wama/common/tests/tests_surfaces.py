@@ -445,15 +445,15 @@ class RegistryTest(SimpleTestCase):
                          (got['read'], got['heard'], got['scope'], got['canEdit']))
         self.assertIs(False, got['keys'], 'the viewer gives the keys of time : the transport adds none')
 
-    def test_a_save_that_crossed_another_one_says_once_where_it_started_from(self):
-        """2026-12-31 (`WAMA_COLLABORATION §2.4`) : the refused save is sent again with the state the page started
-        from — an EMPTY one included, which read as « not said yet » sent it for ever and never asked anything. Then
-        the passages both wrote are shown, and the choice goes with the next save."""
+    def _saving(self, value, answers, play, *later):
+        """The REAL page kernel, in V8 : a page opened on `value` whose saves get what `answers` (JS, `body` and `sent` at
+        hand) returns ; what `play` (JS, on `ctx`) returns — or the last of `later`, each played once the promises of
+        the one before have settled."""
         from py_mini_racer import MiniRacer
         served = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'surfaces' / 'wama-surface.js'
         engine = MiniRacer()
         engine.eval(self._FAKE_DOM + served.read_text(encoding='utf-8'))
-        sent = json.loads(engine.eval("""(function () {
+        said = engine.eval("""(function () {
             var now = function (x) { return {then: function (ok) { try { var r = ok(x); } catch (e) { return broken(e); }
                 return r && r.then ? r : now(r); }, catch: function () { return this; }}; };
             var broken = function (e) { return {then: function () { return this; }, catch: function (f) { return now(f(e)); }}; };
@@ -471,8 +471,7 @@ class RegistryTest(SimpleTestCase):
             window.WamaApp = {csrfToken: function () { return ''; }, jsonOrExplain: function (r) { return r.json(); }, csrfFetch: function (url, token, opts) {
                 var body = JSON.parse(opts.body); sent.push(body);
                 if (sent.length > 6) throw new Error('sent for ever');
-                if (body.choices) return answer(200, {ok: true, value: 'theirs mine', merged: true, token: 't2'});
-                return answer(409, 'base_value' in body ? {conflict: true, by: 'B', conflicts: [{id: 'c'}]} : {conflict: true});
+                ANSWERS
             }};
             window.WamaEditAuthors = {create: function () { return null; }, keepCaret: function (page, f) { f(); }, choose: function (box, by, conflicts, done) {
                 asked++; done({c: 'both'}); }};
@@ -480,16 +479,58 @@ class RegistryTest(SimpleTestCase):
             fetch = function () { var late = {then: function (f) { (late.run = late.run || []).push(f); return late; },
                 catch: function () { return late; }}; loaded = loaded || late; return late; };
             ctx = window.WamaSurface.mount(root, {pk: 1, can_edit: true, data_url: '/d', save_url: '/s', surface: {app: 'x', slots: []}});
-            loaded.run[1]({can_edit: true, value: '', token: 't1'});
-            ctx.edit(function () { return 'mine'; });
+            loaded.run[1]({can_edit: true, value: VALUE, token: 't1'});
             resets = 0;
-            ctx.save();
-            return JSON.stringify({asked: asked, resets: resets, sent: sent.map(function (b) { return [b.base, b.base_value, b.choices || null]; })});
-        })()"""))
+            var type = function (text) { ctx.edit(function () { return text; }); };
+            PLAY
+        })()""".replace('ANSWERS', answers).replace('VALUE', json.dumps(value)).replace('PLAY', play))
+        for step in later:
+            said = engine.eval(step)
+        return json.loads(said)
+
+    def test_a_save_that_crossed_another_one_says_once_where_it_started_from(self):
+        """2026-12-31 (`WAMA_COLLABORATION §2.4`) : the refused save is sent again with the state the page started
+        from — an EMPTY one included, which read as « not said yet » sent it for ever and never asked anything. Then
+        the passages both wrote are shown, and the choice goes with the next save."""
+        sent = self._saving('', """
+            if (body.choices) return answer(200, {ok: true, value: 'theirs mine', merged: true, token: 't2'});
+            return answer(409, 'base_value' in body ? {conflict: true, by: 'B', conflicts: [{id: 'c'}]} : {conflict: true});""", """
+            type('mine'); resets = 0; ctx.save();
+            return JSON.stringify({asked: asked, resets: resets, sent: sent.map(function (b) { return [b.base, b.base_value, b.choices || null]; })});""")
         self.assertEqual(1, sent['asked'])
         self.assertEqual(1, sent['resets'], 'an undo of the page would bring back a state without what the other wrote')
         self.assertEqual([['t1', None, None], ['t1', '', None], ['t1', '', {'c': 'both'}]],
                          sent['sent'])
+
+    def test_a_save_written_whose_answer_was_lost_is_where_the_page_starts_again_from(self):
+        """The write went through, its answer never came : sent again from the state before it, the page took its own
+        writing for someone else's, and what it had added stayed twice."""
+        sent = self._saving('one', """
+            if (sent.length === 1) throw new Error('cut');
+            if (body.unanswered) return answer(409, {conflict: true, written: body.unanswered[0]});
+            if (body.base !== 't3' && !('base_value' in body)) return answer(409, {conflict: true});
+            return answer(200, {ok: true, value: body.value, token: 't3'});""", """
+            var answered = window.WamaApp.csrfFetch;
+            window.WamaApp.csrfFetch = function () { var all = arguments; return new Promise(function (ok) { ok(answered.apply(null, all)); }); };
+            window.WamaApp.toast = function () {};
+            window.typed = function (text) { type(text); ctx.save(); };
+            window.told = function () { return JSON.stringify(sent.map(function (b) {
+                return [b.value, b.base, b.base_value, (b.unanswered || []).length, b.save !== sent[0].save]; })); };
+            window.typed('one two'); return '0';""",
+            "window.typed('one two three'); 0", "window.typed('four'); 0", 'window.told()')
+        self.assertEqual([['one two', 't1', None, 0, False], ['one two three', 't1', None, 1, True],
+                          ['one two three', 't1', 'one two', 0, True], ['four', 't3', None, 0, True]], sent)
+
+    def test_what_is_typed_while_two_saves_are_joined_is_joined_too(self):
+        sent = self._saving('one', """
+            if (sent.length === 1) { type('mine more'); return answer(200, {ok: true, value: 'theirs mine', merged: true, token: 't2'}); }
+            if (!('base_value' in body)) return answer(409, {conflict: true});
+            return answer(200, {ok: true, value: 'theirs mine more', merged: true, token: 't3'});""", """
+            type('mine'); ctx.save(); if (sent.length === 1) ctx.save();
+            return JSON.stringify({sent: sent.map(function (b) { return [b.value, b.base, b.base_value]; }), value: ctx.value()});""")
+        self.assertEqual([['mine', 't1', None], ['mine more', 't1', None], ['mine more', 't1', 'mine']], sent['sent'],
+                         'from the former token and from what was sent : what the other wrote is never overwritten')
+        self.assertEqual('theirs mine more', sent['value'])
 
     def test_what_a_brick_says_while_mounting_stays_in_the_status_of_the_page(self):
         """Written on 2026-11-24 (a lost original file, a reading copy being prepared : the message vanished at

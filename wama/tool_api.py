@@ -7000,8 +7000,8 @@ def list_item_changes(user, app: str, pk: int) -> dict:
 
     Returns:
         {"app", "id", "pages": [{"page", "field": when the page edits another field than its main one, "url", "people": [{"name", "me", "count"}], "changes": [{"id",
-        "by", "at", "old", "new", "accepted": who accepted it or null, "can_put_back"}], "total"}]} or
-        {"error"}
+        "by", "at", "old", "new", "accepted": who accepted it or null, "can_put_back", "goes_with": ids decided together
+        with it, when it is one of several parts of the same act}], "total"}]} or {"error"}
     """
     if refusal := _signed_in_refusal(user, 'Lecture') or _app_closed(user, app, pk):
         return refusal
@@ -7020,7 +7020,8 @@ def list_item_changes(user, app: str, pk: int) -> dict:
         out.append({'page': page.key, **({'field': field} if field else {}), 'url': f'/common/surface/{app}/{page.key}/{pk}/',
                     'people': [{k: p[k] for k in ('name', 'me', 'count')} for p in told['people']],
                     'changes': [{'id': key, 'by': names[c['by']], 'at': c['at'], 'old': c['old'], 'new': c['new'],
-                                 'accepted': (c['accepted'] or {}).get('by'), 'can_put_back': c['whole']}
+                                 'accepted': (c['accepted'] or {}).get('by'), 'can_put_back': c['whole'] and not c['accepted'],
+                                 **({'goes_with': c['mates']} if c['mates'] else {})}
                                 for key, c in rows[:60]],
                     'total': len(rows)})
     return {'app': app, 'id': pk, 'pages': out}
@@ -7033,7 +7034,8 @@ def decide_item_changes(user, app: str, pk: int, action: str, ids=None, page: st
     one of them replaced — only those the user chose. `list_item_changes` gives their ids.
 
     Accepting removes the author's colour, for everyone who shares the item; the content does not move.
-    Putting back rewrites that passage as it was: one more correction, a gesture of the item's history.
+    Putting back rewrites that passage as it was: one more correction, a gesture of the item's history. The
+    changes a change `goes_with` are decided with it. An accepted change is reopened before it is put back.
 
     Args:
         app:    app id the item belongs to.

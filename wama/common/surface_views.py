@@ -965,7 +965,7 @@ def _document(value):
 def surface_save(request, app: str, key: str, pk: int):
     from django.db import transaction
 
-    from wama.common.services import edit_lock
+    from wama.common.services import edit_authors, edit_lock
     from wama.common.utils.scoping import editable_or_404
     found = _surface_or_404(app, key)
     if found.read_only:
@@ -987,10 +987,11 @@ def surface_save(request, app: str, key: str, pk: int):
 
     def join(current):
         """Les deux écritures réunies, et l'état auquel cela vaut. La page dit d'où elle partait (`base_value`)."""
+        from wama.common.services.edit_authors import words_of
         from wama.common.services.edit_merge import merge
         choices = payload.get('choices')
         return edit_lock.state_token(current), merge(payload['base_value'], value, current,
-                                                     choices if isinstance(choices, dict) else None)
+                                                     choices if isinstance(choices, dict) else None, words_of(item))
     # Réunies AVANT de tenir la card, sur l'état lu à l'instant ; refait sous le verrou s'il a encore bougé.
     current = _value_of(found, item, field)
     joined = (join(current) if 'base_value' in payload
@@ -998,8 +999,13 @@ def surface_save(request, app: str, key: str, pk: int):
     with transaction.atomic():
         locked = type(item).objects.select_for_update().get(pk=item.pk)
         conflict = edit_lock.stale_edit(request.user, locked, payload.get('base'),
-                                        _value_of(found, locked, field))
+                                        _value_of(found, locked, field), field)
         if conflict:
+            # Un enregistrement de cette page a pu être écrit sans qu'elle l'apprenne : elle repart de lui.
+            lost = [str(one) for one in payload.get('unanswered') or []][:50]
+            written = lost and edit_authors.already_written(locked, field, request.user, lost)
+            if written:
+                return JsonResponse({**conflict, 'written': written}, status=409)
             # Les deux se réunissent, ce qui se touche se MONTRE.
             if 'base_value' not in payload:
                 return JsonResponse(conflict, status=409)
@@ -1012,9 +1018,8 @@ def surface_save(request, app: str, key: str, pk: int):
                 return JsonResponse({'error': str(error)}, status=400)
             merged = {'merged': True, 'by': conflict['by']}
         answer = write_edited(found, locked, field, value, request.user, finished=finished,
-                              place=getattr(request, 'gesture_place', 'edit'))
-        from wama.common.services.edit_authors import mark
-        answer['mark'] = mark(locked)                   # la page reconnaît son propre mouvement
+                              place=getattr(request, 'gesture_place', 'edit'), save=str(payload.get('save') or '')[:40])
+        answer['mark'] = edit_authors.mark(locked)      # la page reconnaît son propre mouvement
     return JsonResponse({'ok': True, **answer, **merged})
 
 
@@ -1101,13 +1106,14 @@ def stepped_value(item, field: str, gestures: list, *, undo: bool):
 
 
 def write_edited(found, item, field: str, value, user, *, finished: bool = False, record: bool = True,
-                 place: str = 'edit', back: list = None) -> dict:
+                 place: str = 'edit', back: list = None, save: str = '') -> dict:
     """ÉCRIT la valeur éditée d'une page (`surface_save`), ou l'état qu'un pas de l'historique rend
     (`card_history.step`, `record=False`) — une seule écriture, donc les mêmes conséquences : fichier
     réécrit en place, version d'un champ de donnée, conséquences de l'app (`Surface.saved`), propositions
     réconciliées, process périmés. `record` : l'enregistrement est un GESTE de l'historique de la card
-    (`edit:<champ>`, sa différence), et ses corrections se proposent ailleurs. `back` : la plage qu'un
-    « remettre l'ancien » rend d'un bloc (`edit_authors.put_back`). À appeler dans une
+    (`edit:<champ>`, sa différence), et ses corrections se proposent ailleurs. `back` : les plages qu'un
+    « remettre l'ancien » rend d'un bloc (`edit_authors.put_back`) ; `save` : le nom que la page donne à cet
+    enregistrement (`edit_authors.already_written`). À appeler dans une
     transaction, la card verrouillée. Rend ce que la page relit."""
     from wama.common.services import card_history, edit_lock
     app = found.app
@@ -1130,12 +1136,13 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
         told = _history_text(before), _history_text(after)
         patch = card_history.text_patch(*told)
         if patch['old'] != patch['new']:
-            from wama.common.services.edit_authors import sentence
+            from wama.common.services.edit_authors import lays_back, sentence, words_of
             kind = 'text' if isinstance(after, str) else 'json'
             target = card_history.edit_target(field)
             card_history.record(item, target, {'gesture': 'write', 'surface': [app, found.key],
-                                               'kind': kind, 'patch': patch, 'said': sentence(*told, kind),
-                                               **({'back': back} if back else {})},
+                                               'kind': kind, 'patch': patch, 'said': sentence(*told, kind, words_of(item)),
+                                               'token': edit_lock.state_token(after), **({'save': save} if save else {}),
+                                               **({'back': back} if back and lays_back(*told, back) else {})},
                                 user=user, place=place)
             card_history.freeze_oldest(item, target)
     if found.saved is not None and field not in found.also_edits:

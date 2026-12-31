@@ -35,7 +35,8 @@ class StateTokenTest(TestCase):
         self.assertIsNone(edit_lock.stale_edit(owner, owner, '', current),
                           'une page ouverte avant la règle ne dit pas son état : on ne la bloque pas')
 
-    def test_a_save_from_a_stale_state_is_refused_and_names_who_edits(self):
+    def test_a_save_from_a_stale_state_is_refused_and_names_nobody_who_is_only_there(self):
+        """Being there is not having written : it named whoever held the page open (2026-12-31)."""
         from wama.transcriber.models import Transcript
         from wama.common.tests.tests_queue_delete_contract import _instance
         owner = User.objects.create_user('conflict_stale_owner', password='x')
@@ -43,11 +44,11 @@ class StateTokenTest(TestCase):
         card = _instance(Transcript, owner)
         edit_lock.acquire(other, card)
         try:
-            res = edit_lock.stale_edit(owner, card, edit_lock.state_token(['avant']), ['après'])
+            res = edit_lock.stale_edit(owner, card, edit_lock.state_token(['avant']), ['après'], 'segments_json')
         finally:
             edit_lock.release(other, card)
         self.assertTrue(res['conflict'])
-        self.assertEqual('conflict_stale_other', res['by'])
+        self.assertEqual('', res['by'])
         self.assertEqual(edit_lock.state_token(['après']), res['token'])
 
 
@@ -388,6 +389,141 @@ class SharedEditingTest(TestCase):
         self.assertEqual([k for k, c in before.items() if 'amis' in c['new']], [k for k, c in after.items() if not c['accepted']],
                          'whole, and the other stays accepted')
 
+    def test_a_change_accepted_then_opened_again_still_gives_back_what_was_there_first(self):
+        for text in ('on commence la sea', 'on commence la seance', 'on commence la séance publique'):
+            self._write(self.as_collab, 1, text)
+        (read,) = before = self._told(self.as_owner)['changes']
+        self._post(self.as_owner, 'authors/', action='accept', ids=[read])
+        self.assertEqual([read], list(self._told(self.as_owner)['changes']), 'one change, as it was read')
+        refused = self._post(self.as_owner, 'authors/', action='put_back', id=read)
+        self.assertEqual(400, refused.status_code)
+        self.assertIn('rouvrez-le', refused.json()['error'])
+        self._post(self.as_owner, 'authors/', action='reopen', ids=[read])
+        self.assertEqual(list(before), list(self._told(self.as_owner)['changes']))
+        self.assertEqual(200, self._post(self.as_owner, 'authors/', action='put_back', id=read).status_code)
+        self.assertEqual('on commence la réunion', self._texts()[1])
+
+    def test_what_was_accepted_as_one_is_opened_again_as_one(self):
+        """An accepted passage may be read in several pieces (what lay between them is gone) : one name, one decision."""
+        from wama.common.models import CardGesture
+        data = self._data(self.as_collab)
+        for i in (0, 2):
+            data['value'][i]['text'] += ' ici'
+        self._post(self.as_collab, 'save/', value=data['value'], base=data['token'])
+        row = CardGesture.objects.get(object_id=str(self.card.pk))
+        row.gesture['accepted'] = {'0': ['A', 'now', 'one'], '1': ['A', 'now', 'one']}
+        row.save(update_fields=['gesture'])
+        one, two = self._told(self.as_owner)['changes']
+        self.assertEqual(1, self._post(self.as_owner, 'authors/', action='reopen', ids=[two]).json()['changed'])
+        self.assertEqual([None, None], [c['accepted'] for c in self._told(self.as_owner)['changes'].values()])
+
+    def test_the_parts_of_one_act_are_decided_together(self):
+        """A segment cut in two is three passages (a bound, the words, a bound) : one put back alone left a segment with
+        the end of another."""
+        from wama import tool_api as T
+        data = self._data(self.as_collab)
+        whole = data['value'][1]
+        cut = [{**whole, 'text': 'on commence', 'end_time': 1.5}, {**whole, 'text': 'la réunion', 'start_time': 1.5}]
+        value = [data['value'][0], *cut, data['value'][2]]
+        self.assertEqual(200, self._post(self.as_collab, 'save/', value=value, base=data['token']).status_code)
+        told = self._told(self.as_owner)
+        one, *others = told['changes']
+        self.assertTrue(others)
+        self.assertEqual(set(others), set(told['changes'][one]['mates']))
+        self.assertEqual([1], [p['count'] for p in told['people']], 'one thing to read')
+        (page,) = T.list_item_changes(self.owner, 'transcriber', self.card.pk)['pages']
+        self.assertEqual({one, *others}, {page['changes'][0]['id'], *page['changes'][0]['goes_with']})
+        self.assertEqual(1, self._post(self.as_owner, 'authors/', action='accept', ids=[one]).json()['changed'])
+        told = self._told(self.as_owner)
+        self.assertTrue(all(c['accepted'] for c in told['changes'].values()))
+        (page,) = T.list_item_changes(self.owner, 'transcriber', self.card.pk)['pages']
+        self.assertEqual({False}, {c['can_put_back'] for c in page['changes']}, 'opened again first')
+        self._post(self.as_owner, 'authors/', action='reopen', ids=[one])
+        res = self._post(self.as_owner, 'authors/', action='put_back', id=others[-1])
+        self.assertEqual(200, res.status_code, res.content[:300])
+        self.card.refresh_from_db()
+        self.assertEqual([(s['text'], s['start_time'], s['end_time']) for s in self.start],
+                         [(s['text'], s['start_time'], s['end_time']) for s in self.card.corrected_segments_json])
+        self.assertEqual({}, self._told(self.as_owner)['changes'])
+
+    def test_a_long_history_reads_the_same_from_what_was_kept(self):
+        from unittest import mock
+
+        from django.core.cache import cache
+
+        from wama.common.services import card_history, edit_authors
+        read = lambda: {(c['by'], c['old'], c['new']) for c in self._told(self.as_owner)['changes'].values()}
+
+        def both():
+            kept = read()
+            cache.clear()
+            self.assertEqual(read(), kept)
+            return kept
+        rows, asked = edit_authors._rows, []
+        spied = lambda card, field, after=None: asked.append(after) or rows(card, field, after)
+        with mock.patch.object(edit_authors, 'KEPT_FROM', 1), mock.patch.object(edit_authors, '_rows', spied):
+            self._write(self.as_collab, 1, 'on commence la séance')
+            self.assertEqual(1, len(both()))
+            self._write(self.as_owner, 0, 'bonsoir tout le monde')
+            self._write(self.as_collab, 2, 'merci à toutes')
+            asked.clear()
+            self.assertEqual(3, len(read()))
+            self.assertEqual([1], asked, 'only what came after is read in full')
+            self.assertEqual(3, len(both()))
+            self.card.refresh_from_db()
+            card_history.step(self.card, user=self.collaborator)          # undone : what was kept holds no more
+            self.assertEqual(2, len(both()))
+
+    def test_a_save_whose_answer_was_lost_is_not_taken_for_someone_else(self):
+        start = self._data(self.as_owner)
+        self._write(self.as_owner, 0, 'bonjour à tous', save='page.1')
+        late = {'value': start['value'], 'base': start['token'], 'base_value': start['value'], 'unanswered': ['page.0', 'page.1']}
+        said = self._post(self.as_owner, 'save/', **late)
+        self.assertEqual((409, 'page.1'), (said.status_code, said.json().get('written')))
+        # Another person's name for a save says nothing of mine.
+        self.assertNotIn('written', self._post(self.as_collab, 'save/', **late).json())
+
+    def test_a_conflict_names_who_wrote_and_not_who_is_there(self):
+        start = self._data(self.as_collab)
+        self._write(self.as_owner, 1, 'on commence la séance')
+        there = User.objects.create_user('conflict_only_there', password='x')
+        self.assertTrue(edit_lock.acquire(there, self.card))
+        late = [dict(s) for s in start['value']]
+        late[1]['text'] = 'on commence le conseil'
+        sent = {'value': late, 'base': start['token'], 'base_value': start['value']}
+        self.assertEqual('conflict_owner', self._post(self.as_collab, 'save/', **sent).json()['by'])
+        self.assertEqual('une autre de vos pages', self._post(self.as_owner, 'save/', **sent).json()['by'])
+        edit_lock.release(there, self.card)
+        # Everyone who wrote since, not only the last.
+        self._write(self.as_collab, 0, 'bonsoir tout le monde')
+        self.assertEqual('conflict_owner', self._post(self.as_collab, 'save/', **sent).json()['by'])
+
+    def test_ranges_the_app_wrote_otherwise_are_not_kept_with_the_gesture(self):
+        from django.db import transaction
+
+        from wama.common.models import CardGesture
+        from wama.common.surface_views import _surface_or_404, write_edited
+        found = _surface_or_404('transcriber', 'correct')
+        value = [{**s, 'text': s['text'].upper()} for s in self._data(self.as_owner)['value']]
+        with transaction.atomic():
+            write_edited(found, self.card, 'corrected_segments_json', value, self.owner, back=[[0, 1, 1]])
+        self.assertNotIn('back', CardGesture.objects.filter(object_id=str(self.card.pk)).latest('seq').gesture)
+
+    def test_whoever_sees_the_card_by_its_scope_is_told_too(self):
+        import time
+
+        from wama.common.services import fork_follow
+        seeing, other = (User.objects.create_user(name, password='x') for name in ('authors_scope', 'authors_scope_none'))
+        moment = time.time() - 1
+        type(self.card).objects.filter(pk=self.card.pk).update(visibility='public')
+        with self.captureOnCommitCallbacks(execute=True):
+            self._write(self.as_owner, 0, 'bonjour à tous')
+        moved = lambda user: [c['pk'] for c in fork_follow.moved_since(user, moment)['cards']]
+        self.assertEqual([self.card.pk], moved(seeing))
+        self.assertEqual([], moved(self.owner), 'its own queue is told otherwise')
+        type(self.card).objects.filter(pk=self.card.pk).update(visibility='private')
+        self.assertEqual([], moved(other), 'only what they see when they ask')
+
     def test_what_moved_since_it_was_read_is_neither_accepted_nor_put_back(self):
         self._write(self.as_collab, 1, 'on commence la séance')
         (read,) = self._told(self.as_owner)['changes']
@@ -531,6 +667,13 @@ class SharedEditingTest(TestCase):
         self._write(self.as_collab, 1, 'on commence la séance')
         (entry,) = card_history.entries(self.card, removed=True)['entries']
         self.assertIn('« réunion » → « séance »', entry['said'])
+        # A field the app stores under a name of its own is said by its common one.
+        data = self._data(self.as_collab)
+        data['value'][2]['end_time'] = 7.5
+        self._post(self.as_collab, 'save/', value=data['value'], base=data['token'])
+        entry = card_history.entries(self.card, removed=True)['entries'][0]
+        self.assertIn('fin', entry['said'])
+        self.assertNotIn('end_time', entry['said'])
         self.assertEqual(f'u{self.collaborator.pk}', entry['author'])
 
     def test_the_assistant_reads_the_changes_and_decides_them(self):
@@ -581,6 +724,20 @@ class LongHistoryTest(SimpleTestCase):
                 self.assertGreaterEqual(len(kept), edit_authors.REPLAYED)
                 starts.add(kept[0][0])
         self.assertLessEqual(len(starts), 2, 'every gesture would replay everything')
+
+    def test_a_kept_replay_that_no_longer_holds_is_said(self):
+        from wama.common.services import edit_authors as E
+        states = ['le un ici', 'le deux ici', 'le deux là', 'le deux là bas']
+        rows = self._rows(states, lambda n: n + 1)
+        said = lambda pieces: [(size, change and (change.author, E._text(change.old))) for size, change in pieces]
+        kept = {'count': 1, 'signature': E.signature(rows[:1]), 'state': states[1], 'pieces': E.replay(states[1], rows[:1], 'text')}
+        whole = E.replay(states[-1], rows, 'text')
+        # Of the gestures before it, only what says it still holds is read.
+        light = [(*rows[0][:4], {'accepted': None}), *rows[1:]]
+        self.assertEqual(said(whole), said(E.replay(states[-1], light, 'text', kept)))
+        self.assertIsNone(E.replay(states[-1], light, 'text', {**kept, 'state': 'le trois ici'}))
+        broken = [light[0], (*rows[1][:4], {}), rows[2]]
+        self.assertIsNone(E.replay(states[-1], broken, 'text', kept), 'a gesture in between without its difference')
 
     def test_a_number_rewritten_inside_a_text_is_a_change(self):
         from wama.common.services import edit_authors
@@ -645,7 +802,7 @@ class WrittenStatesTest(SimpleTestCase):
 
     def test_a_number_two_people_changed_is_shown_not_said_removed(self):
         from wama.common.services.edit_merge import merge
-        (asked,) = merge([{'end_time': 1.5}], [{'end_time': 2.5}], [{'end_time': 3.5}])['conflicts']
+        (asked,) = merge([{'end': 1.5}], [{'end': 2.5}], [{'end': 3.5}])['conflicts']
         self.assertEqual(('fin : 1.5', 'fin : 2.5', 'fin : 3.5'), (asked['old'], asked['mine'], asked['theirs']))
         # A box is moved whole : never the left side of one with the top of the other.
         (asked,) = merge([{'box': [1, 2, 3, 4]}], [{'box': [9, 2, 11, 4]}], [{'box': [1, 7, 3, 9]}])['conflicts']
@@ -678,7 +835,8 @@ class WrittenStatesTest(SimpleTestCase):
     def test_the_bounds_of_one_element_are_never_taken_from_both(self):
         from wama.common.services.edit_merge import merge
         line = lambda start, end: {'text': 'un deux', 'start_time': start, 'end_time': end}
-        (asked,) = merge([line(2, 12)], [line(10, 12)], [line(2, 8)])['conflicts']
+        words = {'text': 'texte', 'start_time': 'début', 'end_time': 'fin'}         # what the app declares (`words_of`)
+        (asked,) = merge([line(2, 12)], [line(10, 12)], [line(2, 8)], words=words)['conflicts']
         self.assertEqual({'début : 10', 'fin : 12'}, set(asked['mine'].split(' · ')))
         for choice, want in (('mine', line(10, 12)), ('theirs', line(2, 8))):
             self.assertEqual([want], merge([line(2, 12)], [line(10, 12)], [line(2, 8)], {asked['id']: choice})['value'])
@@ -695,6 +853,125 @@ class WrittenStatesTest(SimpleTestCase):
         (asked,) = merge(base, mine, theirs)['conflicts']
         self.assertEqual(mine, merge(base, mine, theirs, {asked['id']: 'mine'})['value'])
         self.assertEqual(theirs, merge(base, mine, theirs, {asked['id']: 'theirs'})['value'])
+
+    def test_an_element_one_cut_and_the_other_corrected_is_neither_doubled_nor_dropped(self):
+        from wama.common.services.edit_merge import merge
+        line = lambda text, start, end, who='A': {'text': text, 'start': start, 'end': end, 'speaker': who}
+        whole, parts = [line('un deux trois quatre', 0, 9)], [line('un deux', 0, 5), line('trois quatre', 5, 9)]
+        named = [line('un deux trois quatre', 0, 9, 'B')]
+        for mine, theirs in ((parts, named), (named, parts)):          # who speaks holds for each part
+            self.assertEqual([{**one, 'speaker': 'B'} for one in parts], merge(whole, mine, theirs)['value'])
+        corrected = [line('un deux trois quinze', 0, 9)]
+        for base, mine, theirs in ((whole, parts, corrected), (parts, whole, [parts[0], line('trois quinze', 5, 9)])):
+            (asked,) = merge(base, mine, theirs)['conflicts']
+            self.assertEqual(mine, merge(base, mine, theirs, {asked['id']: 'mine'})['value'])
+            self.assertEqual(theirs, merge(base, mine, theirs, {asked['id']: 'theirs'})['value'])
+        # The same words on both sides : the question says what tells them apart.
+        (asked,) = merge(whole, parts, [line('un deux trois quatre', 0, 12)])['conflicts']
+        self.assertIn('fin : 12', asked['theirs'])
+        self.assertIn('fin : 5', asked['mine'])
+
+    def test_a_choice_is_shown_in_full(self):
+        from wama.common.services.edit_merge import merge
+        long = ' '.join(f'mot{n}' for n in range(400))
+        (asked,) = merge(None, long, 'autre')['conflicts']
+        self.assertEqual(long, asked['mine'], 'one does not choose what one has not read')
+
+    def _acted(self, rnd, value, fresh):
+        """`(what someone makes of these segments, the words they took away)` ; every word is unique."""
+        value = [dict(one) for one in value]
+        i = rnd.randrange(len(value))
+        one, act = value[i], rnd.choice(('word', 'add', 'remove', 'cut', 'join', 'name', 'review'))
+        words, gone = one['text'].split(), set()
+        if act == 'word':
+            k = rnd.randrange(len(words))
+            gone, words[k] = {words[k]}, fresh()
+            one['text'] = ' '.join(words)
+        elif act == 'add':
+            value.insert(i, {**one, 'text': f'{fresh()} {fresh()} {fresh()}', 'end_time': one['start_time']})
+        elif act == 'remove':
+            gone = set(words)
+            value.pop(i)
+        elif act == 'cut' and len(words) > 1:
+            k, at = len(words) // 2, (one['start_time'] + one['end_time']) / 2
+            value[i:i + 1] = [{**one, 'text': ' '.join(words[:k]), 'end_time': at}, {**one, 'text': ' '.join(words[k:]), 'start_time': at}]
+        elif act == 'join' and i + 1 < len(value):
+            value[i:i + 2] = [{**one, 'text': f"{one['text']} {value[i + 1]['text']}", 'end_time': value[i + 1]['end_time']}]
+        elif act == 'name':
+            one['speaker_id'] = 'C'
+        elif act == 'review':
+            one['reviewed'] = True
+        return value, gone
+
+    def _segments(self, rnd, fresh):
+        out, at = [], 0.0
+        for _ in range(4):
+            end = at + rnd.randint(2, 6)
+            out.append({'text': ' '.join(fresh() for _ in range(5)), 'start_time': at, 'end_time': end,
+                        'speaker_id': rnd.choice('AB'), 'reviewed': False})
+            at = end
+        return out
+
+    def test_two_people_who_both_change_the_segments_lose_and_double_nothing(self):
+        import itertools
+        import random
+
+        from wama.common.services.edit_merge import merge
+        rnd, count = random.Random(11), itertools.count()
+        fresh = lambda: f'w{next(count)}'
+        said = lambda value: [word for one in value for word in one['text'].split()]
+        joined = 0
+        for draw in range(400):
+            base = self._segments(rnd, fresh)
+            (mine, dropped), (theirs, removed) = self._acted(rnd, base, fresh), self._acted(rnd, base, fresh)
+            with self.subTest(draw=draw):
+                got = merge(base, mine, theirs)
+                for choice in ('mine', 'theirs') if 'conflicts' in got else ():
+                    self.assertTrue(all(one['mine'] != one['theirs'] for one in got['conflicts']), got)
+                    kept = merge(base, mine, theirs, {one['id']: choice for one in got['conflicts']})['value']
+                    self.assertEqual(len(said(kept)), len(set(said(kept))), 'said twice')
+                if 'value' in got:
+                    joined += 1
+                    self.assertCountEqual({*said(base), *said(mine), *said(theirs)} - dropped - removed, said(got['value']))
+        self.assertGreater(joined, 200)
+
+    def test_what_one_act_wrote_is_put_back_whole_and_accepting_changes_no_passage(self):
+        import itertools
+        import random
+
+        from wama.common.services import edit_authors as E
+        from wama.common.services.card_history import text_patch
+        from wama.common.surface_views import _history_text
+        rnd, count = random.Random(13), itertools.count()
+        fresh, put_back = lambda: f'w{next(count)}', 0
+
+        def spans(text, rows):
+            found = E._spans(E.replay(text, rows, 'json'))
+            E._tie(text, found, list(E.leaves(text)))
+            return found
+        for draw in range(300):
+            before = self._segments(rnd, fresh)
+            after, _gone = self._acted(rnd, before, fresh)
+            first, text = _history_text(before), _history_text(after)
+            if first == text:
+                continue
+            gesture = {'patch': text_patch(first, text)}
+            found = spans(text, [(1, 1, 'edit', 1, gesture)])
+            with self.subTest(draw=draw):
+                self.assertEqual({'u1'}, {change.author for *_at, change in found})
+                changes = {id(change): change for *_at, change in found}
+                for change in changes.values():
+                    self.assertEqual(len(changes), len((change, *change.mates)), 'one act on one segment, one decision')
+                    out, at = '', 0
+                    for start, end, one in found:
+                        out, at = out + text[at:start] + E._text(one.old), end
+                    self.assertEqual(before, json.loads(out + text[at:]))
+                    put_back += 1
+                    break
+                stamped = {**gesture, 'accepted': {str(rank): ['A', 'now', 'k'] for one in changes.values() for _seq, rank in one.members}}
+                shape = lambda held: [(start, end, E._text(one.old)) for start, end, one in held]
+                self.assertEqual(shape(found), shape(spans(text, [(1, 1, 'edit', 1, stamped)])))
+        self.assertGreater(put_back, 200)
 
     def test_two_elements_added_at_one_place_both_stay(self):
         from wama.common.services.edit_merge import merge
@@ -831,6 +1108,12 @@ class AuthorsOnThePageTest(SimpleTestCase):
         people = self._call('shownPeople', mine, [{'key': 'u2', 'name': 'B'}])
         self.assertEqual([('u1', False), ('u2', True)], [(p['key'], p['here']) for p in people])
         self.assertTrue(self._call('involved', people))
+
+    def test_what_goes_together_is_one_line_and_one_change(self):
+        changes = {'a': {'by': 'u2', 'fresh': True, 'mates': ['b', 'c']}, 'b': {'by': 'u2', 'fresh': True, 'mates': ['a', 'c']},
+                   'c': {'by': 'u2', 'fresh': True, 'mates': ['a', 'b']}, 'd': {'by': 'u2', 'fresh': True}}
+        self.assertEqual(['a', 'd'], self._call('apart', changes, ['a', 'b', 'c', 'd']))
+        self.assertEqual('B : 2 changements', self._call('sinceSaid', {'people': [{'key': 'u2', 'name': 'B'}], 'changes': changes}))
 
     def test_the_last_visit_counts_changes_not_marks(self):
         told = {'people': [{'key': 'u2', 'name': 'B'}],

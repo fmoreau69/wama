@@ -650,3 +650,5 @@ svg .wama-by, svg .wama-by * { stroke: var(--wama-author); stroke-width: 1.5px; 
 .wama-author-acts, .wama-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .25rem; }
 .wama-conflict { padding-top: .35rem; border-top: 1px solid var(--wama-edit-border); overflow-wrap: anywhere; }
 .wama-conflict[data-chosen] { opacity: .6; }
+/* Un passage se choisit après l'avoir lu en entier : un long défile. */
+.wama-conflict > del, .wama-conflict > span { max-height: 9rem; overflow: auto; white-space: pre-line; }

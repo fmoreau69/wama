@@ -405,6 +405,13 @@ def _told_to_others(card, me) -> None:
         return
     for person in people:
         _tell_pages(card, person)
+    if getattr(card, 'visibility', PRIVATE) != PRIVATE:
+        _tell_pages(card, SCOPED)
+
+
+#: Partagée à une unité, à un projet, à tous : personne n'est nommé. Ce qui a bougé se dit une fois pour toutes ces cards,
+#: et chaque page n'en retient que celles que la personne voit (`moved_since`).
+SCOPED, PRIVATE = 'scoped', 'private'
 
 
 def _tell_pages(version, person=None) -> None:
@@ -418,7 +425,8 @@ def _tell_pages(version, person=None) -> None:
         with one_writer(key, what='cards qui ont suivi leur originale'):
             now, held = time.time(), cache.get(key) or {}
             held = {card: at for card, at in held.items() if now - at < MOVED_SECONDS}
-            cache.set(key, {**held, (_surface(version), version.pk): now}, MOVED_SECONDS)
+            named = (_surface(version), version.pk, *([version._meta.label] if person == SCOPED else []))
+            cache.set(key, {**held, named: now}, MOVED_SECONDS)
     except Exception:
         logger.warning('[versions] descente vers %s non dite aux pages', version.pk, exc_info=True)
 
@@ -430,8 +438,28 @@ def moved_since(user, moment) -> dict:
 
     from django.core.cache import cache
     at = time.time() - 2                # une descente écrite pendant cette lecture se redit : la relire ne coûte rien
-    held = (cache.get(_moved_key(user.pk)) or {}) if moment is not None else {}
-    return {'at': at, 'cards': [{'surface': surface, 'pk': pk} for (surface, pk), when in held.items() if when >= moment]}
+    if moment is None:
+        return {'at': at, 'cards': []}
+    held, scoped = cache.get(_moved_key(user.pk)) or {}, cache.get(_moved_key(SCOPED)) or {}
+    cards = {card for card, when in held.items() if when >= moment}
+    return {'at': at, 'cards': [{'surface': surface, 'pk': pk} for surface, pk in
+                                sorted(cards | _seen_among(user, [card for card, when in scoped.items() if when >= moment]))]}
+
+
+def _seen_among(user, moved: list) -> set:
+    """Parmi ces cards partagées à une portée (`(surface, pk, modèle)`), celles d'un AUTRE que `user` voit."""
+    from django.apps import apps
+
+    from wama.common.models import owner_field_of
+    from wama.common.utils.scoping import listable_by
+    by_model, seen = {}, set()
+    for surface, pk, label in moved:
+        by_model.setdefault(label, {})[pk] = surface
+    for label, found in by_model.items():
+        model = apps.get_model(label)
+        rows = listable_by(model.objects.filter(pk__in=found), user).exclude(**{owner_field_of(model): user})
+        seen |= {(found[pk], pk) for pk in rows.values_list('pk', flat=True)}
+    return seen
 
 
 def _descend_inputs(original, version, got, own, waiting) -> list:

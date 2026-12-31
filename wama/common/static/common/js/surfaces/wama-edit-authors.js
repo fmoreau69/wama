@@ -63,10 +63,9 @@
 
     /** Ce qui a changé depuis la dernière visite, en une phrase : « Camille : 3 changements ». '' sans rien. */
     function sinceSaid(told) {
-        var by = {};
-        Object.keys(told.changes || {}).forEach(function (id) {
-            var c = told.changes[id];
-            if (c.fresh && !c.quiet) by[c.by] = (by[c.by] || 0) + 1;
+        var by = {}, changes = told.changes || {};
+        apart(changes, Object.keys(changes).filter(function (id) { return changes[id].fresh && !changes[id].quiet; })).forEach(function (id) {
+            by[changes[id].by] = (by[changes[id].by] || 0) + 1;
         });
         return (told.people || []).filter(function (p) { return by[p.key]; }).map(function (p) {
             return p.name + ' : ' + by[p.key] + ' changement' + (by[p.key] > 1 ? 's' : '');
@@ -86,6 +85,15 @@
     }
     function involved(people) { return people.some(function (p) { return !p.me; }); }
 
+    /** `ids` sans ceux qui vont avec un changement déjà dit : ils se lisent dans sa ligne. */
+    function apart(changes, ids) {
+        var told = {};
+        return ids.filter(function (id) {
+            if (told[id]) return false;
+            (changes[id].mates || []).forEach(function (mate) { told[mate] = true; });
+            return true;
+        });
+    }
     function when(iso) {
         var d = new Date(iso);
         return isNaN(d) ? '' : d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
@@ -308,12 +316,17 @@
         function row(id) {
             var c = changeOf(id), box = make('div', 'wama-author-change' + (c.accepted ? ' is-accepted' : ''));
             box.dataset.change = id;
-            var said = make('div', 'wama-author-said');
-            if (c.old) said.appendChild(make('del', '', c.old));
-            if (c.old && c.new) said.appendChild(document.createTextNode(' → '));
-            if (c.new) said.appendChild(make('ins', '', c.new));
-            if (!c.old && !c.new) said.textContent = 'Mise en place ou état changé';
-            box.appendChild(said);
+            // Ce qui va ensemble (un segment coupé, un cadre déplacé) se lit et se tranche ensemble.
+            var group = [c].concat((c.mates || []).map(changeOf)).filter(Boolean);
+            group.forEach(function (one) {
+                if (!one.old && !one.new && group.length > 1) return;
+                var said = make('div', 'wama-author-said');
+                if (one.old) said.appendChild(make('del', '', one.old));
+                if (one.old && one.new) said.appendChild(document.createTextNode(' → '));
+                if (one.new) said.appendChild(make('ins', '', one.new));
+                if (!one.old && !one.new) said.textContent = 'Mise en place ou état changé';
+                box.appendChild(said);
+            });
             box.appendChild(make('small', '', when(c.at) + (c.fresh ? ' · nouveau' : '') +
                 (c.accepted ? ' · accepté par ' + c.accepted.by + ', ' + when(c.accepted.at) : '')));
             var acts = make('div', 'wama-author-acts');
@@ -333,6 +346,7 @@
         }
 
         function open(rect, title, ids, of) {
+            ids = apart(told.changes, ids);
             panel.textContent = '';
             var head = make('div', 'wama-authors-panel-head');
             head.appendChild(make('b', '', title));
@@ -550,7 +564,7 @@
         var chosen = {};
         box.textContent = '';
         var head = make('div', 'wama-conflict-head');
-        head.appendChild(make('b', '', (by || 'Une autre personne') + ' a changé le même passage que vous. Que garder ?'));
+        head.appendChild(make('b', '', 'Le même passage a aussi été changé par ' + (by || 'une autre personne') + '. Que garder ?'));
         function all(side) {
             conflicts.forEach(function (c) { chosen[c.id] = side; });
             done(chosen);
@@ -599,5 +613,5 @@
 
     global.WamaEditAuthors = { create: create, choose: choose, keepCaret: keepCaret, followed: followed,
                                // Pures, pour les gardes (V8).
-                               hits: hits, movedOffset: movedOffset, sinceSaid: sinceSaid, shownPeople: shownPeople, involved: involved };
+                               hits: hits, apart: apart, movedOffset: movedOffset, sinceSaid: sinceSaid, shownPeople: shownPeople, involved: involved };
 })(window);

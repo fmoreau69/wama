@@ -3370,6 +3370,61 @@ def check_person_share_cycle():
     return _bilan(verdicts)
 
 
+def _lost_answer_and_cut(owner_page, collab_page, segment, item, collaborator, verdicts):
+    """La suite de `check_correction_conflict` : une réponse perdue, puis un segment coupé et remis."""
+    import re
+
+    from wama.transcriber.models import Transcript
+    stored = lambda: _in_plain_thread(lambda: [s['text'] for s in Transcript.objects.get(pk=item.pk).corrected_segments_json])
+    owner_page.wait_for_function("s => document.querySelector(s)?.textContent.includes('monde')", arg=segment, timeout=30000)
+    lost = []
+
+    def drop_the_answer(route):
+        if lost:
+            return route.continue_()
+        lost.append(route.fetch().status)                   # écrit par WAMA, la page n'en saura rien
+        route.abort()
+    owner_page.route(re.compile(r'/save/$'), drop_the_answer)
+    owner_page.click(segment)
+    owner_page.keyboard.press('End')
+    owner_page.keyboard.type(' encore')
+    for _ in range(40):
+        if lost:
+            break
+        owner_page.wait_for_timeout(250)
+    owner_page.wait_for_timeout(800)
+    owner_page.keyboard.type(' merci')
+    for _ in range(40):
+        if stored()[0].endswith('merci'):
+            break
+        owner_page.wait_for_timeout(250)
+    text, asked = stored()[0], owner_page.locator('.wama-conflict').count()
+    verdicts.append((lost == [200] and text.count('encore') == 1 and text.endswith('encore merci') and not asked,
+                     f'une réponse perdue ne double rien et ne se demande pas à soi-même (« {text} », {asked} question)'))
+    # L'autre coupe le segment en deux : une seule ligne à lire, remise d'un bloc.
+    cut = collab_page.evaluate("""async pk => {
+        const base = `/common/surface/transcriber/correct/${pk}/`, data = await (await fetch(base + 'data/')).json();
+        const one = data.value[0], half = {...one, text: one.text.slice(0, 7), end_time: 1};
+        const value = [half, {...one, text: one.text.slice(8), start_time: 1}, ...data.value.slice(1)];
+        const res = await WamaApp.csrfFetch(base + 'save/', WamaApp.csrfToken(), {method: 'POST',
+            headers: {'Content-Type': 'application/json'}, body: JSON.stringify({value: value, base: data.token})});
+        return res.status; }""", item.pk)
+    said = f'HTTP {cut}'
+    try:
+        owner_page.wait_for_selector('.seg-text[data-i="1"]', timeout=30000)
+        chip = owner_page.locator(f'.wama-author-chip[data-author="u{collaborator.pk}"]')
+        chip.click()
+        row = owner_page.locator('.wama-authors-panel .wama-author-change:not(.is-accepted)').first
+        row.wait_for(timeout=10000)
+        row.locator('button:has-text("Remettre")').click()
+        owner_page.wait_for_function("() => !document.querySelector('.seg-text[data-i=\"1\"]')", timeout=15000)
+        owner_page.wait_for_timeout(500)
+        said = f'« {" | ".join(stored())} »'
+    except Exception as error:
+        said = str(error).splitlines()[0][:200]
+    verdicts.append((stored() == [text], f'un segment coupé se remet d’un bloc ({said})'))
+
+
 def check_correction_conflict():
     """Deux personnes corrigent la MÊME transcription (2026-10-07, `WAMA_COLLABORATION §2.4`,
     marche 1 du conflit). (ok, detail)
@@ -3379,6 +3434,8 @@ def check_correction_conflict():
     collaborateur, dont la page date d'AVANT, corrige le même passage : les deux versions se MONTRENT
     (2026-12-31 ; un refus « Recharger » jusque-là), rien n'est écrit avant son choix, et « Garder les
     deux » n'en perd aucune. Avant la marche 1, la première était effacée sans que personne le sache.
+    Puis un enregistrement ÉCRIT dont la réponse se perd (rien en double, aucune question à soi-même), et un segment
+    coupé par l'autre, montré en une ligne et remis d'un bloc.
     """
     from django.contrib.auth import get_user_model
     from playwright.sync_api import sync_playwright
@@ -3468,6 +3525,8 @@ def check_correction_conflict():
                 try:
                     conflict.first.wait_for(timeout=10000)
                     shown = 'tous' in conflict.first.inner_text() and 'monde' in conflict.first.inner_text()
+                    asked = collab_page.locator('.wama-conflict-head').first.inner_text()
+                    verdicts.append(((owner.get_full_name() or owner.username) in asked, f'la question nomme qui a écrit (« {asked} »)'))
                     item_text = _in_plain_thread(lambda: Transcript.objects.get(pk=item.pk).corrected_segments_json[0]['text'])
                     verdicts.append((item_text == 'bonjour à tous', 'rien n’est écrit avant le choix'))
                     conflict.first.locator('button:has-text("Garder les deux")').click()
@@ -3476,14 +3535,15 @@ def check_correction_conflict():
                 except Exception:
                     shown = False
                 verdicts.append((shown, 'les deux versions se montrent, et « Garder les deux » se choisit'))
-                verdicts.append(_console(errors_o))
+                kept = _in_plain_thread(lambda: Transcript.objects.get(pk=item.pk).corrected_segments_json[0]['text'])
+                verdicts.append(('à tous' in kept and 'le monde' in kept, f'en base : aucune des deux corrections n’est perdue (« {kept} »)'))
+                _lost_answer_and_cut(owner_page, collab_page, segment, item, collaborator, verdicts)
+                # L'envoi coupé exprès, et le refus qui le suit, sont des erreurs voulues de la page.
+                verdicts.append(_console([e for e in errors_o if '409' not in e and 'ERR_FAILED' not in e]))
                 verdicts.append(_console([e for e in errors_c if '409' not in e]))
             finally:
                 nav_o.close()
                 nav_c.close()
-        item.refresh_from_db()
-        kept = (item.corrected_segments_json or [{}])[0].get('text') or ''
-        verdicts.append(('à tous' in kept and 'le monde' in kept, f'en base : aucune des deux corrections n’est perdue (« {kept} »)'))
     finally:
         _drop_new_sessions(before)
         ObjectGrant.objects.filter(beneficiary=collaborator,

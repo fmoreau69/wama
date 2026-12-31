@@ -700,7 +700,16 @@
          *  les deux, et ne rend que ce qui se touche — que la personne choisit (`WAMA_COLLABORATION §2.4`). */
         /** L'état dont la page est partie, tel que le serveur le relit. */
         function origin() { return JSON.parse(state.base || state.saved); }
+        // Les envois sans réponse (coupure, WAMA relancé) : l'un d'eux a pu être ÉCRIT. Le serveur le dit
+        // (`written`), et la page repart de lui, sans se prendre elle-même pour une autre personne.
+        var unanswered = {}, sends = 0, page = Math.random().toString(36).slice(2);
         function settle(res, sent, finished) {
+            if (res.written && res.written in unanswered) {
+                state.saved = unanswered[res.written];
+                state.base = null;
+                unanswered = {};
+                return send({ base_value: origin() }, finished);
+            }
             if (!('base_value' in sent)) return send({ base_value: origin() }, finished);
             if (!res.conflicts || !global.WamaEditAuthors) { showConflict(res); return Promise.resolve(false); }
             conflicted = true;
@@ -749,15 +758,23 @@
             finishing = false;
             var body = Object.assign({ value: state.value, base: state.token }, more || {});
             if (choices) Object.assign(body, { base_value: origin(), choices: choices });
+            var name = page + '.' + (++sends), lost = Object.keys(unanswered);
+            body.save = name;
+            if (lost.length) body.unanswered = lost;
+            // Le premier est celui que WAMA a le plus sûrement reçu : au-delà de vingt, il reste.
+            if (lost.length > 20) delete unanswered[lost[1]];
+            unanswered[name] = sentJson;
             if (target) body.field = target;
             if (finished) body.finished = true;
             return App.csrfFetch(config.save_url, App.csrfToken(), {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
             }).then(readAnswer).then(function (res) {
+                if (res.httpStatus) delete unanswered[name];        // refusé : rien n'a été écrit
                 if (res.httpStatus === 409) return settle(res, body, finished);
                 if (res.error) throw new Error(res.error);
                 choices = null;
+                unanswered = {};
                 var typedOn = JSON.stringify(state.value) !== sentJson;
                 if (res.merged && typedOn) {
                     // Réuni avec l'écriture d'un autre pendant qu'on tapait encore : l'écran ne la porte pas. On reste
@@ -794,7 +811,7 @@
                 // Après `change` : ce qui a été tapé pendant le vol reste « non enregistré ».
                 if (dirty()) status('Modifications non enregistrées', 'dirty');
                 else if (res.finished) status('Terminé', 'ok');
-                else if (res.merged) status('Enregistré, avec les changements de ' + (res.by || 'l’autre personne'), 'ok');
+                else if (res.merged) status('Enregistré, réuni avec ce qu’a écrit : ' + (res.by || 'une autre personne'), 'ok');
                 else status(res.stale && res.stale.length
                     ? 'Enregistré — à rejouer : ' + res.stale.join(', ') : 'Enregistré', 'ok');
                 return true;
@@ -835,6 +852,7 @@
             state.value = data.value == null ? {} : data.value;
             state.saved = JSON.stringify(state.value);
             state.token = data.token || ''; state.base = null;
+            unanswered = {};
             history.reset();
             if (data.history) recounted(data.history);
         }

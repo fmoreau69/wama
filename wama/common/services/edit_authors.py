@@ -49,14 +49,26 @@ _NUMBER = re.compile(r'-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\Z')
 _LEX = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{},:]|[^\s\[\]{},:"]+')
 _ESCAPED = re.compile(r'\\u[0-9a-fA-F]{4}|\\.|.', re.S)
 
-#: Le nom qu'une personne lit pour une clé d'une donnée éditée — les noms COMMUNS des marques
-#: (`catalog/marks`) ; une clé absente d'ici se dit telle quelle.
-WORDS = {'text': 'texte', 'speaker_id': 'locuteur', 'start_time': 'début', 'end_time': 'fin', 'label': 'étiquette',
+#: Le nom qu'une personne lit pour une clé d'une donnée éditée — les noms COMMUNS : ceux des marques
+#: (`catalog/marks`), et ceux des briques communes des pages d'édition (les zones de `wama-detections.js`, la liste
+#: des segments). Une app qui en range un sous un autre nom le DÉCLARE déjà avec ses pistes : `words_of`.
+WORDS = {'text': 'texte', 'speaker': 'locuteur', 'start': 'début', 'end': 'fin', 'time': 'instant', 'label': 'étiquette',
          'box': 'cadre', 'reviewed': 'relu', 'i': 'image', 'added': 'ajout', 'removed': 'retrait'}
 
-#: Un ÉTAT de relecture posé en passant (« revu ») : il se montre — qui a relu —, il ne se compte pas comme un
-#: changement à relire.
+#: Un ÉTAT de relecture posé en passant (« revu », par la liste commune des segments) : il se montre — qui a relu —, il
+#: ne se compte pas comme un changement à relire.
 STATES = ('reviewed',)
+
+
+def words_of(card) -> dict:
+    """`WORDS`, sous les noms RANGÉS par l'app de cette card (`Track.fields`, `Track.attributes`)."""
+    from wama.common.catalog.marks import tracks_of
+    out = dict(WORDS)
+    for track in tracks_of(card):
+        for pair in (*track.fields, *track.attributes):
+            if isinstance(pair, tuple) and pair[0] in WORDS:
+                out.setdefault(pair[1], WORDS[pair[0]])
+    return out
 
 
 # ── Comparer deux états ──────────────────────────────────────────────────────────────────────────
@@ -148,7 +160,7 @@ def differences(before: str, after: str, kind: str = 'text') -> list:
 class Change:
     """Un passage continu d'un auteur : `size` ce qu'il mesure, `old` ce qu'il remplace (`[(texte, Change|None)]`),
     `members` les différences de l'historique qui l'ont fait (`(rang du geste, rang de la différence)`)."""
-    __slots__ = ('author', 'at', 'size', 'old', 'members', 'accepted', 'depth', 'id')
+    __slots__ = ('author', 'at', 'size', 'old', 'members', 'accepted', 'depth', 'id', 'mates')
 
     def __init__(self, author, at, size, old, members, accepted=None):
         self.depth = 1 + max((change.depth for _text, change in old if change is not None), default=0)
@@ -157,6 +169,13 @@ class Change:
         self.author, self.at, self.size, self.old = author, at, size, old
         self.members, self.accepted = members, accepted
         self.id = '{}.{}'.format(*members[0])       # et ce qu'il dit, une fois l'état connu (`_named`)
+        self.mates = ()                             # ceux qui vont avec lui (`_tie`)
+
+
+def _alike(one, two) -> bool:
+    """Deux passages du même auteur n'en font qu'un : aucun des deux n'est accepté, ou ils l'ont été du même geste, comme
+    un seul changement (`decide`) — accepté, un passage écrit en plusieurs fois reste ce qu'on a lu."""
+    return one is None and two is None or bool(one and two and one[2:] and one[2:] == two[2:])
 
 
 def _push(out: list, n: int, change):
@@ -192,15 +211,15 @@ def _grouped(pieces: list, ops: list, author: str, accepted: dict) -> list:
     passage déjà écrit par `author` n'en font qu'une — ce passage est repris d'un bloc."""
     own, at = [], 0
     for size, change in pieces:
-        if change is not None and change.author == author and change.accepted is None and change.size == size:
-            own.append((at, at + size))
+        if change is not None and change.author == author and change.size == size:
+            own.append((at, at + size, change.accepted))
         at += size
-    starts, out = [start for start, _end in own], []
+    starts, out = [one[0] for one in own], []
     for rank, (i1, i2, j1, j2, neutral) in enumerate(ops):
         last = out[-1] if out else None
-        if last and own and not last[4] and not accepted.get(str(rank)) and not accepted.get(str(last[5][-1])):
+        if last and own and not last[4] and _alike(accepted.get(str(rank)), accepted.get(str(last[5][-1]))):
             k = bisect.bisect_right(starts, last[1]) - 1
-            if k >= 0 and own[k][1] >= i1:
+            if k >= 0 and own[k][1] >= i1 and _alike(own[k][2], accepted.get(str(rank))):
                 last[1], last[3] = i2, j2
                 last[5].append(rank)
                 continue
@@ -208,9 +227,9 @@ def _grouped(pieces: list, ops: list, author: str, accepted: dict) -> list:
     # Un mot repris AU MILIEU de son propre passage : le passage entier est repris, il ne se coupe pas en trois.
     for n, (i1, i2, j1, j2, neutral, ranks) in enumerate(out):
         k = bisect.bisect_right(starts, i1) - 1
-        if neutral or k < 0 or own[k][1] < i2 or accepted.get(str(ranks[0])):
+        if neutral or k < 0 or own[k][1] < i2 or not _alike(own[k][2], accepted.get(str(ranks[0]))):
             continue
-        low, high = own[k]
+        low, high, _accepted = own[k]
         if (n and out[n - 1][1] > low) or (n + 1 < len(out) and out[n + 1][0] < high):
             continue
         out[n][:4] = [low, high, j1 - (i1 - low), j2 + (high - i2)]
@@ -240,8 +259,8 @@ def advance(pieces: list, before: str, after: str, ops: list, author: str, at, s
 
     def mine(piece):
         size, change = piece
-        return (change is not None and change.author == author and change.accepted is None
-                and new_accepted is None and change.size == size)
+        return (change is not None and change.author == author and change.size == size
+                and _alike(change.accepted, new_accepted))
 
     for i1, i2, j1, j2, neutral, ranks in _grouped(pieces, ops, author, accepted):
         new_accepted = accepted.get(str(ranks[0]))
@@ -323,17 +342,41 @@ def signature(rows: list) -> str:
     return hashlib.sha1(held.encode('utf-8')).hexdigest()
 
 
+def _laid_back(ranges: list) -> list:
+    """« Remettre l'ancien », en différences : ces passages-là, chacun d'un bloc (`put_back`)."""
+    ops, moved = [], 0
+    for start, size, back in ranges if isinstance(ranges[0], list) else [ranges]:
+        ops.append([start, start + size, start + moved, start + moved + back, False])
+        moved += back - size
+    return ops
+
+
+def lays_back(before: str, after: str, ranges: list) -> bool:
+    """`after` est-il bien `before` où ces seuls passages ont changé ? Une app qui range autrement ce qu'on lui rend
+    (une liste vidée qui n'est plus écrite) l'a changé ailleurs. Pure."""
+    at = there = 0
+    for start, end, now, now_end, _neutral in _laid_back(ranges):
+        if before[at:start] != after[there:now]:
+            return False
+        at, there = end, now_end
+    return before[at:] == after[there:]
+
+
 def replay(text: str, rows: list, kind: str, known: dict = None) -> list:
     """Les morceaux de l'état présent `text`, d'après les gestes `rows` (`[(rang, compte, lieu, date, geste)]`,
     dans l'ordre). Remonte la chaîne des différences tant que leurs empreintes se suivent. `known` : un rejeu
-    déjà fait, `{count, signature, state, pieces}` — seuls les gestes d'après lui se rejouent. Pure."""
+    déjà fait, `{count, signature, state, pieces}` — seuls les gestes d'après lui se rejouent, et sont lus ; None quand il
+    ne vaut plus. Pure."""
     from wama.common.services.card_history import _digest
     chain, state, pieces = [], text, None
     expected = _digest(text)
-    held = known if known and known['count'] <= len(rows) and known['signature'] == signature(rows[:known['count']]) else None
+    if known and (known['count'] > len(rows) or known['signature'] != signature(rows[:known['count']])):
+        return None
     for row in reversed(rows):
-        if held and len(rows) - len(chain) == held['count'] and state == held['state']:
-            pieces = [list(piece) for piece in held['pieces']]
+        if known and len(rows) - len(chain) == known['count']:
+            if state != known['state']:
+                return None
+            pieces = [list(piece) for piece in known['pieces']]
             break
         patch = (row[4] or {}).get('patch') or {}
         sha = patch.get('sha') or ['', '']
@@ -343,13 +386,13 @@ def replay(text: str, rows: list, kind: str, known: dict = None) -> list:
         state = state[:at] + patch.get('old', '') + state[at + len(new):]
         expected = sha[0]
         chain.append(row)
+    if known and pieces is None:
+        return None
     pieces = pieces or [[len(state), None]]
     for seq, user_id, place, at, gesture in reversed(chain):
         patch = gesture['patch']
         after = state[:patch['at']] + patch.get('new', '') + state[patch['at'] + len(patch.get('old', '')):]
-        whole = gesture.get('back')                              # « remettre l'ancien » : ce passage-là, d'un bloc
-        ops = ([[whole[0], whole[0] + whole[1], whole[0], whole[0] + whole[2], False]] if whole
-               else differences(state, after, kind))
+        ops = _laid_back(gesture['back']) if gesture.get('back') else differences(state, after, kind)
         pieces = advance(pieces, state, after, ops, author_of(user_id, place, gesture), at, seq, gesture.get('accepted') or {})
         state = after
     return pieces
@@ -357,12 +400,14 @@ def replay(text: str, rows: list, kind: str, known: dict = None) -> list:
 
 # ── Une donnée : du texte de l'historique aux chemins de la valeur ───────────────────────────────
 
-def leaves(raw: str):
+def leaves(raw: str, low: int = 0, high: int = None):
     """Les feuilles d'une donnée écrite en JSON canonique : `(chemin, début, fin, est un texte)` — un texte
-    sans ses guillemets. Pure."""
+    sans ses guillemets ; seulement celles qui touchent `[low, high]`. Pure."""
     stack, key_next = [], False
     for m in _LEX.finditer(raw):
         token = m.group()
+        if high is not None and m.start() > high:
+            return
         if token in '[{':
             stack.append([token, 0 if token == '[' else None])
             key_next = token == '{'
@@ -377,8 +422,8 @@ def leaves(raw: str):
         elif token == ':':
             key_next = False
         elif key_next:
-            stack[-1][1] = json.loads(token)
-        else:
+            stack[-1][1] = json.loads(token) if '\\' in token else token[1:-1]
+        elif m.end() >= low:
             string = token[0] == '"'
             yield ([step for _open, step in stack], m.start() + string, m.end() - string, string)
 
@@ -453,7 +498,7 @@ def _phrase(old: str, new: str, what: str = '') -> str:
     return f'{head}ajouté « {new} »' if new else f'{head}retiré « {old} »' if old else ''
 
 
-def sentence(before: str, after: str, kind: str = 'text') -> str:
+def sentence(before: str, after: str, kind: str = 'text', words: dict = None) -> str:
     """Ce qu'un enregistrement a changé, en une phrase courte, pour l'historique et la page « Partages » : le
     premier passage qui se lit, et combien d'autres. '' quand rien ne se dit. Pure."""
     from wama.common.services.card_history import changed_span
@@ -465,13 +510,13 @@ def sentence(before: str, after: str, kind: str = 'text') -> str:
     if kind == 'text':
         told = [(0, _phrase(before[a:b], after[c:d])) for a, b, c, d, _n in ops[:20]]
     elif ops:
-        now, was = list(leaves(after)), list(leaves(before))
+        now, was = list(leaves(after, ops[0][2], ops[:20][-1][3])), list(leaves(before, ops[0][0], ops[:20][-1][1]))
         now_at, was_at = [leaf[1] for leaf in now], [leaf[1] for leaf in was]
         for a, b, c, d, _n in ops[:20]:
             leaf, former = _leaf_at(now, now_at, c, d), _leaf_at(was, was_at, a, b)
             if leaf and former:
                 name = next((step for step in reversed(leaf[0]) if isinstance(step, str)), '')
-                word = '' if name == 'text' else WORDS.get(name, name)
+                word = '' if name == 'text' else (words or WORDS).get(name, name)
                 if leaf[3] and former[3]:
                     told.append((0 if name == 'text' else 1, _phrase(_unquoted(before[a:b]), _unquoted(after[c:d]), word)))
                 else:
@@ -497,49 +542,110 @@ def _spans(pieces: list) -> list:
     return out
 
 
-def _rows(card, field: str) -> list:
+def _rows(card, field: str, after: int = None) -> list:
+    """Les gestes qui ont écrit ce champ, dans l'ordre ; `after` : seuls ceux d'après ce rang portent leur différence —
+    des autres, ce qui dit qu'un rejeu gardé vaut encore."""
     from wama.common.models import CardGesture
     from wama.common.services import card_history
     if not card_history.ready():
         return []
-    rows = (card_history._rows(card).filter(target=card_history.edit_target(field),
-                                            state__in=(CardGesture.FROZEN, CardGesture.DONE))
-            .order_by('-seq').values_list('seq', 'user_id', 'place', 'created_at', 'gesture')[:REPLAYED + REPLAY_STEP])
-    rows = list(rows)[::-1]
+    held = card_history._rows(card).filter(target=card_history.edit_target(field), state__in=(CardGesture.FROZEN, CardGesture.DONE))
+    last = lambda gesture: list(held.order_by('-seq').values_list(
+        'seq', 'user_id', 'place', 'created_at', gesture)[:REPLAYED + REPLAY_STEP])[::-1]
+    if after is None:
+        rows = last('gesture')
+    else:
+        new = dict(held.filter(seq__gt=after).values_list('seq', 'gesture'))
+        rows = [(*row[:4], new.get(row[0]) or {'accepted': row[4]}) for row in last('gesture__accepted')]
     if len(rows) == REPLAYED + REPLAY_STEP:
         first = -(-rows[0][0] // REPLAY_STEP) * REPLAY_STEP
         rows = [row for row in rows if row[0] >= first]
     return rows
 
 
+def _place(path: list):
+    """L'élément de liste qui porte ce chemin : `(chemin de la liste, rang)`, None hors d'une liste."""
+    n = next((n for n, step in enumerate(path) if isinstance(step, int)), None)
+    return None if n is None else (tuple(path[:n]), path[n])
+
+
+def _structural(part: str) -> bool:
+    """Un morceau d'écriture qui enjambe des ÉLÉMENTS (`…"}, {"…`) ; une accolade tapée dans un texte n'en est pas un."""
+    bare = re.sub(r'\\.', '', part)
+    return '"' in bare and ('{' in bare or '}' in bare)
+
+
+def _tie(text: str, spans: list, found: list) -> None:
+    """Les changements d'une donnée qui VONT ENSEMBLE (`Change.mates`) : écrits du même geste, sur le même élément, et dont
+    l'un seul remis casserait l'élément — deux mesures (le début et la fin d'un segment, les côtés d'un cadre), ou un
+    élément né ou parti avec ce qu'il a pris au voisin (un segment coupé, deux réunis). Ils s'acceptent et se remettent
+    ensemble."""
+    starts, natures, by_gesture = [leaf[1] for leaf in found], {}, {}
+    for start, end, change in spans:
+        first, last = max(0, bisect.bisect_right(starts, start) - 1), max(0, bisect.bisect_right(starts, end) - 1)
+        only = _leaf_at(found, starts, start, end) if found else None
+        cut = any(_structural(part) for part in (text[start:end], _text(change.old)))
+        if cut and not only:                        # d'un élément à l'autre : le voisin de chaque côté
+            last = min(len(found) - 1, last + (last == first))
+        places = {place for place in (_place(leaf[0]) for leaf in found[first:last + 1]) if place}
+        nature, held = natures.setdefault(id(change), ['', set()])
+        natures[id(change)] = ['cut' if cut or nature == 'cut' else 'measure' if only and not only[3] else nature or 'words',
+                               held | places]
+        for seq in {seq for seq, _rank in change.members}:
+            by_gesture.setdefault((seq, change.accepted is None), {})[id(change)] = change
+    groups = {}
+    for together in by_gesture.values():
+        held = list(together.values())
+        for n, one in enumerate(held):
+            (kind, places) = natures[id(one)]
+            for two in held[n + 1:]:
+                (other, there) = natures[id(two)]
+                if places & there and ('cut' in (kind, other) or kind == other == 'measure'):
+                    joined = {**groups.get(id(one), {id(one): one}), **groups.get(id(two), {id(two): two})}
+                    for key in joined:
+                        groups[key] = joined
+    for start, end, change in spans:
+        change.mates = tuple(one for key, one in groups.get(id(change), {}).items() if key != id(change))
+
+
 def _named(text: str, spans: list) -> list:
-    """`spans`, chaque changement nommé par son premier geste ET par ce qu'il dit : si son auteur a continué, c'est un
-    autre nom — on n'accepte ni ne défait ce qu'on n'a pas lu."""
+    """`spans`, chaque changement nommé par son premier geste ET par ce qu'il dit, lui et ceux qui vont avec lui : si son
+    auteur a continué, c'est un autre nom — on n'accepte ni ne défait ce qu'on n'a pas lu."""
     from django.utils.crypto import salted_hmac
     said = {}
     for start, end, change in spans:
         said.setdefault(id(change), (change, []))[1].append(text[start:end])
-    for change, parts in said.values():
+    for change, _parts in said.values():
+        group = sorted([change, *change.mates], key=lambda one: one.members[0])
+        read = [part for one in group for part in (_text(one.old), *said[id(one)][1])]
         # Signé : ce qui a été retiré ne se devine pas depuis le nom.
-        held = salted_hmac('edit-change', '\0'.join((_text(change.old), *parts)).encode('utf-8', 'surrogatepass')).hexdigest()
+        held = salted_hmac('edit-change', '\0'.join(read).encode('utf-8', 'surrogatepass')).hexdigest()
         change.id = '{}.{}-{}'.format(*change.members[0], held[:8])
     return spans
 
 
 def _state(card, field: str, value) -> tuple:
-    """`(texte, sorte, passages)` de l'état présent du champ : `passages` = `[(début, fin, Change)]`."""
+    """`(texte, sorte, passages, feuilles)` de l'état présent du champ : `passages` = `[(début, fin, Change)]`, `feuilles`
+    celles d'une donnée (`leaves`), quand elle a des passages."""
+    from django.core.cache import cache
+
     from wama.common.surface_views import _history_text
     text, kind = _history_text(value), 'text' if isinstance(value, str) else 'json'
-    rows = _rows(card, field)
-    if not rows:
-        return text, kind, []
-    if len(rows) < KEPT_FROM:
-        return text, kind, _named(text, _spans(replay(text, rows, kind)))
-    from django.core.cache import cache
-    key = f'wama:edit-replay:{card._meta.label}:{card.pk}:{field}'
-    pieces = replay(text, rows, kind, cache.get(key))
-    cache.set(key, {'count': len(rows), 'signature': signature(rows), 'state': text, 'pieces': pieces}, 3600)
-    return text, kind, _named(text, _spans(pieces))
+    key = f'wama:edit-replay:2:{card._meta.label}:{card.pk}:{field}'
+    known = cache.get(key)
+    rows = _rows(card, field, known['last']) if known else _rows(card, field)
+    pieces = replay(text, rows, kind, known) if rows else []
+    if pieces is None:                              # le rejeu gardé ne vaut plus : tout se relit
+        known, rows = None, _rows(card, field)
+        pieces = replay(text, rows, kind)
+    if len(rows) >= KEPT_FROM and not (known and known['count'] == len(rows)):
+        cache.set(key, {'count': len(rows), 'last': rows[-1][0], 'signature': signature(rows), 'state': text,
+                        'pieces': pieces}, 3600)
+    spans = _spans(pieces)
+    found = list(leaves(text)) if spans and kind == 'json' else []
+    if found:
+        _tie(text, spans, found)
+    return text, kind, _named(text, spans), found
 
 
 def _people(keys, viewer) -> dict:
@@ -558,12 +664,12 @@ def told(card, field: str, value, viewer, since=None, *, removed: bool = False) 
     """Qui a écrit quoi dans `value`, l'état présent du champ `field` : `{people, changes, marks}`.
       • `people` : `[{key, name, me, colour, count}]`, dans l'ordre de leur première modification — la même
         couleur (1 à 8) pour tout le monde ;
-      • `changes` : `{id: {by, at, old, new, whole, accepted, fresh, placed, quiet}}` — `whole` : le passage est
-        d'un seul tenant, l'ancien peut être remis ; `fresh` : écrit par un autre depuis `since` ; `quiet` : un
+      • `changes` : `{id: {by, at, old, new, whole, mates, accepted, fresh, placed, quiet}}` — `whole` : le passage est
+        d'un seul tenant, l'ancien peut être remis ; `mates` : ceux qui vont avec lui, tranchés ensemble (`_tie`) ; `fresh` : écrit par un autre depuis `since` ; `quiet` : un
         état de relecture (`STATES`), montré sans être compté ; `removed=False` (qui ne peut pas corriger) : sans ce
         qui a été retiré, qui n'est plus dans ce qu'on lui montre ;
       • `marks` : `[{path, runs: [[début, fin, id]]}]` pour un texte, `[{path, id}]` pour une autre valeur."""
-    text, kind, spans = _state(card, field, value)
+    text, kind, spans, found = _state(card, field, value)
     parts, changes = {}, {}
     for start, end, change in spans:
         parts.setdefault(change.id, []).append((start, end))
@@ -579,7 +685,6 @@ def told(card, field: str, value, viewer, since=None, *, removed: bool = False) 
         placed, single, states = set(parts), {}, {}
     else:
         placed, single, states = set(), {}, {}
-        found = list(leaves(text)) if spans else []
         starts = [leaf[1] for leaf in found]
         per_leaf = {}
         for start, end, change in spans:
@@ -619,10 +724,13 @@ def told(card, field: str, value, viewer, since=None, *, removed: bool = False) 
         quiet = states.get(change.id) == {True} or (kind == 'json' and change.id not in placed and not old and not new)
         fresh = bool(since and change.at > since and not people[change.author]['me'])
         changes[change.id] = {'by': change.author, 'at': change.at.isoformat(timespec='seconds'), 'old': _short(old) if removed else '',
-                              'new': _short(new), 'whole': len(parts[change.id]) == 1,
+                              'new': _short(new), 'whole': all(len(parts[one.id]) == 1 for one in (change, *change.mates)),
+                              'mates': [one.id for one in change.mates],
                               'placed': change.id in placed, 'fresh': fresh, 'quiet': quiet,
                               'accepted': _accepted_said(change.accepted)}
-        people[change.author]['count'] += change.accepted is None and not quiet
+        # Ce qui va ensemble se relit et se compte une fois.
+        people[change.author]['count'] += (change.accepted is None and not quiet
+                                           and not any(one.id in changes and not changes[one.id]['quiet'] for one in change.mates))
     return {'people': list(people.values()), 'changes': changes, 'marks': marks}
 
 
@@ -639,11 +747,11 @@ def decide(card, field: str, value, ids, user, *, accept: bool = True) -> tuple:
     from django.utils import timezone
 
     from wama.common.services import card_history
-    _text_now, _kind, spans = _state(card, field, value)
+    _text_now, _kind, spans, _found = _state(card, field, value)
     by_id = {change.id: change for _s, _e, change in spans}
     if not any(one in by_id for one in ids):
         raise ValueError("Ce passage a changé depuis : relisez-le avant d'en décider.")
-    picked = [c for c in by_id.values() if c.id in ids and (c.accepted is None) == accept]
+    picked = [c for c in by_id.values() if (c.id in ids or any(one.id in ids for one in c.mates)) and (c.accepted is None) == accept]
     if not accept:                          # accepté d'un bloc, rouvert d'un bloc : écrit en plusieurs fois, il se relit en morceaux
         together = {tuple(c.accepted[2:]) for c in picked} - {()}
         picked += [c for c in by_id.values() if c.accepted and tuple(c.accepted[2:]) in together and c not in picked]
@@ -663,28 +771,70 @@ def decide(card, field: str, value, ids, user, *, accept: bool = True) -> tuple:
         row.save(update_fields=['gesture'])
     if picked:
         touched(card)
-    return len(picked) if accept else len({tuple(c.accepted[2:]) or c.id for c in picked}), sum(one not in by_id for one in ids)
+    counted = {min(tuple(one.accepted[2:]) if one.accepted else (one.id,) for one in (c, *c.mates)) for c in picked}
+    return len(counted), sum(one not in by_id for one in ids)
 
 
 def put_back(card, field: str, value, change_id: str):
-    """La valeur où le changement `change_id` rend ce qu'il remplaçait, et la plage `[début, longueur, longueur']`
-    que le geste garde (`back`). Lève `ValueError` en disant pourquoi quand ce n'est plus possible."""
-    text, kind, spans = _state(card, field, value)
-    held = [(start, end, change) for start, end, change in spans if change.id == change_id]
-    if not held:
+    """La valeur où le changement `change_id` — et ceux qui vont avec lui — rend ce qu'il remplaçait, et les plages
+    `[[début, longueur, longueur']]` que le geste garde (`back`). Lève `ValueError` en disant pourquoi quand ce n'est
+    plus possible."""
+    text, kind, spans, _found = _state(card, field, value)
+    change = next((change for _start, _end, change in spans if change.id == change_id), None)
+    if change is None:
         raise ValueError("Ce passage a changé depuis : il n'y a plus rien à remettre.")
-    if len(held) > 1:
+    if change.accepted is not None:
+        raise ValueError("Ce changement est accepté : rouvrez-le avant de remettre l'ancien.")
+    group = (change, *change.mates)
+    held = [(start, end, one) for start, end, one in spans if any(one is mate for mate in group)]
+    if len(held) > len(group):
         raise ValueError("Quelqu'un a écrit depuis à l'intérieur de ce passage : reprenez-le à la main, ou "
                          "revenez en arrière dans l'historique.")
-    start, end, change = held[0]
-    old = _text(change.old)
-    back = text[:start] + old + text[end:]
+    out, at, ranges = [], 0, []
+    for start, end, one in held:
+        old = _text(one.old)
+        out += [text[at:start], old]
+        ranges.append([start, end - start, len(old)])
+        at = end
+    back = ''.join(out) + text[at:]
     if kind == 'text':
-        return back, [start, end - start, len(old)]
+        return back, ranges
     try:
-        return json.loads(back), [start, end - start, len(old)]
+        return json.loads(back), ranges
     except ValueError:
         raise ValueError("Ce passage ne se remet pas seul : revenez en arrière dans l'historique.") from None
+
+
+# ── Deux enregistrements qui se croisent ─────────────────────────────────────────────────────────
+
+def written_since(card, field: str, token: str, viewer) -> str:
+    """Les noms de ceux qui ont ÉCRIT ce champ depuis l'état d'empreinte `token` — d'après l'historique, pas ceux qui
+    sont là. '' quand il ne le dit pas (un geste défait, un process qui l'a réécrit)."""
+    from wama.common.models import CardGesture
+    from wama.common.services import card_history
+    if not card_history.ready():
+        return ''
+    rows = list(card_history._rows(card).filter(target=card_history.edit_target(field)).order_by('-seq').values_list(
+        'user_id', 'place', 'state', 'gesture__token', 'gesture__by_assistant')[:REPLAY_STEP])
+    known = next((n for n, row in enumerate(rows) if row[3] == token), None)
+    if known is None:                               # avant le premier geste ; un geste d'avant l'empreinte : le dernier, sûr
+        known = len(rows) if all(row[3] for row in rows) else 1
+    keys = list(dict.fromkeys(author_of(user_id, place, {'by_assistant': ai}) for user_id, place, state, _token, ai
+                              in reversed(rows[:known]) if state != CardGesture.UNDONE))
+    people = _people(keys, viewer)
+    names = [people[key]['name'] for key in keys if not people[key]['me']]
+    return ', '.join(names) or ('une autre de vos pages' if keys else '')
+
+
+def already_written(card, field: str, user, saves) -> str:
+    """Le dernier des enregistrements `saves` de `user` qui a été ÉCRIT sans que sa page l'apprenne (réponse perdue,
+    WAMA relancé), '' sinon : elle repart de lui, au lieu de le prendre pour l'écriture d'un autre."""
+    from wama.common.models import CardGesture
+    from wama.common.services import card_history
+    if not card_history.ready():
+        return ''
+    return (card_history._rows(card).filter(target=card_history.edit_target(field), user=user, gesture__save__in=saves)
+            .exclude(state=CardGesture.UNDONE).order_by('-seq').values_list('gesture__save', flat=True).first()) or ''
 
 
 # ── Suivre en direct ─────────────────────────────────────────────────────────────────────────────

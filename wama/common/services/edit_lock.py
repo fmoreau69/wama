@@ -80,15 +80,18 @@ def state_token(value) -> str:
     return text_fingerprint(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str))
 
 
-def stale_edit(user, obj, base, current_value):
+def stale_edit(user, obj, base, current_value, field: str = ''):
     """None si l'enregistrement part de l'état COURANT — ou ne dit pas de quel état il part (page
-    ouverte avant que la règle n'existe) ; sinon ce que la réponse 409 dit : qui l'édite en ce
-    moment s'il le sait (le verrou doux), et l'empreinte courante. À appeler sur l'élément
-    VERROUILLÉ en base (`select_for_update`), sans quoi deux enregistrements simultanés passent."""
-    if not base or base == state_token(current_value):
+    ouverte avant que la règle n'existe) ; sinon ce que la réponse 409 dit : qui a ÉCRIT `field` depuis
+    (l'historique de la card, `edit_authors.written_since` : être là n'est pas avoir écrit), et l'empreinte
+    courante. À appeler sur l'élément VERROUILLÉ en base (`select_for_update`), sans quoi deux
+    enregistrements simultanés passent."""
+    token = state_token(current_value)
+    if not base or base == token:
         return None
-    by = ', '.join(one['name'] for one in others(obj, user))
-    return {'conflict': True, 'by': by, 'token': state_token(current_value),
-            'reason': (f"{by} a modifié cet élément depuis votre ouverture" if by
+    from wama.common.services.edit_authors import written_since
+    by = written_since(obj, field, base, user) if field else ''
+    return {'conflict': True, 'by': by, 'token': token,
+            'reason': (f"cet élément a été modifié depuis votre ouverture, par {by}" if by
                        else "cet élément a été modifié depuis votre ouverture")
                       + " — rechargez pour reprendre la dernière version."}

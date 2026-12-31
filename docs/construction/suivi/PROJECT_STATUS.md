@@ -800,6 +800,11 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
   corrections du second tour sont tenues par neuf contre-épreuves, pas relues à neuf. 44 contre-épreuves rouges. Tirages : 18 000 couples de gestes simultanés, rien de perdu.
 - Ce qui a été retiré d'un texte ne se dit qu'à qui peut le corriger ; un lecteur voit le texte du moment et ses auteurs.
 - Gestes : `common.shared_editing` (sept pages, deux comptes), `common.correction_conflict`. Aucune migration.
+- **Servi et joué après la relance de 17:36** : les six gestes verts en service (le partage d'un pipeline à la seconde fois, seul : la machine était chargée).
+- **Relu à neuf une troisième fois après la relance** : quinze écarts, corrigés le soir même. Les quatre qui comptaient : rouvrir un changement accepté puis « Remettre l'ancien »
+  rendait un état de frappe ; une correction faite pendant que l'autre coupait ou réunissait des segments se perdait ou se doublait ; une réponse perdue doublait un ajout ; la
+  question nommait qui était là, pas qui avait écrit. Aussi : ce qui va ensemble se tranche d'un bloc, l'enregistrement d'une longue transcription coûte dix fois moins,
+  les noms de champs d'une app sortis du commun, la file de ceux à qui la card vient d'une unité, d'un projet ou de tous. 🔴 relancer web + workers. Aucune migration.
 
 ## §PALIER — 2026-12-31 (soir), « LOTS D'ÉVALUATION DU TRANSCRIBER : Parakeet Ultra évalué, un fichier remplacé ne fausse plus une mesure » — ✅ écrit, testé, joué — 🔴 relancer web + workers
 
