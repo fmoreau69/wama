@@ -338,6 +338,14 @@ class SpeechSmokeContractTest(SimpleTestCase):
             res = self._smoke(text, [(0.0, 1.5, text)])
             self.assertEqual((ok, not ok), (res['ok'], 'skip_special_tokens' in res.get('error', '')), res)
 
+    def test_the_times_cover_the_speech_that_was_heard(self):
+        """2026-12-31 (Parakeet Ultra): seconds taken for frames, 26 s of speech held in 2 — an engine bounded at 30 s
+        never plays the long extract. Counter-checks: times that reach the end; an engine that gives none."""
+        for end, ok in ((0.12, False), (1.5, True), (0.0, True)):
+            with mock.patch.object(bp, 'transcribed_long', return_value=''):        # what a bounded engine gets
+                res = self._smoke('Bonjour à tous.', [(0.0, end, 'Bonjour à tous.')])
+            self.assertEqual((ok, not ok), (res['ok'], 'bonne unité' in res.get('error', '')), res)
+
     def test_the_segments_say_the_text_that_was_heard(self):
         """2026-12-30 (Nemotron 3.5 ASR) : times given per PIECE of word, taken for words — the correction page
         would have read « la person ne ». Counter-check: the same words, cut otherwise, pass."""

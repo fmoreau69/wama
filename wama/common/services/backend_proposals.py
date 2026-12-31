@@ -1082,6 +1082,8 @@ def _smoke_speech(code: str, *, module: str, model_key: str, out_dir: Path) -> d
         out.update(ok=False, error=cut_short)
     if out['ok'] and (garbled := garbled_segments(text, segments, language)):
         out.update(ok=False, error=garbled)
+    if out['ok'] and (squeezed := squeezed_times(segments, duration)):
+        out.update(ok=False, error=squeezed)
     return out
 
 
@@ -1122,6 +1124,19 @@ def half_precision_refusal(backend, code: str, extract: Path, language) -> str:
 
 #: Écart admis (WER) entre le texte rendu et celui de ses segments : les mêmes mots, à la découpe près.
 SMOKE_SPEECH_SEGMENT_DRIFT = 0.05
+
+
+def squeezed_times(segments, duration: float) -> str:
+    """Ce que l'essai reproche aux TEMPS de l'extrait court, ou '' : l'extrait est calé sur des phrases entières, la
+    parole va donc jusqu'à sa fin. Parakeet Ultra (2026-12-31) : instants déjà en secondes, reconvertis comme des
+    trames, 26 s de parole tenaient en 2 ; sa borne de 30 s l'exemptait de l'extrait long. Aucun instant (0 partout)
+    reste admis : le worker découpe et pose les temps."""
+    last = max((s.end_time for s in segments), default=0.0)
+    if not 0 < last < SMOKE_SPEECH_LONG_SHARE * duration:
+        return ''
+    return (f'le dernier segment finit à {last:.1f} s pour {duration:.0f} s de parole : les instants ne sont pas dans la '
+            'bonne unité — lire dans le code de la librairie celle qu\'elle rend (souvent déjà des secondes) et ne pas '
+            'les convertir une seconde fois')
 
 
 def garbled_segments(text: str, segments, language) -> str:
