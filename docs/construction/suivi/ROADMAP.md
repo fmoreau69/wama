@@ -11769,7 +11769,7 @@ développeurs, une app qui s'y trouve se partage avec tout compte (`WAMA_COLLABO
 - ✅ Décidé par Fabien le 2026-12-30 (ex-question « partage-executions-studio ») : le partage d'un pipeline suit les règles de partage, son mode
   dit ce que peut faire qui le reçoit. En lecture, on voit le RÉSULTAT ; en modification ou en collaboration, on peut aussi l'EXÉCUTER.
   Ce qui est commun, c'est l'entrée, le pipeline et la sortie ; le traitement, lui, se fait dans WAMA quel que soit le compte
-  qui le lance. Reste 14.
+  qui le lance. Construit (14).
 - et `decision:retirer-un-modele-a-son-auteur`, `decision:partage-cle-uuid` (`WAMA_COLLABORATION`).
 
 **Pas établi, à mesurer** : celui qui reçoit un pipeline dont un nœud désigne un fichier de l'auteur peut-il le lancer ; où se lit
