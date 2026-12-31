@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**317 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**318 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -3205,7 +3205,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
 
 - **Domicile** : `wama/common/services/backend_proposals.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : BACKENDS PROPOSÉS par le rôle `backend` (marche B2) — contrôles, résolution simulée, smoke, puis le geste « Valider » qui ÉCRIT le module dans `wama/common/backends/`.
-- **API publique** (44) :
+- **API publique** (45) :
   - `backends_dir() -> Path`
   - `outputs_dir() -> Path`
   - `contract_for_task(task: str) -> tuple` — (module, classe) du contrat qu'un backend écrit pour `task` doit implémenter.
@@ -3229,6 +3229,7 @@ Le rôle `backend` (wama-dev-ai/run_backend.py) écrit le backend d'un modèle i
   - `failure_text(error, module: str='', code: str='') -> str` — Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
   - `smoke_speech_clip()` — `(SystemAsset de parole, chemin de sa référence | None)` de l'extrait du smoke, ou
   - `half_precision_refusal(backend, code: str, extract: Path, language) -> str` — Ce que l'essai reproche à un moteur qui charge ses poids en DEMI-précision sur la carte sans y ramener ses
+  - `squeezed_times(segments, duration: float) -> str` — Ce que l'essai reproche aux TEMPS de l'extrait court, ou '' : l'extrait est calé sur des phrases entières, la
   - `garbled_segments(text: str, segments, language) -> str` — Ce que l'essai reproche au texte des SEGMENTS, ou '' : c'est lui que lisent la page de correction, les
   - `transcribed_long(backend, clip_path, reference, language, folder: Path) -> str` — Ce que l'essai reproche à la transcription d'un extrait LONG, ou '' : la SUITE y est-elle ? Cohere
   - `bounded_memory(budget_gb: float)` — Borne l'espace d'adresses du processus à ce qu'il tient + `budget_gb` le temps du bloc, puis
@@ -4649,7 +4650,7 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
 
 ### Déclaration du volet par la page
 
-Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, imbriquées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : l'AGENCEMENT d'une page — ce qu'un compte y change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction (`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, une page : Mon atelier › Agencements). 2026-12-30 : une clé PAR PAGE (`page_key_of`, l'espace de noms de la route la partageait entre trente pages) et un centre qui contient ce que la page DÉCLARE (`centre_kinds` : la file d'une app, `centre=` d'une entrée du menu)
+Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, imbriquées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : l'AGENCEMENT d'une page — ce qu'un compte y change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction (`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, une page : Mon atelier › Agencements). 2026-12-30 : une clé PAR PAGE (`page_key_of`, l'espace de noms de la route la partageait entre trente pages) et un centre qui contient ce que la page DÉCLARE (`centre_kinds` : la file d'une app, `centre=` d'une entrée du menu, ou d'une page qu'aucun menu ne liste — un document, un classeur ouvert : `register_opened_page`)
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
@@ -5680,7 +5681,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `decode_audio_at(path, target_sr: int=16000)` — (mono float32 à `target_sr` GARANTI, `target_sr`) — ce qu'attend un modèle de parole.
   - `transcode_to_wav(path, out_path, target_sr: int=16000)` — Réécrit un média en WAV PCM 16 bits mono à `target_sr`, via ffmpeg — rend `out_path`.
   - `probe_duration_seconds(path)` — Durée d'un média en secondes via ffprobe — SANS décoder (coût négligeable).
-  - `decode_window(path, target_sr: int=16000, start_s: float=0.0, duration_s=None, mono: bool=True)` — Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
+  - `decode_window(path, target_sr: int=16000, start_s: float=0.0, duration_s=None, mono: bool=True, on_axis: bool=False)` — Décode UNE FENÊTRE [start_s, start_s+duration_s] d'un média en (ndarray float32, sr),
   - `decode_kept(path, target_sr: int, kept, channels: int=1)` — Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
   - `decode_used(path, target_sr: int, kept=None, *, mono: bool=True)` — Le son qu'une card EMPLOIE d'un fichier, `(signal float32, fréquence)` — la lecture d'un
   - `native_audio(path) -> tuple` — `(fréquence, canaux)` d'origine du son de `path` — ce qu'un moteur décode sous une coupe pour
@@ -5778,7 +5779,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (66) :
+- **API publique** (68) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -5823,6 +5824,8 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `register_account_page(key: str, *, section: str, label: str, icon: str, access: str, url_name: str='', surface: str='', tone: str='', color: str='', order: int…` — Déclare une page du COMPTE. Idempotent, comme `register_surface`.
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
+  - `register_opened_page(url_name: str, *, label: str, icon: str='', parent: str='', centre: tuple=()) -> None` — Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
+  - `opened_pages() -> list` — Les pages hors menus déclarées (copies), dans l'ordre de leur déclaration.
   - `page_entry(url_name: str) -> dict | None` — Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
   - `has_app_page(app: str) -> bool` — La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute
@@ -6536,13 +6539,23 @@ Vide un compte par les gestes d'un élément, jamais par la cascade de la base :
   - `forget_home(account_id, chunk: int=500) -> tuple` — Supprime les fichiers de `users/<id>/` que plus RIEN ne désigne — à appeler une fois le compte parti. Rend
   - `advance_all() -> dict` — Chaque nuit, après les délais des reprises : ce qui a reçu sa réponse avance. Un compte qui résiste n'arrête
 
+### Synchroniser deux sons
+
+Où un enregistrement tombe dans un autre du même moment (une caméra et son son témoin, un enregistreur à côté) : `match_sounds(référence, autre)` sur deux fichiers, sons ou vidéos sonores (2026-12-31, décidé par Fabien le 2026-12-01). Des morceaux du plus court se cherchent dans l'autre par la courbe de leurs ATTAQUES (la montée d'énergie par bande : ni le volume ni le timbre d'un micro ne la changent, un clap y est un pic), puis de courtes fenêtres se calent sur la forme d'onde. Rend l'écart, la DÉRIVE des deux horloges et les points mesurés dans la forme d'`align_pulses` (`map_time`, `retime`, `speed_keys` la lisent telle quelle) — ou aucun écart, avec la raison : pas de moment commun, un son qui se répète, trop court. N'applique rien et ne modifie aucun instant (D10). Les fichiers se lisent sur l'axe de leur MÉDIA (`decode_window(on_axis=True)` : un son de vidéo parti en retard garde son retard). Mesuré sur des sons fabriqués, deux micros simulés : moins de 0,1 ms, ±120 millionièmes de dérive lus au dixième ; sous un bruit aussi fort que le son, 30 ms, et `fine` le dit. ⏳ aucun consommateur encore : l'écart à ranger sur l'EMPLOI du fichier (`WAMA_QUALITE` D-h), puis le Montage et l'assemblage d'une prise ; un essai sur deux vrais appareils
+
+- **Domicile** : `wama/common/utils/sound_sync.py` · **doc** : [docs/construction/suivi/ROADMAP.md](../construction/suivi/ROADMAP.md)
+- **Module** : SYNCHRONISER DEUX SONS : retrouver où un enregistrement tombe dans un autre du même moment — une caméra et son son témoin, un enregistreur posé à côté. Décidé par Fabien le 2026-12-01 (« Ok pour la brique commune de synchronisation […] comparaison par corrélation des courbes audio »), `ROUTE §10.7.6`, `WAMA_QUALITE` D-h.
+- **API publique** (2) :
+  - `attacks(samples, rate: int=RATE)` — La courbe des attaques d'un son mono : `(bandes, pas de 10 ms)`, la montée d'énergie de chaque bande.
+  - `match_sounds(reference, other) -> dict` — Où `other` tombe par rapport à `reference` — deux FICHIERS (son, ou vidéo sonore), ou deux suites
+
 ### Taxonomie des natures & vocabulaire d'entrée
 
 Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/3d — `text` RETIRÉ le 2026-08-30, arbitrage §S2bis.6bis : les fichiers texte sont des documents, la saisie est le jeton de RÔLE `prompt`) : détecte la nature d'un nom de fichier (`category_of_path`, défaut 'document') et normalise un vocabulaire (`normalize_types`) ; un MONDE pousse ses extensions par `register_category_extensions` (dataset ← sonde wama_data), jamais en dur. Porte AUSSI la déclaration par app de ce qu'elle accepte — `input_types` (les natures) et `input_extensions` (les extensions) — d'où le manifeste tire `body.ports.inputs[].types` et `body.identity.input_extensions`, l'axe UX ses `accepts` de domaine, le gabarit généré son `accept=` de dropzone, et la vue générée sa dérivation de nature CONTRAINTE au vocabulaire déclaré
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (66) :
+- **API publique** (68) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -6587,6 +6600,8 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `register_account_page(key: str, *, section: str, label: str, icon: str, access: str, url_name: str='', surface: str='', tone: str='', color: str='', order: int…` — Déclare une page du COMPTE. Idempotent, comme `register_surface`.
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
+  - `register_opened_page(url_name: str, *, label: str, icon: str='', parent: str='', centre: tuple=()) -> None` — Déclare une page qui n'est à AUCUN menu (2026-12-30, `WAMA_VOLETS §3-ter`, étape ④) : l'accueil, ou celle qu'on
+  - `opened_pages() -> list` — Les pages hors menus déclarées (copies), dans l'ordre de leur déclaration.
   - `page_entry(url_name: str) -> dict | None` — Ce que déclare la page de route `url_name` : son entrée du menu du compte, sinon sa SURFACE (la médiathèque est
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
   - `has_app_page(app: str) -> bool` — La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute

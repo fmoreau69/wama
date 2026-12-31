@@ -478,10 +478,15 @@ class AccountPagesHaveNoDefaultTest(TestCase):
         from django.urls import reverse
         notifications = self.client.get(reverse('common:notifications'))
         self.assertEqual(volet(medias=False, actions=False), notifications.context['volet'], 'what it declares')
-        from types import SimpleNamespace
+        from django.test import RequestFactory
+        from django.urls import resolve
+
+        def default(route):
+            request = RequestFactory().get(reverse(route))
+            request.resolver_match = resolve(request.path_info)
+            return volet_defaut(request)['volet']
         # The default itself, read of the ROUTE : every page declares now, none shows it any more (2026-12-31).
-        said = {route: volet_defaut(SimpleNamespace(resolver_match=SimpleNamespace(view_name=route)))['volet']
-                for route in ('accounts:usage-limits', 'imager:index')}
+        said = {route: default(route) for route in ('accounts:usage-limits', 'imager:index')}
         self.assertEqual({'accounts:usage-limits': VOLET_AUCUN, 'imager:index': VOLET_DEFAUT}, said)
         self.assertEqual(VOLET_DEFAUT, volet_defaut(None)['volet'])
 
