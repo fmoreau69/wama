@@ -859,3 +859,16 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
 - **Prouvé** : `common.brick_sections` 26/26, `common.catalog_layout` sur les pages touchées, contre-épreuves rouges (opacité, ordre du
   volet, ordre des sections).
 - 🔴 Relancer web + workers. 🔚 Le Lab, en commençant par le face_analyzer : l'agencement ET les cards, sur le schéma data + média.
+
+## §PALIER — 2026-12-31 (soir), « LA LONGUEUR DES PASSAGES SE MESURE TOUTE SEULE ; TRADUCTION AU TRANSCRIBER ; VITESSES ET LANGUES RÉPARÉES » — ✅ écrit, testé — 🔴 relancer web + workers + services d'environnement
+
+- ✅ **Longueur des passages** (Fabien : « un mécanisme universel et uniforme pour le déterminer automatiquement ») : `engine_tuning` au commun, une app déclare son réglage
+  chiffré ; le Transcriber déclare la durée et le silence. Déduit quand c'est possible, sinon mesuré une fois par modèle, avant ses lots d'évaluation. Règle, banc
+  et tableau des dix moteurs : `WAMA_QUALITE §9bis`. Deux décisions refermées (Parakeet Ultra, Cohere) et le palier « réglage chiffré » de Q5.
+- ✅ **Vitesses apprises** réparées en base (neuf moteurs) ; 300 tirages de parole comparés avant et après, aucun ne change.
+- ✅ **Langue et notes** de 70 cards d'évaluation complétées, sans réécoute (`TRANSCRIBER_CORRECTION §5quater`).
+- ✅ **Traduction** : étape facultative du Transcriber, éteinte par défaut. Migration additive `transcriber/0045`, déjà jouée. Au commun : un texte qui mêle deux langues se
+  traduit. Le manifeste de l'app cite de nouveau `ollama:translategemma:12b`, qui se dérive du choix du traducteur.
+- ✅ **Trois gardes rouges** d'autres chantiers corrigées à leur cause (Imager, Composer, Converter).
+- **Preuves** : 1 068 tests du périmètre et des gardes, un seul rouge, étranger (`object_bench.py:142`, vitesse apprise sans compte) ; contre-épreuves rouges ; navigateur : `transcriber.step_switches`, neuf (les six interrupteurs de la card et l'onglet
+  de la traduction), vert, et rouge quand on neutralise l'écriture ou l'onglet.

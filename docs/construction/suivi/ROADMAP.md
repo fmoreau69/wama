@@ -3695,7 +3695,8 @@ produire le prompt optimisé directement dans la langue/format du modèle cible)
 > **Contrat de la sortie** : langue du profil par **défaut**, surcharge explicite possible par
 > l'utilisateur, **uniquement dans les apps où retraduire n'altère pas le résultat** (⚠ contre-exemple :
 > une transcription verbatim — cf. `project_transcription_fidelity_profiles`, « la cohérence détruit
-> le verbatim »).
+> le verbatim »). *(2026-12-31, accord de Fabien : le Transcriber traduit À CÔTÉ du verbatim, qui ne change pas — étape facultative,
+> `transcriber.translate`.)*
 
 #### Étapes ⏳ — 🔄 *(relevé du 2026-10-26)*
 > ✅ service `TranslatorService` (`common/utils/translator.py`), glossaire, cache (clé versionnée),

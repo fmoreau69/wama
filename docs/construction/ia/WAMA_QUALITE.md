@@ -2031,9 +2031,10 @@ moyen `text_v2` :
   | Canary 1B v2 | 30 s | 32,8 % ; 60 s : arrêté ; 10 s : arrêté ; 30 s + 0,25 : 34,5 | 30 s | 14 min |
   | Qwen3-ASR 0.6B | 30 s | 33,7 % ; 60 s : arrêté ; 10 s : 32,8 (pas sûr) ; 30 s + 0,25 : arrêté | 30 s | 18 min |
   | Qwen3-ASR 1.7B | 30 s | 30,9 % ; 60 s : 31,7 ; 10 s : 31,7 ; 30 s + 0,25 : 30,9 | 30 s | 31 min |
-  | Kyutai 1B | 300 s | mesure en cours | 300 s | — |
+  | Kyutai 1B | 300 s | 60,3 % ; 120 s : 60,3 ; 60 s : 52,2 ; 30 s : 51,9 ; 10 s : 52,1 ; 300 s + 0,25 : 60,5 | 300 s | 91 min |
   Un essai arrêté n'a lu que trois extraits : son taux ne se compare pas aux autres. Les durées sont celles d'une carte partagée avec
-  d'autres calculs ; sur les neuf premiers, elles suivent la lenteur du moteur. Le relevé complet de chaque modèle vit sur sa ligne
+  d'autres calculs ; elles suivent la lenteur du moteur. Kyutai garde 300 s : des passages courts font 8 points d'erreurs de moins au
+  total, mais ce gain vient surtout de deux extraits et deux autres y perdent — il n'est pas sûr, donc pas appliqué. Le relevé complet de chaque modèle vit sur sa ligne
   du catalogue (`extra_info['tuning']`) et se lit sur sa fiche.
 - ✅ **Vitesses apprises réparées** (2026-12-31, accord de Fabien) : un moteur entendu phrase par phrase, sur les audios qui mêlent les langues, y
   avait appris jusqu'à cinq fois sa vraie durée. Réapprises de ses passages réels à une seule langue, en secondes par seconde d'audio :
@@ -2130,7 +2131,8 @@ sous-agent (fichiers cités par lui, non relus ligne à ligne ici).
 - *À reprendre, par ordre d'intérêt* :
   1. ✅ 0,25 s de silence ajoutée aux deux bouts de chaque morceau (leur correctif d'un morceau « que le
      modèle ne décodait pas ») : mesuré et posé le 2026-12-30 pour Parakeet, déclaré par modèle (bloc
-     « Longueur des passages » ci-dessus) ; ⏳ à essayer sur Kyutai (K1, K3) ;
+     « Longueur des passages » ci-dessus) ; ✅ essayé sur Kyutai (K1, K3) le 2026-12-31, avec cinq durées : aucun gain sûr
+     (« La longueur des passages se mesure toute seule ») ;
   2. ⏳ transcrire en LOTS les morceaux d'un audio long : `_transcribe_passes` les joue l'un après l'autre,
      et Whisper n'emploie pas le mode par lots de faster-whisper (aucune mention au backend). D'autant plus utile que la
      découpe à 10 s d'un audio bilingue coûte 1,5 à 6 fois le temps ;
