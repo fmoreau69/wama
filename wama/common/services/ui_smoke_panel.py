@@ -205,13 +205,29 @@ JS_MARK_CARD = """(id) => {
     });
     return out;
 }"""
-#: Un réglage du volet vient d'être touché : tout ce que le volet lit part à la card.
-JS_TOUCH = """() => document.querySelector('#wama-right-panel select[data-param]')
-    .dispatchEvent(new CustomEvent('wama:user-edit', {bubbles: true}))"""
+#: Change UN réglage du volet hors de `marked` ; rend son nom, vide s'il n'y en a aucun. Seul ce que la personne
+#: change part à la card (`WamaParams.touched`, 2026-12-27).
+JS_CHANGE_ONE = """(marked) => {
+    const free = Array.from(document.querySelectorAll('#wama-right-panel [data-param]')).filter(f => {
+        const scope = f.closest('[data-domain-settings]');
+        return !f.disabled && f.getClientRects().length && !(scope && scope.style.display === 'none')
+            && !(marked || []).includes(f.getAttribute('data-param'));
+    });
+    const box = free.find(f => f.type === 'checkbox');
+    const list = free.find(f => f.tagName === 'SELECT' && !f.multiple
+                           && Array.from(f.options).some(o => !o.disabled && o.value !== f.value));
+    const field = box || list;
+    if (!field) return '';
+    if (box) box.checked = !box.checked;
+    else list.value = Array.from(list.options).find(o => !o.disabled && o.value !== list.value).value;
+    field.dispatchEvent(new CustomEvent('wama:user-edit', {bubbles: true}));
+    return field.getAttribute('data-param');
+}"""
 
 
 def _failed_lists(page, url, card_id):
-    """(faute, mesuré) — les listes de modèles échouent : la card garde son modèle, montré et renvoyé."""
+    """(faute, mesuré) — les listes de modèles échouent : la card garde son modèle, montré, et un AUTRE réglage
+    changé au volet ne l'emporte pas."""
     from django.urls import reverse
     options = reverse('model_manager:api_model_options')
 
@@ -235,11 +251,15 @@ def _failed_lists(page, url, card_id):
         wrong = {k: (shown.get(k), v) for k, v in marked.items() if shown.get(k) != v}
         if wrong:
             return f"card #{card_id}, listes en échec : {wrong} (affiché, réglage de la card)", True
-        sent = _sent_to_card(page, card_id, lambda: _evaluate(page, JS_TOUCH) or True)
-        lost = [k for k, v in marked.items() if not any(v in body for body in sent)]
-        if lost:
-            return (f"card #{card_id}, listes en échec : {lost} renvoyé(s) à une autre valeur "
+        touched = []
+        sent = _sent_to_card(page, card_id, lambda: touched.append(_evaluate(page, JS_CHANGE_ONE, list(marked)))
+                             or touched[0])
+        if touched[0] and not any(f'"{touched[0]}"' in body for body in sent):
+            return (f"card #{card_id}, listes en échec : « {touched[0]} » changé au volet n'est pas parti "
                     f"({len(sent)} envoi(s))"), True
+        lost = [k for k, v in marked.items() if any(f'"{k}"' in body and v not in body for body in sent)]
+        if lost:
+            return f"card #{card_id}, listes en échec : {lost} renvoyé(s) à une autre valeur", True
         page.keyboard.press('Escape')
         page.wait_for_timeout(1200)
         left = _evaluate(page, JS_PANEL)
@@ -397,7 +417,7 @@ def _menu_stays_open(page, card_id, other):
 
     page.route(of_the_card, hold)
     try:
-        _evaluate(page, JS_TOUCH)
+        _evaluate(page, JS_CHANGE_ONE)
         for _ in range(20):
             if held:
                 break
@@ -454,7 +474,7 @@ def _left_for_another(page, url, card_id):
 
     page.route(of_the_cards, keep)
     try:
-        _evaluate(page, JS_TOUCH)
+        _evaluate(page, JS_CHANGE_ONE)
         for _ in range(20):
             if saves:
                 break

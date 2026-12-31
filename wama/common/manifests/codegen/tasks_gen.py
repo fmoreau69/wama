@@ -91,12 +91,17 @@ def _functions_reaching_skeleton(tree) -> set:
     fonction du même module qui l'appelle — transitivement. Le seul signal propagé est la BRIQUE :
     une aide qui écrit 'SUCCESS' ne fait pas d'une tâche une tâche d'élément. Seuls comptent les
     appels par NOM NU (`_run_transcription(...)`) : un appel d'attribut homonyme
-    (`backend.transcribe(...)`) n'est pas la fonction du module."""
+    (`backend.transcribe(...)`) n'est pas la fonction du module, ni une variable locale du même nom
+    (`for transcribe, … in passes`, 2026-12-31 : l'écriture au fil de la lecture se lisait
+    « lifecycle »)."""
     calls = {}
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            calls[node.name] = {n.func.id for n in ast.walk(node)
-                                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+            inner = list(ast.walk(node))
+            local = ({n.arg for n in inner if isinstance(n, ast.arg)}
+                     | {n.id for n in inner if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)})
+            calls[node.name] = {n.func.id for n in inner if isinstance(n, ast.Call)
+                                and isinstance(n.func, ast.Name)} - local
     reaching = {name for name, called in calls.items() if 'run_item_task' in called}
     grew = True
     while grew:

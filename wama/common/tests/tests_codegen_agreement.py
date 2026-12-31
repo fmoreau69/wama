@@ -80,16 +80,19 @@ def work(self, pk):
 def _span(backend):
     return backend.work()
 
+def _passes(parts):
+    return [work(offset) for work, offset in parts]
+
 @shared_task(bind=True)
 def listen(self, pk):
-    return _span(None)
+    return _span(None) or _passes([])
 '''
 
     def test_the_skeleton_reached_through_a_helper_counts(self):
         from wama.common.manifests.codegen.tasks_gen import _functions_reaching_skeleton
         reaching = _functions_reaching_skeleton(ast.parse(self.SOURCE))
         self.assertIn('work', reaching)
-        self.assertNotIn('listen', reaching, 'an attribute call is not the module function')
+        self.assertNotIn('listen', reaching, 'neither an attribute call nor a local name is the module function')
 
     def test_the_transcriber_tasks_are_read_as_they_run(self):
         from wama.common.manifests.codegen.tasks_gen import app_tasks
