@@ -4511,6 +4511,56 @@ class VariationsOfACardTest(TestCase):
                     stop_instance(model.objects.get(pk=source.pk))
                 self.assertEqual('FAILURE', model.objects.get(pk=cards[1].pk).status)
 
+    def test_the_first_fusion_takes_the_variations_that_already_rendered(self):
+        """2026-12-31 : a former lot turned into a source and its variations (`lot_alignment`) played every transcription
+        again at the first ▶ of the source. Until its fusion has rendered, a variation with nothing left to play is taken
+        as it is ; one whose settings changed plays ; once fused, a ▶ asks for everything again."""
+        from wama.common.services import batch_plan, card_activity, process_runs
+        from wama.common.services.nightly_tests import get_test_user
+        from wama.common.services.process_pipeline import pipeline_of
+        from wama.common.utils import derived_cards as d
+        user, judged = get_test_user(), 0
+        for app, model, source, name in self._surfaces(user):
+            pipeline = pipeline_of(source)
+            if not pipeline.from_fusion():
+                continue
+            judged += 1
+            with self.subTest(app=app):
+                model.objects.filter(pk=source.pk).update(**{name: [f'{app}:contract-a', f'{app}:contract-b']})
+                source.refresh_from_db()
+                aside = pipeline.played_by_variations(source)
+
+                def sent():
+                    model.objects.filter(derived_from=source).update(status='SUCCESS')
+                    with mock.patch('wama.common.utils.item_views.start_one_item', side_effect=lambda _declared, pk, **_: (
+                            None, mock.Mock(id='task'), None)):
+                        return set(batch_plan._launch_variations(source, app, pipeline, aside))
+                first, second = d.derive_variations(source, user=user)
+                for card in (first, second):
+                    for spec in pipeline.applicable(card):
+                        process_runs.start(card, spec.key, settings_snapshot=pipeline.snapshot(spec, card))
+                        process_runs.succeed(card, spec.key, settings_snapshot=pipeline.snapshot(spec, card))
+                self.assertEqual(set(), sent(), 'both had rendered')
+                self.assertEqual('', batch_plan.await_variations(source, app, pipeline, 'first-fusion'),
+                                 'none went : the source goes on to its fusion, it waits for nobody')
+                # A setting of one changed since : it plays ; turned off, it counts for nothing.
+                row = next(r for r in process_runs.lines(second) if r.settings_snapshot)
+                changed = {key: 'another value' if key != '@upstream' else value
+                           for key, value in row.settings_snapshot.items()}
+                process_runs.lines(second).filter(pk=row.pk).update(settings_snapshot=changed)
+                self.assertEqual({str(second.pk)}, sent(), 'only the one left to play')
+                card_activity.set_active(second, False)
+                self.assertEqual(set(), sent())
+                card_activity.set_active(second, True)
+                for spec in pipeline.applicable(second):
+                    process_runs.start(second, spec.key, settings_snapshot=pipeline.snapshot(spec, second))
+                    process_runs.succeed(second, spec.key, settings_snapshot=pipeline.snapshot(spec, second))
+                fusion = next(s for s in pipeline.specs if s.fuses_variations)
+                process_runs.start(source, fusion.key)
+                process_runs.succeed(source, fusion.key)
+                self.assertEqual({str(first.pk), str(second.pk)}, sent(), 'fused already : asked again, played again')
+        self.assertTrue(judged, 'no app fuses its variations : nothing is guarded')
+
     def test_a_card_carries_its_best_version_until_a_step_upstream_of_the_fusion_plays_again(self):
         """Livrable 4 (2026-12-22) : `result_evaluation.best_versions`, read by the measure (no producer)
         and by the evaluation views (« Meilleure version »), on every real pipeline that fuses — no app

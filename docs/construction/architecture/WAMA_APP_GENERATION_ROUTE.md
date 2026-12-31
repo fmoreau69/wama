@@ -2127,6 +2127,11 @@ manifeste** (ce que le kind `app` capte + cible de projection).
     pièces communes de plus, déclarées : `Surface.opens_with` (la page s'ouvre quand un champ est là,
     même si ce qu'elle édite est vide), `ctx.run(étape)` (le ▶ d'une étape depuis la page, sa case
     cochée d'abord — « Appliquer » en est un cas) et les niveaux en réglage `mapping` de l'élément.
+    ✅ **D'un morceau COUPÉ, 2026-12-31** (Fabien : « oui, il faut régler ça ») : ses pistes séparées ne tiennent que les parties
+    gardées, bout à bout ; posées telles quelles contre l'original entier, elles étaient en avance dès la première coupe (le mixage
+    RENDU, lui, était juste). La page remet chaque plage à sa place dans le morceau (`laid`), et l'axe saute ce qui est masqué tant
+    que le mixage s'écoute (`cut` d'une version, rendu à l'axe ensuite). La séparation retient ce qu'elle tient (`kept`) : une coupe
+    changée depuis ne décale plus rien, et un moment remis depuis se dit (« Relancer la séparation pour les y avoir »).
   - ⏳ **Restes, dans l'ordre** : ② rendus par TYPE (ABC en partition — fait pour la visionneuse, ci-dessus) ; ③ les lignes de la bande des process ouvrent leur face, l'état du
     process (périmé, en échec) se lit sur elle ; ④ Studio (nœuds `StudioRun`, `output_ref`), Lab
     (passes du cam_analyzer, une face par caméra, `instance_key`), Data (Explorer). Et la face de
@@ -3266,7 +3271,7 @@ le passé.*
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
 - Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **255** — transverses : 176 · surfaces hors catalogue : 45 · apps de WAMA : 34
 - Outils décrits (`tool_descriptions()`, dérivé) : **255/255**
-- Arguments documentés (types/choix/bornes/défauts) : **923**
+- Arguments documentés (types/choix/bornes/défauts) : **924**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
 - 🔴 **PANNE TROUVÉE ET CORRIGÉE au passage — `describer.output_format`** (signalée par Fabien) :
@@ -13143,6 +13148,12 @@ lecture, par les modes qui existaient : aucun second jeu de modes.**
   lisent à l'horloge de la brique (`now`), celle qui date ses valeurs (vu au navigateur : l'axe et l'image
   montrée différaient d'un dixième de seconde). Témoin « ● REC » et couleur de la plage : communs
   (`WamaWriteModes.badge`, `BAND`).
+- ⏳ `decision:modes-des-pistes-de-segments` — faut-il des modes aux pistes de SEGMENTS, comme aux pistes de réglage ? Idée de Fabien, 2026-12-31
+  (*« off/lecture/écriture ? C'est juste une idée à discuter »*) : « off » joue tout, « lecture » joue les segments actifs, « écriture » masque
+  le segment en cours et passe au suivant. Recommandé : deux choses distinctes. Ce qui s'ÉCOUTE (« Tout » ou « Segments actifs », ce second par
+  défaut, comme aujourd'hui) est une aide d'écoute, jamais écrite, comme le solo. L'écriture prend `WamaWriteModes`, sans seconde brique :
+  une touche masque le segment en cours et saute au suivant, une autre le rend ; elle s'annule comme tout geste. Ce qui se REND
+  ne dépend jamais du mode d'écoute. Et la piste dont les segments sont lus est celle qu'on a sélectionnée, l'original sinon.
 - **Ce qu'une passe écrit** (`utils/setting_tracks.write_pass`) : dans sa plage, la courbe devient les valeurs
   LUES — un palier ne garde que ses deux bouts, la dernière valeur est tenue jusqu'à `RETURN_S` avant la fin, puis
   la courbe d'AVANT reprend (le retour des stations, « AutoMatch ») ; hors de la plage, la courbe est EXACTEMENT

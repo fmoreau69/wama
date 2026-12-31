@@ -19,7 +19,7 @@
 Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ → ✅, date, réponse).
 
 <!-- WAMA:FAITS(decisions) — généré par « python manage.py doc_facts », ne pas éditer -->
-**94** décision(s) en attente.
+**96** décision(s) en attente.
 
 - **[Route d'auto-génération des apps](../architecture/WAMA_APP_GENERATION_ROUTE.md)**
   - `decision:pipeline-ordre-des-six-travaux` — L'ordre de la suite, à Fabien (D5, consigné le 2026-11-10) : six travaux restent — l'épinglage de la version référencée (et le signal « le…
@@ -27,7 +27,9 @@ Lues à la ligne qui pose chaque question ; c'est là qu'elle se referme (⏳ �
   - `decision:ocr-positionne` — Restent de B, chacun une question avant le code : l'OCR positionné (anonymizer, translator, page de partition —…
   - `decision:coupe-mode-conserver` — décision de Fabien sur le mode « Conserver » et la note. Revérification du 2026-12-02 (relecteur neuf, après la relance) — ramené : ① les…
   - `decision:piste-de-reglage-d-un-lot` — la piste de réglage d'un LOT, à trancher : aujourd'hui un réglage qui varie dans le temps se pose sur une card, pas sur un lot
+  - `decision:modes-des-pistes-de-segments` — faut-il des modes aux pistes de SEGMENTS, comme aux pistes de réglage ? Idée de Fabien, 2026-12-31 (« off/lecture/écriture ? C'est juste…
 - **[Formalisme de card](../ui/CARD_DESIGN.md)**
+  - `decision:onglet-elements` — l'onglet « Éléments d'entrée » devient-il « Éléments », avec TOUT ce que porte la card (entrées, pistes, extraits, résultats) et ses…
   - `decision:contenu-de-la-page-direct` — CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13 : « La page Direct sert à une card seule (unique). La preview n'y…
   - `decision:vitesse-et-hauteur-du-son` — Constat à trancher (Fabien) : la « vitesse » change aussi la HAUTEUR, contrairement à sa docstring (« sans changer le pitch ») — c'est vrai…
 - **[Volets gauche et droit](../ui/WAMA_VOLETS.md)**
@@ -815,7 +817,7 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
 - ✅ **Piste ajoutée** (Composer) : une card du lot, sous le morceau, son fichier remplaçable, son niveau et son départ réglables. Refusion = original − pistes séparées
   désactivées + pistes ajoutées actives ; sans piste ajoutée, même résultat qu'avant. L'écoute en direct suit la même règle, l'assistant fait les mêmes gestes.
 - ✅ **Anciens lots « même fichier »** : `manage.py align_variation_lots` liste, et ne transforme que le lot nommé. Un lot est prêt quand ses cards sont exactement les
-  variations que sa source ferait naître : 2 sur 53 (Transcriber 442 et 443). Rien n'est transformé à ce jour.
+  variations que sa source ferait naître : 2 sur 53 (Transcriber 442 et 443). ✅ Transformés le soir même, sur accord (sources 7081 et 7082).
 - **Preuves** : 3 380 tests, rouges d'avant comparés par nom (un de plus, le manifeste du Composer, régénéré à la suite) ; quinze contre-épreuves rouges ; navigateur :
   `composer.stem_mixer` 10/10 (8/10 quand on neutralise les deux règles), `composer.family_gestures`, `transcriber.card_inputs` 16/16.
 - **Retour arrière** : `git revert` du commit concerné, puis relancer ; un lot transformé se rend par `--revert <compte rendu>`.
@@ -828,3 +830,12 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
   `bb74ef6f` : relais ratés 1,33 → 0,39 %, confirmé sur les deux moitiés ; aucune dégradation sûre. Éteinte : résultat identique.
 - **Essayés, non retenus** : réglages du tracker, raccords sans l'image, accord du sol en plus, refus d'un lien entre caméras.
 - 🔴 Relancer web + workers, puis jouer la passe et le tracking sur la copie `bb74ef6f` seule. L'originale `4da52df3` n'a pas été touchée.
+
+## §PALIER — 2026-12-31 (soir), « MIXAGE EN DIRECT D'UN MORCEAU COUPÉ ; BANDE DE LECTURE DANS LE VOLET ; PREMIÈRE FUSION D'UN ANCIEN LOT » — ✅ écrit, testé, joué — 🔴 relancer web + workers
+
+- ✅ **Écoute en direct d'un morceau coupé** (Composer) : les pistes séparées sont remises à leur place, l'axe saute ce qui est masqué (`ROUTE §10.7`,
+  « D'un morceau COUPÉ »). Aucun morceau réel n'était touché : 2 cards coupées sur 75, aucune avec des pistes séparées.
+- ✅ **Bande de lecture, annuler / rétablir** : passent à la ligne au lieu de déborder du volet, partout (`WAMA_VOLETS`, 2026-12-31).
+- ✅ **Lots 442 et 443 transformés** ; leur première fusion reprend les transcriptions déjà faites (`WAMA_QUALITE §10.12`, marche 3).
+- Deux idées de Fabien à trancher, écrites à leur domicile : les modes des pistes de segments (`ROUTE §10.7`, modes d'écriture) et l'onglet
+  « Éléments » (`CARD_DESIGN`). Rien n'en est écrit.

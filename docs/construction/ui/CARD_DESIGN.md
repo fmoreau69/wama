@@ -1341,6 +1341,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     la card. La 1ʳᵉ card de la file reste une simple card d'entrée ; ajoutée à la file, la card montre son second
     onglet. Remplace, si elle est retenue, la forme « entrée sur toute la largeur, autres sections en bande
     verticale » décrite plus haut (23/12) ; le reste de la forme (en-tête, corps, pied, densités) ne bouge pas.
+    - ⏳ `decision:onglet-elements` — l'onglet « Éléments d'entrée » devient-il « Éléments », avec TOUT ce que porte la card (entrées, pistes,
+      extraits, résultats) et ses gestes, l'aperçu restant à côté ? Idée de Fabien, 2026-12-31 (*« on pourra y revenir après »*).
     - **Noms, déjà décidés le 23/12** : « Éléments d'entrée » (l'onglet, ce qu'on modifie) et « Prévisualisation ».
       « Entrée » reste la section de l'en-tête et la face de l'aperçu (`preview_utils.INPUT_FACE`) ; à l'intérieur
       de l'onglet, les ports gardent leur nom (« Audio de travail »…).
@@ -1382,7 +1384,7 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       piste ajoutée, son fichier est à elle, donc remplaçable.
     - La card en attente ne change pas : N fichiers, N cards réunies en un lot, replié (déjà la règle, `wama-queue.js`).
   - ✅ `decision:composer-piste-ajoutee` — décidé le 2026-12-29, livrable (3), ✅ livré le 2026-12-31 (`common/services/added_parts`,
-    `ProcessSpec.adds_parts` ; geste `composer.stem_mixer` joué, 10/10) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
+    `ProcessSpec.adds_parts` ; geste `composer.stem_mixer` joué, 13/13 avec un morceau coupé) — **une piste AJOUTÉE au lot d'un morceau** (Fabien, 2026-12-29). Proposé : résultat
     = original − pistes séparées désactivées + pistes ajoutées actives, chacune à son niveau et à son départ. L'original
     reste la base (soustraction du 02/12 inchangée ; sans piste ajoutée, même résultat qu'aujourd'hui) ; c'est le cas
     « son » de la composition des calques décidée le 01/12 (`ROUTE §10.7.6`). Manque : un lien piste ajoutée → source

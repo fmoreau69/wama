@@ -6083,7 +6083,8 @@ MECHANISMS = (
               "depuis la mémoire (`blob:`) : six lecteurs tenaient les six connexions de l'hôte. "
               "2026-11-18 : le SOLO (bouton S, Fabien) — une aide d'écoute, jamais écrite : les "
               "niveaux restent ce qui s'écrit et se rend. 2026-12-31 : une piste AJOUTÉE (`added_parts`) s'y additionne, à son "
-              "niveau et à son départ, et peut dépasser la fin du morceau",
+              "niveau et à son départ, et peut dépasser la fin du morceau ; d'un morceau COUPÉ, chaque piste séparée dit les plages "
+              "qu'elle tient (`laid`) et s'y remet en place, l'axe sautant ce qui est masqué",
               'wama/common/utils/stem_mix.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/static/common/js/wama-stem-mix.js',

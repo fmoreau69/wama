@@ -4002,6 +4002,10 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
   lecture seule* : 53 lots portent une même entrée, **2 sont prêts** (Transcriber 442 et 443) ; 51 restent : réglage qu'une
   card ne tient pas en plusieurs valeurs (11), combinaisons jamais jouées (16), cards équivalentes (9), copies (5), app sans
   lien de famille (7), autres fichiers reçus (2), modèle « Auto » (1).
+- ✅ **Les deux lots prêts sont transformés le 2026-12-31**, sur l'accord de Fabien : 442 → source 7081, 443 → source 7082 (comptes rendus
+  dans `logs/lot_alignment/`). *La première fusion prend les variations qui ont déjà rendu* (`batch_plan._already_rendered`) : le ▶
+  de la source relançait tout, puisque « tous à jour → tous ». Une variation dont il manque une étape la joue ; une fois la fusion
+  rendue, un ▶ redemande tout. Et le ▶ de la seule étape « Meilleure version » fusionne ce qui existe, sans rien rejouer.
 
 > ⚠ **Mesuré le 2026-12-24 sur la base réelle, AVANT d'écrire le script (lecture seule) — ⏳ décision de
 > Fabien.** Le plan d'essais ne porte aujourd'hui que le réglage de MODÈLE : `Param.several` est déduit

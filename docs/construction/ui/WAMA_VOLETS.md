@@ -866,6 +866,11 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       DÉCLARÉ au registre (`media_viewer.shortcuts`, `requires` l'axe et le shuttle) ; tenu par
       `tests_preview_navigation.ViewerTransportKeysTest` (vrai répartiteur, vrai axe ; contre-épreuve
       → rouge) et au navigateur par `common.preview_sync`. Détail : `ROUTE §F3b`, palier du 05/11.
+      ✅ **2026-12-31 — la bande de lecture et les outils du temps tiennent dans leur volet** (Fabien : « le transport dans la
+      brique UI du volet droit dépasse largement […] Les undo/redo aussi. A vérifier un peu partout ») : ils passent à la ligne
+      au lieu de déborder, partout où ils sont montés (règle commune, `wama-transport.css`, `wama-surface.css`,
+      `wama-timeline.css`) ; la zone des pistes réserve sa hauteur, rien ne bouge sous le pointeur. Mesuré de 460 à 230 px, sans
+      débordement ; gardé par `common.preview_speed_modes` (`ui_smoke_layout.JS_PAST_ITS_HOST`, outil commun aux scénarios).
       ✅ **2026-12-07 — et tout aperçu POSÉ DANS LA PAGE** (Fabien : « les raccourcis de lecture ne
       fonctionnent pas dans la preview (jkl) […] tous les raccourcis du transport utilisables dans
       n'importe quelle preview temporelle ») : la bande fine monte le transport SANS ses touches

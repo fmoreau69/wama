@@ -6283,7 +6283,7 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
 
 - **Domicile** : `wama/common/utils/media_marks.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : LES PISTES AUTOMATIQUES D'UN MÉDIA — ce qui se segmente tout seul, rangé une fois par fichier.
-- **API publique** (41) :
+- **API publique** (42) :
   - `class Producer` — Un producteur DÉCLARÉ par l'app dont c'est le métier.
   - `register_producer(producer: Producer) -> Producer` — Inscrit un producteur (dans le `ready()` de son app, par son module déclarant). Une seconde
   - `producers() -> Dict[str, Producer]` — Tous les producteurs inscrits, par clé. Un producteur s'inscrit depuis le module DÉCLARANT
@@ -6304,6 +6304,7 @@ Ce qui se segmente tout seul dans un fichier média, rangé UNE fois par fichier
   - `card_face_marks(card, rel, axis: bool=False, retry_failed: bool=True) -> dict` — Les pistes qu'une CARD montre sous une face de son aperçu — la zone temporelle de la face
   - `cut_said(holder, tracks, edits) -> Dict[str, dict]` — La COUPE de chaque fichier d'un porteur, entière : `{place: {'hidden', 'order'}}` — les
   - `montage_of(said: dict) -> List[List[Optional[float]]]` — Ce qu'une coupe GARDE, dans l'ORDRE où la lecture l'enchaîne (`said` : une coupe de
+  - `axis_cut(said: dict) -> dict` — Une coupe (`cut_said`, `card_cut`) telle que l'AXE d'une page la reçoit (`axis.setCut`) : `{'hidden'}`, et `montage` quand une
   - `cuts_of(holder, tracks, edits) -> Dict[str, List[List[float]]]` — Les plages MASQUÉES de chaque fichier d'un porteur (`cut_said`) : `{place: [[début, fin],
   - `card_cut_said(card) -> Dict[str, dict]` — La coupe entière de chaque fichier d'entrée d'une card (`cut_said`) ; {} sans geste — une
   - `card_cuts(card) -> Dict[str, List[List[float]]]` — Les plages masquées de chaque fichier d'entrée d'une card (`card_cut_said`) ; {} sans
@@ -6344,13 +6345,14 @@ SEULE frontière entre les deux vocabulaires du monde Data : le référentiel (p
 
 ### Refusion de pistes séparées
 
-Recompose un morceau depuis ses pistes séparées SANS dégrader ce qu'on garde : l'original + Σ (gain − 1) · piste — tout à 1, l'original exact ; une piste à 0 retranchée (2026-11-16, demande de Fabien : « refusionner en retirant seulement la batterie »). Lecture stéréo à fréquence donnée (`audio_decode.decode_stereo`, un mp3 garde ses deux canaux) ; jamais écrêté. Le process `remix` du composer la lit. Le MIXAGE EN TEMPS RÉEL (2026-11-17, page d'édition) joue la MÊME formule dans le navigateur (`wama-stem-mix.js`, WebAudio) : toutes les sources parties au même échantillon, une piste décodée seulement quand elle quitte 100 % (borne de 1,5 Go, dite), le mixage étant une version de plus que l'axe suit ; la brique `stem_mixer` écrit les niveaux sur la card (`remix_levels`), que la refusion relit. TROIS MODES (Fabien, 2026-11-17, `WamaStemMix.modeFor`) : rien touché → l'original en <audio> ; touché à ×1 → cette formule exacte ; touché à une autre vitesse → l'ADDITION Σ gain · piste, un <audio> par piste attaché à l'axe (hauteur gardée, ~10-20 ms entre lecteurs, accepté en édition) — chaque fichier téléchargé une fois et joué depuis la mémoire (`blob:`) : six lecteurs tenaient les six connexions de l'hôte. 2026-11-18 : le SOLO (bouton S, Fabien) — une aide d'écoute, jamais écrite : les niveaux restent ce qui s'écrit et se rend. 2026-12-31 : une piste AJOUTÉE (`added_parts`) s'y additionne, à son niveau et à son départ, et peut dépasser la fin du morceau
+Recompose un morceau depuis ses pistes séparées SANS dégrader ce qu'on garde : l'original + Σ (gain − 1) · piste — tout à 1, l'original exact ; une piste à 0 retranchée (2026-11-16, demande de Fabien : « refusionner en retirant seulement la batterie »). Lecture stéréo à fréquence donnée (`audio_decode.decode_stereo`, un mp3 garde ses deux canaux) ; jamais écrêté. Le process `remix` du composer la lit. Le MIXAGE EN TEMPS RÉEL (2026-11-17, page d'édition) joue la MÊME formule dans le navigateur (`wama-stem-mix.js`, WebAudio) : toutes les sources parties au même échantillon, une piste décodée seulement quand elle quitte 100 % (borne de 1,5 Go, dite), le mixage étant une version de plus que l'axe suit ; la brique `stem_mixer` écrit les niveaux sur la card (`remix_levels`), que la refusion relit. TROIS MODES (Fabien, 2026-11-17, `WamaStemMix.modeFor`) : rien touché → l'original en <audio> ; touché à ×1 → cette formule exacte ; touché à une autre vitesse → l'ADDITION Σ gain · piste, un <audio> par piste attaché à l'axe (hauteur gardée, ~10-20 ms entre lecteurs, accepté en édition) — chaque fichier téléchargé une fois et joué depuis la mémoire (`blob:`) : six lecteurs tenaient les six connexions de l'hôte. 2026-11-18 : le SOLO (bouton S, Fabien) — une aide d'écoute, jamais écrite : les niveaux restent ce qui s'écrit et se rend. 2026-12-31 : une piste AJOUTÉE (`added_parts`) s'y additionne, à son niveau et à son départ, et peut dépasser la fin du morceau ; d'un morceau COUPÉ, chaque piste séparée dit les plages qu'elle tient (`laid`) et s'y remet en place, l'axe sautant ce qui est masqué
 
 - **Domicile** : `wama/common/utils/stem_mix.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : RECOMPOSER un morceau depuis ses pistes séparées (2026-11-16, demande de Fabien : « refusionner les stems pour recréer un audio complet ou partiel — par exemple en retirant seulement la batterie »).
-- **API publique** (3) :
+- **API publique** (4) :
   - `laid(out, part, start: float, rate: int, kept=None, open_end: bool=True)` — `out` avec `part` ajoutée à partir de `start` (secondes de l'ORIGINAL ; négatif : son début ne s'entend pas). `kept` :
-  - `mix(original: str, stems: dict, gains: dict, rate: int=44100, kept=None, added=(), open_end: bool=True)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
+  - `on_kept(part, held, kept, length: int, rate: int)` — `part`, qui tient les plages `held` de l'original bout à bout (vide : l'original entier), telle qu'elle tombe dans ce qui en
+  - `mix(original: str, stems: dict, gains: dict, rate: int=44100, kept=None, added=(), open_end: bool=True, held=None)` — L'original (chemin) recomposé : chaque piste `stems[clé]` (chemin) pondérée par `gains[clé]`
   - `write_wav(path, samples, rate: int) -> None`
 
 ### Relevés de fond d'un fichier (contenu d'une base de données)

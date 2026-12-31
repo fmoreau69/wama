@@ -1118,16 +1118,31 @@ def await_variations(item, app_id: str, pipeline, launch: str) -> str:
             f"terminée(s)")
 
 
+def _already_rendered(pipeline, item, cards) -> list:
+    """Les `cards` que la PREMIÈRE fusion de la source `item` prend telles quelles : réussies, plus rien à jouer, leurs sorties
+    là. Un ancien lot devenu source et variations (`lot_alignment`, 2026-12-31) aurait sinon retranscrit ce qu'il avait déjà
+    rendu : « tous à jour → tous » (`steps_to_run`). Une fois la fusion rendue, relancer la source redemande tout."""
+    from wama.common.services import process_runs
+    fused = pipeline.from_fusion()
+    if not fused or any(row.status in process_runs.RENDERED_STATES
+                        for key, row in pipeline.rows(item).items() if key in fused):
+        return []
+    return [card for card in cards if card.status == 'SUCCESS' and not pipeline.steps_to_run(card, resuming=True)
+            and not any(process_runs.output_lost(row) for row in pipeline.up_to_date(card).values())]
+
+
 def _launch_variations(item, app_id: str, pipeline, aside) -> dict:
     """Dérive, prête et lance les variations actives de la source `item` — `{pk: tâche}` de celles
-    qui sont parties (ou déjà en cours). Une variation déjà réussie et à jour ne se relance pas : son
-    lancement ne rejoue que ce qui ne l'est plus, comme tout ▶."""
+    qui sont parties (ou déjà en cours). Le lancement d'une variation ne rejoue que ce qui n'est plus à jour, tout quand
+    tout l'est, comme tout ▶ — sauf à la première fusion (`_already_rendered`)."""
     from wama.common.services.card_activity import active_only
     from wama.common.utils.derived_cards import derive_variations
     from wama.common.utils.item_views import declaration_for, start_one_item
     user = getattr(item, 'user', None)
     declared = declaration_for(type(item))
     cards = active_only(derive_variations(item, user=user))
+    rendered = {card.pk for card in _already_rendered(pipeline, item, cards)}
+    cards = [card for card in cards if card.pk not in rendered]
     if not cards or user is None or declared is None:
         return {}
     # L'amont COMMUN seul : ni ce que les variations jouent, ni la fusion et son aval — une ligne de
