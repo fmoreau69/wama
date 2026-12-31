@@ -892,9 +892,19 @@ def main():
     # La garde GPU COMMUNE des rôles (2026-10-13) : ce rôle ne posait que le keep_alive.
     keep_alive = local_llm_guard(args.provider, model, force=args.force, wait_max=args.wait_max,
                                  log=lambda m: print(f'[backend] {m}'))
-    reply = call_llm(args.provider, model, PROMPT, user_msg, num_ctx=LONG_WRITE_NUM_CTX,
-                     keep_alive=keep_alive, timeout=1800)
-    code = extract_code(reply)
+    def ask(request):
+        """La réponse du modèle. Une réponse VIDE se redemande une fois : elle ne dit rien du module, et elle mettait
+        fin au rôle, ou à ses cinq reprises (Parakeet Ultra, 2026-12-31)."""
+        for last in (False, True):
+            try:
+                return call_llm(args.provider, model, PROMPT, request, num_ctx=LONG_WRITE_NUM_CTX,
+                                keep_alive=keep_alive, timeout=1800)
+            except RuntimeError as e:
+                if last or EMPTY_RESPONSE_ERROR not in str(e):
+                    raise
+                print(f'[backend] {e} — redemandé une fois')
+
+    code = extract_code(ask(user_msg))
 
     def reprise(code, heading, defects):
         """La réponse du modèle à son module rendu avec un VERDICT mécanique, mot pour mot ; None
@@ -903,19 +913,11 @@ def main():
                    + '\n'.join(f'- {e}' for e in defects)
                    + "\n\nCorrige ce qui est refusé, garde le reste, et rends le module complet "
                      "(un seul bloc ```python).")
-        # Une réponse VIDE du fournisseur se redemande une fois : elle ne dit rien du module, et elle mettait fin
-        # aux cinq reprises (Parakeet Ultra, 2026-12-31, à la première).
-        for last in (False, True):
-            try:
-                return extract_code(call_llm(args.provider, model, PROMPT, request,
-                                             num_ctx=LONG_WRITE_NUM_CTX, keep_alive=keep_alive,
-                                             timeout=1800))
-            except (RuntimeError, ValueError) as e:
-                if EMPTY_RESPONSE_ERROR in str(e) and not last:
-                    print(f'[backend] reprise : {e} — redemandée une fois')
-                    continue
-                print(f'[backend] reprise sans réponse ({e}) : la première est gardée')
-                return None
+        try:
+            return extract_code(ask(request))
+        except (RuntimeError, ValueError) as e:
+            print(f'[backend] reprise sans réponse ({e}) : la première est gardée')
+            return None
 
     def check(code):
         return bp.check_source(code, engine=engine, model_id=model_id, contract=contract)
