@@ -304,6 +304,10 @@ class ReplacingAFileTest(_Cards):
         former = card.input_file.name
         done = card_inputs.change(card, 'work_file', self.received('b.pdf'), user=self.user)
         self.assertEqual(former, revisions.item_at('reader', card, done['kept_version']).input_file.name)
+        # The relaunch keeps the present result again: it is the same version, still made from the former file.
+        self.assertEqual('', revisions.keep_before_relaunch('reader', type(card).objects.get(pk=card.pk), user=self.user))
+        self.assertEqual(1, len(revisions.versions_of('reader', card)))
+        self.assertEqual(former, revisions.item_at('reader', card, done['kept_version']).input_file.name)
 
     def test_the_tool_replaces_through_the_same_gesture(self):
         from wama.tool_api import change_item_files, get_item_files

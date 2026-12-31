@@ -5681,10 +5681,13 @@ MECHANISMS = (
               "sous un traitement ; le résultat reste lisible et les étapes qui lisaient l'ancien fichier se "
               "périment (elles le SURVEILLENT) ; versions activées, il est d'abord gardé ; l'ancien fichier est "
               "libéré ; les variations suivent leur source ; une card née d'une autre le tient d'elle ; un fichier "
-              "d'une autre nature que son lot est refusé et proposé en nouvelle card. Route "
-              "`common:api_card_inputs`, outils `get_item_files` et `change_item_files`",
+              "d'une autre nature que son lot est refusé et proposé en nouvelle card. Dans la page : "
+              "l'onglet « Éléments d'entrée » de la card. Un lot sans source montre un fichier par card "
+              "(`lot_inputs`) : en ajouter fait une card du lot, en retirer supprime la sienne. Routes "
+              "`common:api_card_inputs` et `common:api_lot_inputs`, outils `get_item_files` et `change_item_files`",
               'wama/common/services/card_inputs.py', 'docs/construction/ui/CARD_DESIGN.md',
-              annexes=('wama/common/input_views.py',),
+              annexes=('wama/common/input_views.py', 'wama/common/services/lot_inputs.py',
+                       'wama/common/static/common/js/wama-card-inputs.js'),
               depends_on=('derived_cards', 'process_pipeline', 'item_revisions', 'tool_api')),
     Mechanism('binders', 'Classeurs (ranger des éléments sans les déplacer)',
               "Un classeur RANGE, un lot TRAITE (décisions de Fabien, 2026-12-21 et 2026-12-24). "

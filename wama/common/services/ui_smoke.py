@@ -3712,7 +3712,8 @@ def check_app_card_inputs(app: str, url_path: str, page_hook=None):
     Une card née de la card d'entrée, un fichier témoin. Son onglet « Éléments d'entrée » montre ce fichier ; les
     flèches passent d'un onglet à l'autre. Un fichier choisi attend, se défait, puis « Mettre à jour » le pose : la card
     le montre, onglet ouvert, et la base le porte. Deux fichiers à une card d'un seul ne changent rien : elle le dit et
-    les pose dans la première card de la file. Ne lance AUCUN traitement. `page_hook(page)` : contre-épreuve."""
+    les pose dans la première card de la file. Puis un lot de deux fichiers : le sien en montre un par card, en ajouter
+    en fait une card, en retirer supprime la sienne. Ne lance AUCUN traitement. `page_hook(page)` : contre-épreuve."""
     from playwright.sync_api import sync_playwright
 
     from wama.common.services.nightly_tests import SkipScenario
@@ -3720,7 +3721,7 @@ def check_app_card_inputs(app: str, url_path: str, page_hook=None):
     model = _element_model(app)
     if not token or model is None:
         raise SkipScenario("aucun compte de test, ou pas de modèle d'élément au registre")
-    sessions_before, witnesses, errors, verdicts = _session_keys(), [], [], []
+    sessions_before, witnesses, errors, verdicts, unplayed = _session_keys(), [], [], [], ''
 
     def witness(accept):
         witnesses.append(_fichier_temoin(accept))
@@ -3739,6 +3740,7 @@ def check_app_card_inputs(app: str, url_path: str, page_hook=None):
                 page = context.new_page()
                 page.set_default_timeout(15000)
                 page.on('pageerror', lambda e: errors.append(str(e)))
+                accept_dialogs(page)
                 if page_hook:
                     page_hook(page)
                 url = f"{BASE_URL.rstrip('/')}{url_path}"
@@ -3773,9 +3775,10 @@ def check_app_card_inputs(app: str, url_path: str, page_hook=None):
                 if not born:
                     raise SkipScenario(f"le témoin n'a pas fait de card ({_witness_unfit(app, first) or 'raison inconnue'})")
                 pk = min(born)
-                page.goto(url, wait_until='load', timeout=60000)
+                _reread(page, url)
                 _held_card_gestures(page, pk, main, entry['card'], first, witness, verdict,
                                     lambda: _in_plain_thread(lambda: _held_names(model, pk)))
+                unplayed = _held_lot_gestures(page, url, entry, main, model, witness, verdict)
             except SkipScenario:
                 raise
             except Exception as error:
@@ -3789,7 +3792,21 @@ def check_app_card_inputs(app: str, url_path: str, page_hook=None):
     verdict(not errors, f"aucune erreur JS ({errors[:2]})")
     failed = [text for ok, text in verdicts if not ok]
     return not failed, (f"fichiers d'une card de {app} : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
+                        + (f" — lot NON JOUÉ : {unplayed}" if unplayed else '')
                         + (f" — ÉCHECS : {failed}" if failed else ''))
+
+
+def _reread(page, url):
+    """La page relue. Un ajout la recharge parfois d'elle-même au même instant : le navigateur garde une seule des deux."""
+    for left in (2, 1, 0):
+        try:
+            page.goto(url, wait_until='load', timeout=60000)
+            break
+        except Exception:
+            if not left:
+                raise
+            page.wait_for_timeout(1500)
+    page.wait_for_timeout(800)
 
 
 def _held_names(model, pk) -> dict:
@@ -3870,6 +3887,91 @@ def _held_card_gestures(page, pk, main, entry_id, first, witness, verdict, held)
             and seen.get('tiles') == after, f"« Mettre à jour » : la card porte et montre {after} (avant : {before} ; onglet : {seen})")
 
 
+#: L'onglet d'un LOT, trouvé par l'une de ses cards : ses tuiles, son bouton, l'entrée qui prend un fichier.
+_HELD_LOT = """(id) => {
+    const card = [...document.querySelectorAll('.wama-card[data-id="' + id + '"]')].find(c => !c.classList.contains('is-batch'));
+    const group = card && card.closest('.batch-group'), lot = group && group.querySelector('.wama-card.is-batch');
+    const host = lot && lot.querySelector('[data-card-inputs]');
+    if (!host) return null;
+    lot.setAttribute('data-held-lot', '');
+    const apply = host.querySelector('[data-held-apply]'), input = host.querySelector('.wama-port-pane.is-active input[type=file]');
+    return { open: !!host.offsetParent, tiles: [...host.querySelectorAll('.wama-port-pane.is-active .wama-file-tile')].map(t => t.title),
+             input: (input || {}).id || '', apply: apply && apply.offsetParent ? apply.textContent.trim() : '' }; }"""
+
+
+def _held_lot_gestures(page, url, entry, main, model, witness, verdict):
+    """Les fichiers d'un LOT de fichiers différents : un par card, un de plus, un de moins. Rend ce qui empêche de les
+    jouer, sinon ''."""
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    known = _in_plain_thread(lambda: set(model.objects.values_list('id', flat=True)))
+    _reread(page, url)
+    page.set_input_files(f"#{main['input']}", [str(witness(main['accept'])) for _one in range(2)])
+    page.wait_for_timeout(800)
+    button = page.locator(f"#{entry['card']} [data-entry-add]").first
+    if not button.is_enabled():
+        return 'la card exige autre chose que ses fichiers'
+    button.evaluate('(b) => b.click()')
+
+    def members_of(pk):
+        """Les cards du lot de `pk`, relu à chaque fois : à l'arrivée, chacune a d'abord son lot d'une."""
+        card = model.objects.filter(pk=pk).first()
+        lot = card and batch_of(card)
+        return [one.pk for one in batch_elements(lot, model)] if lot else []
+
+    members = lambda: _in_plain_thread(lambda: members_of(kept))
+    born, kept = set(), None
+    for _turn in range(40):
+        page.wait_for_timeout(500)
+        born = _in_plain_thread(lambda: _born_since(model, known))
+        kept = max(born, default=None)
+        if len(born) == 2 and len(members()) == 2:
+            break
+    else:
+        return f'deux fichiers déposés font {len(born)} card(s), sans lot commun'
+
+    def opened(want):
+        """La file relue, l'onglet du lot ouvert ; son état dès que `want(état)`."""
+        _reread(page, url)
+        if page.evaluate(_HELD_LOT, str(kept)) is None:
+            return {}
+        page.locator('[data-held-lot] [data-lot-files]').first.click()
+        return waited(want)
+
+    def waited(want):
+        seen = {}
+        for _turn in range(30):
+            seen = page.evaluate(_HELD_LOT, str(kept)) or {}
+            if seen and want(seen):
+                break
+            page.wait_for_timeout(300)
+        return seen
+
+    def count(want):
+        for _turn in range(40):
+            if len(members()) == want:
+                break
+            page.wait_for_timeout(500)
+        return members()
+
+    seen = opened(lambda s: len(s['tiles']) == 2)
+    verdict(seen.get('open') and len(seen.get('tiles', ())) == 2, f"le lot montre un fichier par card ({seen})")
+    if not seen.get('input'):
+        return ''
+    page.set_input_files(f"#{seen['input']}", str(witness(main['accept'])))
+    seen = waited(lambda s: s['apply'])
+    verdict(seen.get('apply') == 'Mettre à jour le lot' and len(members()) == 2, f"un fichier de plus attend « Mettre à jour le lot » ({seen})")
+    page.locator('[data-held-lot] [data-held-apply]').first.click()
+    verdict(len(count(3)) == 3, f"le fichier ajouté fait une card du lot ({members()})")
+    seen = opened(lambda s: len(s['tiles']) == 3)
+    verdict(len(seen.get('tiles', ())) == 3, f"le lot relu montre trois fichiers ({seen})")
+    page.locator('[data-held-lot] .wama-file-x:visible').first.click()
+    waited(lambda s: s['apply'])
+    page.locator('[data-held-lot] [data-held-apply]').first.click()
+    left = count(2)
+    verdict(len(left) == 2 and kept in left, f"le fichier retiré emporte sa card, après accord ({left})")
+    return ''
+
+
 def register_card_inputs_scenarios():
     """Un scénario `<app>.card_inputs` par page d'app à une file."""
     from wama.common.services.nightly_tests import register
@@ -3878,9 +3980,10 @@ def register_card_inputs_scenarios():
         register(
             id=f"{key}.card_inputs", app=label, stage="ui",
             description=(f"Card de la file {label} : ses fichiers revus dans leur onglet, l'un remplacé — il attend, se défait, "
-                         f"puis se pose ; deux fichiers à une card d'un seul ne changent rien et font de nouvelles cards"),
+                         f"puis se pose ; deux fichiers à une card d'un seul ne changent rien et font de nouvelles cards ; "
+                         f"un lot : un fichier par card, un de plus, un de moins"),
             run=(lambda p=path, a=label: (lambda ctx: check_app_card_inputs(a, p)))(),
-            timeout_s=180, vram_gb=0.0,
+            timeout_s=240, vram_gb=0.0,
         )
 
 

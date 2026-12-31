@@ -348,8 +348,10 @@ class CardArrangementTest(TestCase):
     def test_the_files_and_the_preview_share_one_box_until_an_arrangement_parts_them(self):
         """2026-12-31 : two tabs of one box. Parted, each shows by itself ; arranged BEFORE the files had a part, a card
         keeps them with its preview and loses them with it."""
+        from django.template.loader import get_template
         from wama.common.utils.card_layout import CARD_TABS, TABS_BOX, with_inputs
         from wama.tool_api import arrange_page_brick
+        self.assertIn(f'<div class="{TABS_BOX[1:]}', get_template('common/_card_preview.html').template.source)
         self.assertNotIn('error', arrange_page_brick(self.user, 'card', 'nest', 'card_state', target='card_input', side='left'))
         together = self._state()['css']
         self.assertIn(f'{TABS_BOX} {{ grid-area', together)

@@ -17,7 +17,7 @@
     var App = global.WamaApp, me = document.currentScript;
     if (!App || !me) return;
     var HOST = '[data-card-inputs]', VIEW = '[data-card-view]';
-    var held = new Set();                        // les hôtes remplis : sans eux, rien à garder ni à suivre
+    var held = new Set();                        // les hôtes remplis ou qui se remplissent : sans eux, rien à garder ni à suivre
 
     function slots() { return global.WamaInputSlots; }
     function needs() {
@@ -81,12 +81,14 @@
     function fill(host, again) {
         if (!host || (host._wamaInputs && !again)) return Promise.resolve();
         var state = host._wamaInputs = { data: null };
+        held.add(host);                          // dès maintenant : la card peut être remplacée pendant la lecture
         if (!host.firstChild) host.appendChild(el('p', 'wama-held-note', 'Lecture des fichiers…'));
         return Promise.all([needs(), ask(host, true)]).then(function (got) {
             if (host._wamaInputs === state) draw(host, state, got[1]);
         }).catch(function (e) {
             if (host._wamaInputs !== state) return;
             host._wamaInputs = null;
+            held.delete(host);
             var line = el('p', 'wama-held-note', 'Fichiers non lus : ' + (e && e.message || 'erreur réseau') + ' ');
             var retry = el('button', 'btn btn-sm btn-outline-info py-0', 'Réessayer');
             retry.type = 'button';
@@ -102,7 +104,6 @@
         panes(host).forEach(function (pane) { slots().releaseFiles(pane); });
         host.innerHTML = data.html;
         state.data = data;
-        held.add(host);
         var root = host.querySelector('[data-held-card]');
         panes(host).forEach(function (pane) {
             var port = data.ports.filter(function (p) { return p.id === pane.dataset.portPane; })[0];

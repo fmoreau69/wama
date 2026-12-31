@@ -1198,7 +1198,29 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
     revenir en arrière si besoin en cas de problème (via git bien sûr). »* **Ordre** : (1) la chaîne sur la source, le pied du
     lot, l'amont et l'aval sur chaque card ; (2) les fichiers de la card ; (3) la piste ajoutée et sa refusion ; (4) la
     transformation des anciens lots « même fichier », chacun après son accord. ✅ (1) construit, gardé et joué dans un
-    navigateur (`<app>.lot_on_source`, `<app>.family_gestures`) ; (2) à (4) ⏳.
+    navigateur (`<app>.lot_on_source`, `<app>.family_gestures`) ; ✅ (2) construit, gardé et joué (`<app>.card_inputs`) ;
+    (3) et (4) ⏳.
+  - ✅ **(2) construit le 2026-12-31 — les fichiers d'une card, dans la card** :
+    - *Onglets* : « Éléments d'entrée » et « Prévisualisation » partagent une place (`.wcv3-view`, `_card_preview.html`). Ce
+      sont deux parts de la card (`surfaces.py`, `card_layout.CARD_TABS`) : un agencement peut les séparer, l'un sous l'autre ou
+      côte à côte ; un agencement d'avant garde ses fichiers avec son aperçu.
+    - *Revoir* : un fichier, en grand ; plusieurs, une vignette et un nom chacun, agrandie au survol ou au clavier, la
+      visionneuse au clic (`wama-input-slots.js::showFiles`). La zone de port est la même brique que dans la card d'entrée
+      (`_port_pane.html`).
+    - *Changer* : rien ne part avant « Mettre à jour » (« Ajouter » sur une card vide ; « … et relancer », « … et lancer »). Deux
+      fichiers à une card d'un seul ne changent rien : elle le dit et offre « En faire de nouvelles cards », posées dans la
+      première card de la file. Une adresse se télécharge en arrière-plan (`common.fetch_card_input`), la card garde son
+      fichier jusque-là et la personne est prévenue. Card en cours : grisé, avec la raison.
+    - *Effet* (`services/card_inputs.py`, route `common:api_card_inputs`, outils `get_item_files` et `change_item_files`) :
+      les étapes qui lisent ce fichier se périment, le résultat reste lisible ; versions activées, il est gardé AVANT, avec
+      le fichier qui l'a produit (la relance ne le réécrit pas avec le neuf) ; les faits du fichier se relisent, les
+      variations et extraits suivent, l'ancien fichier est libéré. Un fichier d'une autre nature que le lot est refusé.
+    - *Card née d'une autre* : le fichier de sa source, à revoir, avec un lien.
+    - *Lot sans source* (`services/lot_inputs.py`, route `common:api_lot_inputs`) : un bouton « Éléments d'entrée » sous la
+      card mère, un fichier par card. En ajouter fait une card par le dépôt de l'app, qui entre dans le lot et prend les réglages
+      que toutes ses sœurs partagent ; d'une autre nature, elle reste à côté et c'est dit. En retirer supprime sa card, après
+      accord ; jamais une card en cours, ni la dernière. Un lot reçu se regarde seulement. L'assistant a déjà ces gestes
+      (`add_to_<app>`, `move_item_to_batch`, `delete_item`).
   - ✅ **(1) construit le 2026-12-29** :
     - *Chaîne* : `AppPipeline.lot_steps` rend sur la source les étapes que ses variations jouent, encadrées, à leur place
       (« sur le lot, 2 cards sur 3 ») ; leur ▶ les relance sur les cards actives, la ⚙ de la source les règle. Une card
@@ -1305,7 +1327,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
       de l'onglet, les ports gardent leur nom (« Audio de travail »…).
     - **Maquettes** : première partie de `docs/card_designs/card_unique_pied_de_lot_maquette.html` (la vraie card
       d'entrée, rendue par son gabarit) : en attente, ajoutée, fichier changé, plusieurs ports, card née d'une autre.
-    - **Tension à lever** : `INPUT_MODEL_MATCHING §6.13`, décision ① du 25/11 (la card d'entrée n'affiche jamais les
+    - ✅ **Construit le 2026-12-31**, voir « (2) construit » plus haut ; ce qui suit est l'état d'avant.
+    - **Tension, levée par la décision du 29/12** : `INPUT_MODEL_MATCHING §6.13`, décision ① du 25/11 (la card d'entrée n'affiche jamais les
       entrées d'une card choisie : perturbant) visait la card UNIQUE du haut de page ; ici chaque card porte la sienne.
       Sa décision ③ (éditer dans la ⚙ ET le volet) serait à restreindre pour les fichiers : l'onglet, seul lieu.
     - **Déjà réglé** : remplacer seulement à l'arrêt, le résultat devient périmé et reste lisible (26/11), l'ancien

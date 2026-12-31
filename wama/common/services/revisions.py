@@ -436,7 +436,7 @@ def keep_version(app_id: str, item, *, user=None):
     card est relue SOUS LE VERROU qu'un lancement prend aussi (`begin_processing`) : elle ne peut pas se
     mettre à réécrire ses fichiers pendant qu'on les pointe. Rien n'est copié (`_point_outputs`)."""
     from wama.common.services import card_history, process_runs, setting_tracks
-    from wama.common.utils.port_fields import input_rows
+    from wama.common.utils.port_fields import input_rows, ranked_files
     try:
         with _alone(item):
             present = type(item)._base_manager.get(pk=item.pk)
@@ -472,14 +472,20 @@ def keep_version(app_id: str, item, *, user=None):
                                 + [ref for ref in noted if ref['field'] not in held])
             address = process_runs.address(present)
             tracks = setting_tracks.tracks_of(present)
+            # Le MÊME résultat gardé une seconde fois après qu'on a changé les fichiers de la card (2026-12-31,
+            # `services/card_inputs`) : ce sont ceux de la première fois qui l'ont produit.
+            files_now = [[port, rank, value.name] for port, rank, value in ranked_files(present)]
+            made_from = (revision.kept or {}).get('files')
+            made = revision.kept if made_from is not None and made_from != files_now else {}
             revision.kept = {
                 'contents': fields,
+                'files': made.get('files', files_now),
                 # Ce que CE geste a gardé : supprimer la version ne retire rien à une correction.
                 'fields': sorted({*(name for name in fields if name not in before), *linked,
                                   *((revision.kept or {}).get('fields') or ())}),
-                'facts': _facts(app_id, present, names),
+                'facts': made.get('facts') or _facts(app_id, present, names),
                 'runs': [_row_data(row, address) for row in process_runs.lines(present)],
-                'inputs': [_row_data(row, address) for row in input_rows(present)],
+                'inputs': made.get('inputs', [_row_data(row, address) for row in input_rows(present)]),
                 # Les RÉGLAGES DANS LE TEMPS de cet état (`services/setting_tracks`) : vus avec la
                 # version, rendus à sa reprise — comme ses réglages.
                 'tracks': tracks,
