@@ -3275,7 +3275,9 @@ for _key, _name, _mount, _kept, _what in (
          "Les gestes de l'élément : régler, lancer, télécharger, dupliquer, supprimer."),
         ('card_pipeline', 'Étapes', 'common/_card_processes.html', False,
          "Les étapes de l'élément, sur une ligne : chacune se choisit, se règle et se lance."),
-        ('card_preview', 'Aperçu', 'common/_card_preview.html', False,
+        ('card_inputs', "Éléments d'entrée", 'common/_card_preview.html', False,
+         "Les fichiers que l'élément a reçus : les revoir, les remplacer, en ajouter, en retirer."),
+        ('card_preview', 'Prévisualisation', 'common/_card_preview.html', False,
          "L'aperçu du résultat, ou de l'entrée tant qu'il n'y en a pas.")):
     register_brick(UIBrick(key=_key, name=_name, description=_what, mount=_mount,
                            declarations=('pipeline',) if _key == 'card_pipeline' else ('app',),
@@ -3288,12 +3290,13 @@ register_brick(UIBrick(
                 "préréglages.",
     mount='common/_queue_entry.html', declarations=('app',),
     contains=('card_input', 'card_settings', 'card_output', 'card_state', 'card_actions', 'card_pipeline',
-              'card_preview'),
+              'card_inputs', 'card_preview'),
     # Les poids des sections : ceux de la grille de la card (`wama-card-v3.css`).
     composition={'rows': [{'columns': [{'brick': 'card_input', 'size': 1.25}, {'brick': 'card_settings', 'size': 1.15},
                                        {'brick': 'card_output', 'size': 1.2}, {'brick': 'card_state', 'size': 0.6},
                                        {'brick': 'card_actions', 'size': 1.2}]},
-                          {'brick': 'card_pipeline'}, {'brick': 'card_preview'}]}))
+                          {'brick': 'card_pipeline'},
+                          {'tabs': [{'brick': 'card_inputs'}, {'brick': 'card_preview'}], 'active': 'card_preview'}]}))
 
 # 2026-12-08 (décision de Fabien : « tout doit être déclaré ») — les derniers propriétaires du
 # clavier commun qui prenaient des touches sans les déclarer (`EveryKeyOwnerIsDeclaredTest`). Ceux

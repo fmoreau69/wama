@@ -1,0 +1,51 @@
+{% comment %}UN PORT DE FICHIER, ses modalités et ce qu'il tient — le pane d'un port que sa card câble elle-même
+(`data-port-import-self`, `wama-input-slots.js`) : port de travail secondaire et référence secondaire de la card
+d'entrée v4 (2026-09-29), et TOUT port d'une card de file (`_card_inputs.html`, 2026-12-31).
+
+Arguments : `p` (le port, `input_slots`), `pid` (ses ids en dérivent), `active` (le pane montré), `compose_only`.
+`held` : le port d'une card qui EXISTE — `p` porte alors aussi ce que `card_inputs.held` en dit (`files`, `several`,
+`replaceable`).{% endcomment %}
+{% load wama_actions %}
+<div class="wama-port-pane{% if active %} is-active{% endif %}{% if p.required and not held %} is-required{% endif %}{% if p.one_of %} is-required-one-of{% endif %}{% if p.one_of_first %} is-one-of-first{% endif %}"
+     id="{{ pid }}-pane" data-port-pane="{{ p.id }}" data-port-kind="file" data-port-input="{{ pid }}-input"
+     data-port-library="{{ p.library_type }}"{% if p.library_prefer %} data-port-library-prefer="{{ p.library_prefer }}"{% endif %}{% if p.holds_several or p.several %} data-port-several{% endif %}>
+    <div class="wama-port-face wama-port-face-mods is-active" data-port-face="mods">
+        {% if held and not p.replaceable %}<small class="text-muted">Aucun fichier.</small>{% else %}
+        <div class="wama-mods">
+            <div class="drop-zone wama-mod wama-mod-import" id="{{ pid }}-drop" data-mod="import" data-port-import-self>
+                <i class="fas {% if p.group == 'reference' %}fa-paperclip text-info{% else %}fa-cloud-upload-alt text-primary{% endif %} wama-mod-g"></i>
+                <span>Importer</span>
+                <small>{% if held %}depuis le poste{% else %}{% firstof p.description 'depuis le poste' %}{% endif %}</small>
+                {% comment %}Plusieurs fichiers quand le JETON du port le déclare (`multi`,
+                `app_modes.INPUT_TYPES` — la lecture de `wama-modes.js`), le port secondaire comme
+                le principal (Fabien, 2026-11-18 : « je dois pouvoir glisser plusieurs
+                partitions, plusieurs fichiers MIDI ») : un élément par fichier, rangés en lot
+                (`WamaApp.addToQueue`). Une référence, un résultat existant : un fichier. Une card qui existe les
+                reçoit tous, pour DIRE ce qu'ils deviendraient (`wama-card-inputs.js`).{% endcomment %}
+                <input type="file" id="{{ pid }}-input"{% if p.multi or held %} multiple{% endif %} accept="{{ p.accept }}" style="display:none">
+            </div>
+            <div class="wama-mod wama-mod-library" data-mod="library" data-mod-library-btn title="Choisir dans la médiathèque">
+                <i class="fas fa-photo-film wama-mod-g text-info"></i>
+                <span>Médiathèque</span>
+                <small>{% if p.library_prefer %}onglet : {{ p.library_prefer_label }}{% elif p.library_type_label %}filtrée : {{ p.library_type_label }}{% else %}tous types{% endif %}</small>
+            </div>
+            {% if held %}{% if not p.context and not card.lot %}
+            <div class="wama-mod wama-mod-url" data-mod="url">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-body border-secondary text-info px-2"><i class="fas fa-link"></i></span>
+                    <input type="text" class="form-control bg-body text-body-emphasis border-secondary" placeholder="https://…" data-port-url id="{{ pid }}-url" aria-label="Adresse du fichier">
+                </div>
+                <small>téléchargée en arrière-plan</small>
+            </div>
+            {% endif %}{% elif p.context and not compose_only %}{% include 'common/_context_port_mods.html' %}{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="wama-port-face wama-port-face-files" data-port-face="files">
+        <div class="wama-files-head">{% if not held %}<span class="wama-files-back" data-files-back>‹ modalités</span> · {% endif %}<span data-files-title>fichier</span>
+            {% if held and p.replaceable %}<button type="button" class="btn btn-sm btn-outline-info py-0 ms-auto" data-files-back><i class="fas {% if p.several %}fa-plus{% else %}fa-rotate{% endif %}" aria-hidden="true"></i> {% if p.several %}Ajouter{% else %}Remplacer{% endif %}</button>{% endif %}</div>
+        <div class="wama-files-list" data-files-list></div>
+        {% if p.gathering and not held %}{% include 'common/_one_card_switch.html' %}{% endif %}
+        <div class="wama-files-meta" data-files-meta></div>
+    </div>
+</div>

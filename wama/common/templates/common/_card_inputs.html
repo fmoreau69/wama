@@ -1,0 +1,34 @@
+{% comment %}L'onglet « ÉLÉMENTS D'ENTRÉE » d'une card de file (`CARD_DESIGN` « La card d'entrée imbriquée », accord de
+Fabien du 2026-12-29) : ses fichiers, les remplacer, en ajouter, en retirer — les ports de la card d'entrée, sans rien
+de ce qui crée une card. Rendu à la demande (`input_views.card_inputs`, `?pane=1`), câblé par `wama-card-inputs.js`.
+
+`card` : ce que `card_inputs.held` en dit ; `ports` : ses ports à montrer ; `prefix` : le début de leurs ids ;
+`work` : la phrase de « Une seule card », vide quand elle ne se pose pas.{% endcomment %}
+<div class="wama-held-card" data-held-card>
+    {% if card.fixed %}
+    <p class="wama-held-note"><i class="fas fa-link" aria-hidden="true"></i> <span>{{ card.fixed }}</span>
+        {% if card.source %}<button type="button" class="btn btn-sm btn-outline-info py-0" data-held-source="{{ card.source }}">Voir la card #{{ card.source }}</button>{% endif %}</p>
+    {% elif card.busy %}
+    <p class="wama-held-note is-busy"><i class="fas fa-circle-pause" aria-hidden="true"></i> <span>{{ card.busy }}</span></p>
+    {% endif %}
+    <p class="wama-held-note" data-held-arriving{% if not card.arriving %} hidden{% endif %}><i class="fas fa-cloud-arrow-down" aria-hidden="true"></i> <span>Un fichier arrive depuis une adresse. La card garde le sien jusque-là.</span></p>
+    {% if not ports %}
+    <p class="wama-held-note">{% if card.lot %}Les cards de ce lot n'ont pas de fichier à montrer ici : chacune garde les siens.{% else %}Cette card n'a pas de fichier : elle est née de sa saisie et de ses réglages.{% endif %}</p>
+    {% else %}
+    {% if ports|length > 1 %}
+    <div class="wama-port-tabs" role="tablist">
+        {% for p in ports %}<button type="button" class="wama-port-tab{% if p.active %} is-active{% endif %}" role="tab" data-port-tab="{{ p.id }}" title="{{ p.label }}">{% if p.group == 'reference' %}📎{% else %}🎞{% endif %} {{ p.label }}<span class="wama-port-n" data-port-count></span></button>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="wama-input-preview">
+        {% for p in ports %}{% with pid=prefix|add:p.id %}{% include 'common/_port_pane.html' with held=1 active=p.active %}{% endwith %}{% endfor %}
+    </div>
+    <p class="wama-held-note" data-held-said aria-live="polite" hidden></p>
+    {% if work %}<label class="wama-one-card form-check form-switch" title="Pour en traiter d'autres, déposez-les dans la première card de la file."><input type="checkbox" role="switch" class="form-check-input" checked disabled> <span>{{ work }}</span></label>{% endif %}
+    <div class="d-flex gap-2 mt-2 wama-entry-actions" data-held-actions hidden>
+        <button type="button" class="btn btn-success btn-sm flex-fill" data-held-apply><i class="fas fa-check me-1" aria-hidden="true"></i><span></span></button>
+        <button type="button" class="btn btn-primary btn-sm flex-fill" data-held-launch><i class="fas fa-play me-1" aria-hidden="true"></i><span></span></button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-held-undo title="Laisser la card comme elle est">Annuler</button>
+    </div>
+    {% endif %}
+</div>

@@ -92,6 +92,45 @@
         display: inline-flex; align-items: center; justify-content: center; opacity: .85;
     }
 }
+/* Ce qu'un fichier MONTRE (2026-12-31) : un seul en grand, plusieurs en vignettes. La zone prend alors la hauteur de ce
+   qu'elle montre, et défile au-delà : à 96 px, on ne revoyait pas ses fichiers. */
+.wama-input-preview:has(> .wama-port-pane.is-active > .wama-port-face-files.is-active) { height: auto; min-height: 96px; }
+.wama-port-pane.is-active:has(> .wama-port-face-files.is-active),
+.wama-port-pane > .wama-port-face-files.is-active { position: static; min-width: 0; }
+.wama-port-face-files.is-active .wama-files-list { max-height: 260px; }
+.wama-files-head [data-files-title] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wama-file-tile, .wama-file-one { position: relative; border-radius: .35rem; border: 1px solid var(--wama-border-faint); background: var(--wama-surface-inset); }
+.wama-file-tile { width: 92px; cursor: pointer; }
+.wama-file-tile:is(:hover, :focus-visible) { border-color: var(--wama-accent); }
+.wama-file-pic { display: grid; place-items: center; width: 100%; height: 58px; overflow: hidden; border-radius: .3rem .3rem 0 0; font-size: 1.3rem; color: var(--wama-text-secondary); }
+.wama-file-pic > :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
+.wama-file-name { display: block; padding: .1rem .3rem; font-size: .64rem; color: var(--wama-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wama-file-one { width: 100%; padding: .35rem; }
+.wama-file-one-host :is(img, video) { display: block; max-width: 100%; max-height: 180px; margin-inline: auto; }
+.is-fresh:is(.wama-file-tile, .wama-file-one) { border-color: var(--bs-success); }
+:is(.wama-file-tile, .wama-file-one) > .wama-file-x {
+    position: absolute; top: .15rem; right: .15rem; z-index: 1; min-width: max(1.25rem, var(--wama-touch-min, 0px)); min-height: max(1.25rem, var(--wama-touch-min, 0px));
+    display: grid; place-items: center; border-radius: 999px; cursor: pointer; font-size: .68rem;
+    background: var(--bs-body-bg); color: var(--wama-text); border: 1px solid var(--wama-border-strong);
+}
+:is(.wama-file-tile, .wama-file-one) > .wama-file-x:is(:hover, :focus-visible) { color: var(--bs-danger); border-color: var(--bs-danger); }
+.wama-file-zoom { position: fixed; z-index: 1090; width: 250px; height: 158px; pointer-events: none; display: grid; place-items: center; overflow: hidden;
+    border-radius: .4rem; border: 1px solid var(--wama-accent); background: var(--bs-body-bg); }
+.wama-file-zoom > :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Les mêmes ports dans une card de la FILE (`_card_inputs.html`) */
+.wama-held-card { font-size: .76rem; }
+.wama-held-card .wama-input-preview { margin: 0; border-radius: .3rem; border: 1px solid var(--wama-border-faint); }
+.wama-held-card button.wama-port-tab { background: none; }
+.wama-held-card :is([data-files-keep], [data-files-return]) { font-size: .72rem; }
+.wama-held-card .wama-port-face-mods.is-active { flex-wrap: wrap; }
+.wama-held-card [data-files-return] { flex: 1 0 100%; text-align: left; margin-top: .3rem; }
+.wama-held-note { margin: .3rem 0; font-size: .74rem; color: var(--wama-text-secondary); }
+.wama-held-note[hidden] { display: none; }
+.wama-held-note.is-busy { color: var(--bs-warning-text-emphasis); }
+.wama-held-card [data-held-actions][hidden] { display: none !important; }
+.wama-held-card .wama-one-card { margin-top: .3rem; color: var(--wama-text-label); cursor: default; }
+
 .wama-one-card { font-size: .7rem; min-height: 0; margin: 0; flex-shrink: 0; cursor: pointer; }
 .wama-files-meta { font-size: .62rem; color: var(--wama-text-label); flex-shrink: 0; }
 

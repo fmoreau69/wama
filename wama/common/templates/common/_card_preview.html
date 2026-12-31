@@ -13,6 +13,14 @@ visionneuse, sur la face montrée).
 
 Arguments : `surface` (la clé de l'aperçu unifié — l'app, ou la surface d'un domaine), `id`
 (l'élément) ; facultatifs, la DENSITÉ texte de la card (`mode`, `max_chars`), une classe propre
-à l'app (`classes`, que son JS vise), un geste de clic (`action`) et une infobulle (`title`).{% endcomment %}
-{% url 'common:unified_preview' surface id as card_preview_url %}<div class="wcv3-preview wama-card-preview{% if classes %} {{ classes }}{% endif %}" id="preview-row-{{ id }}" data-id="{{ id }}" data-player-id="{{ id }}"
+à l'app (`classes`, que son JS vise), un geste de clic (`action`) et une infobulle (`title`).
+
+En onglet avec lui (2026-12-31, `CARD_DESIGN` « La card d'entrée imbriquée »), les « Éléments d'entrée » : les fichiers
+de la card, demandés quand on ouvre l'onglet (`wama-card-inputs.js`). Deux parts de la card, que l'agencement peut
+séparer (`card_layout.CARD_TABS`).{% endcomment %}
+{% url 'common:unified_preview' surface id as card_preview_url %}{% url 'common:api_card_inputs' surface id as card_inputs_url %}<div class="wcv3-view" data-card-view>
+<div class="wcv3-tabs" role="tablist" aria-label="Ce que la card montre"><button type="button" role="tab" class="wcv3-tab" data-card-tab="inputs" aria-selected="false" tabindex="-1"><i class="fas fa-paperclip" aria-hidden="true"></i> Éléments d'entrée</button><button type="button" role="tab" class="wcv3-tab" data-card-tab="preview" aria-selected="true"><i class="fas fa-eye" aria-hidden="true"></i> Prévisualisation</button></div>
+<div class="wcv3-inputs" data-card-inputs="{{ card_inputs_url }}"></div>
+<div class="wcv3-preview wama-card-preview{% if classes %} {{ classes }}{% endif %}" id="preview-row-{{ id }}" data-id="{{ id }}" data-player-id="{{ id }}"
      data-card-preview="{{ card_preview_url }}" data-preview-url="{{ card_preview_url }}"{% if mode %} data-preview-mode="{{ mode }}"{% endif %}{% if max_chars %} data-preview-max-chars="{{ max_chars }}"{% endif %}{% if action %} data-action="{{ action }}"{% endif %}{% if title %} title="{{ title }}"{% endif %}></div>
+</div>

@@ -168,6 +168,8 @@ class PageBrickTest(TestCase):
                    'about_wama', 'profile_identity', 'profile_access', 'profile_directory', 'profile_unit', 'profile_language',
                    'profile_measures', 'profile_look', 'profile_preview', 'profile_notifications', 'profile_retention',
                    'profile_cloud', 'profile_password',
+                   # 2026-12-31 : the files of a card, in a tab with its preview.
+                   'card_inputs',
                    # 2026-10-29 : les sections du volet, chacune sa brique (`volet.PANEL_SLOTS`).
                    'item_preview', 'item_details', 'settings_panel', 'assistant_panel',
                    # 2026-12-08 : le menu de card, chargé par la page de base (clavier déclaré).

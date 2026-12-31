@@ -23,6 +23,9 @@ import os
 
 logger = logging.getLogger(__name__)
 
+#: Ce qu'un téléchargement peut durer avant qu'on cesse de l'annoncer (son worker est mort : la card n'attend plus).
+ARRIVAL_SECONDS = 3600
+
 
 class InputsRefused(ValueError):
     """Le geste refusé, avec sa raison lisible. `new_cards` : ces fichiers feraient de NOUVELLES cards."""
@@ -94,30 +97,61 @@ def _alternative_held(card, port: dict, held: dict) -> bool:
 
 
 def held(card) -> dict:
-    """`{app, id, fixed, busy, ports: [{id, label, accept, several, required, replaceable, files: [{rank, name, path,
-    nature}]}]}` — ce que la card a reçu, port par port, et ce qui peut s'y changer."""
-    from wama.common.app_registry import category_of_path, port_accept
-    from wama.common.utils.app_modes import INPUT_TYPES
-    from wama.common.utils.port_fields import input_rows, ranked_files
-    app, fixed = card._meta.app_label, fixed_reason(card)
-    named = {(row.port, row.rank): row.original_name for row in input_rows(card)}
+    """`{app, id, fixed, source, busy, ports: [{id, label, accept, several, required, replaceable, removable, files:
+    [{rank, name, path, nature, url, mime_type, size}]}]}` — ce que la card a reçu, port par port, et ce qui peut s'y
+    changer. `source` : la card dont lui vient son fichier, quand il ne se change pas sur elle."""
+    from django.core.cache import cache
+    from wama.common.app_registry import category_of_path, file_natures, port_accept
+    from wama.common.utils.app_modes import INPUT_TYPES, element_domain_or_first
+    from wama.common.utils.port_fields import ranked_files
+    app, fixed, names = card._meta.app_label, fixed_reason(card), _held_names(card)
     files = {}
     for port, rank, value in ranked_files(card):
         files.setdefault(port, []).append({
             'rank': rank, 'path': value.name, 'nature': category_of_path(value.name),
-            'name': named.get((port, rank)) or os.path.basename(value.name)})
+            'name': file_name(card, port, rank, value), **_shown(value)})
     ports = []
     for port in _ports(card):
-        from wama.common.app_registry import file_natures
+        replaceable = not fixed and not _alternative_held(card, port, names)
         ports.append({'id': port['id'], 'label': port.get('label') or port['id'],
                       'accept': port_accept(app, file_natures(port)), 'several': _several(card, port),
                       'required': bool(port.get('required')), 'files': files.pop(port['id'], []),
-                      'replaceable': not fixed and not _alternative_held(card, port, _held_names(card))})
+                      'replaceable': replaceable, 'removable': replaceable and _removable(
+                          card, port, len(names.get(port['id'], ())))})
     # Un fichier que la card d'entrée ne propose pas ici : il se voit, il se change où il se choisit (la ⚙).
     for port, kept in files.items():
         ports.append({'id': port, 'label': (INPUT_TYPES.get(port) or {}).get('label') or port, 'accept': '',
-                      'several': False, 'required': False, 'files': kept, 'replaceable': False})
-    return {'app': app, 'id': card.pk, 'fixed': fixed, 'busy': '' if fixed else busy_reason(card), 'ports': ports}
+                      'several': False, 'required': False, 'files': kept, 'replaceable': False,
+                      'removable': False})
+    return {'app': app, 'id': card.pk, 'domain': element_domain_or_first(card) or '', 'fixed': fixed,
+            'source': card.derived_from_id if fixed else None,
+            'busy': '' if fixed else busy_reason(card), 'arriving': bool(cache.get(_arriving_key(card))), 'ports': ports}
+
+
+def read_only(payload: dict) -> dict:
+    """`held`, pour qui la voit sans pouvoir la changer."""
+    return {**payload, 'fixed': payload['fixed'] or "Cette card vous est partagée en lecture : ses fichiers se voient.",
+            'busy': '', 'ports': [{**port, 'replaceable': False, 'removable': False} for port in payload['ports']]}
+
+
+def file_name(card, port: str, rank: int, value) -> str:
+    """Le nom sous lequel la personne a donné ce fichier, sinon celui qu'il a sur le disque."""
+    from wama.common.utils.port_fields import input_rows
+    return next((row.original_name for row in input_rows(card, port) if row.rank == rank and row.original_name), '') \
+        or os.path.basename(value.name)
+
+
+def _shown(value) -> dict:
+    """De quoi montrer un fichier porté : son adresse (datée, un fichier réécrit se relit), son type et son poids."""
+    from django.core.files.storage import default_storage
+    from wama.common.utils.mime_utils import guess_mime_type
+    from wama.common.utils.preview_utils import _versioned
+    try:
+        size = default_storage.size(value.name)
+    except OSError:                                       # le fichier a quitté le disque : la card le nomme encore
+        return {'url': '', 'mime_type': '', 'size': 0}
+    return {'url': _versioned(default_storage.url(value.name)), 'size': size,
+            'mime_type': guess_mime_type(value.name) or 'application/octet-stream'}
 
 
 def _held_names(card) -> dict:
@@ -203,11 +237,12 @@ def _former_names(card, port_id: str, rank: int) -> set:
 # ── Écrire ───────────────────────────────────────────────────────────────────────────────────────
 
 def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = False, user=None,
-           place: str = 'settings') -> dict:
+           place: str = 'settings', keep: bool = True) -> dict:
     """Change les fichiers de `port_id` sur `card` (celle que `user` peut écrire, `forks.writing`) :
       • une entrée d'UN fichier : `received` prend sa place ;
       • une entrée qui en garde plusieurs : `rank` nomme celui qu'on remplace, sinon ils s'ajoutent ;
       • `remove` retire celui du `rank` — jamais une entrée dont la card a besoin.
+    `keep` : garder d'abord le résultat présent comme version (le premier d'une suite de changements : `change_all`).
     Rend `{port, files, kept_version, variations}`. Lève `InputsRefused`, rien n'a changé."""
     from django.db import transaction
     received = [item for item in received or () if item is not None]
@@ -216,7 +251,7 @@ def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = 
         _may_remove(card, port, rank)
     elif not received:
         raise InputsRefused("Aucun fichier reçu.")
-    kept = _keep_result(card, user)
+    kept = _keep_result(card, user) if keep else None
     with transaction.atomic():
         # Relue sous le verrou qu'un lancement prend aussi : un ▶ parti entre-temps l'emporte.
         present = type(card).objects.select_for_update().get(pk=card.pk)
@@ -234,16 +269,100 @@ def change(card, port_id: str, received=(), *, rank: int = None, remove: bool = 
             'files': next((p['files'] for p in held(present)['ports'] if p['id'] == port['id']), [])}
 
 
+def change_all(card, given=None, gone=(), *, rank: int = None, user=None, place: str = 'settings') -> list:
+    """UN geste, plusieurs changements : `given` = `{port: fichiers reçus}`, `gone` = `[(port, rang)]` à retirer. Tout
+    se juge avant que rien ne s'écrive ; les ajouts d'abord, pour que retirer l'ancien ne vide pas l'entrée ; le
+    résultat présent n'est gardé qu'une fois, avec les fichiers qui l'ont produit."""
+    given, gone = dict(given or {}), sorted(set(gone), key=lambda one: (one[0], -(one[1] or 0)))
+    for port_id, received in given.items():
+        check(card, port_id, received)
+    names = _held_names(card)
+    for port_id in dict.fromkeys(port for port, _rank in gone):
+        port, ranks = check(card, port_id, ()), [r for p, r in gone if p == port_id]
+        _may_remove(card, port, None if None in ranks else 0,
+                    left=len(names.get(port['id'], ())) - len(ranks) + len(given.get(port_id, ())))
+    steps = [(port_id, received, rank, False) for port_id, received in given.items()]
+    steps += [(port_id, (), gone_rank, True) for port_id, gone_rank in gone]
+    return [change(card, port_id, received, rank=at, remove=remove, user=user, place=place, keep=not index)
+            for index, (port_id, received, at, remove) in enumerate(steps)]
+
+
+# ── Une ADRESSE ─────────────────────────────────────────────────────────────────────────────────
+
+def _arriving_key(card) -> str:
+    return f'card_inputs:arriving:{card._meta.label_lower}:{card.pk}'
+
+
+def fetch_address(card, port_id: str, address: str, *, user) -> None:
+    """Télécharge `address` pour le port, hors de la requête (`common.fetch_card_input`) : la card garde son fichier
+    jusqu'à l'arrivée du neuf. Lève `InputsRefused` (adresse interdite, port qui ne se change pas, file en panne)."""
+    from django.core.cache import cache
+    from wama.common.tasks import fetch_card_input_task
+    from wama.common.utils.url_guard import UrlRefusee, verifier_url
+    check(card, port_id, ())
+    try:
+        address = verifier_url(address.strip())
+    except UrlRefusee as refused:
+        raise InputsRefused(str(refused))
+    cache.set(_arriving_key(card), port_id, ARRIVAL_SECONDS)
+    try:
+        fetch_card_input_task.delay(card._meta.app_label, card._meta.model_name, card.pk, port_id, address, user.pk)
+    except Exception as exc:                              # broker indisponible
+        cache.delete(_arriving_key(card))
+        logger.warning("[card_inputs] adresse non mise en file (%s) : %s", card, exc)
+        raise InputsRefused("Le service des tâches ne répond pas : l'adresse n'a pas été prise. Réessayez dans un "
+                            "instant.")
+
+
+def take_address(card, port_id: str, address: str, *, user) -> str:
+    """Le corps de `common.fetch_card_input` : télécharge, range sur le port, PRÉVIENT. Rend '' ou la raison du refus —
+    le fichier téléchargé reste alors dans les fichiers de la personne."""
+    from django.core.cache import cache
+    from wama.common.app_registry import file_natures
+    from wama.common.services.forks import writing
+    from wama.common.utils.app_modes import element_domain_or_first
+    from wama.common.utils.media_paths import designate
+    from wama.common.utils.notifications import notify_in_app
+    from wama.common.utils.source_ingest import download_to_user, port_mode
+    app, path, refusal = card._meta.app_label, '', ''
+    try:
+        port = _port(card, port_id)
+        path = download_to_user(user, address, port_mode(app, element_domain_or_first(card), file_natures(port)))
+        card.refresh_from_db()
+        with writing(user, card) as own:
+            change(own, port_id, [designate(path, user, app)], user=user)
+    except Exception as exc:                              # dit à la personne, jamais perdu dans un journal
+        logger.info("[card_inputs] %s : adresse non prise (%s)", card, exc)
+        refusal = str(exc)[:200] or type(exc).__name__
+    finally:
+        cache.delete(_arriving_key(card))
+    if refusal:
+        notify_in_app([user], 'card_input_failed', f"Fichier non remplacé : card #{card.pk}",
+                      refusal + (' Le fichier téléchargé vous attend dans vos fichiers.' if path else ''),
+                      app=app, item=card)
+    else:
+        notify_in_app([user], 'card_input_done', f"Fichier arrivé : card #{card.pk}",
+                      f"{os.path.basename(path)} — la card travaille maintenant sur lui.", app=app, item=card)
+    return refusal
+
+
 def _columns(card) -> dict:
     from wama.common.utils.batch_views import columns_snapshot
     return columns_snapshot(card)
 
 
-def _may_remove(card, port: dict, rank) -> None:
+def _removable(card, port: dict, count: int) -> bool:
+    """Un des `count` fichiers de ce port peut-il partir ? Jamais le dernier de ce que la card travaille."""
     from wama.common.utils.port_fields import port_field
+    return count > 0 and not port_field(card, port['id']) and (port.get('group') != 'travail' or count > 1)
+
+
+def _may_remove(card, port: dict, rank, *, left: int = None) -> None:
+    """`left` : ce qui resterait une fois tout le geste fait (`change_all`) ; sinon, un de moins qu'à présent."""
     if rank is None:
         raise InputsRefused("Dites quel fichier retirer.")
-    if port_field(card, port['id']) or (port.get('group') == 'travail' and len(_held_names(card).get(port['id'], ())) < 2):
+    count = len(_held_names(card).get(port['id'], ())) if left is None else left + 1
+    if not _removable(card, port, count):
         raise InputsRefused("Cette card a besoin de ce fichier : remplacez-le, ou retirez la card.")
 
 

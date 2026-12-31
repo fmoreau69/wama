@@ -1229,7 +1229,7 @@
     // Délégation : clic card → inspecteur item ; clic en-tête batch → inspecteur batch.
     // (on ignore boutons/liens/champs et les zones d'actions pour ne pas voler leurs clics.)
     qc.addEventListener('click', function (e) {
-      if (e.target.closest('button, a, input, select, textarea, .wama-card-preview, .btn-group-actions')) return;
+      if (e.target.closest('button, a, input, select, textarea, .wama-card-preview, .wcv3-inputs, .btn-group-actions')) return;
       const card = e.target.closest(CARD_SEL);
       if (card && card.dataset.id) { selectItem(card.dataset.id, card); return; }
       const batch = e.target.closest(BATCH_SEL);

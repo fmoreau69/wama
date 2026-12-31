@@ -41,6 +41,8 @@
         return Array.prototype.map.call(
             scope.querySelectorAll('[data-port-pane][data-port-kind="file"]'),
             function (pane) {
+                // Une card qui EXISTE montre aussi ses ports (`wama-card-inputs.js`) : ils n'alimentent rien de la page.
+                if (pane._wamaHeld) return {};
                 var url = pane.querySelector ? pane.querySelector('.wama-mod-url input') : null;
                 return { id: pane.getAttribute('data-port-pane'),
                          inputId: pane.getAttribute('data-port-input'),
@@ -48,6 +50,9 @@
                          urlInputId: (url && url.id) || undefined };
             }).filter(function (p) { return p.inputId; });
     }
+
+    /** Les PANES d'une card, tels que la page les porte — pour qui les remplit (`wama-card-inputs.js`). */
+    function panes(card) { return Array.prototype.slice.call(card.querySelectorAll('[data-port-pane]')); }
 
     /** Ne laisse visibles que les onglets `ids` (ports, `lot`) de la card, et montre le premier
      *  — rend les ids gardés, dans l'ordre de la card (2026-10-20 : la card d'un port seul, ou du
@@ -151,9 +156,161 @@
         return !!(input && input.checked && !box.classList.contains('d-none'));
     }
 
-    /** Liste des fichiers attachés au port — ou l'aperçu quand il n'y en a qu'UN (§11.11 E).
-     *  La règle vit ici et nulle part ailleurs : une preview de MÉDIA n'a de sens qu'à un
-     *  fichier ; à N, c'est une liste retirable qui défile, même cadre, même hauteur. */
+    // ── Ce qu'un fichier MONTRE (2026-12-31, accord de Fabien du 2026-12-29 : « je ne vois plus les fichiers ») ──
+    // Un seul : en grand, l'aperçu en ligne commun. Plusieurs : une vignette et un nom chacun, agrandie au survol ou au
+    // clavier ; un clic ouvre la visionneuse, qui les parcourt. Un fichier du poste se montre sans partir au serveur.
+    var LARGE = /^(image|video|audio|model)\/|^application\/pdf$/;
+    var ZOOMED = /^(image|video)\//;
+    var DESIGNATED_FACE = '/filemanager/api/preview/?path=';
+    var localUrls = typeof WeakMap === 'function' ? new WeakMap() : null, pointedFaces = {}, playerCount = 0, zoom = null;
+
+    /** `{name, url, mime_type}` d'une entrée du port : un fichier porté par la card, désigné, ou du poste. */
+    function faceOf(entry, ready) {
+        if (entry.held) return entry;
+        if (entry.designation) {
+            var known = pointedFaces[entry.designation];
+            if (known) return known;
+            pointedFaces[entry.designation] = { name: entry.name, url: '', mime_type: '' };
+            if (typeof fetch === 'function') {
+                fetch(DESIGNATED_FACE + encodeURIComponent(entry.designation), { credentials: 'same-origin' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (face) {
+                        if (!face || !face.url) return;
+                        pointedFaces[entry.designation] = Object.assign({}, face, { name: entry.name || face.name });
+                        ready();
+                    }).catch(function () { /* le nom suffit */ });
+            }
+            return pointedFaces[entry.designation];
+        }
+        var url = localUrls && localUrls.get(entry);
+        if (!url && localUrls && global.URL && global.URL.createObjectURL) {
+            try { url = global.URL.createObjectURL(entry); localUrls.set(entry, url); } catch (e) { url = ''; }
+        }
+        return { name: entry.name, url: url || '', mime_type: entry.type || '' };
+    }
+    function closeZoom() { if (zoom) { zoom.remove(); zoom = null; } }
+    function zoomOn(tile, face) {
+        closeZoom();
+        var view = global.WamaMediaPreview;
+        if (!view || !face.url || !ZOOMED.test(face.mime_type || '')) return;
+        zoom = document.createElement('div');
+        zoom.className = 'wama-file-zoom';
+        zoom.setAttribute('aria-hidden', 'true');
+        zoom.innerHTML = view.tileHtml(face, {});
+        document.body.appendChild(zoom);
+        var at = tile.getBoundingClientRect(), box = zoom.getBoundingClientRect();
+        var above = at.top - box.height - 6;
+        zoom.style.left = Math.max(6, Math.min(at.left + at.width / 2 - box.width / 2, global.innerWidth - box.width - 6)) + 'px';
+        zoom.style.top = (above >= 6 ? above : at.bottom + 6) + 'px';
+    }
+    function cross(name, act) {
+        var x = document.createElement('span');
+        x.className = 'wama-file-x'; x.textContent = '✕'; x.setAttribute('role', 'button'); x.title = 'Retirer';
+        x.setAttribute('aria-label', 'Retirer ' + name);
+        x.tabIndex = 0;
+        x.addEventListener('click', function (ev) { ev.stopPropagation(); closeZoom(); act(); });
+        x.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Enter' && ev.key !== ' ') return;
+            ev.preventDefault(); ev.stopPropagation(); act();
+        });
+        return x;
+    }
+    /** Le lecteur monté dans la liste d'un pane s'arrête : il vit hors du DOM, il jouerait encore. */
+    function releaseFiles(pane) {
+        closeZoom();
+        var one = pane.querySelector('.wama-file-one-host');
+        if (one && global.WamaMediaPreview) WamaMediaPreview.releaseMedia(one);
+    }
+    /** Pose `entries` dans la liste : `off(i)` retire la i-ème, null quand elle ne se retire pas. */
+    function showFiles(pane, list, entries, off, redraw) {
+        var view = global.WamaMediaPreview;
+        var faces = entries.map(function (entry) { return faceOf(entry, redraw); });
+        releaseFiles(pane);
+        list.textContent = '';
+        var only = faces.length === 1 && view && faces[0].url && LARGE.test(faces[0].mime_type || '');
+        faces.forEach(function (face, i) {
+            var tile = document.createElement('div'), remove = off(i);
+            tile.className = (only ? 'wama-file-one' : 'wama-file-tile') + (entries[i].fresh ? ' is-fresh' : '');
+            tile.title = entries[i].name;
+            if (only) {
+                var host = document.createElement('div');
+                host.className = 'wama-file-one-host';
+                host.dataset.playerId = 'port' + (++playerCount);
+                tile.appendChild(host);
+                view.renderInline(host, Object.assign({}, face, { name: '' }), false);
+            } else {
+                var pic = document.createElement('span'), name = document.createElement('span');
+                pic.className = 'wama-file-pic';
+                if (view) pic.innerHTML = view.tileHtml(face, {});
+                name.className = 'wama-file-name';
+                name.textContent = entries[i].name;
+                tile.appendChild(pic); tile.appendChild(name);
+            }
+            if (view && face.url && !(only && /^(audio|video)\//.test(face.mime_type))) {
+                var show = function (ev) { ev.stopPropagation(); closeZoom(); view.showWithNav(face, faces, i); };
+                tile.tabIndex = 0;
+                tile.setAttribute('role', 'button');
+                tile.setAttribute('aria-label', 'Voir ' + entries[i].name);
+                tile.addEventListener('click', show);
+                tile.addEventListener('keydown', function (ev) {
+                    if (ev.target === tile && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); show(ev); }
+                });
+                if (!only) {
+                    ['mouseenter', 'focus'].forEach(function (kind) { tile.addEventListener(kind, function () { zoomOn(tile, face); }); });
+                    ['mouseleave', 'blur'].forEach(function (kind) { tile.addEventListener(kind, closeZoom); });
+                }
+            }
+            if (remove) tile.appendChild(cross(entries[i].name, remove));
+            list.appendChild(tile);
+        });
+    }
+
+    /** Les fichiers d'une card qui EXISTE (`pane._wamaHeld`, `card_inputs.held`) : ceux qu'elle porte, moins ceux qu'on
+     *  retire, puis ceux qui attendent « Mettre à jour » — à leur place sur un port d'un seul fichier. */
+    function renderHeld(card, pane, staged) {
+        var held = pane._wamaHeld, list = pane.querySelector('[data-files-list]');
+        var meta = pane.querySelector('[data-files-meta]'), title = pane.querySelector('[data-files-title]');
+        var tab = card.querySelector('[data-port-tab="' + pane.dataset.portPane + '"] [data-port-count]');
+        var kept = held.files.filter(function (f) { return held.gone.indexOf(f.rank) < 0; })
+            .map(function (f) { return Object.assign({ held: true }, f); });
+        var fresh = staged.map(function (f) { return f.designation ? Object.assign({ fresh: true }, f) : f; });
+        var replaced = !held.several && staged.length ? kept[0] : null;
+        var entries = replaced ? fresh : kept.concat(fresh), before = replaced ? 0 : kept.length;
+        if (tab) tab.textContent = entries.length ? '· ' + entries.length : '';
+        showFiles(pane, list, entries, function (i) {
+            if (i >= before) return function () { removeAt(card, pane, i - before); };
+            if (!held.removable) return null;
+            return function () { held.gone.push(entries[i].rank); renderFiles(card, pane); };
+        }, function () { renderFiles(card, pane); });
+        Array.prototype.slice.call(list.children, before).forEach(function (tile) { tile.classList.add('is-fresh'); });
+        if (title) title.textContent = entries.length === 1 ? entries[0].name : entries.length + ' fichiers';
+        meta.textContent = '';
+        var said = replaced ? 'Remplacera « ' + replaced.name + ' ».'
+            : [staged.length && kept.length ? staged.length + (staged.length > 1 ? ' ajoutés' : ' ajouté') : '',
+               held.gone.length ? held.gone.length + (held.gone.length > 1 ? ' retirés' : ' retiré') : ''].filter(Boolean).join(', ');
+        if (said) {
+            meta.appendChild(document.createTextNode(said + ' '));
+            var keep = document.createElement('button');
+            keep.type = 'button';
+            keep.className = 'btn btn-link btn-sm p-0';
+            keep.dataset.filesKeep = '';
+            keep.textContent = replaced ? 'Garder « ' + replaced.name + ' »' : 'Revenir aux fichiers de la card';
+            keep.addEventListener('click', function () { keepHeld(card, pane); });
+            meta.appendChild(keep);
+        }
+        showFace(pane, entries.length ? 'files' : 'mods');
+        held.changed();
+    }
+    function keepHeld(card, pane) {
+        var input = inputOf(pane), url = pane.querySelector('[data-port-url]');
+        pane._wamaHeld.gone = [];
+        if (input) { input.value = ''; if (global.WamaApp) WamaApp.clearDesignation(input); }
+        if (url) url.value = '';
+        renderFiles(card, pane);
+    }
+
+    /** Les fichiers attachés au port, montrés (§11.11 E) : la règle vit ici, pour la card d'entrée comme pour une card
+     *  de la file. */
     function renderFiles(card, pane) {
         var input = inputOf(pane);
         var list = pane.querySelector('[data-files-list]');
@@ -164,25 +321,21 @@
         // même ✕ (2026-09-28, `WamaApp.designateInto`) ; la lecture est celle de l'envoi.
         var files = (global.WamaApp && WamaApp.inputEntries) ? WamaApp.inputEntries(input)
             : ((input && input.files) ? Array.prototype.slice.call(input.files) : []);
+        if (pane._wamaHeld) { renderHeld(card, pane, files); return; }
         var designation = files.length > 0 && !!files[0].designation;
         if (tab) tab.textContent = files.length ? '· ' + files.length : '';
         checkReady(card);
         if (!list) return;
-        list.textContent = '';
-        if (!files.length) { showFace(pane, 'mods'); if (meta) meta.textContent = ''; return; }
-        var total = 0;
-        files.forEach(function (f, i) {
-            total += f.size || 0;
-            var chip = document.createElement('span');
-            chip.className = 'wama-file-chip';
-            chip.title = f.name;
-            chip.appendChild(document.createTextNode(f.name));
-            var x = document.createElement('span');
-            x.className = 'wama-file-x'; x.textContent = '✕'; x.setAttribute('role', 'button'); x.title = 'Retirer';
-            x.addEventListener('click', function (ev) { ev.stopPropagation(); removeAt(card, pane, i); });
-            chip.appendChild(x);
-            list.appendChild(chip);
-        });
+        if (!files.length) {
+            releaseFiles(pane);
+            list.textContent = '';
+            showFace(pane, 'mods');
+            if (meta) meta.textContent = '';
+            return;
+        }
+        var total = files.reduce(function (sum, f) { return sum + (f.size || 0); }, 0);
+        showFiles(pane, list, files, function (i) { return function () { removeAt(card, pane, i); }; },
+                  function () { renderFiles(card, pane); });
         if (title) title.textContent = files.length === 1 ? files[0].name : files.length + ' fichiers';
         // Un fichier DÉSIGNÉ n'a pas de taille côté navigateur : il est pointé, pas téléversé.
         // Plusieurs : le dire ICI, avant le geste — un LOT, ou UNE card quand l'interrupteur de la
@@ -294,7 +447,24 @@
         var oneCard = pane.querySelector('[data-one-card]');
         if (oneCard) oneCard.addEventListener('change', function () { renderFiles(card, pane); });
         var back = pane.querySelector('[data-files-back]');
-        if (back) back.addEventListener('click', function () { showFace(pane, 'mods'); });
+        if (back) back.addEventListener('click', function () {
+            releaseFiles(pane);
+            showFace(pane, 'mods');
+            if (pane._wamaHeld) backToFiles(card, pane);
+        });
+    }
+
+    /** Une card qui a déjà ses fichiers : les tuiles d'import montrent aussi le chemin du retour. */
+    function backToFiles(card, pane) {
+        var face = pane.querySelector('[data-port-face="mods"]');
+        if (face.querySelector('[data-files-return]')) return;
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-link btn-sm p-0 align-self-start';
+        button.dataset.filesReturn = '';
+        button.textContent = pane._wamaHeld.several ? '‹ Fichiers de la card' : '‹ Garder « ' + (pane._wamaHeld.files[0] || {}).name + ' »';
+        button.addEventListener('click', function () { button.remove(); keepHeld(card, pane); });
+        face.appendChild(button);
     }
 
     /** Montre l'onglet `id` et son pane. */
@@ -587,7 +757,7 @@
     // `wire(card)` (2026-10-20) : une card RENDUE APRÈS le chargement — la card d'entrée de l'app
     // qu'une card du Studio alimente, dans sa modale — se câble comme celles de la page
     // (la garde `data-slots-wired` empêche un second câblage).
-    global.WamaInputSlots = { renderFiles: renderFiles, showFace: showFace, activate: activate,
+    global.WamaInputSlots = { panes: panes, inputOf: inputOf, renderFiles: renderFiles, releaseFiles: releaseFiles, showFace: showFace, activate: activate,
                               filePorts: filePorts, wire: wire, restrict: restrict,
                               refresh: refresh, checkReady: checkReady, hold: hold,
                               holdLive: holdLive, heldLive: heldLive, wantsOneCard: wantsOneCard, goTogether: goTogether,

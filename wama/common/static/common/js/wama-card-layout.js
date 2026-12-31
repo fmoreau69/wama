@@ -71,6 +71,12 @@
         state.parts.forEach(function (p) { var r = boxOf(card, p.id); if (r) out[p.id] = r; });
         return out;
     }
+    /** Ce que `id` désigne dans l'arbre : elle-même, ou le groupe d'onglets qui la porte — on se place à côté du
+     *  groupe, jamais dans un de ses onglets. */
+    function unitOf(tree, id) {
+        var path = lay().nestPathOf(tree, [id]) || [], mother = path.length && lay().nestPartAt(tree, path.slice(0, -1));
+        return mother && mother.tabs ? lay().nestIds(mother) : [id];
+    }
     /** Le rectangle d'une part ou d'une composition : celui de ce qu'elle montre. */
     function around(node, boxes) {
         var seen = lay().nestIds(node).map(function (id) { return boxes[id]; }).filter(Boolean);
@@ -94,7 +100,7 @@
         if (state.design === OWN) return { tree: state.tree, removed: state.removed, collapsed: state.collapsed };
         var boxes = boxesOf(card), wide = isWide(card);
         function measured(node) {
-            if (node.brick !== undefined) return node;
+            if (node.brick !== undefined || node.tabs) return node;
             var way = node.columns ? 'columns' : 'rows', out = { size: node.size };
             var list = node[way].map(function (kid) { return around(kid, boxes); });
             out[way] = node[way].map(function (kid, i) {
@@ -190,6 +196,15 @@
         kids[at].size = sum * share / (1 - share);
         return tree;
     }
+    /** Remettre en onglets les deux parts qui partagent une place (`state.tabs`), quand on les a séparées. */
+    function regroup(id) {
+        var other = state.tabs.filter(function (one) { return one !== id; })[0];
+        return keep(function (from) {
+            var rest = lay().nestRoot(from.tree, function (one) { return one !== id; }), path = lay().nestPathOf(rest, [other]);
+            var tree = path && lay().nestTab(rest, path, { brick: id }, state.tabs.indexOf(id));
+            return tree ? Object.assign(from, { tree: tree }) : null;
+        }, nameOf(id) + ' : en onglet avec ' + nameOf(other) + '.');
+    }
     function fold(id, on) {
         return keep(function (from) {
             var collapsed = Object.assign({}, from.collapsed);
@@ -210,6 +225,10 @@
             entries.push({ icone: 'fas fa-arrow-' + ({ top: 'up', bottom: 'down' }[side] || side),
                            libelle: 'Placer ' + SIDES[side] + '…', sous: targets(id, from, side) });
         });
+        var other = state.tabs.filter(function (one) { return one !== id; })[0];
+        if (state.tabs.indexOf(id) >= 0 && from.removed.indexOf(other) < 0 && unitOf(from.tree, id).length === 1) {
+            entries.push({ icone: 'fas fa-folder-tree', libelle: 'En onglet avec ' + nameOf(other), agir: function () { regroup(id); } });
+        }
         entries.push({ separateur: true }, { icone: 'fas fa-chevron-' + (folded ? 'down' : 'up'),
                                              libelle: folded ? 'Déplier' : 'Replier à son nom',
                                              agir: function () { fold(id, !folded); } });
@@ -232,7 +251,7 @@
             return { icone: 'fas fa-' + (ids.length > 1 ? 'object-group' : 'square'), libelle: label,
                      agir: function () { place(id, ids, side, nameOf(id) + ' ' + SIDES[side] + ' ' + label + '.'); } };
         }
-        return all.map(function (one) { return entry([one], nameOf(one)); })
+        return all.filter(function (one) { return unitOf(rest, one).length === 1; }).map(function (one) { return entry([one], nameOf(one)); })
             .concat(blocks.map(function (ids) { return entry(ids, ids.map(nameOf).join(' + ')); }),
                     all.length > 1 ? [entry(all, 'toute la card')] : []);
     }
@@ -240,7 +259,7 @@
     /** Les briques mères dont le bord `side` est aussi celui de la part `id`, de la plus extérieure à la plus
      *  proche — celles que ce côté-là distingue de leur propre part. */
     function mothers(tree, id, side, boxes) {
-        var path = lay().nestPathOf(tree, [id]) || [], out = [], axis = side === 'left' || side === 'right' ? 'columns' : 'rows';
+        var path = lay().nestPathOf(tree, unitOf(tree, id)) || [], out = [], axis = side === 'left' || side === 'right' ? 'columns' : 'rows';
         for (var depth = path.length - 1; depth >= 0; depth--) {
             var mother = lay().nestPartAt(tree, path.slice(0, depth)), way = mother.columns ? 'columns' : 'rows';
             if (way !== axis) { out.unshift(lay().nestIds(mother)); continue; }
@@ -261,11 +280,11 @@
         Object.keys(SIDES).forEach(function (side) {
             var beside = side === 'left' || side === 'right', dim = beside ? r.width : r.height;
             if (beside && dim / 2 < NARROWEST) return;
-            var levels = mothers(tree, over, side, boxes).concat([[over]]);
+            var levels = mothers(tree, over, side, boxes).concat([unitOf(tree, over)]);
             var at = lay().levelAt(from[side], dim, levels.length);
             if (at >= 0 && (!best || from[side] / dim < best.near)) best = { side: side, ids: levels[at], near: from[side] / dim };
         });
-        best = best || { side: 'bottom', ids: [over] };           // au centre : dedans, dessous — comme sur une page
+        best = best || { side: 'bottom', ids: unitOf(tree, over) };           // au centre : dedans, dessous — comme sur une page
         var whole = best.ids.length > 1 ? around({ rows: best.ids.map(function (one) { return { brick: one }; }) }, boxes) : r;
         var box = { left: whole.left, top: whole.top, width: whole.width, height: whole.height };
         if (best.side === 'left' || best.side === 'right') box.width /= 2; else box.height /= 2;

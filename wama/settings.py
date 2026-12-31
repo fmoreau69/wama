@@ -961,6 +961,8 @@ if ENABLE_CELERY:
         'common.ingest_source': {'queue': 'default'},
         # Une adresse déposée au sas sans card (2026-12-15, `source_ingest.queue_sas_download`).
         'common.download_to_sas': {'queue': 'default'},
+        # L'adresse donnée à une card qui existe déjà (2026-12-31, `card_inputs.fetch_address`).
+        'common.fetch_card_input': {'queue': 'default'},
         # La copie dans WAMA des fichiers de dossier connecté d'un élément partagé (2026-12-22,
         # `sharing.copy_in_background`) : copie de fichiers, réseau compris — jamais la file GPU.
         'common.copy_connected_inputs': {'queue': 'default'},

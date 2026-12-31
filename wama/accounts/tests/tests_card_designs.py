@@ -235,7 +235,8 @@ class CardArrangementTest(TestCase):
         self.assertIn('&:not(.is-kept)', _folded(refined)[0])
         self.assertNotIn('.is-kept', _folded(compact)[0])
         kept = [head for head, _body in _blocks(_folded(compact)[1]) if 'is-kept' not in head]
-        self.assertEqual([':is(.wcv3-preview, .wama-card-preview)'], kept, 'kept open, a one-line card only lacks its preview')
+        self.assertEqual([':is(.wcv3-view, .wcv3-inputs, .wcv3-preview, .wama-card-preview)'], kept,
+                         'kept open, a one-line card only lacks its files and its preview')
         self.assertEqual(1, css.count('.wcv3-unfold { display: none'), 'hidden by default, shown by the blocks alone')
 
     def test_the_adaptive_density_counts_the_levels_of_the_lot_entered(self):
@@ -344,6 +345,22 @@ class CardArrangementTest(TestCase):
         self.assertIn('.wama-card-preview { display: none', self._state()['css'])
         self.assertIn('error', remove_page_brick(self.user, 'card', 'card_actions'))
 
+    def test_the_files_and_the_preview_share_one_box_until_an_arrangement_parts_them(self):
+        """2026-12-31 : two tabs of one box. Parted, each shows by itself ; arranged BEFORE the files had a part, a card
+        keeps them with its preview and loses them with it."""
+        from wama.common.utils.card_layout import CARD_TABS, TABS_BOX, with_inputs
+        from wama.tool_api import arrange_page_brick
+        self.assertNotIn('error', arrange_page_brick(self.user, 'card', 'nest', 'card_state', target='card_input', side='left'))
+        together = self._state()['css']
+        self.assertIn(f'{TABS_BOX} {{ grid-area', together)
+        self.assertNotIn(f'{TABS_BOX} {{ display: contents', together)
+        self.assertNotIn('error', arrange_page_brick(self.user, 'card', 'nest', 'card_inputs', target='card_input', side='bottom'))
+        self.assertIn(f'{TABS_BOX} {{ display: contents', self._state()['css'])
+        before = {'nests': {'card_state': {'rows': [{'brick': 'card_state'}, {'brick': 'card_preview'}]}}, 'removed': []}
+        rows = with_inputs(before)['nests']['card_state']['rows']
+        self.assertEqual(list(CARD_TABS), [tab['brick'] for tab in rows[1]['tabs']])
+        self.assertEqual(set(CARD_TABS), set(with_inputs({**before, 'removed': ['card_preview']})['removed']))
+
     def test_a_gesture_starts_from_the_card_of_the_density_and_what_it_gives_is_kept(self):
         """The first gesture of an account whose density hides parts leaves them hidden, on the page and by the
         assistant ; a card brought back to the declared one is kept, or the density would come back instead."""
@@ -358,7 +375,8 @@ class CardArrangementTest(TestCase):
         self.assertNotIn('error', arrange_page_brick(self.user, 'card', 'nest', 'card_state', target='card_input', side='left'))
         self.assertEqual(list(hidden), self._state()['config']['removed'])
         self.client.post(reverse('common:brick_layouts_reset'), {'page': 'card'}, HTTP_ACCEPT='application/json')
-        self.assertNotIn('error', add_page_brick(self.user, 'card', hidden[0]))
+        for part in hidden:
+            self.assertNotIn('error', add_page_brick(self.user, 'card', part))
         self.assertEqual(('own', []), (self._state()['design'], self._state()['config']['removed']))
         answer = self.client.post(reverse('common:brick_layouts_reset'), {'page': 'card'}, HTTP_ACCEPT='application/json')
         self.assertEqual((density, ''), tuple(answer.json()['card'][k] for k in ('design', 'css')))

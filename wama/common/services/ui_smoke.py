@@ -3692,6 +3692,198 @@ def register_attach_lot_scenarios():
         )
 
 
+#: Ce que l'onglet « Éléments d'entrée » d'une card montre : ses tuiles par port, ce qu'il dit, ses boutons.
+_HELD_STATE = """(id) => {
+    const card = [...document.querySelectorAll('.wama-card[data-id="' + id + '"]')].find(c => !c.classList.contains('is-batch'));
+    const host = card && card.querySelector('[data-card-inputs]'), root = host && host.querySelector('[data-held-card]');
+    if (!root) return null;
+    const words = sel => { const el = root.querySelector(sel); return el && el.offsetParent ? el.textContent.trim() : ''; };
+    return { open: !!host.offsetParent, input: (root.querySelector('.wama-port-pane.is-active input[type=file]') || {}).id || '',
+             port: (root.querySelector('.wama-port-pane.is-active') || {dataset: {}}).dataset.portPane || '',
+             tiles: [...root.querySelectorAll('.wama-port-pane.is-active :is(.wama-file-tile, .wama-file-one)')].map(t => t.title),
+             said: words('[data-held-said]'), meta: words('.wama-port-pane.is-active [data-files-meta]'),
+             apply: words('[data-held-apply]'), launch: words('[data-held-launch]'),
+             fresh: !!root.querySelector('.is-fresh') }; }"""
+
+
+def check_app_card_inputs(app: str, url_path: str, page_hook=None):
+    """LES FICHIERS D'UNE CARD DE LA FILE (2026-12-31, `CARD_DESIGN` « La card d'entrée imbriquée ») — (ok, détail).
+
+    Une card née de la card d'entrée, un fichier témoin. Son onglet « Éléments d'entrée » montre ce fichier ; les
+    flèches passent d'un onglet à l'autre. Un fichier choisi attend, se défait, puis « Mettre à jour » le pose : la card
+    le montre, onglet ouvert, et la base le porte. Deux fichiers à une card d'un seul ne changent rien : elle le dit et
+    les pose dans la première card de la file. Ne lance AUCUN traitement. `page_hook(page)` : contre-épreuve."""
+    from playwright.sync_api import sync_playwright
+
+    from wama.common.services.nightly_tests import SkipScenario
+    token = _test_session_key(app)
+    model = _element_model(app)
+    if not token or model is None:
+        raise SkipScenario("aucun compte de test, ou pas de modèle d'élément au registre")
+    sessions_before, witnesses, errors, verdicts = _session_keys(), [], [], []
+
+    def witness(accept):
+        witnesses.append(_fichier_temoin(accept))
+        return witnesses[-1]
+
+    def verdict(ok, text):
+        verdicts.append((bool(ok), text))
+
+    try:
+        with _garde_de_montage(app, 'card_inputs'), sync_playwright() as p:
+            known = _in_plain_thread(lambda: set(model.objects.values_list('id', flat=True)))
+            browser = p.chromium.launch()
+            try:
+                context = browser.new_context(viewport={'width': 1500, 'height': 1100})
+                context.add_cookies([{'name': settings.SESSION_COOKIE_NAME, 'value': token, 'domain': '127.0.0.1', 'path': '/'}])
+                page = context.new_page()
+                page.set_default_timeout(15000)
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                if page_hook:
+                    page_hook(page)
+                url = f"{BASE_URL.rstrip('/')}{url_path}"
+                page.goto(url, wait_until='load', timeout=60000)
+                page.wait_for_timeout(800)
+                entry = page.evaluate(_ATTACH_PORTS)
+                works = [one for one in (entry or {}).get('ports', ()) if one['id'].startswith('work') and not one['several']]
+                if not works:
+                    raise SkipScenario("aucun port de travail de fichier sur la card d'entrée")
+                main = works[0]
+                first = witness(main['accept'])
+                page.set_input_files(f"#{main['input']}", str(first))
+                prompt = page.locator(f"#{entry['card']} textarea")
+                if prompt.count():
+                    prompt.first.evaluate("(t) => { t.value = 'witness'; t.dispatchEvent(new Event('input', {bubbles: true})); }")
+                page.wait_for_timeout(500)
+                button = page.locator(f"#{entry['card']} [data-entry-add]").first
+                for port in entry['ports']:
+                    if button.is_enabled() or port is main:
+                        continue
+                    page.set_input_files(f"#{port['input']}", str(witness(port['accept'])))
+                    page.wait_for_timeout(500)
+                if not button.is_enabled():
+                    raise SkipScenario(f"bouton grisé : {button.get_attribute('title') or 'entrée requise'}")
+                button.evaluate('(b) => b.click()')
+                born = set()
+                for _turn in range(40):
+                    page.wait_for_timeout(500)
+                    born = _in_plain_thread(lambda: _born_since(model, known))
+                    if born:
+                        break
+                if not born:
+                    raise SkipScenario(f"le témoin n'a pas fait de card ({_witness_unfit(app, first) or 'raison inconnue'})")
+                pk = min(born)
+                page.goto(url, wait_until='load', timeout=60000)
+                _held_card_gestures(page, pk, main, entry['card'], first, witness, verdict,
+                                    lambda: _in_plain_thread(lambda: _held_names(model, pk)))
+            except SkipScenario:
+                raise
+            except Exception as error:
+                verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:220]}")
+            finally:
+                browser.close()
+    finally:
+        for path in witnesses:
+            path.unlink(missing_ok=True)
+        _drop_new_sessions(sessions_before)
+    verdict(not errors, f"aucune erreur JS ({errors[:2]})")
+    failed = [text for ok, text in verdicts if not ok]
+    return not failed, (f"fichiers d'une card de {app} : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
+                        + (f" — ÉCHECS : {failed}" if failed else ''))
+
+
+def _held_names(model, pk) -> dict:
+    """Les noms des fichiers de la card, port par port, tels que la base les porte."""
+    from wama.common.services import card_inputs
+    return {port['id']: [f['name'] for f in port['files']] for port in card_inputs.held(model.objects.get(pk=pk))['ports']}
+
+
+def _held_card_gestures(page, pk, main, entry_id, first, witness, verdict, held):
+    """Les gestes de `check_app_card_inputs`, dans l'ordre."""
+    # La page peut porter le même id sur deux surfaces : la card est celle qui a l'onglet, et que la file montre.
+    page.evaluate("""(id) => { const c = [...document.querySelectorAll('.wama-card[data-id="' + id + '"]')].find(c => c.querySelector('[data-card-tab]'));
+        if (!c) return; for (let n = c.parentElement; n; n = n.parentElement) if (n.classList.contains('collapse')) n.classList.add('show');
+        c.classList.add('is-kept'); c.scrollIntoView({block: 'center'}); }""", str(pk))
+    page.wait_for_timeout(500)
+    state = lambda: page.evaluate(_HELD_STATE, str(pk))
+    tab = page.locator(f'.wama-card[data-id="{pk}"]:not(.is-batch) [data-card-tab="inputs"]').first
+    if not tab.is_visible():
+        return verdict(False, "la card ne montre pas ses deux onglets")
+
+    def settled(want, turns=30):
+        """L'état de l'onglet dès que `want(état)` est vrai, sinon le dernier lu."""
+        seen = None
+        for _turn in range(turns):
+            seen = state()
+            if seen and want(seen):
+                return seen
+            page.wait_for_timeout(300)
+        return seen or {}
+
+    tab.click()
+    seen = settled(lambda s: s['tiles'])
+    verdict(seen.get('open') and seen.get('tiles') and not seen.get('apply'),
+            f"l'onglet montre le fichier de la card, sans rien à valider ({seen})")
+    page.keyboard.press('ArrowRight')
+    shown = page.evaluate("() => (document.activeElement.dataset || {}).cardTab")
+    verdict(shown == 'preview' and not (state() or {}).get('open'), f"flèche droite : la prévisualisation ({shown})")
+    page.keyboard.press('ArrowLeft')
+    verdict((settled(lambda s: s['open']) or {}).get('open'), "flèche gauche : les fichiers")
+
+    if seen.get('port') != main['id']:
+        tab_of = page.locator(f'.wama-card[data-id="{pk}"] [data-held-card] [data-port-tab="{main["id"]}"]')
+        if tab_of.count():
+            tab_of.first.click()
+    before = held()[main['id']]
+    seen = settled(lambda s: s['tiles'])
+    several = len(before) and page.evaluate("(id) => document.getElementById(id).closest('[data-port-pane]')._wamaHeld.several", seen['input'])
+    second = witness(first.suffix)
+    page.set_input_files(f"#{seen['input']}", str(second))
+    seen = settled(lambda s: s['apply'])
+    verdict(second.name in seen.get('tiles', ()) and seen.get('fresh') and seen.get('apply') == 'Mettre à jour'
+            and (several or 'Remplacera' in seen.get('meta', '')), f"un fichier choisi attend « Mettre à jour » ({seen})")
+    verdict(held()[main['id']] == before, "rien n'est parti avant « Mettre à jour »")
+    page.locator(f'.wama-card[data-id="{pk}"] [data-files-keep]:visible').first.click()
+    seen = settled(lambda s: not s['apply'])
+    verdict(not seen.get('apply') and second.name not in seen.get('tiles', ()), f"« Garder » rend le fichier d'avant ({seen})")
+
+    if not several:
+        page.set_input_files(f"#{seen['input']}", [str(first), str(second)])
+        seen = settled(lambda s: 'un seul fichier' in s['said'])
+        offer = page.locator(f'.wama-card[data-id="{pk}"] [data-held-new-cards]')
+        verdict('rien n’a changé' in seen.get('said', '') and not seen.get('apply') and offer.count(),
+                f"deux fichiers à une card d'un seul : rien ne change, elle le dit ({seen})")
+        if offer.count():
+            offer.first.click()
+            page.wait_for_timeout(1500)
+            laid = page.evaluate("(id) => WamaApp.inputEntries(document.getElementById(id)).length", main['input'])
+            verdict(laid == 2, f"« En faire de nouvelles cards » : la première card de la file en tient {laid}")
+            page.evaluate("(id) => { const i = document.getElementById(id); i.value = ''; i.dispatchEvent(new Event('change', {bubbles: true})); }", main['input'])
+        seen = settled(lambda s: s['tiles'] and not s['said'])
+
+    page.set_input_files(f"#{seen['input']}", str(second))
+    settled(lambda s: s['apply'])
+    page.locator(f'.wama-card[data-id="{pk}"] [data-held-apply]').first.click()
+    seen = settled(lambda s: s['tiles'] and not s['apply'] and not s['fresh'], turns=60)
+    after = held()[main['id']]
+    verdict(len(after) == len(before) + (1 if several else 0) and after != before and seen.get('open')
+            and seen.get('tiles') == after, f"« Mettre à jour » : la card porte et montre {after} (avant : {before} ; onglet : {seen})")
+
+
+def register_card_inputs_scenarios():
+    """Un scénario `<app>.card_inputs` par page d'app à une file."""
+    from wama.common.services.nightly_tests import register
+
+    for label, path, key in discoverable_pages():
+        register(
+            id=f"{key}.card_inputs", app=label, stage="ui",
+            description=(f"Card de la file {label} : ses fichiers revus dans leur onglet, l'un remplacé — il attend, se défait, "
+                         f"puis se pose ; deux fichiers à une card d'un seul ne changent rien et font de nouvelles cards"),
+            run=(lambda p=path, a=label: (lambda ctx: check_app_card_inputs(a, p)))(),
+            timeout_s=180, vram_gb=0.0,
+        )
+
+
 # ⧉ / 🗑 of a card, by SUFFIX — graphies differ by app (see `check_app_duplicate_delete`).
 # Shared with the settings gesture, which mounts a second element with them (check d).
 DUP_SEL = '[class$="duplicate-btn"], [class*="duplicate-btn "]'

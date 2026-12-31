@@ -241,10 +241,11 @@ place des cinq sections ; ses gestes, son ordre et son évaluation sont les mêm
     {# D'un lot de VARIATIONS, la source porte les étapes (encadrées) et les réglages communs : le pied ne les redit pas. #}
     {% if foot %}{% if foot.kind != 'variation' %}{% if meta_template %}<div class="wama-batch-meta wama-foot-meta">{% include meta_template %}</div>{% endif %}{% include 'common/_batch_processes.html' %}{% endif %}{% else %}
     <div class="wama-batch-tail">{% include 'common/_batch_processes.html' %}
+        {% lot_inputs_url app domain batch_info.obj.id as inputs_url %}{% if inputs_url %}<button type="button" class="wcv3-tab" data-lot-files aria-expanded="false"><i class="fas fa-paperclip" aria-hidden="true"></i> Éléments d'entrée</button>{% endif %}
         <button type="button" class="wama-foot-toggle" data-bs-toggle="collapse" aria-expanded="false"
                 data-bs-target="#{{ collapse_prefix|default:'batchItems' }}{{ batch_info.obj.id }}"><i class="fas fa-chevron-down" aria-hidden="true"></i>
             <span class="wama-foot-see">Voir</span><span class="wama-foot-fold">Replier</span> les <span data-batch-field="total">{{ batch_info.obj.total }}</span> cards</button>
-    </div></div>{% endif %}
+    </div>{% if inputs_url %}<div class="wcv3-view" data-card-view><div class="wcv3-inputs" data-card-inputs="{{ inputs_url }}"></div></div>{% endif %}</div>{% endif %}
     {% include 'common/_card_unfold.html' %}
     {% comment %}L'ORDRE du lot qui tourne (marche 6 de l'ordonnanceur de lot) : ce que
     `common:api_batch_order` en dit — le mode et son pourquoi, le cycle en cours, les cards qui

@@ -396,6 +396,16 @@ def lot_foot(batch_info):
 
 
 @register.simple_tag
+def lot_inputs_url(app, domain, pk) -> str:
+    """L'onglet « Éléments d'entrée » d'un lot (`input_views.lot_inputs`) ; '' pour une app sans lot adressable."""
+    from django.urls import reverse
+    from wama.common.utils.app_modes import domain_surface
+    from wama.common.utils.batch_common import batch_model_for_app
+    surface = (domain_surface(app, domain) if domain else '') or app
+    return reverse('common:api_lot_inputs', args=[surface, pk]) if surface and batch_model_for_app(surface) else ''
+
+
+@register.simple_tag
 def lot_state(batch_info) -> str:
     """L'état commun d'un lot, lu sur ses compteurs — la règle des étapes d'un lot (`process_runs.
     batch_step_status`), celle que `queue-actions.js::updateBatchHeader` rejoue."""

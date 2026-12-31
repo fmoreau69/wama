@@ -184,39 +184,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
             Même forme pour une RÉFÉRENCE SECONDAIRE (2026-10-01 — la partition de YuE2 à côté de la
             mélodie du composer) : les ids `reference_*` de l'app restent à la PREMIÈRE référence,
             celle-ci reçoit `<card>-<port>-*` ; son champ URL serait le `source_url` de la première.{% endcomment %}
-            {% with pid=card_id|default:'newItemCard'|add:'-'|add:p.id %}
-            <div class="wama-port-pane{% if forloop.first %} is-active{% endif %}{% if p.required %} is-required{% endif %}{% if p.one_of %} is-required-one-of{% endif %}{% if p.one_of_first %} is-one-of-first{% endif %}"
-                 id="{{ pid }}-pane" data-port-pane="{{ p.id }}" data-port-kind="file" data-port-input="{{ pid }}-input"
-                 data-port-library="{{ p.library_type }}"{% if p.library_prefer %} data-port-library-prefer="{{ p.library_prefer }}"{% endif %}{% if p.holds_several %} data-port-several{% endif %}>
-                <div class="wama-port-face wama-port-face-mods is-active" data-port-face="mods">
-                    <div class="wama-mods">
-                        <div class="drop-zone wama-mod wama-mod-import" id="{{ pid }}-drop" data-mod="import" data-port-import-self>
-                            <i class="fas {% if p.group == 'reference' %}fa-paperclip text-info{% else %}fa-cloud-upload-alt text-primary{% endif %} wama-mod-g"></i>
-                            <span>Importer</span>
-                            <small>{% firstof p.description 'depuis le poste' %}</small>
-                            {% comment %}Plusieurs fichiers quand le JETON du port le déclare (`multi`,
-                            `app_modes.INPUT_TYPES` — la lecture de `wama-modes.js`), le port secondaire comme
-                            le principal (Fabien, 2026-11-18 : « je dois pouvoir glisser plusieurs
-                            partitions, plusieurs fichiers MIDI ») : un élément par fichier, rangés en lot
-                            (`WamaApp.addToQueue`). Une référence, un résultat existant : un fichier.{% endcomment %}
-                            <input type="file" id="{{ pid }}-input"{% if p.multi %} multiple{% endif %} accept="{{ p.accept }}" style="display:none">
-                        </div>
-                        <div class="wama-mod wama-mod-library" data-mod="library" data-mod-library-btn title="Choisir dans la médiathèque">
-                            <i class="fas fa-photo-film wama-mod-g text-info"></i>
-                            <span>Médiathèque</span>
-                            <small>{% if p.library_prefer %}onglet : {{ p.library_prefer_label }}{% elif p.library_type_label %}filtrée : {{ p.library_type_label }}{% else %}tous types{% endif %}</small>
-                        </div>
-                        {% if p.context and not compose_only %}{% include 'common/_context_port_mods.html' %}{% endif %}
-                    </div>
-                </div>
-                <div class="wama-port-face wama-port-face-files" data-port-face="files">
-                    <div class="wama-files-head"><span class="wama-files-back" data-files-back>‹ modalités</span> · <span data-files-title>fichier</span></div>
-                    <div class="wama-files-list" data-files-list></div>
-                    {% if p.gathering %}{% include 'common/_one_card_switch.html' %}{% endif %}
-                    <div class="wama-files-meta" data-files-meta></div>
-                </div>
-            </div>
-            {% endwith %}
+            {% with pid=card_id|default:'newItemCard'|add:'-'|add:p.id %}{% include 'common/_port_pane.html' with active=forloop.first %}{% endwith %}
             {% elif p.group == 'travail' %}
             <div class="wama-port-pane{% if forloop.first %} is-active{% endif %}{% if p.required %} is-required{% endif %}{% if p.one_of %} is-required-one-of{% endif %}{% if p.one_of_first %} is-one-of-first{% endif %}"
                  data-port-pane="{{ p.id }}" data-port-kind="file" data-port-input="{{ file_input_id }}"

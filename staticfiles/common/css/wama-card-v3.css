@@ -214,6 +214,20 @@
   box-shadow: 0 0 0 1.5px var(--wama-ring-shadow);
 }
 
+/* ── Les deux ONGLETS du corps de la card (2026-12-31) : ses fichiers, ce qu'elle montre ──
+   Une barre légère, sans cadre : elle ne doit pas peser plus que ce qu'elle ouvre. */
+.wcv3-tabs { display: flex; gap: .15rem; margin-top: .45rem; }
+.wcv3-tab {
+  padding: .05rem .5rem; border: 0; border-bottom: 2px solid transparent; background: none;
+  font-size: .7rem; color: var(--wama-text-label); min-height: var(--wama-touch-min, 0);
+}
+.wcv3-tab:hover { color: var(--wama-text); }
+.wcv3-tab[aria-selected="true"] { color: var(--wama-accent-text); border-bottom-color: var(--wama-accent); }
+.wcv3-view > .wcv3-preview { margin-top: .25rem; }
+.wcv3-view > .wcv3-inputs { display: none; margin-top: .25rem; }
+.wcv3-view.is-inputs > .wcv3-inputs { display: block; }
+.wcv3-view.is-inputs > .wcv3-preview { display: none; }
+
 /* ── Zone de PREVIEW PERMANENTE (§11 : jamais retirée) ──────────────────────────────
    Dès l'ajout elle annonce ce qui sortira ; pendant, la préviz de process ; après, la
    préviz réelle. C'est le même contrat de faces que l'inspecteur (preview_utils) — la
@@ -389,7 +403,7 @@
 
   &:not(.is-kept):is(:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
         .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
-    :is(.wcv3-preview, .wama-card-preview) { display: none; }
+    :is(.wcv3-view, .wcv3-inputs, .wcv3-preview, .wama-card-preview) { display: none; }
   }
 }
 
@@ -406,7 +420,7 @@
 
   &:not(.is-lot-foot):is(:not(.inspector-selected, .inspector-selected > .wama-card, .is-stack-focus),
         .wama-queue-stacked .wama-card:not(.is-stack-focus)) {
-    :is(.wcv3-preview, .wama-card-preview) { display: none; }
+    :is(.wcv3-view, .wcv3-inputs, .wcv3-preview, .wama-card-preview) { display: none; }
 
     &:not(.is-kept) {
       /* Son lot replié se réduit à un REPÈRE sur sa ligne, « 2/3 » (C1, accord de Fabien du 2026-12-29) : le pied

@@ -248,6 +248,18 @@ def ingest_source_task(app_label, model_name, pk):
     return ingest_now(instance)
 
 
+@shared_task(name='common.fetch_card_input')
+def fetch_card_input_task(app_label, model_name, pk, port, address, user_id):
+    """Télécharge une ADRESSE pour une card qui existe déjà (`services/card_inputs.fetch_address`, 2026-12-31) :
+    elle garde son fichier jusqu'à l'arrivée du neuf, la personne est prévenue. CPU et réseau, jamais la file GPU."""
+    from django.apps import apps as django_apps
+    from django.contrib.auth import get_user_model
+    from wama.common.services.card_inputs import take_address
+    card = django_apps.get_model(app_label, model_name).objects.filter(pk=pk).first()
+    user = get_user_model().objects.filter(pk=user_id).first()
+    return take_address(card, port, address, user=user) if card is not None and user is not None else None
+
+
 @shared_task(name='common.download_to_sas')
 def download_to_sas_task(user_id, url):
     """Télécharge une ADRESSE dans le sas d'un utilisateur, sans créer de card

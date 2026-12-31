@@ -220,6 +220,74 @@ class ReplacingAFileTest(_Cards):
         self.assertTrue(ports['work_file']['replaceable'])
         self.assertEqual(['b.pdf'], [os.path.splitext(f['name'])[0][:1] + '.pdf' for f in ports['work_file']['files']])
 
+    def test_the_tab_shows_the_ports_of_the_entry_card_with_what_the_card_holds(self):
+        card = self.reading()
+        answer = self.client.get(self.url(card), {'pane': 1}).json()
+        self.assertIn('data-port-pane="work_file"', answer['html'])
+        self.assertIn('Une seule card : celle-ci.', answer['html'])
+        self.assertNotIn('data-wama-ports', answer['html'], 'the page reads the ports of its entry cards only')
+        self.assertNotIn('html', self.client.get(self.url(card)).json())
+        shown = {p['id']: p for p in answer['ports']}['work_file']['files'][0]
+        self.assertEqual(('application/pdf', card.input_file.size), (shown['mime_type'], shown['size']))
+        self.assertTrue(shown['url'])
+
+    def test_several_ports_change_together_or_not_at_all(self):
+        card = self.born('describer', 'description', 'work_file', 'a.png')
+        url = f'/common/api/card/describer/{card.pk}/inputs/'
+        former = card.input_file.name
+        refused = self.client.post(url, {'work_file': self.upload('b.png'), 'context_document': self.upload('b.wav')})
+        self.assertEqual(409, refused.status_code)
+        card.refresh_from_db()
+        self.assertEqual(former, card.input_file.name, 'one refused file: the card is as it was')
+        self.assertEqual(200, self.client.post(url, {'work_file': self.upload('b.png'),
+                                                     'context_document': self.upload('b.txt')}).status_code)
+        card.refresh_from_db()
+        held = {p['id']: [f['name'] for f in p['files']] for p in card_inputs.held(card)['ports']}
+        self.assertNotEqual(former, card.input_file.name)
+        self.assertEqual(['b.txt'], held['context_document'])
+
+    def test_a_card_seen_without_the_right_to_change_it_shows_its_files_only(self):
+        from django.http import Http404
+        with mock.patch('wama.common.utils.scoping.changeable_or_404', side_effect=Http404):
+            answer = self.client.get(self.url(self.reading()), {'pane': 1}).json()
+        self.assertIn('partagée en lecture', answer['fixed'])
+        self.assertFalse(any(p['replaceable'] or p['removable'] for p in answer['ports']))
+        self.assertNotIn('Remplacer', answer['html'])
+
+    def test_an_address_is_fetched_aside_and_the_card_keeps_its_file_until_then(self):
+        card, folder = self.reading(), os.path.join(self.media, 'users', str(self.user.pk), 'temp')
+        former = card.input_file.name
+        with mock.patch('wama.common.tasks.fetch_card_input_task.delay') as sent, \
+                mock.patch('wama.common.utils.url_guard.verifier_url', side_effect=lambda url: url):
+            answer = self.client.post(self.url(card), {'address': 'work_file:https://example.org/b.pdf'})
+        self.assertEqual(200, answer.status_code, answer.content)
+        self.assertEqual(('work_file', 'https://example.org/b.pdf', self.user.pk), sent.call_args.args[-3:])
+        card.refresh_from_db()
+        self.assertEqual(former, card.input_file.name)
+        self.assertTrue(self.client.get(self.url(card)).json()['arriving'])
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, 'b.pdf'), 'wb') as out:
+            out.write(_bytes_of('b.pdf'))
+        with mock.patch('wama.common.utils.source_ingest.download_to_user',
+                        return_value=os.path.join(folder, 'b.pdf')), \
+                mock.patch('wama.common.utils.notifications.notify_in_app') as told:
+            self.assertEqual('', card_inputs.take_address(card, 'work_file', 'https://example.org/b.pdf', user=self.user))
+        card.refresh_from_db()
+        self.assertEqual((3, 'card_input_done'), (card.page_count, told.call_args.args[1]))
+        self.assertFalse(self.client.get(self.url(card)).json()['arriving'])
+
+    def test_an_address_that_cannot_be_taken_says_why_and_leaves_the_card(self):
+        card = self.reading()
+        former = card.input_file.name
+        refused = self.client.post(self.url(card), {'address': 'work_file:http://127.0.0.1/b.pdf'})
+        self.assertEqual(409, refused.status_code, refused.content)
+        with mock.patch('wama.common.utils.source_ingest.download_to_user', side_effect=ValueError('page introuvable')), \
+                mock.patch('wama.common.utils.notifications.notify_in_app') as told:
+            self.assertIn('introuvable', card_inputs.take_address(card, 'work_file', 'https://example.org/x', user=self.user))
+        self.assertEqual('card_input_failed', told.call_args.args[1])
+        card.refresh_from_db()
+        self.assertEqual(former, card.input_file.name)
+
     def test_a_title_the_person_gave_stays_and_the_name_of_the_former_file_goes(self):
         from wama.common.utils.source_ingest import learn_file_facts
         card = self.reading()
@@ -311,6 +379,64 @@ class ALotKeepsItsNatureTest(_Cards):
         consolidate_arrival(type(card), [card.pk], self.user)
         card_inputs.change(card, 'work', self.received('b.wav'), user=self.user)
         self.assertEqual(('audio', 'audio'), (card.media_type, batch_of(card).media_type))
+
+
+class TheFilesOfALotTest(_Cards):
+    """A lot of different files: one file per card. Adding one makes a card, removing one deletes its card."""
+
+    def lot(self, *names):
+        from wama.common.utils.batch_common import batch_of
+        from wama.common.utils.queue_manipulation import consolidate_arrival
+        cards = [self.born('converter', 'conversion', 'work', name) for name in names]
+        consolidate_arrival(type(cards[0]), [c.pk for c in cards], self.user)
+        return type(cards[0]), batch_of(type(cards[0]).objects.get(pk=cards[0].pk)), [c.pk for c in cards]
+
+    def test_it_shows_one_file_per_card_and_says_which_card(self):
+        _model, lot, pks = self.lot('a.png', 'b.png')
+        answer = self.client.get(f'/common/api/batch/converter/{lot.pk}/inputs/', {'pane': 1}).json()
+        self.assertEqual(pks, [f['rank'] for f in answer['ports'][0]['files']])
+        self.assertTrue(answer['ports'][0]['removable'])
+        self.assertIn('data-port-pane="work"', answer['html'])
+        self.assertNotIn('Une seule card', answer['html'])
+
+    def test_a_file_added_is_a_card_of_the_lot_with_the_settings_its_cards_share(self):
+        from wama.common.utils.batch_common import batch_elements
+        from wama.common.utils.batch_views import write_element_settings
+        model, lot, pks = self.lot('a.png', 'b.png')
+        for card in model.objects.filter(pk__in=pks):
+            write_element_settings(card, {'output_format': 'webp'})
+        answer = self.client.post(f'/common/api/batch/converter/{lot.pk}/inputs/', {'work': self.upload('c.png')})
+        self.assertEqual(200, answer.status_code, answer.content)
+        cards = batch_elements(type(lot).objects.get(pk=lot.pk), model)
+        self.assertEqual([*pks, answer.json()['added'][0]], [c.pk for c in cards])
+        self.assertEqual({'webp'}, {c.output_format for c in cards})
+
+    def test_a_file_of_another_nature_makes_a_card_beside_the_lot_and_says_so(self):
+        from wama.common.utils.batch_common import batch_elements
+        model, lot, pks = self.lot('a.png', 'b.png')
+        answer = self.client.post(f'/common/api/batch/converter/{lot.pk}/inputs/', {'work': self.upload('b.wav')}).json()
+        self.assertEqual(['b.wav'], [one['name'] for one in answer['apart']])
+        self.assertTrue(model.objects.filter(pk=answer['added'][0]).exists())
+        self.assertEqual(pks, [c.pk for c in batch_elements(type(lot).objects.get(pk=lot.pk), model)])
+
+    def test_removing_a_file_deletes_its_card_and_never_the_last_one(self):
+        model, lot, pks = self.lot('a.png', 'b.png')
+        kept = model.objects.get(pk=pks[0]).input_file.path
+        url = f'/common/api/batch/converter/{lot.pk}/inputs/'
+        self.assertEqual([pks[0]], self.client.post(url, {'remove': f'work:{pks[0]}'}).json()['removed'])
+        self.assertFalse(model.objects.filter(pk=pks[0]).exists())
+        self.assertTrue(os.path.exists(kept), 'released, never erased')
+        self.assertEqual(409, self.client.post(url, {'remove': f'work:{pks[1]}'}).status_code)
+        self.assertTrue(model.objects.filter(pk=pks[1]).exists())
+
+    def test_a_running_card_and_the_lot_of_someone_else_stay(self):
+        model, lot, pks = self.lot('a.png', 'b.png')
+        model.objects.filter(pk=pks[0]).update(status='RUNNING')
+        url = f'/common/api/batch/converter/{lot.pk}/inputs/'
+        self.assertIn('arrêtez-la', self.client.post(url, {'remove': f'work:{pks[0]}'}).json()['error'])
+        self.client.force_login(get_user_model().objects.create_user('lot_inputs_other', password='x'))
+        self.assertEqual(404, self.client.post(url, {'remove': f'work:{pks[1]}'}).status_code)
+        self.assertEqual(2, model.objects.filter(pk__in=pks).count())
 
 
 class SeveralFilesOnOneEntryTest(_Cards):

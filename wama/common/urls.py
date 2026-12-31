@@ -47,6 +47,7 @@ urlpatterns = [
     # Les FICHIERS d'une card : les voir, les remplacer, en ajouter, en retirer (2026-12-31, `services/card_inputs`)
     # — jumeau des outils `get_item_files` et `change_item_files`.
     path('api/card/<str:app_name>/<item:pk>/inputs/', input_views.card_inputs, name='api_card_inputs'),
+    path('api/batch/<str:surface>/<int:pk>/inputs/', input_views.lot_inputs, name='api_lot_inputs'),
     # Les VERSIONS d'une card (2026-12-03, `WAMA_COLLABORATION §7.0`) : garder son résultat, supprimer
     # une version ; on les regarde par l'aperçu et les infos (`?version=N`).
     path('api/card/<str:app_name>/<item:pk>/versions/', version_views.keep_card_version,
