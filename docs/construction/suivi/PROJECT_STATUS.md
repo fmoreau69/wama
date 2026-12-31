@@ -822,3 +822,12 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
 - **Preuves** : 3 380 tests, rouges d'avant comparés par nom (un de plus, le manifeste du Composer, régénéré à la suite) ; quinze contre-épreuves rouges ; navigateur :
   `composer.stem_mixer` 10/10 (8/10 quand on neutralise les deux règles), `composer.family_gestures`, `transcriber.card_inputs` 16/16.
 - **Retour arrière** : `git revert` du commit concerné, puis relancer ; un lot transformé se rend par `--revert <compte rendu>`.
+
+## PALIER 2026-12-31 (cam_analyzer) — raccords visuels des pistes, la signature visuelle en amont du tracking 360°
+
+- **Demande de Fabien** : pourquoi ne pas activer l'option du tracker, et tester en priorité la signature visuelle. Réponse mesurée
+  dans `CAM_ANALYZER_CHAINE_TRAITEMENT.md` levier 3 : l'option `with_reid` ne lit pas notre détecteur et ne franchit aucun trou.
+- **Livré, éteint** : passe à la demande « Raccords visuels des pistes » et bascule ⚑ `visual_track_links`. 28 passages, copie
+  `bb74ef6f` : relais ratés 1,33 → 0,39 %, confirmé sur les deux moitiés ; aucune dégradation sûre. Éteinte : résultat identique.
+- **Essayés, non retenus** : réglages du tracker, raccords sans l'image, accord du sol en plus, refus d'un lien entre caméras.
+- 🔴 Relancer web + workers, puis jouer la passe et le tracking sur la copie `bb74ef6f` seule. L'originale `4da52df3` n'a pas été touchée.

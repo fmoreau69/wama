@@ -1,0 +1,81 @@
+{
+  "body": {
+    "app": "cam_analyzer",
+    "binding": "app",
+    "category": "enricher",
+    "cost": {
+      "vram_gb": 1
+    },
+    "impl": "cam_analyzer.tasks:compute_visual_track_links_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Frames caméra (RTMaps), relues aux bouts des pistes.",
+        "group": "travail",
+        "key": "video",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      },
+      {
+        "cardinality": "one",
+        "data_type": "detections",
+        "description": "Les détections rangées et leur numéro de piste par caméra.",
+        "group": "travail",
+        "key": "detections",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "frame",
+          "bbox",
+          "class_name",
+          "track_id"
+        ]
+      }
+    ],
+    "key": "cam_analyzer.visual_track_links",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Les pistes raccordées et leur racine (fichier de la session) ; rapport dans `results_summary['visual_track_links']`.",
+        "key": "links",
+        "optional": false,
+        "produced_fields": [
+          "track_id",
+          "first",
+          "last",
+          "root"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "vision",
+      "gpu",
+      "tracking"
+    ]
+  },
+  "description": "La PASSE `visual_track_links` du volet : dans chaque caméra, les pistes qui se suivent — jointives, ou à 3 s au plus là où la piste allait — et dont les vues se ressemblent (couleur + avant-dernière couche d'un classifieur d'images). Rangées avec les sorties de la session ; sous ⚑ visual_track_links, le tracking 360° les suit comme une seule. Aucune détection n'est modifiée.",
+  "key": "cam_analyzer.visual_track_links",
+  "manifest_kind": "function",
+  "name": "Raccords visuels des pistes (passe)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:cam_analyzer.visual_track_links",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "lab"
+}

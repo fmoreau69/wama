@@ -140,6 +140,20 @@ _spec('object_contours', 'Contours des objets (segmentation)',
                                     "pixels) ; rien n'est retiré ni déplacé, la boîte reste.")],
       cost={'vram_gb': 4})
 
+_spec('visual_track_links', 'Raccords visuels des pistes (passe)',
+      "La PASSE `visual_track_links` du volet : dans chaque caméra, les pistes qui se suivent — jointives, ou à 3 s au "
+      "plus là où la piste allait — et dont les vues se ressemblent (couleur + avant-dernière couche d'un "
+      "classifieur d'images). Rangées avec les sorties de la session ; sous ⚑ visual_track_links, le tracking 360° "
+      "les suit comme une seule. Aucune détection n'est modifiée.",
+      FC.ENRICHER, 'cam_analyzer.tasks:compute_visual_track_links_task', ['vision', 'gpu', 'tracking'],
+      inputs=[PortSpec('video', DT.TABLE, description='Frames caméra (RTMaps), relues aux bouts des pistes.'),
+              PortSpec('detections', DT.DETECTIONS, required_fields=['frame', 'bbox', 'class_name', 'track_id'],
+                       description="Les détections rangées et leur numéro de piste par caméra.")],
+      outputs=[PortSpec('links', DT.TABLE, produced_fields=['track_id', 'first', 'last', 'root'],
+                        description="Les pistes raccordées et leur racine (fichier de la session) ; rapport dans "
+                                    "`results_summary['visual_track_links']`.")],
+      cost={'vram_gb': 1})
+
 _spec('anonymize_blur', 'Anonymisation — floutage (affichage)',
       "Le process « Floutage » de l'Anonymizer : chaque vidéo réécrite depuis ses détections, "
       "image entière floutée hors des fenêtres anonymisées. Même cadence, même taille, même "

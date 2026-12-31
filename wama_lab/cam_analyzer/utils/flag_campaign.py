@@ -125,6 +125,10 @@ def inputs_signature(session):
         from .ground_relief import grid_digest, relief_in_service
         stored = relief_in_service(session, {'ground_relief': True})
         read['ground_relief'] = grid_digest(session) if stored else rs['ground_relief'].get('digest')
+    if rs.get('visual_track_links'):
+        from .track_links import links_digest, links_in_service
+        stored = links_in_service(session, {'visual_track_links': True})
+        read['visual_track_links'] = links_digest(session) if stored else rs['visual_track_links'].get('digest')
     return hashlib.md5(json.dumps(read, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -184,6 +188,10 @@ def replay(session, changes, say=lambda message: None):
     from .ground_relief import relief_in_service
     if changes.get('ground_relief') and not relief_in_service(session, changes):
         raise ValueError("ground_relief : aucune altitude rangée, l'essai jouerait un sol plat — lancer la passe « Relief du sol »")
+    from .track_links import links_in_service
+    if changes.get('visual_track_links') and not links_in_service(session, changes):
+        raise ValueError("visual_track_links : aucun raccord rangé, l'essai ne changerait rien — lancer la passe "
+                         "« Raccords visuels des pistes »")
     from .features import compute_snapshot
     from .homography_estimator import LEARNED_MEASURES, with_learned_measures
     from .multicam_tracker import annotate_global_tracks
@@ -206,6 +214,10 @@ def replay(session, changes, say=lambda message: None):
         result = annotate_global_tracks(session, persist=False, evidence=evidence if last else None)
         if not isinstance(result, dict):
             raise ValueError('prérequis manquants (GPS ou détections) : rien à rejouer')
+        links = (result.get('continuity') or {}).get('links')
+        if links and not links['recognised']:
+            raise ValueError("visual_track_links : aucun raccord reconnu, la détection a été refaite depuis — relancer "
+                             "la passe « Raccords visuels des pistes »")
         if not last:
             # au dernier, la config reste CELLE DU CALCUL JUGÉ : le contrôle des passages piétons, plus bas, lit
             # l'inclinaison dans `offset_pitch`
@@ -225,7 +237,7 @@ def replay(session, changes, say=lambda message: None):
                  'positions': len(evidence.get('moving') or ()),
                  'parked_spread_m': ((result.get('placement_spread') or {}).get('aggregate') or {}).get('rms_median_m'),
                  'parked_twins': (result.get('parked_twin_kinds') or {}).get('suspects'),
-                 'relief': result.get('relief'),
+                 'relief': result.get('relief'), 'links': continuity.get('links'),
                  'camera_scales': {c: v['scale'] for c, v in (agreement.get('scales') or {}).items()},
                  'continuity': {k: v for k, v in continuity.items() if isinstance(v, int)},
                  'pitch_deg': {p: v.get('pitch_deg') for p, v in (session.config.get('ground_calib') or {}).items()}}}

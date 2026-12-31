@@ -61,6 +61,11 @@
         "from": "yolo_detect",
         "to": "object_contours",
         "to_port": null
+      },
+      {
+        "from": "yolo_detect",
+        "to": "visual_track_links",
+        "to_port": null
       }
     ],
     "nodes": [
@@ -225,13 +230,27 @@
             "model_path"
           ]
         }
+      },
+      {
+        "app": null,
+        "function": "cam_analyzer.visual_track_links",
+        "id": "visual_track_links",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "gpu": true,
+          "per_camera": false,
+          "stage": "analyse",
+          "task": "compute_visual_track_links_task",
+          "watched": []
+        }
       }
     ]
   },
   "description": "Pipeline déclaré en code (`pass_tracking.PASSES`) : étage ANALYSE seul — ses amonts de l'autre étage sont ses entrées ; chaque passe est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "cam_analyzer.analyse",
   "manifest_kind": "pipeline",
-  "name": "Cam Analyzer — analyse d'image (perception) (10 passes)",
+  "name": "Cam Analyzer — analyse d'image (perception) (11 passes)",
   "owner": null,
   "projects": [
     "ENA"

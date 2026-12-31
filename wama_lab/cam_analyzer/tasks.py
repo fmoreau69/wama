@@ -2253,6 +2253,56 @@ def compute_object_contours_task(self, session_id: str):
 
 
 @shared_task(bind=True)
+def compute_visual_track_links_task(self, session_id: str):
+    """Passe « Raccords visuels des pistes » (ANALYSE, GPU s'il y en a, à la demande) : les pistes d'une même caméra
+    qui se suivent et se ressemblent, rangées en fichier (`utils/track_links`) et servies au tracking 360° sous
+    ⚑ visual_track_links ; le rapport dans `results_summary['visual_track_links']`. Aucune détection n'est touchée."""
+    close_old_connections()
+    from wama.anonymizer.utils.yolo_utils import model_path_for
+    from wama.common.utils.model_readiness import ensure_installed
+    from wama.common.utils.task_skeleton import ServiceNotReady, redeliver_later
+    from .models import AnalysisSession
+    from .utils import track_links as tl
+    from .utils.pass_tracking import mark_completed, mark_failed, mark_started
+    session = model = None
+    try:
+        session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
+        mark_started(session, tl.LINK_PASS, session.profile)
+        try:
+            ensure_installed(tl.ENCODER_KEY, user=session.user, via='cam_analyzer',
+                             console=lambda m: _console(session.user_id, m), redelivered=bool(self.request.retries))
+        except ServiceNotReady as wait:
+            set_session_progress(session_id, 1, str(wait))
+            redeliver_later(self, wait)
+        from ultralytics import YOLO
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        model = YOLO(model_path_for(tl.ENCODER_KEY))
+        _console(session.user_id, f"Raccords visuels des pistes : les bouts de piste relus dans les vidéos ({device})…")
+        report = tl.link_session(session, tl.classifier_encoder(model, device),
+                                 cancelled=lambda: _is_cancelled(session.user_id),
+                                 progress=lambda share: set_session_progress(session_id, 100.0 * share))
+        session.refresh_from_db(fields=['results_summary'])
+        session.results_summary = {**(session.results_summary or {}), tl.LINK_PASS: report}
+        session.save(update_fields=['results_summary'])
+        mark_completed(session, tl.LINK_PASS, output_summary=report)
+        _console(session.user_id, "Raccords visuels des pistes : " + ' · '.join(
+            f"{position} {c['links']} raccords pour {c['tracks']} pistes (dont {c['adjacent']} jointifs)"
+            for position, c in report['cameras'].items()) + " — servis si ⚑ Raccords visuels est ON, au prochain tracking")
+        return {'session_id': session_id, **report}
+    except Retry:
+        raise
+    except Exception as e:
+        logger.error(f"compute_visual_track_links_task failed: {e}", exc_info=True)
+        if session is not None:
+            mark_failed(session, tl.LINK_PASS, str(e))
+            _console(session.user_id, f"Raccords visuels des pistes : {e}")
+        return {'error': str(e), 'session_id': session_id}
+    finally:
+        if model is not None:
+            _unload_model(model)
+
+
+@shared_task(bind=True)
 def compute_object_dimensions_task(self, session_id: str):
     """Passe « Dimensions des objets » (CALCUL, CPU, rejouable) : hauteur RÉELLE de chaque objet,
     apprise sur ses vues proches contre la projection sol (`utils.object_dimensions`). Range les
@@ -3112,6 +3162,12 @@ def _run_global_tracking(session):
                      f"caméras (doublons probables ; {_ct.get('same_camera_close_pairs')} paires proches "
                      f"de vrais voisins) · {_ct.get('relay_breaks')} relais ratés · recollement : "
                      + ", ".join(f"{k} {v}" for k, v in sorted(_sd.items())))
+        if _features_seen.get('visual_track_links'):
+            _lk = _ct.get('links')
+            _console(session.user_id, "⚑ Raccords visuels est ON mais la passe « Raccords visuels des pistes » n'a rien "
+                     "rangé : ce calcul s'en passe" if _lk is None else
+                     f"Raccords visuels : {_lk['recognised']} pistes raccordées reconnues sur {_lk['expected']}"
+                     + (" — la détection a été refaite depuis la passe, à relancer" if not _lk['recognised'] else ''))
         _st = _gt.get('stale_fields_reset') or {}
         rs['stale_fields_reset'] = _st
         if _st.get('dropped_gid') or _st.get('dropped_world_en'):

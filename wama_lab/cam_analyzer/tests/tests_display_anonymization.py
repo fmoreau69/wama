@@ -92,7 +92,7 @@ class OnDemandPassesTest(unittest.TestCase):
         # + `object_contours` (même jour) : des heures de GPU, pour une session détectée sans contours
         self.assertEqual({p.key for p in pt.PASSES if p.on_demand},
                          {'anonymize_detect', 'anonymize_blur', 'object_dimensions', 'object_contours',
-                          'ground_relief'})
+                          'ground_relief', 'visual_track_links'})
 
     def test_the_blur_follows_the_detection_which_follows_the_windows(self):
         self.assertEqual(pt._DEPENDS_ON['anonymize_blur'], ['anonymize_detect'])

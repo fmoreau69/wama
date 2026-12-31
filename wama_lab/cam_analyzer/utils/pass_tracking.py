@@ -130,6 +130,11 @@ PASSES: tuple = (
     Pass('object_contours', label='Contours des objets (segmentation)', stage='analyse',
          depends_on=('yolo_detect',), watched=('model_path',), per_camera=True,
          task='compute_object_contours_task', gpu=True, on_demand=True),
+    # Raccords visuels des pistes (2026-12-31) : relit les vidéos aux deux bouts des pistes coupées et raccorde celles
+    # qui se suivent et se ressemblent ; servis au tracking sous ⚑ visual_track_links (défaut OFF), sans dépendance
+    # déclarée de lui vers elle — même raison que `lane_map_recalage`. Ni détection effacée, ni détection modifiée.
+    Pass('visual_track_links', label='Raccords visuels des pistes', stage='analyse', depends_on=('yolo_detect',),
+         task='compute_visual_track_links_task', gpu=True, eta_size='video', on_demand=True),
     # ── CALCUL (dérivation, CPU, rejouable) ─────────────────────────────────────
     Pass('lane_events', label='Évènements de voie', stage='calcul', depends_on=('yolo_detect', 'yolopv2_lanes'),
          task='compute_lane_events_task'),
@@ -788,12 +793,12 @@ def reconcile_interrupted_calc_passes(session) -> int:
 #: sol) sans en être des amonts déclarés — les déclarer rendrait périmé le tracking de toute session
 #: qui ne les a jamais jouées (cf. le registre). Leur date de fin compte donc à part.
 TRACKING_SIDE_INPUTS = ('depth_calc', 'lane_map_recalage', 'ortho_correction', 'camera_intrinsics',
-                        'visual_yaw', 'object_dimensions', 'ground_relief')
+                        'visual_yaw', 'object_dimensions', 'ground_relief', 'visual_track_links')
 
 
 #: … dont celles que le tracking ne lit que sous la bascule de MÊME nom : éteinte, la passe ne change rien pour lui,
 #: et l'avoir lancée « pour voir » ne doit pas le faire refaire (relevé le 2026-12-31).
-READ_UNDER_THEIR_TOGGLE = ('object_dimensions', 'ground_relief')
+READ_UNDER_THEIR_TOGGLE = ('object_dimensions', 'ground_relief', 'visual_track_links')
 
 
 def tracking_is_current(session, features) -> tuple:

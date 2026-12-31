@@ -9,6 +9,7 @@ en pixels ailleurs — les seuils sont des paramètres, leurs défauts ceux du c
 vocabulaire des familles de classes est passé par l'appelant (`dominant_family(families=…)`).
 """
 import math
+import statistics
 from collections import defaultdict
 
 from wama_data.functions.geometry.shapes import box_iou
@@ -41,6 +42,50 @@ def dominant_family(votes, min_weight=2.0, min_share=0.7, *, families):
         return None
     fam, w = max(by_family.items(), key=lambda kv: kv[1])
     return fam if w / total >= min_share else None
+
+
+def piece_continuations(pieces, families, fps, *, max_gap_s=3.0, adjacent_frames=2, adjacent_iou=0.3):
+    """Ce qui PEUT être la suite de quoi, dans une caméra : [(écart, début, fin, jointif)] — `début` et `fin` sont
+    des rangs de `pieces`, `écart` croît avec l'invraisemblance (à passer tel quel à `one_to_one_stitches`).
+
+    `pieces` = [[(image, boîte)]] dans l'ordre du temps, `families` = la famille de chacune (deux familles ne se
+    suivent jamais). JOINTIF : `adjacent_frames` images au plus, boîtes qui se recouvrent — le suivi a refusé une
+    boîte peu sûre ; ce sont les premiers servis. Plus loin, jusqu'à `max_gap_s` : la boîte est là où la piste
+    allait (vitesse médiane de ses six dernières vues) et de taille voisine — POSSIBLE seulement, à confirmer par
+    ce que l'appelant sait d'autre : la moitié de ces suites sont fausses (82 cas jugés, 2026-12-31)."""
+    ends, found = defaultdict(list), []
+    for i, piece in enumerate(pieces):
+        ends[piece[-1][0]].append(i)
+    ahead = {}
+
+    def predicted(i, frame):
+        if i not in ahead:
+            tail = pieces[i][-6:]
+            steps = [((b[1][0] + b[1][2] - a[1][0] - a[1][2]) / 2 / (b[0] - a[0]),
+                      (b[1][1] + b[1][3] - a[1][1] - a[1][3]) / 2 / (b[0] - a[0]))
+                     for a, b in zip(tail, tail[1:]) if b[0] > a[0]]
+            ahead[i] = tuple(statistics.median(axis) for axis in zip(*steps)) if len(steps) >= 2 else (0.0, 0.0)
+        last, box = pieces[i][-1]
+        dx, dy = (v * (frame - last) for v in ahead[i])
+        return box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy
+    for j, piece in enumerate(pieces):
+        first, box = piece[0]
+        for gap in range(1, int(round(max_gap_s * fps)) + 1):
+            for i in ends.get(first - gap, ()):
+                if families[i] != families[j]:
+                    continue
+                there = predicted(i, first)
+                overlap = max(box_iou(there, box), box_iou(pieces[i][-1][1], box))
+                if gap <= adjacent_frames and overlap >= adjacent_iou:
+                    found.append((1.0 - overlap, j, i, True))
+                    continue
+                w, h = there[2] - there[0], there[3] - there[1]
+                away = math.hypot(there[0] + there[2] - box[0] - box[2],
+                                  there[1] + there[3] - box[1] - box[3]) / 2 / max(w, h, 8.0)
+                size = w * h / max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
+                if away < 0.5 + 0.6 * gap / fps and 0.4 < size < 2.5:
+                    found.append((1.0 + away, j, i, False))
+    return found
 
 
 def one_to_one_stitches(pairs, spans, overlap_tolerance_s=0.25):

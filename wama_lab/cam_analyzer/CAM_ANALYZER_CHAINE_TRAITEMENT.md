@@ -1770,8 +1770,39 @@ distances (projection au sol, hauteur de boîte).
    · en signalement d'un lien douteux : 12 % des liens signalés, 47 % de vraies erreurs parmi eux contre 21 % ailleurs (60 liens
      jugés à l'œil). Contre une vérité indépendante (`switchbacks`), 26 % contre 20 % : trop faible pour marquer un objet.
    Ce qui la borne : 1 début de piste sur 17 seulement a une vue antérieure comparable dans la même caméra, sur des images de
-   384 × 248 px. ⏳ Pas essayé : la SIGNATURE DU DÉTECTEUR (`with_reid`, carte graphique). Le tracker du modèle ne compare PAS
-   l'apparence aujourd'hui (`with_reid: False`, §H ①) : la couleur n'a donc jamais été « déjà faite ».
+   384 × 248 px. Le tracker du modèle ne compare PAS l'apparence (`with_reid: False`, §H ①) :
+   la couleur n'a donc jamais été « déjà faite ».
+   ✅ *La SIGNATURE VISUELLE, essayée le 2026-12-31 (demande de Fabien) — livrée sous ⚑ `visual_track_links`, éteinte.*
+   · **Pourquoi pas la simple option du tracker** (ultralytics 8.4.14). Avec nos modèles (`yolo26`, tête de bout en bout),
+     `with_reid` + `model: auto` ne lit pas le détecteur : il charge un autre classifieur, téléchargé hors de la route
+     (module `trackers/track` d'ultralytics, lignes 48 à 53). L'apparence n'y compte que si les boîtes se recouvrent déjà (module `bot_sort`, lignes 211 à 224), et ne fait que
+     rapprocher : elle ne refuse jamais. Or les coupures à réparer sont celles où les boîtes ne se recouvrent plus.
+   · **La cause d'une partie des coupures** : `fuse_score` multiplie le recouvrement par la confiance. Une boîte de confiance 0,25
+     recouverte à 75 % est refusée alors qu'elle est bien placée ; l'objet change de numéro.
+   · **Les réglages du tracker**, rejoués sur 28 passages (375 196 boîtes) : mémoire de 5 ou 10 s, seuil bas, compensation de caméra
+     coupée : effet de 3 % au plus ; `match_thresh` 0,9 : 16 % de pistes en moins, mais environ 30 % des raccords ajoutés sont faux
+     à l'œil ; seuils de création à 0,4 : 8 à 14 % de boîtes perdues. Aucun retenu.
+   · **Quelle signature** — 82 raccords possibles jugés à l'œil sans voir les notes (41 vrais, 41 faux), part de couples bien ordonnés :
+     détecteur 0,62 · couleur 0,87 · DINOv3 0,91 · classifieur `yolo11s-cls` 0,92 · couleur + classifieur 0,93 (caméra notée laissée
+     de côté). Retenu : couleur + classifieur (au catalogue, sans licence à accepter) ; 90 % des vrais gardés, 15 % des faux acceptés.
+   · **Effet sur le 360°** (28 passages, copie `bb74ef6f`, mêmes entrées ; * = confirmé sur les deux moitiés) :
+
+     | essai | relais ratés | hors chaussée | écart entre caméras | identités mêlées |
+     |---|---|---|---|---|
+     | sans raccord | 1,33 % | 5,51 % | 2,57 m | 5,31 % |
+     | jointifs seuls (sans image) | 0,80 % | 5,67 % | 2,63 m | 5,17 % |
+     | tous, géométrie seule | 0,28 % * | 6,43 % pire | 3,18 m pire | 5,60 % |
+     | **tous, confirmés par l'image (livré)** | **0,39 % *** | 5,90 % | 2,76 m | 5,20 % |
+     | les mêmes, si le sol est aussi d'accord | 0,80 % | 5,75 % | 2,58 m | 5,16 % |
+
+   · **Garés et mobiles** : 6 043 observations « mobiles » deviennent « garées », 3 741 font l'inverse. À l'œil (24 morceaux tirés de
+     chaque sens), presque tout ce qui devient garé l'est vraiment ; ce qui devient mobile est, le plus souvent, garé aussi. Bilan
+     favorable, mais ces erreurs-là existent. ⚠ Le déplacement calculé ne dit PAS si un véhicule roule : de vraies voitures garées
+     « bougent » de 20 à 30 m. Ce passage retire 6 % des positions mobiles : au-delà des 5 % tolérés, « Comparer les bascules »
+     rendra « population différente » et non « gain ».
+   ❌ *La même signature pour REFUSER un passage d'une caméra à l'autre*, essayée le même jour : elle ordonne bien 0,77 des couples (46
+   liens jugés à l'œil, dont 18 faux). Au seuil qui refuse 44 % des faux et 11 % des justes : relais ratés 0,39 → 0,54 %, objets doublés
+   0,39 → 0,92 %, rien de mieux ailleurs. Refuser un lien ne redonne pas le bon. Pas de bascule.
 4. **Les dimensions et la continuité de taille** pour l'identité. ❌ *Mesurées le 2026-12-30, non retenues* (question de
    Fabien). D'une caméra à l'autre, hauteur 0,54, largeur 0,53, longueur 0,51 : elles ne distinguent pas deux véhicules, l'écart
    de mesure entre caméras couvre l'écart entre voitures. Dans une même caméra, la hauteur apparente ne contredit que 1,9 % des
@@ -3128,7 +3159,7 @@ d'atténuateur à **entrée de correction**. ⚠ Le signe n'est pas préjugé : 
 | levier | état RÉEL |
 |---|---|
 | **type d'objet stable** | ✅ **la proposition de Fabien EST implémentée** — `cls_votes[gid][classe] += confiance` puis `max` (`multicam_tracker.py:1278-1281`), écrit en `stable_class` sur **100 %** des 4 352 gids (`3dab195`, 16/07) |
-| **couleur** | ❌ **rien**. BoTSORT *sait* faire du ReID par apparence mais `with_reid: False` dans la config installée — et le projet **ne passe même pas `tracker=`** à `model.track()` (`_track_base`, `tasks.py:1045`) : il prend le défaut d'Ultralytics. La voie peu coûteuse existe (`model: auto` = « uses detector features if available »), éteinte |
+| **couleur** | ❌ **rien**. BoTSORT *sait* faire du ReID par apparence mais `with_reid: False` dans la config installée — et le projet **ne passe même pas `tracker=`** à `model.track()` (`_track_base`, `tasks.py:1045`) : il prend le défaut d'Ultralytics. ~~La voie peu coûteuse existe (`model: auto`)~~ → *corrigé le 2026-12-31 : `model: auto` ne lit pas le détecteur sur nos modèles ; la couleur sert aux raccords sous ⚑ `visual_track_links` (levier 3)* |
 | **sortie de champ** | ⚠ **connue partout, déclarée nulle part** (voir ③) |
 | **distance estimée** | présente (`distance_m`), la confrontation profondeur attend la passe GPU |
 
@@ -3188,7 +3219,7 @@ sur un autre objet, et que le verrou refuse à raison de rattacher.*
 ⭐ **Un chiffre élevé n'est pas un défaut tant qu'on n'a pas lu le mécanisme qui le produit.**
 
 **Ce qui reste VRAI de cette enquête** : ⚑ le ReID par apparence est **éteint** (`with_reid:
-False`) alors que la voie peu coûteuse existe (`model: auto` = features du détecteur) ; et
+False`), et l'allumer ne servirait à rien ici (levier 3, 2026-12-31) ; et
 `profile.tracker` n'est lu **que par les vues** — le choix de tracker dans l'éditeur de profil
 **n'atteint jamais** `model.track()`, qui prend le défaut d'Ultralytics.
 
@@ -3214,7 +3245,7 @@ False`) alors que la voie peu coûteuse existe (`model: auto` = features du dét
 
 **Ordre** : ③ ✅ fait · ④ **sans objet** (réfuté ci-dessus) · ② déclarer la marge du vote de
 classe — sans GPU · **couleur** et confrontation profondeur : avec la prochaine passe
-d'analyse. ⚑ `with_reid` et le câblage de `profile.tracker` sont deux décisions à part.
+d'analyse. ⚑ `with_reid` : écarté sur mesure le 2026-12-31 (levier 3) ; le câblage de `profile.tracker` est une décision à part.
 
 ⚠ **La leçon de ce § — quatre fois dans la même session.** J'ai désigné comme défauts : la
 projection sol absente du TTC (c'était une DÉCISION, écrite dans le docstring du module), une

@@ -114,6 +114,7 @@ de la route (détection d'objets, segmentation de voie, proximité, conflits aux
 | `depth_estimator.py` | Profondeur monoculaire en 3 étages (ZoeDepth-KITTI par défaut, Depth Pro au choix) : cartes `DepthFrame`, plan de sol, cross-check des distances. |
 | `ortho_markings.py` | Recalage absolu 2b : passages piétons segmentés par SAM3 sur l'orthophoto IGN, appariés aux crossings caméra. |
 | `ground_relief.py` | Relief du sol (⚑ `ground_relief`) : passe qui range les altitudes IGN du parcours, et la correction du point au sol que lisent les cinq lieux de placement. |
+| `track_links.py` | Raccords visuels des pistes (⚑ `visual_track_links`) : passe qui retrouve, dans chaque caméra, les pistes qui se suivent et se ressemblent, et la clé de chaîne que lit le tracking 360°. |
 | `camera_intrinsics.py` | Champ de vue, lacet de montage et distorsion MESURÉS (passe `camera_intrinsics`). |
 | `visual_yaw.py` | Cap visuel de la navette (rotation vue par la caméra avant) et latence du GPS (passe `visual_yaw`). |
 | `lane_estimator.py` | Largeur de voie estimée depuis les lignes YOLOPv2 projetées au sol. |

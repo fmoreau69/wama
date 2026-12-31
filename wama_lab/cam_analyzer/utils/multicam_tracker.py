@@ -1012,10 +1012,21 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     _cut_inner = _feat.get('cut_box_inner_edge', False)
     from wama_data.functions.geometry.shapes import visible_face_to_center, cut_box_face_center
 
+    from .track_links import session_links
+    _visual_links = session_links(session, _feat)   # ⚑ visual_track_links, None éteinte
+
+    def _chain_key(det, pos):
+        """La chaîne d'une détection : sa caméra et son numéro de piste — ou la piste qu'elle prolonge
+        (⚑ visual_track_links) ; None sans numéro."""
+        tid = det.get('track_id')
+        if tid is None:
+            return None
+        return pos, (tid if _visual_links is None else _visual_links.key(pos, tid, fn))
+
     def _vehicle_axis(det, pos, t, shuttle_heading):
         """Axe long d'un véhicule dans le repère NAVETTE (°, horaire) : la vitesse de son track s'il
         roule, sinon parallèle à la navette (garés le long de la voie)."""
-        _lk = chain.get((pos, det.get('track_id'))) if det.get('track_id') is not None else None
+        _lk = chain.get(_chain_key(det, pos))
         _tr = by_gid.get(_lk['gid']) if _lk and (t - _lk['t']) <= 4.0 else None
         if _tr is not None and math.hypot(_tr['ve'], _tr['vn']) > 1.5:
             return math.degrees(math.atan2(_tr['ve'], _tr['vn'])) - shuttle_heading
@@ -1122,6 +1133,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             _q = _q.filter(frame_number__gte=frame_range[0], frame_number__lte=frame_range[1])
         frames = {f.frame_number: f for f in _q.only('frame_number', 'detections')}
         per_cam[c.position] = (iw, ih, frames)
+    if _visual_links is not None:
+        _visual_links.recognise({p: {fn: f.detections for fn, f in frames.items()} for p, (_w, _h, frames) in per_cam.items()})
 
     all_fns = sorted({fn for (_, _, frames) in per_cam.values() for fn in frames})
     tracks = []        # {id, e, n, ve, vn, last_t}
@@ -1276,12 +1289,12 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
         if _feat.get('chain_lock_priority', True):
             def _locked_first(item):
                 _d, _pos = item[1], item[4]
-                _k = (_pos, _d.get('track_id')) if _d.get('track_id') is not None else None
+                _k = _chain_key(_d, _pos)
                 return 0 if (_k and _k in chain and (t - chain[_k]['t']) <= 4.0) else 1
             dets_here.sort(key=_locked_first)
         for f, d, e, n, pos, relaxed in dets_here:
             _tid = d.get('track_id')
-            ck = (pos, _tid) if _tid is not None else None
+            ck = _chain_key(d, pos)
             best = None
             _lock_note = None
             # ── VERROU DE CHAÎNE ── : un track YOLO par caméra est une chaîne
@@ -2152,6 +2165,7 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
         continuity['stitch'] = dict(_stitch_diag)
         continuity['duplicate_merges'] = len(_dup_merges)   # ⚑ duplicate_chain_merge
         continuity['chain_switch'] = dict(_chain_switch)
+        continuity['links'] = _visual_links.report() if _visual_links is not None else None   # ⚑ visual_track_links
         logger.info('[tracking 360°] continuité : %s', continuity)
     except Exception:
         logger.warning('tracking_continuity (contrôle qualité) échoué', exc_info=True)

@@ -682,6 +682,17 @@ FEATURES = [
             "caméra comptait depuis la caméra) ; un objet sans position monde garde la mesure de sa "
             "caméra. Affichage seul, rien à recalculer (2026-12-19).",
             default=False, scope='live'),
+    Feature('visual_track_links', "Raccords visuels des pistes d'une caméra",
+            "Le suivi du détecteur coupe un même véhicule en plusieurs numéros quand sa boîte devient peu sûre ou qu'un "
+            "autre le masque un instant. La passe « Raccords visuels des pistes » retrouve les suites dans chaque caméra : "
+            "tout de suite après et au même endroit, ou à 3 s au plus, là où la piste allait, si les deux vues SE "
+            "RESSEMBLENT (couleur et forme). Allumée, le tracking 360° suit les pistes raccordées comme une seule. "
+            "Mesuré sur 28 passages d'ENA_CASA (2026-12-31) : relais ratés 1,33 → 0,39 %, gain confirmé sur les deux "
+            "moitiés ; aucune autre mesure ne se dégrade de façon sûre (hors chaussée 5,51 → 5,90 %, écart entre caméras "
+            "2,57 → 2,76 m). Sans regarder l'image, les mêmes raccords dégradent ces deux mesures (6,43 %, 3,18 m). À "
+            "l'œil, environ un raccord à distance sur sept est faux. Sans la passe, la bascule ne change rien.",
+            default=False, scope='compute',
+            processes=TRACKING, legacy=False),
     Feature('ground_relief', 'Relief du sol (altitudes IGN)',
             "La projection au sol suppose une chaussée PLATE, prolongement de celle qui porte la navette : là où "
             "la rue monte, l'objet est placé trop loin, là où elle descend, trop près. La passe « Relief du "
@@ -768,7 +779,7 @@ FEATURE_FAMILIES = (
                   "Comment une détection devient une position au sol : distance, centre, taille réelle."),
     FeatureFamily('tracking_360', 'Tracking 360°',
                   ('same_camera_exclusion', 'chain_lock_priority', 'birth_same_camera_guard',
-                   'split_reused_track_ids', 'class_family_gate', 'stitch_one_to_one',
+                   'split_reused_track_ids', 'visual_track_links', 'class_family_gate', 'stitch_one_to_one',
                    'stitch_bidirectional',
                    'duplicate_chain_merge', 'trajectory_twin_merge', 'artifact_filter',
                    'weak_large_boxes'),
