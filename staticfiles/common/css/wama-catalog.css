@@ -12,8 +12,9 @@
  * registre, état de librairie…), les éléments propres (fc-io, lc-meta monospace…).
  *
  * Deltas assumés à l'extraction (les six copies divergeaient sur trois détails) :
- *   - largeur mini des cards : 300–360px selon la page → variable `--cat-card-min`
- *     (défaut 330px), qu'une page surcharge si sa densité le demande ;
+ *   - largeur mini des cards : 300–360px selon la page → variable `--cat-card-min` (défaut 300px
+ *     depuis le 2026-12-31 : trois tuiles par ligne entre les deux volets ; 330 n'en laissait que deux),
+ *     qu'une page surcharge si sa densité le demande ;
  *   - interligne de card 6px vs 8px → 8px partout ;
  *   - titres h3 (1rem) vs h4 (.95rem) → .95rem, sélecteur commun h3/h4.
  */
@@ -33,7 +34,7 @@
 .wama-cat-hero p:last-child { margin-bottom: 0; }
 
 .wama-cat-grid { display: grid; gap: 12px;
-                 grid-template-columns: repeat(auto-fill, minmax(var(--cat-card-min, 330px), 1fr)); }
+                 grid-template-columns: repeat(auto-fill, minmax(var(--cat-card-min, 300px), 1fr)); }
 /* Disposition « Ligne » des registres (2026-12-08, CARD_DESIGN §4bis) : une tuile par rangée, comme
    une file en ligne — préférence de profil posée sur le `<body>` (`base.html`), basculée par l'outil
    `disposition`. La mosaïque reste le défaut ; l'anatomie de la tuile ne change pas. */
@@ -89,15 +90,23 @@ body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wam
 .wama-cat-warn  { color: var(--wama-cat-missing); font-size: .78rem; }
 .wama-cat-error { color: var(--wama-cat-error); font-size: .78rem; }
 
-/* Les TEINTES d'une étiquette ou d'un compteur : la page dit laquelle, jamais ses couleurs. */
+/* Les TEINTES d'une étiquette ou d'un compteur : la page dit laquelle, jamais ses couleurs. Une étiquette est PLEINE,
+   un COMPTEUR n'a que son liseré et son chiffre (2026-12-31, Fabien : « retrouver l'esthétique d'avant ») — des compteurs
+   pleins prenaient toute l'attention de la page. */
 .wama-cat-badge { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-blue   { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-green  { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-ochre  { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-purple { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-red    { background: var(--wama-tone-red); color: var(--wama-tone-red-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-grey   { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-:is(.wama-cat-badge, .wama-cat-chip, .wama-cat-stat).tone-accent { background: rgba(var(--wama-cat-accent-rgb), .15); color: var(--wama-cat-accent-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-blue   { background: var(--wama-tone-blue); color: var(--wama-tone-blue-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-green  { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-ochre  { background: var(--wama-tone-ochre); color: var(--wama-tone-ochre-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-purple { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-red    { background: var(--wama-tone-red); color: var(--wama-tone-red-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-grey   { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
+:is(.wama-cat-badge, .wama-cat-chip).tone-accent { background: rgba(var(--wama-cat-accent-rgb), .15); color: var(--wama-cat-accent-text); }
+.wama-cat-stat.tone-blue { --stat-tone: var(--wama-tone-blue); }
+.wama-cat-stat.tone-green { --stat-tone: var(--wama-tone-green); }
+.wama-cat-stat.tone-ochre { --stat-tone: var(--wama-tone-ochre); }
+.wama-cat-stat.tone-purple { --stat-tone: var(--wama-tone-purple); }
+.wama-cat-stat.tone-red { --stat-tone: var(--wama-tone-red); }
+.wama-cat-stat[class*="tone-"] { border-color: var(--stat-tone, rgba(var(--wama-overlay-rgb), .25)); }
 .wama-cat-badge.tone-code { background: var(--wama-tone-slate); color: var(--wama-cat-path); font-family: monospace;
                             text-transform: none; letter-spacing: 0; }
 

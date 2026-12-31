@@ -143,11 +143,11 @@
     }
     /* Les outils du volet (`right_panel_tools`) : une brique par pièce, dont le titre est celui de la section. Compacts
        (2026-11-10, demande de Fabien : le volet faisait 3 100 px). Les identifiants lus par le script ne changent pas. */
-    .mm-tools .memory-action-btn { min-width: 0; padding: 1px 4px; }
-    .mm-tools .idle-model-item { padding: 5px 8px; margin-bottom: 4px; font-size: .85rem; }
-    .mm-tools .mm-clean-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-    .mm-tools .right-panel-section-title { display: flex; align-items: center; gap: .3rem; }
-    .mm-tools .mm-title-end { margin-left: auto; display: flex; align-items: center; gap: .4rem; text-transform: none; }
+    .mm-tool .memory-action-btn { min-width: 0; padding: 1px 4px; }
+    .mm-tool .idle-model-item { padding: 5px 8px; margin-bottom: 4px; font-size: .85rem; }
+    .mm-tool .mm-clean-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .mm-tool .right-panel-section-title { display: flex; align-items: center; gap: .3rem; }
+    .mm-tool .mm-title-end { margin-left: auto; display: flex; align-items: center; gap: .4rem; text-transform: none; }
     /* Une ressource = une ligne : son nom, sa barre, et ses valeurs dessous. */
     #mmResourceSlot .memory-card {
         display: grid; grid-template-columns: 3.1rem 1fr; column-gap: .4rem; align-items: center;
@@ -235,9 +235,9 @@ fiche du modèle choisi — qui s'intitule « Détail de l'élément » comme su
 identifiants sont ceux que lisent le script de la page et l'ancre des propositions.{% endcomment %}
 {% block right_panel_tools %}
 {% if can_manage %}
-<div class="wama-brick-part is-mother mm-tools">
-    <div class="right-panel-section-title"><i class="fas fa-screwdriver-wrench"></i>Gestion des modèles</div>
-    <div class="right-panel-section" data-wama-brick="model_resources">
+<div class="wama-brick-part is-mother">
+    <div class="right-panel-section-title" data-panel-mother="model_management"><i class="fas fa-screwdriver-wrench me-1"></i>Gestion des modèles</div>
+    <div class="right-panel-section mm-tool" data-wama-brick="model_resources">
         <div class="right-panel-section-title"><i class="fas fa-gauge-high"></i>Ressources système</div>
         <div id="mmResourceSlot">
             <div class="memory-card">
@@ -250,8 +250,8 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
                         {{ cpu_info.percent }}%
                     </div>
                 </div>
-                <div class="d-flex justify-content-between">
-                    <small class="text-muted">Charge: <span id="cpu-percent">{{ cpu_info.percent }}</span> %</small>
+                <div class="d-flex flex-wrap justify-content-between column-gap-2">
+                    <small class="text-muted">Charge <span id="cpu-percent">{{ cpu_info.percent }}</span> %</small>
                     {% if cpu_info.freq_mhz %}
                     <small class="text-muted">Fréq.: {{ cpu_info.freq_mhz }} MHz</small>
                     {% endif %}
@@ -269,10 +269,10 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
                         {{ system_info.percent }}%
                     </div>
                 </div>
-                <div class="d-flex justify-content-between">
-                    <small class="text-muted">Used: <span id="ram-used">{{ system_info.used_gb }}</span> GB</small>
-                    <small class="text-muted">Free: <span id="ram-free">{{ system_info.available_gb }}</span> GB</small>
-                    <small class="text-muted">Total: {{ system_info.total_gb }} GB</small>
+                <div class="d-flex flex-wrap justify-content-between column-gap-2">
+                    <small class="text-muted">Pris <span id="ram-used">{{ system_info.used_gb }}</span>&nbsp;Go</small>
+                    <small class="text-muted">Libre <span id="ram-free">{{ system_info.available_gb }}</span>&nbsp;Go</small>
+                    <small class="text-muted">Total {{ system_info.total_gb }}&nbsp;Go</small>
                 </div>
             </div>
             <div class="memory-card">
@@ -285,10 +285,10 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
                         {{ gpu_info.utilization_percent }}%
                     </div>
                 </div>
-                <div class="d-flex justify-content-between">
-                    <small class="text-muted">Used: <span id="gpu-used">{{ gpu_info.allocated_gb }}</span> GB</small>
-                    <small class="text-muted">Free: <span id="gpu-free">{{ gpu_info.free_gb }}</span> GB</small>
-                    <small class="text-muted">Total: {{ gpu_info.total_gb }} GB</small>
+                <div class="d-flex flex-wrap justify-content-between column-gap-2">
+                    <small class="text-muted">Pris <span id="gpu-used">{{ gpu_info.allocated_gb }}</span>&nbsp;Go</small>
+                    <small class="text-muted">Libre <span id="gpu-free">{{ gpu_info.free_gb }}</span>&nbsp;Go</small>
+                    <small class="text-muted">Total {{ gpu_info.total_gb }}&nbsp;Go</small>
                 </div>
                 {% else %}
                 <p class="text-muted mb-0"><i class="fas fa-exclamation-circle me-2"></i>Aucune carte graphique</p>
@@ -299,10 +299,10 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
                 <div class="memory-bar">
                     <div class="memory-bar-fill disk" id="disk-bar" style="width: 0%">0%</div>
                 </div>
-                <div class="d-flex justify-content-between">
-                    <small class="text-muted">Used: <span id="disk-used">-</span> GB</small>
-                    <small class="text-muted">Free: <span id="disk-free">-</span> GB</small>
-                    <small class="text-muted">Total: <span id="disk-total">-</span> GB</small>
+                <div class="d-flex flex-wrap justify-content-between column-gap-2">
+                    <small class="text-muted">Pris <span id="disk-used">-</span>&nbsp;Go</small>
+                    <small class="text-muted">Libre <span id="disk-free">-</span>&nbsp;Go</small>
+                    <small class="text-muted">Total <span id="disk-total">-</span>&nbsp;Go</small>
                 </div>
                 <div class="mm-whole">
                     <small id="disk-warning" class="text-warning" style="display: none;">
@@ -317,7 +317,7 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
     locaux (charge la carte, action explicite depuis le crash du 2026-08-19, file gpu et gouverneur) ; la performance se lit sur des
     bancs tiers, par le réseau seul (2026-08-31, `WAMA_APP_GENERATION_ROUTE §F4b`). La recherche par nom (`seed_named_search`) AJOUTE
     ses résultats aux candidats, sans purger la liste.{% endcomment %}
-    <div class="right-panel-section" data-wama-brick="model_prospecting">
+    <div class="right-panel-section mm-tool" data-wama-brick="model_prospecting">
         <div class="right-panel-section-title"><i class="fas fa-wand-magic-sparkles"></i>Prospection</div>
         <div class="d-flex gap-1 flex-wrap">
             <button type="button" id="mmProspectBtn" class="btn btn-sm btn-outline-emphasis py-0">
@@ -346,7 +346,7 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
     {% comment %}Ce qu'un rôle a écrit (anatomie, moteur, capacités) attend ici la décision humaine (`WAMA_MANIFEST_ARCHITECTURE §4`) :
     les MODÈLES et leurs backends ; une librairie se valide sur la page des librairies (décision de Fabien, 2026-11-07).{% endcomment %}
     {% include 'common/_proposals_queue.html' with kind='model' backends=1 %}
-    <div class="right-panel-section" data-wama-brick="model_memory">
+    <div class="right-panel-section mm-tool" data-wama-brick="model_memory">
         <div class="right-panel-section-title"><i class="fas fa-broom"></i>Mémoire
             <span class="mm-title-end cleaner-status">
                 <span class="status-indicator" id="cleaner-indicator"></span>
@@ -380,7 +380,7 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
             · <span title="Seuil d'inactivité"><span id="idle-threshold" class="text-secondary">-</span> s</span>
         </small>
     </div>
-    <div class="right-panel-section" data-wama-brick="model_backups">
+    <div class="right-panel-section mm-tool" data-wama-brick="model_backups">
         <div class="right-panel-section-title"><i class="fas fa-cloud-upload-alt"></i>Sauvegardes</div>
         <div class="d-flex gap-1">
             <button class="btn btn-outline-success btn-sm memory-action-btn" id="btn-backup-db" title="pg_dump + copie sur l'espace de sauvegarde distant">Base</button>
@@ -416,7 +416,7 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
             <small class="text-muted text-truncate d-block mt-1" id="backup-media-current"></small>
         </div>
     </div>
-    <div class="right-panel-section" data-wama-brick="idle_models">
+    <div class="right-panel-section mm-tool" data-wama-brick="idle_models">
         <div class="right-panel-section-title"><i class="fas fa-hourglass-half"></i>Modèles inactifs <span class="mm-title-end"><span class="badge bg-warning" id="idle-count">0</span></span></div>
         <div id="idle-models-list" style="max-height: 150px; overflow-y: auto;">
             <p class="text-muted small mb-0">Aucun modèle inactif</p>
@@ -424,7 +424,7 @@ identifiants sont ceux que lisent le script de la page et l'ancre des propositio
     </div>
     {% comment %}Les services uvicorn (2026-11-10) : la page dépose un ordre, la surveillance l'exécute
     (`common/utils/service_supervision.py`). Les AUTRES processus se relancent depuis « Exploitation » (2026-11-14).{% endcomment %}
-    <div class="right-panel-section" data-wama-brick="model_services">
+    <div class="right-panel-section mm-tool" data-wama-brick="model_services">
         <div class="right-panel-section-title"><i class="fas fa-server"></i>Services <span class="mm-title-end"><span class="badge bg-info text-dark" id="services-count">-</span></span></div>
         <p class="small text-warning mb-2" id="services-watchdog" hidden></p>
         <div id="services-list">
@@ -1915,7 +1915,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const diskUsed = document.getElementById('disk-used');
         const diskFree = document.getElementById('disk-free');
         const diskTotal = document.getElementById('disk-total');
-        const diskDrive = document.getElementById('disk-drive');
         const diskWarning = document.getElementById('disk-warning');
         const diskWarningText = document.getElementById('disk-warning-text');
 
@@ -1935,7 +1934,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (diskUsed) diskUsed.textContent = disk.used_gb || '-';
         if (diskFree) diskFree.textContent = disk.free_gb || '-';
         if (diskTotal) diskTotal.textContent = disk.total_gb || '-';
-        if (diskDrive) diskDrive.textContent = disk.drive || disk.source || 'Local';
 
         // Show warning if low space
         const freeGb = disk.free_gb || 0;

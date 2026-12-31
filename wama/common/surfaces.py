@@ -3011,8 +3011,8 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='brick_opacity', name='Cadre des briques',
-    description="Le curseur de l'opacité des briques, cadenas fermé : un réglage du compte, le même sur toutes "
-                "ses pages.",
+    description="Le curseur de l'opacité des briques, cadenas fermé : le réglage du compte, pour toutes ses pages. Une "
+                "brique qui déclare la sienne, ou à qui un agencement en donne une, garde la sienne.",
     mount='common/_brick_opacity.html',
     opacity=0,
     declarations=('app',)))

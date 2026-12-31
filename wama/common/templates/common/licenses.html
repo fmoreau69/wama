@@ -18,12 +18,15 @@
     <p>La page agrège les modèles, les services, les librairies, les jeux de données et les médias, et suit ce que chaque
        app requiert (les <code>requires</code> de son manifeste)&nbsp;: elle dit donc aussi ce que traverse un
        <b>résultat</b> de cette app. Les médias montrés se limitent à ceux que vous voyez.</p>
+    <details class="wama-cat-line">
+    <summary>D'où viennent ces licences, et où les corriger</summary>
     <p>Elle ne stocke rien&nbsp;: une licence se corrige à la source (catalogue des modèles, manifeste de la librairie ou du
        jeu, fiche du média), et la page suit.</p>
     <p>{{ audit.transitives.total }} distribution(s) sont installées avec les librairies sans ligne au registre
        ({% for famille, n in audit.transitives.families.items %}{{ famille }}&nbsp;{{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}){% if audit.transitives.unpulled %}, dont
        {{ audit.transitives.unpulled }} qu'aucune librairie du registre ne tire{% endif %}. Seules celles qui ne sont ni
        permissives ni à copyleft faible ont leur tuile&nbsp;: «&nbsp;Dépendance à examiner&nbsp;».</p>
+    </details>
     {% if audit.pire %}
     <div class="wama-cat-notice">
       <p><b>Clause la plus contraignante embarquée&nbsp;:</b>

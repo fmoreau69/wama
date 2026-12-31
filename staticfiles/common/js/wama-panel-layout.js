@@ -156,7 +156,9 @@
             slots.forEach(function (slot) { elements[slot.id] = sectionOf(slot); });
             var bricks = centreBricks(), left = global.WamaLayout.explorerBricks(config.slots);
             if (!slots.length && !bricks.length && !left) return;
-            var column = null, grid = null;
+            var column = null, grid = null, motherTitles = {};
+            // Le titre que la page donne à une brique mère de ce volet reste le sien, une fois rangée.
+            if (content) content.querySelectorAll('[data-panel-mother]').forEach(function (el) { motherTitles[el.dataset.panelMother] = el; });
             if (slots.length) {
                 // Au premier niveau du volet : la première peut être une fille, dans le bloc de sa mère.
                 var first = elements[slots[0].id];
@@ -190,7 +192,7 @@
                 titleOf: function (slot) {
                     return slot.kind ? slot.title : titleOf(elements[slot.id], slot);
                 },
-                motherTitle: left && left.motherTitle,
+                motherTitle: function (name) { return (left && left.motherTitle(name)) || motherTitles[name] || null; },
                 mount: function (rec) {
                     if (left && left.mount(rec)) return;
                     // Une enveloppe : c'est elle, marges comprises, que mesure une brique `fit` —

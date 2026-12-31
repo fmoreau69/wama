@@ -481,11 +481,16 @@
             var key = bar.dataset.nestName, name = bar.dataset.nestTitle || (layout.names || {})[key] || key;
             var own = key && opts.motherTitle && opts.motherTitle(key);
             bar.title = name;
-            if (own) { bar.classList.add('has-own-title'); bar.appendChild(own); return; }
-            var title = document.createElement('span');
-            title.className = 'wama-brick-title';
-            title.textContent = name;
-            bar.appendChild(title);
+            if (own) {
+                bar.classList.add('has-own-title');
+                bar.appendChild(own);
+                if (own.hasAttribute('data-wama-mother')) return;     // il replie lui-même (l'explorateur)
+            } else {
+                var title = document.createElement('span');
+                title.className = 'wama-brick-title';
+                title.textContent = name;
+                bar.appendChild(title);
+            }
             Layout.foldButton(bar, function () {
                 var ids = motherShown(bar);
                 api[ids.every(folds.has) ? 'expand' : 'collapse'](ids);

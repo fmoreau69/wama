@@ -19,7 +19,7 @@
     border: 1px solid var(--wama-border-strong);
     color: var(--wama-text-strong);
     font-size: 0.85rem;
-    max-width: min(100%, 11rem);      /* celle des menus d'une file : une entrée longue n'étire pas la barre (2026-12-31) */
+    max-width: 11rem;                 /* sans pourcentage : la colonne prendrait la largeur du texte le plus long */ /* celle des menus d'une file : une entrée longue n'étire pas la barre (2026-12-31) */
     text-overflow: ellipsis;
 }
 /* Un menu dont une entrée est longue ne sort pas d'un téléphone : il passe sous son libellé (2026-12-27). */

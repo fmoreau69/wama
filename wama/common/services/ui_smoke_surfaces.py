@@ -6413,6 +6413,59 @@ def check_catalog_layout(page_hook=None, only=None):
                                              + (f" — ÉCHECS : {failed}" if failed else ''))
 
 
+#: Ce que le volet droit d'une page montre, de haut en bas : ses titres visibles, et le cadre au repos d'une brique.
+_PANEL_READ_JS = """() => [...document.querySelectorAll('#wama-right-panel :is(.right-panel-section-title, .wama-nest-title, .wama-brick-head)')]
+    .filter(e => e.offsetHeight && e.offsetWidth).map(e => ({top: e.getBoundingClientRect().top, text: e.textContent.replace(/\\s+/g, ' ').trim()}))
+    .sort((a, b) => a.top - b.top).map(e => e.text).filter(Boolean)"""
+_REST_FRAME_JS = "id => getComputedStyle(window.WamaLayout.page().elementOf(id)).getPropertyValue('--wama-brick-opacity').trim()"
+
+
+def _own_opacity_gestures(page, brick, stored, reload, verdict):
+    """L'opacité d'UNE brique dans son agencement (2026-12-31, Fabien : « un réglage porté par toutes les briques,
+    ajustable par brique »), par l'outil de son titre : elle vaut pour elle, pas pour sa voisine, se garde avec la
+    disposition, et « Par défaut » la rend à ce que la brique déclare (0 sur une page de liste)."""
+    def choose(text):
+        page.evaluate("""id => { const head = window.WamaLayout.page().elementOf(id);
+            const icon = [...head.querySelectorAll('.wama-brick-layout-tools .fa-circle-half-stroke')][0]; icon.closest('button').click(); }""", brick)
+        page.locator('.wama-card-menu .wama-cm-item', has_text=text).first.click()
+        page.wait_for_timeout(300)
+
+    kept = lambda: ((stored() or {}).get('opacity') or {}).get(brick)                        # noqa: E731
+    beside = 'catalog_grid'
+    before = [page.evaluate(_REST_FRAME_JS, one) for one in (brick, beside)]
+    choose('75 %')
+    for _ in range(40):
+        if kept() == 75:
+            break
+        page.wait_for_timeout(250)
+    reload()
+    after = [page.evaluate(_REST_FRAME_JS, one) for one in (brick, beside)]
+    verdict(kept() == 75 and after == ['75%', before[1]] and before[0] == '0%',
+            f"« {brick} » a son cadre à elle, gardé ; sa voisine garde le sien ({before} → {after}, {kept()})")
+    choose('Par défaut')
+    for _ in range(40):
+        if kept() is None:
+            break
+        page.wait_for_timeout(250)
+    back = page.evaluate(_REST_FRAME_JS, brick)
+    verdict(kept() is None and back == before[0], f"« Par défaut » la rend à ce qu'elle déclare ({back}, {kept()})")
+
+
+def _panel_tools_gestures(page, entry, verdict, state):
+    """Le volet droit d'une page (2026-12-31) : la fiche de l'élément d'abord, puis les briques qui gèrent la page, chacune
+    à son nom, sous celui de leur mère — cadenas ouvert ou fermé."""
+    from wama.common.surfaces import BRICKS
+    said, wanted = page.evaluate(_PANEL_READ_JS), []
+    # Une brique qui n'a rien à dire s'efface (aucune proposition à valider).
+    silent = page.evaluate("() => [...document.querySelectorAll('#wama-right-panel [data-wama-brick][hidden]')].map(e => e.dataset.wamaBrick)")
+    if 'catalog_grid' in entry['centre'] and entry['key'] != 'journal':
+        wanted.append("Détail de l'élément")
+    for key in [one for one in entry.get('panel') or () if one not in silent]:
+        wanted += [BRICKS[key].name, *(BRICKS[one].name for one in BRICKS[key].contains if one not in silent)]
+    at = [next((i for i, text in enumerate(said) if text.startswith(name)), None) for name in wanted]
+    verdict(None not in at and at == sorted(at), f"{state}, le volet dit l'élément puis ce qui gère la page ({wanted} → {said})")
+
+
 def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     """Une page en briques, de son ouverture à « Par défaut » (`check_catalog_layout`)."""
     page.goto(url, wait_until='load', timeout=45000)
@@ -6422,8 +6475,12 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     # Une fiche qui n'a rien à dire n'est pas dessinée (un classeur qui ne désigne aucun projet).
     centre = [k for k in entry['centre'] if k in plain[1] or k != 'record_sheet' or 'catalog_grid' not in entry['centre']]
     verdict(plain == [False, centre], f"jamais disposée, elle est telle qu'avant ({plain})")
+    if entry.get('panel'):
+        _panel_tools_gestures(page, entry, verdict, 'jamais disposée')
     # Un inspecteur se branche par l'attribut de la grille ou par le script de la page (les sources) : le clic le dit.
     tile = page.locator('[data-wama-brick="catalog_grid"] .wama-cat-card h4:visible')
+    # Une grille lue par le script (les modèles) : ses tuiles arrivent après la page.
+    page.wait_for_function("""() => !document.querySelector('[data-wama-brick="catalog_grid"] .fa-spin')""", timeout=30000)
 
     def chosen():
         tile.first.click()
@@ -6460,6 +6517,16 @@ def _catalogue_gestures(page, url, entry, stored, settled, verdict, unplayed):
     back = page.evaluate(_CATALOGUE_JS)
     verdict(back['order'] == moved and not back['left'] and not back['cut'],
             f"rechargée, elle s'ouvre comme on l'a rangée ({back['order']} ; dehors {back['left']} ; coupées {back['cut']})")
+    if entry.get('panel'):
+        _panel_tools_gestures(page, entry, verdict, 'rangée')
+    if 'toolbar' in centre and 'catalog_grid' in centre:
+        def reload():
+            page.goto(url, wait_until='load', timeout=45000)
+            page.wait_for_function(settled, timeout=30000)
+            page.evaluate(_AT_REST_JS)
+        if page.evaluate('() => window.WamaLayout.page().frozen()'):
+            page.click('#wamaLayoutToggle')
+        _own_opacity_gestures(page, 'toolbar', stored, reload, verdict)
     field = page.locator('[data-wama-brick="toolbar"] input[type="text"]').first
     if 'toolbar' in centre and back['tiles']:
         field.fill('zzzz-rien-de-tel')

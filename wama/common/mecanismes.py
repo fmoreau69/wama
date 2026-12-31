@@ -3953,8 +3953,9 @@ MECHANISMS = (
               "docs/construction/ia/WAMA_QUALITE.md §Rapports d'évaluation GÉNÉRÉS",
               annexes=('scripts/reports/schema_drawing.py', 'scripts/reports/report_shell.html')),
     Mechanism('volet', 'Déclaration du volet par la page',
-              "Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais "
-              "ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien "
+              "Une page DÉCLARE les sections du volet droit qu'elle garde, et les briques qui la GÈRENT (`panel=` de "
+              "son entrée au menu, `PANEL_TOOLS`, `tool_slots`, 2026-12-31 : sous la fiche de l'élément, une brique par "
+              "outil, réunies sous une brique mère quand elles en ont une) ; sans déclaration, l'état d'avant — les apps n'écrivent rien "
               "(context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de "
               "la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — "
               "réordonnées, retaillées, imbriquées, épinglées à un bord, gardées par compte et par "
