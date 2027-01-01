@@ -308,7 +308,12 @@ def reduced_peak_gb(weights: dict, precision, *, offload: bool,
     Confronté au GPU le 2026-11-05 (FLUX.1-dev, 1024², allocateur torch) : 8 bits, 19,96 calculés
     pour 20,2 alloués à l'échec (le CLIP de 0,23 monte avec T5) ; 4 bits, 8,87 pour 9,09. L'écart
     est celui des activations, que la marge de la machine couvre (`FULL_GPU_MIN_FREE_GB`, au
-    gouverneur) — d'où le choix de NE PAS l'inscrire ici, comme `peaks_from_weights`."""
+    gouverneur) — d'où le choix de NE PAS l'inscrire ici, comme `peaks_from_weights`.
+
+    Une précision passée COUCHE PAR COUCHE (`LoadPrecision.streamed_gb`) ne pose jamais un composant
+    entier sur la carte : son pic est celui que le moteur a mesuré, les poids n'en disent rien."""
+    if precision.streamed_gb:
+        return round(float(precision.streamed_gb), 2)
     components = dict((weights or {}).get('components') or {})
     if not components:
         return None

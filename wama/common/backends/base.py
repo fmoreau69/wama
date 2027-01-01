@@ -59,7 +59,11 @@ class LoadPrecision:
     `files` : `{path, size, sha256, origin}`) et leur dossier. La découverte en fait une ligne de
     catalogue que la route installe ; la précision n'existe ici qu'une fois ces fichiers en place
     (`declared_files_present`, comme tout moteur qui lit les siens), et leur poids déclaré est celui
-    de son composant réduit (`weights_gb`, `resource_governor.chosen_precision`)."""
+    de son composant réduit (`weights_gb`, `resource_governor.chosen_precision`).
+    `streamed_gb` : le moteur passe alors ses composants COUCHE PAR COUCHE
+    (`enable_sequential_cpu_offload`), aucun n'est jamais entier sur la carte. Son pic est celui du
+    travail, qu'aucun poids ne donne : il se MESURE, à la plus grande taille servie, et se déclare ici
+    (2027-01-01, LTX-Video en pleine précision : 24,3 Go de transformer, 7,3 Go au pic)."""
 
     label: str
     quantized: tuple = ()
@@ -67,6 +71,7 @@ class LoadPrecision:
     library: str = ''
     weights: tuple = field(default=(), hash=False)
     weights_dir: str = ''
+    streamed_gb: float = 0.0
 
     def available(self) -> bool:
         """La librairie qu'elle exige s'importe-t-elle dans ce process (find_spec, sans importer), et

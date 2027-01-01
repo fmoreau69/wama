@@ -872,3 +872,10 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
 - ✅ **Trois gardes rouges** d'autres chantiers corrigées à leur cause (Imager, Composer, Converter).
 - **Preuves** : 1 068 tests du périmètre et des gardes, un seul rouge, étranger (`object_bench.py:142`, vitesse apprise sans compte) ; contre-épreuves rouges ; navigateur : `transcriber.step_switches`, neuf (les six interrupteurs de la card et l'onglet
   de la traduction), vert, et rouge quand on neutralise l'écriture ou l'onglet.
+
+## §PALIER — 2027-01-01, « LTX-VIDEO EN PLEINE PRÉCISION N'EST PLUS REFUSÉ » — ✅ écrit, testé, mesuré — 🔴 relancer les workers
+
+- **Demande de Fabien** : une vidéo depuis une photo (#4104), refusée pour 24,3 Go. La garde comptait le transformer entier, que le moteur passe
+  couche par couche : 7,3 Go au pic, mesurés à la taille de la card. Déclaration, mesures et gardes : `ROADMAP §Gouvernance`, point 5.i.
+- **Preuves** : les deux gardes neuves vertes, quatre contre-épreuves rouges ; périmètre vert sauf un rouge antérieur et étranger
+  (`tests_vram_ledger.EnveloppeTest`, `pixal3d_backend.py:135,138`).

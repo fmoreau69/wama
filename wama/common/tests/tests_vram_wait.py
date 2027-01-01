@@ -543,6 +543,28 @@ class PrecisionChosenByTheGovernorTest(_Card):
         self.assertEqual(('BF16', 9.6), (choice.precision.label, choice.peak_gb))
         self.assertEqual((), AceStepBackend.load_precisions('ACE-Step/not-a-variant'))
 
+    def test_a_model_streamed_layer_by_layer_is_asked_its_measured_peak(self):
+        """2027-01-01, génération #4104 : LTX-Video en pleine précision, que son moteur passe couche par
+        couche, était refusé « il ne tiendra jamais » sur les 24,3 Go de son transformer. Il demande le
+        pic MESURÉ de ce passage ; la fp8, dont le transformer reste sur la carte, garde le sien."""
+        from wama.common.utils.task_skeleton import _vram_need
+        from wama.model_manager.models import AIModel
+        weights = {'total_gb': 44.357, 'largest_gb': 24.294,
+                   'components': {'vae': 2.323, 'transformer': 24.294, 'text_encoder': 17.741},
+                   'precision': {'vae': {'params': 1246913778}, 'transformer': {'params': 13042569344},
+                                 'text_encoder': {'params': 4762310656}}}
+        needs = {}
+        for name, extra in (('ltx-video-13b-0.9.8-distilled', {}),
+                            ('ltx-video-13b-0.9.8-distilled-fp8', {'quantization': 'fp8'})):
+            AIModel.objects.create(
+                model_key=f'imager:{name}', name=name, model_type='video', source='imager',
+                is_downloaded=True, composition={'runtime': {'engine': 'diffusers'}},
+                extra_info={'weights': weights, **extra})
+            with self.card(20.7, 3.3):
+                needs[name] = _vram_need(None, None, f'imager:{name}')
+                self.assertTrue(gov.fits_alone(needs[name]), name)
+        self.assertEqual(list(needs.values()), [7.3, 12.15])
+
     def test_an_engine_without_precisions_keeps_the_catalogue_cascade(self):
         class _Plain:
             OFFLOADS = False
@@ -766,6 +788,25 @@ class OffloadDeclarationTwinTest(TestCase):
         self.assertGreaterEqual(seen, 8, "le relevé ne voit plus les backends qui déchargent")
         self.assertEqual(calls_without, [], "déchargent sans déclarer OFFLOADS = True")
         self.assertEqual(flagged_without, [], "déclarent OFFLOADS = True sans décharger")
+
+    def test_a_streamed_precision_is_declared_by_an_engine_that_streams(self):
+        """`streamed_gb` remplace le poids du plus gros composant par un petit chiffre : il ne vaut que
+        pour un moteur qui passe VRAIMENT couche par couche (`enable_sequential_cpu_offload`)."""
+        import ast
+        from pathlib import Path
+        from django.conf import settings
+        folder = Path(settings.BASE_DIR) / 'wama' / 'common' / 'backends'
+        declared, without = 0, []
+        for path in sorted(folder.glob('*.py')):
+            calls = [c for c in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+                     if isinstance(c, ast.Call)]
+            if not any(k.arg == 'streamed_gb' for c in calls for k in c.keywords):
+                continue
+            declared += 1
+            if not any(getattr(c.func, 'attr', '') == 'enable_sequential_cpu_offload' for c in calls):
+                without.append(path.name)
+        self.assertGreaterEqual(declared, 1, "le relevé ne voit plus la déclaration de LTX")
+        self.assertEqual(without, [], "déclarent streamed_gb sans passer couche par couche")
 
 
 class TaskLineAndTimeGuardTest(_Base):

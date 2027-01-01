@@ -5,7 +5,7 @@ Video generation using LTX-Video via HuggingFace Diffusers.
 Uses LTXConditionPipeline (required since 0.9.8) for T2V and I2V.
 
 Models:
-- ltx-video-13b-0.9.8-distilled     : 13B Distilled — rapide, T2V + I2V (14GB)
+- ltx-video-13b-0.9.8-distilled     : 13B Distilled — T2V + I2V, couche par couche (7,3 Go au pic)
   HF: Lightricks/LTX-Video-0.9.8-13B-distilled
 - ltx-video-13b-0.9.8-distilled-fp8 : 13B Distilled FP8 — ~8GB, T2V + I2V
   HF: Lightricks/LTX-Video-0.9.8-13B-distilled (quantized post-load via torchao)
@@ -20,6 +20,7 @@ from typing import Optional, Callable, List
 
 from django.conf import settings
 
+from .base import LoadPrecision
 from .image_generation_base import ImageGenerationBackend, GenerationParams, GenerationResult
 
 from wama.common.external_sources import hf_repo
@@ -107,6 +108,20 @@ class LTXVideoBackend(ImageGenerationBackend):
     REQUIRED_PACKAGES = ['torch', 'diffusers']
     name = "ltx_video"
     display_name = "LTX-Video"
+
+    #: La pleine précision passe COUCHE PAR COUCHE (`load`, `enable_sequential_cpu_offload`) : son
+    #: transformer (24,3 Go) n'est jamais entier sur la carte. MESURÉ sur la 4090 le 2027-01-01,
+    #: 1280×704, 241 images, guidage 1 : 6,13 Go alloués au calcul, 7,27 Go réservés au pic (décodage
+    #: compris). Sans cette déclaration, la garde comptait le transformer entier et refusait « il ne
+    #: tiendra jamais » toute vidéo de ce modèle (génération #4104).
+    FULL_PRECISION = LoadPrecision('BF16', streamed_gb=7.3)
+
+    @classmethod
+    def load_precisions(cls, model_id: str) -> tuple:
+        """`FULL_PRECISION` pour la version pleine ; rien pour la fp8, que sa ligne de catalogue pèse
+        (`quantization`) et dont le transformer reste sur la carte."""
+        spec = SUPPORTED_MODELS.get(model_id)
+        return (cls.FULL_PRECISION,) if spec and not spec['quantization'] else ()
 
     def __init__(self):
         super().__init__()
@@ -257,7 +272,7 @@ class LTXVideoBackend(ImageGenerationBackend):
                 # bfloat16 transformer is ~25GB — exceeds 24GB VRAM for both FULL_GPU and
                 # MODEL_OFFLOAD (which loads the whole transformer at once).
                 # Sequential CPU offload (layer-by-layer) is the only safe fallback:
-                # peak VRAM ~1-2GB but inference is slow (~10-30 min per video).
+                # peak VRAM 7.3GB at 1280x704x241 (`FULL_PRECISION`) but inference is slow.
                 _stage("⚠ bfloat16 sans quantification — offload séquentiel couche par couche...", 75)
                 logger.warning(
                     "[LTX-Video] Quantification ignorée — transformer bfloat16 ~25GB ne tient "

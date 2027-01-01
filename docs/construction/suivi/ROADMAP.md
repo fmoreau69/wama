@@ -1155,7 +1155,7 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    | précision par composant (params × octets du dtype) | `prospector.precision_of_files` (en-têtes safetensors) | ✅ livré 20/09 |
    | empreinte MESURÉE au chargement | `base.py:_wrap_load` → registre + `extra_info['vram_measured']` ; l'Ollama hôte par `ModelRegistry.measure_ollama_load` (2026-10-20 : espaces de vecteurs, conversations, vision du describer) | ✅ mais c'est une RÉSIDENCE (cf. c) |
    | capacité de la machine, VRAM libre réelle | `resource_governor` (`total_vram_gb`, `effective_free_gb`, registre partagé ; ce que la carte peut LIBÉRER, `card_ceiling_gb`, 2026-11-05) | ✅ depuis le 29/07 |
-   | réductions que le MOTEUR sait appliquer | à DÉCLARER au contrat de backend (cf. d) | 🔄 résidence : `BaseModelBackend.OFFLOADS` (2026-11-01) ; précision : `load_precisions` → `LoadPrecision` (2026-11-05), déclarée par FLUX ; LTX garde une ligne de catalogue par précision |
+   | réductions que le MOTEUR sait appliquer | à DÉCLARER au contrat de backend (cf. d) | 🔄 résidence : `BaseModelBackend.OFFLOADS` (2026-11-01) ; précision : `load_precisions` → `LoadPrecision` (2026-11-05), déclarée par FLUX ; passage COUCHE PAR COUCHE : `LoadPrecision.streamed_gb` (2027-01-01), déclaré par LTX, qui garde une ligne de catalogue par précision |
    | la décision | `resource_governor` | 🔄 la précision : `chosen_precision` (2026-11-05, cf. i) ; le déchargement reste à `get_memory_strategy` |
 
    **b. Ce que le gouverneur doit rendre**, en une réponse et non en un booléen :
@@ -1320,6 +1320,15 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    La brique (une lecture de `composition`, que `engine_of` et `preferred_format` emprunteraient)
    attend que les fichiers d'installation et les backends, en cours de remaniement par d'autres
    sessions, se posent.
+   ✅ **Un modèle passé couche par couche se pèse à son pic mesuré** (2027-01-01, génération #4104 de Fabien) :
+   LTX-Video en pleine précision était toujours refusé, « 24.3 Go […] il ne tiendra jamais ». `OFFLOADS` dit que le
+   plus gros composant doit tenir ; ce moteur-là n'en pose jamais un entier (`enable_sequential_cpu_offload`). Le
+   moteur déclare `LoadPrecision('BF16', streamed_gb=7.3)`, `reduced_peak_gb` rend ce pic. MESURÉ sur la carte,
+   1280×704, 241 images, guidage 1, deux pas : 6,13 Go alloués au calcul, 7,27 réservés au pic, décodage compris ;
+   chargement 163 s, premier pas 209 s, second 24 s, décodage 201 s. Non mesuré : un guidage au-dessus de 1, qui
+   double le calcul. Seul modèle installé dans ce cas. Gardes : `tests_vram_wait`
+   (`test_a_model_streamed_layer_by_layer_is_asked_its_measured_peak`,
+   `test_a_streamed_precision_is_declared_by_an_engine_that_streams`).
    ✅ **Poids GGUF — le moteur diffusers les lit** (2026-11-06, décision de Fabien : option B, « fais-le
    toi ») : FLUX.1-dev déclare la précision `Q8_0` (`diffusers_backend.FLUX_PRECISIONS`, entre BF16
    et INT8), dont les poids sont PUBLIÉS à part — le transformeur GGUF de city96, UN fichier figé à
