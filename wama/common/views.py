@@ -85,7 +85,8 @@ def api_enrich_prompt(request):
     langue de l'utilisateur (il doit pouvoir relire/éditer) — la traduction reste l'affaire de
     la pipeline au lancement de la tâche."""
     import json
-    from .utils.app_metadata import enrich_prompt_value
+    from .services.protection_context import scope
+    from .utils.app_metadata import enrich_prompt_value, prompt_item
 
     # Un appel de LLM se paie (carte, ou clé d'instance) : jamais pour un visiteur sans compte.
     # La route est sous `/common/`, hors de toute garde d'app (audit de sécurité du 2026-11-06).
@@ -122,12 +123,15 @@ def api_enrich_prompt(request):
         contract = (AIModel.objects.filter(model_key=target_model)
                     .values_list('prompt_contract', flat=True).first()) or None
 
+    # L'ÉLÉMENT, quand le ✨ est celui d'une card (2027-01-01) : l'image dont part sa vidéo est lue.
+    item = prompt_item(app, field, body.get('item'), request.user)
     lang = (getattr(getattr(request.user, 'profile', None), 'preferred_language', None) or 'en')
     try:
         # Par la DÉCLARATION de la cible (2026-10-04) : des paroles balisées restent hors du LLM.
-        enhanced = enrich_prompt_value(app, field, prompt, domain=domain, language=lang,
-                                       glossary=keywords or None, contract=contract,
-                                       user=request.user)
+        with scope(item):
+            enhanced = enrich_prompt_value(app, field, prompt, instance=item, domain=domain,
+                                           language=lang, glossary=keywords or None, contract=contract,
+                                           user=request.user)
         return JsonResponse({'original': prompt, 'enhanced': enhanced,
                              'keywords': keywords})
     except RuntimeError as e:

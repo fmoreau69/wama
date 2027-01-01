@@ -355,7 +355,7 @@ body:                                   # (sous l'enveloppe commune)
   # (`builtin/app.py:36-42`). Présente dans les 10 manifestes `manifests/apps/*.json`.
 
   # F6 PROMPTS / IA        [PROMPT_TARGETS + prompt_skills + tool_api]
-  prompts: {targets:[{field,kind,model_field,source,default_model_type,enrich,domain_field,reference_field}],
+  prompts: {targets:[{field,kind,model_field,source,default_model_type,enrich,domain_field,reference_field,first_frame}],
             skills:["<app>-<domain>.md"]}
   tool_api: {add, start, status, descriptions:{...}}           # TOOL_REGISTRY + tool_descriptions()
   # ⚠ 2026-08-02 : `descriptions` venait de TOOL_DESCRIPTIONS (dict manuel de mars 2026), que

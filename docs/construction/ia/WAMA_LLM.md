@@ -208,6 +208,26 @@ s'affiche en lecture seule. **Silence total si le prompt part tel quel.**
   modale de l'imager du 2026-08-05 au 2026-10-04 (enregistrer une card enrichie remplaçait
   l'enrichi par le texte tapé). La CRÉATION, elle, poste bien l'original (`addToQueue`).
 
+### Une vidéo qui part d'une image (2027-01-01)
+
+Génération #4104 de Fabien : la photo d'un concert, « animate this image ». L'enrichissement, qui ne voyait pas la
+photo, a écrit « soft wind rustling leaves … warm morning sun to cool twilight » ; la vidéo montrait le concert une
+seconde et demie, puis un arbre au soleil couchant. **Mesuré**, mêmes photo, graine et réglages (1280×704, 233 images,
+une graine) : la consigne inventée redonne l'arbre ; « animate this image » envoyé tel quel dessine une roue par-dessus
+la scène ; une consigne qui décrit la photo garde le concert jusqu'au bout. Couper l'enrichissement ne suffisait donc pas.
+En 768×416 le modèle reste sur la photo, mais la lumière vire du bleu au vert puis à l'orangé, comme écrit.
+
+- **Déclaration** : `PROMPT_TARGETS[…]['first_frame'] = {'field': <champ image>, 'when': {…}}` (imager : `img2vid`).
+- **L'image est lue d'abord** (`reference_comprehension.describe_first_frame`, modèle de vision local, une lecture par
+  jour pour une image inchangée), puis la consigne s'écrit d'après elle : ni sujet, ni lieu, ni lumière ajoutés, caméra
+  presque fixe sauf demande. Règle du MÉCANISME (`prompt_enrichment._FIRST_FRAME_CLAUSE`), donc valable aussi sous le
+  skill que l'utilisateur a réécrit ; elle vaut à l'ingestion, au lancement et au ✨ d'une card.
+- **Image non lue = pas d'enrichissement** : la consigne part telle que tapée, et c'est dit. À la création, l'image
+  jointe n'est pas encore sur le serveur : le ✨ le dit et n'appelle rien (`unreadImage`).
+- **L'ingestion ne récrit plus une card partie entre-temps** (`_still_waiting`) : la lecture dure une trentaine de
+  secondes, assez pour qu'un ▶ passe devant.
+- Gardes : `tests_shared_reads.PromptOfAVideoThatStartsFromAnImageTest` ; geste : `imager.prompt_enrich_trigger`.
+
 ### Paroles et contrat du modèle visé (2026-10-04)
 
 - **Paroles épargnées** : une cible qui déclare `'lyrics': True` (composer) coupe sa valeur à la

@@ -288,9 +288,19 @@ def check_vocals_matching():
     return _bilan(verdicts)
 
 
+def _witness_png() -> bytes:
+    import io
+    from PIL import Image
+    held = io.BytesIO()
+    Image.new('RGB', (64, 48), 'navy').save(held, 'PNG')
+    return held.getvalue()
+
+
 def check_imager_enrich_trigger():
     """Le ✨ « Traduire et enrichir » de l'imager est celui de la BRIQUE (2026-10-05) : présent
-    sous le prompt des deux cards (image, vidéo), et plus aucun bouton écrit dans l'app. (ok, detail)."""
+    sous le prompt des deux cards (image, vidéo), et plus aucun bouton écrit dans l'app. Une vidéo
+    qui part d'une image JOINTE ne s'enrichit pas ici (2027-01-01) : rien ne part, et c'est dit — la
+    même consigne sans image part, elle (réponse simulée, aucun modèle appelé). (ok, detail)."""
     from playwright.sync_api import sync_playwright
     from wama.common.services.nightly_tests import SkipScenario
 
@@ -321,6 +331,28 @@ def check_imager_enrich_trigger():
                                  f'{prompt_id} : ✨ de la brique sous le prompt'))
             verdicts.append((not page.query_selector('.enhance-prompt-btn'),
                              'aucun bouton ✨ écrit dans l’app'))
+            sent = []                                # ce que la page demande d'enrichir
+            page.route('**/common/api/enrich-prompt/', lambda route: (
+                sent.append(1), route.fulfill(status=200, content_type='application/json',
+                                              body='{"enhanced": "the band plays"}')))
+            click = ("(id) => { let n = document.getElementById(id).nextElementSibling;"
+                     " while (n && !n.classList.contains('wama-prompt-enrich')) n = n.nextElementSibling;"
+                     " n.querySelector('[data-act=\"redo\"]').click(); }")
+            page.evaluate("() => { const f = document.getElementById('vidPrompt'); f.value = 'animate this image';"
+                          " f.dispatchEvent(new Event('input', {bubbles: true})); }")
+            # Le champ que la card REND (`input_card.js` : la référence si elle existe, sinon le port).
+            port = '#vidRefInput' if page.query_selector('#vidRefInput') else '#vidFileInput'
+            page.set_input_files(port, {'name': 'temoin.png', 'mimeType': 'image/png',
+                                                  'buffer': _witness_png()})
+            page.evaluate(click, 'vidPrompt')
+            page.wait_for_timeout(800)
+            said = page.evaluate("() => document.body.innerText.includes('Votre image n’est pas encore lue')")
+            verdicts.append((said and not sent, 'vidéo, image jointe : rien d’inventé, et c’est dit'))
+            page.evaluate("(port) => { const f = document.querySelector(port); f.value = '';"
+                          " f.dispatchEvent(new Event('change', {bubbles: true})); }", port)
+            page.evaluate(click, 'vidPrompt')
+            page.wait_for_timeout(800)
+            verdicts.append((len(sent) == 1, 'vidéo sans image : la consigne s’enrichit'))
             keep = [x for x in erreurs if not any(tok in x for tok in IGNORED_CONSOLE)]
             verdicts.append((not keep, f'console : {len(keep)} erreur(s) {keep[:1]}'))
         finally:

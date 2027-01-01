@@ -101,7 +101,7 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                    reference_files=None, console=None, timeout=120,
                    app=None, domain=None, rag=False, rag_k=3, rag_semantic=False,
                    prompt_contract=None, reference_reading='content', context_files=None,
-                   translator=None, style=None):
+                   translator=None, style=None, first_frame=None):
     """
     Traite un prompt selon les métadonnées (KIND + capacités du modèle cible).
 
@@ -122,6 +122,9 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
     'generative' : donné à l'enrichissement quand il a lieu ; sinon une passe met la consigne à ce
     style (`prompt_enrichment.restyle`) ; à défaut de modèle de langage, sa description courte
     s'ajoute à la consigne. Choisi, un style s'applique donc toujours.
+
+    `first_frame` : la lecture de l'image dont part la génération (`app_metadata._first_frame`), donnée à
+    l'enrichissement — qui s'y tient, ou s'abstient si elle n'a pas pu être lue.
 
     `reference_files` : chemin(s) de fichier(s) de référence fournis par l'utilisateur. S'ils
     existent, ils sont compris (image/doc/texte) et repliés dans le prompt comme contexte de
@@ -255,7 +258,7 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                                              glossary=glossary, console=console, timeout=timeout,
                                              skill_name=sk_name, skill_text=sk_text,
                                              contract=prompt_contract, said=str(prompt),
-                                             style=(style or {}).get('text'))
+                                             style=(style or {}).get('text'), first_frame=first_frame)
                 if enriched and enriched != result['prompt']:
                     result['prompt'] = enriched
                     result['enriched'] = True

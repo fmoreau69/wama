@@ -102,6 +102,8 @@
                 endpoint: CFG.enhanceUrl, csrf: CFG.csrf,
                 original: promptEl.value, processed: '',
                 trigger: true, modelSelect: '#' + d.selectId,
+                // Une vidéo part de l'image jointe : elle n'est lue qu'une fois la card déposée.
+                unreadImage: function () { return d.domain === 'video' && (refProvided() || !!refUrl()); },
             });
         }
 

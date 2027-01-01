@@ -28,6 +28,7 @@ Garde-fous RESSOURCES (pas de cascade) :
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 
@@ -49,6 +50,12 @@ READINGS = ('content', 'form')
 #: palette et la typographie, qui viennent souvent après les règles de mise en page.
 _BUDGETS = {'content': (1200, 3000), 'form': (6000, 9000)}
 _MAX_IMAGES = 2              # chaque image = 1 appel vision → borner
+
+#: La question posée sur l'image dont part une vidéo (`describe_first_frame`).
+_FIRST_FRAME_PROMPT = (
+    "A video will start from this image. In two to four sentences, say only what it shows: who or what is "
+    "there and where in the frame, what each is doing, the place, the light and the colours. Facts only, "
+    "no interpretation, no list.")
 
 
 def comprehend_files(paths, *, language: str = 'en', console=None, timeout: int = 120,
@@ -122,6 +129,36 @@ def comprehend_files(paths, *, language: str = 'en', console=None, timeout: int 
         what = 'de mise en page' if reading == 'form' else 'de référence'
         console(f"📎 {len(parts)} fichier(s) {what} pris en compte ({used} caractères de contexte).")
     return "\n".join(parts)
+
+
+def describe_first_frame(path, *, keep_alive: str = '0', timeout: int = 120) -> str:
+    """Ce que montre l'image dont PART une vidéo, pour l'enrichissement de sa consigne — '' si elle n'a
+    pas pu être lue. Une image inchangée n'est lue qu'une fois par jour (cache) : l'ingestion, le lancement
+    et « ré-enrichir » posent la même question. `keep_alive` : résidence du modèle de vision, nulle par
+    défaut — au lancement, la génération charge la carte juste après."""
+    from django.core.cache import cache
+    from wama.common.services.protection import level_of_path
+    from wama.common.services.protection_context import note
+    from wama.model_manager.services.vision_probe import describe_image_ollama
+    p = str(path or '')
+    try:
+        stat = os.stat(p)
+    except OSError:
+        return ''
+    note(level=level_of_path(p))
+    key = 'wama:first-frame:' + hashlib.sha256(
+        f'{p}|{stat.st_mtime_ns}|{stat.st_size}|{_FIRST_FRAME_PROMPT}'.encode('utf-8')).hexdigest()
+    seen = cache.get(key)
+    if seen:
+        return seen
+    res = describe_image_ollama(p, prompt=_FIRST_FRAME_PROMPT, timeout=timeout, keep_alive=keep_alive,
+                                num_predict=300, think=False)
+    seen = (res.get('description') or '').strip() if res.get('ok') else ''
+    if seen:
+        cache.set(key, seen, 86400)
+    else:
+        logger.warning(f"[reference_comprehension] image de départ non lue : {res.get('error') or 'réponse vide'}")
+    return seen
 
 
 def read_document_text(path) -> str:

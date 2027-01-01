@@ -3737,6 +3737,13 @@
           "domain_field": "output_type",
           "enrich": true,
           "field": "prompt",
+          "first_frame": {
+            "field": "reference_image",
+            "when": {
+              "equals": "img2vid",
+              "field": "generation_mode"
+            }
+          },
           "kind": "generative",
           "model": "imager.ImageGeneration",
           "model_field": "model",

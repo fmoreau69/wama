@@ -72,6 +72,21 @@ _STYLE_CLAUSE = (
     "models only read the beginning). Say colours in words, never as codes, and use no colour outside "
     "the palette:\n")
 
+# Une vidéo qui PART D'UNE IMAGE (`PROMPT_TARGETS[…]['first_frame']`, 2027-01-01). Étoffée sans voir la
+# photo, « animate this image » devenait une scène inventée (feuilles, vent, lever de soleil) : le modèle
+# suivait la photo une seconde, puis peignait cette scène (génération #4104, un concert devenu un arbre).
+# Dans le CODE, pas dans un skill : elle vaut aussi sous le skill que l'utilisateur a réécrit.
+_FIRST_FRAME_CLAUSE = (
+    "\n\nThe video STARTS FROM AN IMAGE the user supplied: it is the first frame and already holds the "
+    "subject, the place, the light and the style. These rules REPLACE any rule or example above about "
+    "detail, lighting and camera:\n"
+    "- Say what is IN that image, then how it moves: the natural gestures of who or what is there. Unless "
+    "the user asks for a camera movement, the camera stays still or moves very slightly.\n"
+    "- NEVER add a subject, place, weather, light change or time of day the image does not show, and no "
+    "cut or scene change: one continuous shot of this same scene.\n"
+    "- \"Animate this image\" is about the image: never write \"an image\" or \"a photo\".\n"
+    "What the image shows:\n")
+
 # La consigne de l'app a déjà été étoffée (à l'ingestion, sans style) : elle se met au style, sans
 # être étoffée une seconde fois.
 _RESTYLE = (
@@ -112,11 +127,11 @@ def enrichment_enabled(user=None) -> bool:
 
 
 def build_system(skill_text: str = None, *, language: str = 'en', contract: str = None,
-                 style: str = None) -> str:
+                 style: str = None, first_frame: str = '') -> str:
     """
     System prompt d'enrichissement : skill d'app (ou `_SYSTEM` générique) + clause de langue
-    (règle du MÉCANISME, jamais dans les fichiers de skill) + style choisi sur la card + contrat de
-    sortie du modèle cible.
+    (règle du MÉCANISME, jamais dans les fichiers de skill) + ce que montre l'image de départ
+    (`first_frame`) + style choisi sur la card + contrat de sortie du modèle cible.
 
     Factorisé hors de `enrich_generative` pour être PROUVABLE sans appel LLM (l'assemblage est
     la seule logique ; le reste est du transport). Le contrat PRIME sur le skill : MusicGen veut
@@ -127,6 +142,8 @@ def build_system(skill_text: str = None, *, language: str = 'en', contract: str 
         system = skill_text + (f"\n- Emit the enriched prompt{lang_clause}." if lang_clause else "")
     else:
         system = _SYSTEM.format(lang_clause=lang_clause)
+    if first_frame:
+        system += _FIRST_FRAME_CLAUSE + first_frame.strip()
     if style:
         system += _STYLE_CLAUSE + style.strip()
     if contract:
@@ -141,7 +158,7 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
                       max_input_chars: int = _MAX_INPUT_CHARS,
                       keep_alive: str = _KEEP_ALIVE, contract: str = None,
                       allow_shorter: bool = False, said: str = '', style: str = None,
-                      num_predict: int = _NUM_PREDICT) -> str:
+                      num_predict: int = _NUM_PREDICT, first_frame=None) -> str:
     """
     Étoffe un prompt génératif. Retourne l'enrichi, ou `prompt` inchangé si rien à faire / erreur.
 
@@ -155,10 +172,20 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
     `said` : la phrase telle que l'utilisateur l'a ÉCRITE, avant traduction — les sections
     conditionnelles d'un skill se décident sur elle et sur `prompt` (`prompt_skills.applicable`).
     `style` : le texte du style choisi sur la card (`prompt_skills.load_style`).
+    `first_frame` : pour une génération qui part d'une IMAGE, la fonction qui dit ce que l'image montre
+    (`app_metadata._first_frame`) — appelée seulement si un enrichissement est dû. Image non lue = pas
+    d'enrichissement : la consigne part telle quelle, plutôt qu'une scène inventée.
     """
     text = (prompt or '').strip()
     if not text or len(text) > max_input_chars:
         return prompt  # vide ou déjà détaillé → pas d'appel LLM
+
+    shown = first_frame() if first_frame else ''
+    if first_frame and not shown:
+        if console:
+            console("🖼 L'image de départ n'a pas pu être lue : la consigne part telle quelle, sans "
+                    "enrichissement (il inventerait une scène).")
+        return prompt
 
     if model is None:
         try:
@@ -171,7 +198,7 @@ def enrich_generative(prompt: str, *, language: str = 'en', model: str = None,
     if skill_text:
         from wama.common.utils.prompt_skills import applicable
         skill_text = applicable(skill_text, f'{said}\n{text}')
-    system = build_system(skill_text, language=language, contract=contract, style=style)
+    system = build_system(skill_text, language=language, contract=contract, style=style, first_frame=shown)
     # Le system prompt ENTIER entre dans la clé (hachée, la longueur importe peu) : le contrat — deux
     # modèles cibles aux contrats différents ne se servent jamais leur enrichi —, et le TEXTE du skill
     # (2026-12-02 : seul son NOM y était — un skill corrigé, ou édité par l'utilisateur, servait
@@ -243,7 +270,7 @@ def with_style_line(prompt: str, style: dict) -> str:
 def enrich_on_demand(prompt: str, *, app: str = None, domain: str = None,
                      language: str = 'en', model: str = None, glossary=None,
                      timeout: int = 60, keep_alive: str = _KEEP_ALIVE,
-                     contract: str = None, user=None) -> str:
+                     contract: str = None, user=None, first_frame=None) -> str:
     """
     Enrichissement EXPLICITE (bouton ✨) : le clic vaut demande → pas d'interrupteur maître.
     Résout le skill de l'app ([[prompt_skills]]) puis passe par le même chemin (cache compris).
@@ -251,13 +278,20 @@ def enrich_on_demand(prompt: str, *, app: str = None, domain: str = None,
     Lève RuntimeError si l'enrichissement n'a rien produit (l'appelant informe l'utilisateur).
     `contract` : contrat de sortie du modèle cible si la vue le connaît (cf. `enrich_generative`).
     `user` : le compte pour qui l'on enrichit — son skill passe devant le système.
+    `first_frame` : la lecture de l'image de départ, s'il y en a une (cf. `enrich_generative`).
     """
+    if first_frame:
+        shown = first_frame()
+        if not shown:
+            raise RuntimeError("L'image de départ n'a pas pu être lue : votre prompt partira tel quel "
+                               "(l'enrichir sans elle inventerait une scène).")
+        first_frame = lambda: shown
     from .prompt_skills import resolve_skill
     name, text = resolve_skill(app=app, domain=domain, kind='generative', user=user)
     enriched = enrich_generative(prompt, language=language, model=model, glossary=glossary,
                                  timeout=timeout, skill_name=name, skill_text=text,
                                  max_input_chars=2000, keep_alive=keep_alive,
-                                 contract=contract)
+                                 contract=contract, first_frame=first_frame)
     if not enriched or enriched == (prompt or '').strip() or enriched == prompt:
         raise RuntimeError("Enrichissement indisponible (LLM local injoignable ou réponse vide)")
     return enriched

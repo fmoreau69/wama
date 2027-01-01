@@ -58,7 +58,7 @@
         el.value = data.prompt_processed || data.prompt || '';
         if (window.WamaPromptEnrich) {
             WamaPromptEnrich.attach(el, {
-                app: 'imager', domain: domain,
+                app: 'imager', domain: domain, item: id,
                 endpoint: CFG().urls.enhancePrompt, csrf: CFG().csrfToken,
                 original: data.prompt || '', processed: data.prompt_processed || '',
                 keywords: data.prompt_keywords || [],

@@ -283,6 +283,162 @@ class TheModalsPostTheDisplayedFaceTest(SimpleTestCase):
         self.assertEqual([], found, 'a modal posts its prompt state by hand : the common cycle does')
 
 
+class PromptOfAVideoThatStartsFromAnImageTest(TestCase):
+    """2027-01-01, generation #4104 : « animate this image », enriched WITHOUT seeing the photo, was sent as
+    rustling leaves and a sunrise for a photo of a concert. A target that declares `first_frame` is enriched
+    from what its image shows — at the ingestion, at the launch and by the ✨ button —, or not at all."""
+
+    SHOWN = 'Three musicians play on a small stage under blue light.'
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()                                       # in memory under `manage.py test`
+        self.owner = User.objects.create_user('wama_first_frame')
+
+    def _cards(self, guided=True):
+        """(app, field, a card that starts from an image) for every declaration of the fleet."""
+        from django.apps import apps
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.app_metadata import PROMPT_TARGETS
+        declared = [(app, t) for app, targets in PROMPT_TARGETS.items() for t in targets if t.get('first_frame')]
+        self.assertTrue(declared, 'no target declares the image its generation starts from')
+        for app, target in declared:
+            spec = target['first_frame']
+            item = _instance(apps.get_model(target['model']), self.owner)
+            values = {target['field']: 'animate this image', spec['field']: 'wama_first_frame.png',
+                      spec['when']['field']: spec['when']['equals'] if guided else 'other',
+                      f"{target['field']}_processed": '', 'status': 'PENDING'}
+            for name in values:
+                item._meta.get_field(name)                  # a declaration names real fields
+            type(item).objects.filter(pk=item.pk).update(**values)
+            item.refresh_from_db()
+            yield app, target['field'], item
+
+    def _chain(self, shown=SHOWN):
+        """The vision model and the language model, both replaced : (reads the image, writes the prompt)."""
+        see = mock.patch('wama.common.utils.reference_comprehension.describe_first_frame', return_value=shown)
+        write = mock.patch('wama.common.utils.llm_utils.llm_chat',
+                           return_value=('three musicians play, the drummer nods, blue light, one shot', None))
+        for patch in (see, write, mock.patch('wama.common.utils.prompt_enrichment.enrichment_enabled',
+                                             return_value=True)):
+            self.addCleanup(patch.stop)
+        return see.start(), write.start()
+
+    def _enrichers(self, app, field, item):
+        """The three ways a prompt is enriched, each on the SAME card."""
+        from wama.common.utils.app_metadata import enrich_instance_prompts, process_prompt_for
+        client = Client()
+        client.force_login(self.owner)
+        return {
+            'ingestion': lambda: enrich_instance_prompts(app, item, user=self.owner),
+            'launch': lambda: process_prompt_for(app, field, getattr(item, field), instance=item),
+            'button': lambda: client.post(reverse('common:enrich_prompt'), content_type='application/json',
+                                          data=json.dumps({'prompt': getattr(item, field), 'app': app,
+                                                           'field': field, 'item': item.pk})).json()}
+
+    def _systems(self, write):
+        return [call.kwargs['messages'][0]['content'] for call in write.call_args_list]
+
+    def test_every_way_to_enrich_it_is_told_what_the_image_shows(self):
+        from django.core.cache import cache
+        see, write = self._chain()
+        for way in ('ingestion', 'launch', 'button'):
+            for app, field, item in self._cards():
+                with self.subTest(app=app, way=way):
+                    cache.clear()
+                    see.reset_mock(), write.reset_mock()
+                    self._enrichers(app, field, item)[way]()
+                    see.assert_called_once()
+                    self.assertTrue(str(see.call_args.args[0]).endswith('wama_first_frame.png'))
+                    self.assertIn(self.SHOWN, self._systems(write)[-1])
+
+    def test_an_image_that_cannot_be_read_leaves_the_prompt_as_typed(self):
+        _see, write = self._chain(shown='')
+        for app, field, item in self._cards():
+            with self.subTest(app=app):
+                ways = self._enrichers(app, field, item)
+                self.assertEqual([], ways['ingestion']())
+                self.assertEqual('animate this image', ways['launch']())
+                self.assertIn('image de départ', ways['button']()['error'])
+                write.assert_not_called()
+
+    def test_a_card_that_starts_from_no_image_is_enriched_as_before(self):
+        see, write = self._chain()
+        for app, field, item in self._cards(guided=False):
+            with self.subTest(app=app):
+                self._enrichers(app, field, item)['ingestion']()
+                see.assert_not_called()
+                self.assertNotIn('STARTS FROM AN IMAGE', self._systems(write)[-1])
+
+    def test_a_card_launched_or_rewritten_during_the_reading_is_not_overwritten(self):
+        see, _write = self._chain()
+        for app, field, item in self._cards():
+            for change in ({'status': 'RUNNING'}, {field: 'another text'}):
+                with self.subTest(app=app, change=change):
+                    rows = type(item).objects.filter(pk=item.pk)
+                    rows.update(**{'status': 'PENDING', field: 'animate this image'})
+                    item.refresh_from_db()
+                    see.side_effect = lambda *a, **k: rows.update(**change) and self.SHOWN
+                    self.assertEqual([], self._enrichers(app, field, item)['ingestion']())
+                    item.refresh_from_db()
+                    self.assertEqual('', getattr(item, f'{field}_processed'))
+
+    def test_the_button_does_not_read_the_image_of_another_account(self):
+        see, _write = self._chain()
+        stranger = User.objects.create_user('wama_first_frame_other')
+        for app, field, item in self._cards():
+            with self.subTest(app=app):
+                type(item).objects.filter(pk=item.pk).update(user=stranger)
+                self._enrichers(app, field, item)['button']()
+                see.assert_not_called()
+
+    def test_an_unchanged_image_is_read_once_and_a_failed_reading_is_tried_again(self):
+        import tempfile
+        from wama.common.utils.reference_comprehension import describe_first_frame
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch('wama.model_manager.services.vision_probe.describe_image_ollama') as vision:
+            image = Path(folder) / 'photo.png'
+            image.write_bytes(b'one')
+            vision.return_value = {'ok': False, 'error': 'down'}
+            self.assertEqual('', describe_first_frame(image))
+            vision.return_value = {'ok': True, 'description': self.SHOWN}
+            self.assertEqual([self.SHOWN] * 2, [describe_first_frame(image) for _ in range(2)])
+            self.assertEqual(2, vision.call_count)
+            image.write_bytes(b'another photo')
+            describe_first_frame(image)
+            self.assertEqual(3, vision.call_count)
+            self.assertEqual('', describe_first_frame(Path(folder) / 'absent.png'))
+
+    def test_the_brick_says_that_an_image_not_yet_sent_is_not_read(self):
+        import importlib.util
+        if importlib.util.find_spec('py_mini_racer') is None:
+            self.skipTest('py_mini_racer is absent from this environment')
+        from py_mini_racer import MiniRacer
+        for unread, expected in (('true', [0, 1, 'info']), ('false', [1, 0, None])):
+            with self.subTest(unread=unread):
+                v8 = MiniRacer()
+                v8.eval("""
+                    function el() { return {style: {}, dataset: {}, addEventListener: function () {},
+                        querySelector: function () { return null; }, insertAdjacentElement: function () {}}; }
+                    var said = [], sent = [];
+                    var window = {WamaApp: {toast: function (m, kind) { said.push(kind); }}};
+                    var document = {createElement: el, querySelector: function () { return null; }};
+                    function fetch(url, o) { sent.push(JSON.parse(o.body).item); return new Promise(function () {}); }
+                    var field = el(); field.value = 'animate this image';""")
+                v8.eval((Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-prompt-enrich.js')
+                        .read_text(encoding='utf-8'))
+                v8.eval("window.WamaPromptEnrich.attach(field, {app: 'imager', item: 12, unreadImage: "
+                        "function () { return %s; }}).enrich();" % unread)
+                self.assertEqual(expected, json.loads(v8.eval(
+                    'JSON.stringify([sent.length, said.length, said[0] || null])')))
+                self.assertEqual([12] if expected[0] else [], json.loads(v8.eval('JSON.stringify(sent)')))
+
+    def test_the_surfaces_of_the_app_give_the_brick_what_it_needs(self):
+        root = Path(settings.BASE_DIR) / 'staticfiles/imager/js'
+        self.assertIn('item: id', (root / 'settings_modal.js').read_text(encoding='utf-8'))
+        self.assertIn('unreadImage: function', (root / 'input_card.js').read_text(encoding='utf-8'))
+
+
 class VisitorTriggersNoLlmTest(TestCase):
 
     def test_prompt_enrichment_rejects_a_visitor_before_any_model_call(self):

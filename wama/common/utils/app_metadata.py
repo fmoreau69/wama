@@ -23,6 +23,10 @@ Chaque target : {field, kind, [model_field, source, default_model_type, when, do
 - reference_reading : `content` (défaut — ce que la référence DIT) ou `form` (comment elle est
                       FAITE : styles, squelette, mise en page — la référence de mise en page du
                       Writer, 2026-10-01). Lue avec une consigne vide aussi.
+- first_frame       : le champ IMAGE dont PART la génération, et sa condition
+                      ({'field': 'reference_image', 'when': {…}}, même grammaire que `when`) :
+                      l'enrichissement lit l'image et s'y tient, ou s'abstient s'il ne peut pas la lire
+                      (2027-01-01 : « animate this image » étoffé à l'aveugle a changé un concert en arbre).
 - style_field       : le champ de l'élément qui nomme le STYLE choisi (`prompt_skills.load_style`,
                       un skill `style-<slug>`), appliqué à la consigne au lancement. Vide = aucun.
 - lyrics            : le prompt peut porter des PAROLES balisées après sa description
@@ -55,6 +59,8 @@ PROMPT_TARGETS = {
         {'field': 'prompt',          'kind': 'generative', 'model_field': 'model',
          'source': 'imager', 'default_model_type': 'diffusion', 'enrich': True,
          'model': 'imager.ImageGeneration', 'style_field': 'style',
+         'first_frame': {'field': 'reference_image',
+                         'when': {'field': 'generation_mode', 'equals': 'img2vid'}},
          'domain_field': 'output_type'},   # image|video → skill imager-image / imager-video
         {'field': 'negative_prompt', 'kind': 'generative', 'model_field': 'model',
          'source': 'imager', 'default_model_type': 'diffusion'},
@@ -312,7 +318,7 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
                          reference_reading=tgt.get('reference_reading', 'content'),
                          user=user, console=console, glossary=glossary,
                          app=app, domain=domain, prompt_contract=contract,
-                         translator=translator)
+                         translator=translator, first_frame=_first_frame(instance, tgt))
     if missing:
         res = dict(res, style_missing=missing)
     if lyrics:
@@ -322,6 +328,33 @@ def process_prompt_for(app: str, field: str, value, instance=None, user=None, co
                    prompt=', '.join(known + [str(res.get('prompt') or '').strip()]).strip(', '),
                    enriched=True)
     return res if full else res['prompt']
+
+
+def prompt_item(app, field, pk, user):
+    """L'élément `pk` qui porte ce champ-prompt (le `model` déclaré de la cible), si `user` peut le
+    modifier ; sinon None."""
+    label = (_target(app, field) or {}).get('model')
+    if not label or not str(pk or '').isdigit():
+        return None
+    from django.apps import apps as django_apps
+    from .scoping import can_edit
+    item = django_apps.get_model(label).objects.filter(pk=int(pk)).first()
+    return item if item is not None and can_edit(user, item) else None
+
+
+def _first_frame(instance, tgt, keep_alive: str = '0'):
+    """La LECTURE de l'image dont part cet élément (`first_frame` déclaré, sa condition tenue) — une
+    fonction que l'enrichissement appelle s'il a lieu, '' quand l'image manque encore (une adresse
+    téléchargée au lancement) ou n'a pas pu être lue. None : l'élément ne part d'aucune image."""
+    spec = (tgt or {}).get('first_frame')
+    if not spec or instance is None or not _when_ok(instance, spec):
+        return None
+
+    def read() -> str:
+        from .reference_comprehension import describe_first_frame
+        image = getattr(instance, spec['field'], None)
+        return describe_first_frame(image.path, keep_alive=keep_alive) if image else ''
+    return read
 
 
 def _style_for(instance, tgt, user=None) -> tuple:
@@ -380,13 +413,16 @@ def _rejoin_lyrics(res, original, lyrics, user, console):
     return res
 
 
-def enrich_prompt_value(app, field, value, **kwargs):
+def enrich_prompt_value(app, field, value, instance=None, **kwargs):
     """`enrich_on_demand` sur une valeur de champ-prompt, en suivant la DÉCLARATION de la cible :
     des paroles balisées (`lyrics`) sont tenues hors du LLM et recollées telles quelles. Le ✨ et
     l'ingestion passent ici — mêmes règles que la pipeline du lancement. Lève `RuntimeError`
-    comme `enrich_on_demand`."""
-    from .prompt_enrichment import enrich_on_demand
+    comme `enrich_on_demand`. `instance` : l'élément, quand il existe — l'image dont il part est lue."""
+    from .prompt_enrichment import KEEP_ALIVE_INGEST, enrich_on_demand
     tgt = _target(app, field)
+    first_frame = _first_frame(instance, tgt, keep_alive=KEEP_ALIVE_INGEST)
+    if first_frame:
+        kwargs['first_frame'] = first_frame
     if tgt and tgt.get('kind') == 'concept':
         # Une cible de CONCEPTS (2026-11-24 : la description de l'anonymizer) se COMPREND, elle ne
         # s'étoffe pas : la même pipeline qu'au lancement (traduction en anglais, puis concepts
@@ -635,6 +671,15 @@ def keep_processed_prompt(instance, field, result, source='launch') -> bool:
     return True
 
 
+def _still_waiting(instance, field, value) -> bool:
+    """L'élément attend-il encore, avec la consigne qu'on vient d'étoffer ? Lire l'image de départ dure
+    des dizaines de secondes : lancé entre-temps, il a gardé sa trace d'envoi, que l'ingestion écraserait
+    avec un enrichi qui n'est pas parti ; récrit entre-temps, l'enrichi est celui d'un autre texte."""
+    names = [field] + (['status'] if hasattr(instance, 'status') else [])
+    now = type(instance).objects.filter(pk=instance.pk).values(*names).first()
+    return bool(now) and now[field] == value and now.get('status', 'PENDING') in ('PENDING', '', None)
+
+
 def enrich_instance_prompts(app, instance, user=None, glossary=None, source='ingest'):
     """
     Enrichit À L'INGESTION tous les champs-prompt que l'app DÉCLARE `enrich=True`.
@@ -691,7 +736,7 @@ def enrich_instance_prompts(app, instance, user=None, glossary=None, source='ing
         # Glossaire non fourni → on le DÉRIVE du prompt (cf. detected_keywords).
         gloss = list(glossary) if glossary else detected_keywords(value, user, domain)
         try:
-            enriched = enrich_prompt_value(app, field, value, domain=domain,
+            enriched = enrich_prompt_value(app, field, value, instance=instance, domain=domain,
                                            language=lang, glossary=gloss or None,
                                            keep_alive=KEEP_ALIVE_INGEST, contract=contract,
                                            user=user)
@@ -701,6 +746,8 @@ def enrich_instance_prompts(app, instance, user=None, glossary=None, source='ing
         if not enriched or enriched == value:
             continue
 
+        if source == 'ingest' and not _still_waiting(instance, field, value):
+            return []
         setattr(instance, pfield, enriched)
         updates.append(pfield)
         trace[field] = {'enriched': True, 'source': source, 'language': lang,

@@ -879,3 +879,10 @@ page d'édition », sans rien réécrire par page. Domicile : `WAMA_COLLABORATIO
   couche par couche : 7,3 Go au pic, mesurés à la taille de la card. Déclaration, mesures et gardes : `ROADMAP §Gouvernance`, point 5.i.
 - **Preuves** : les deux gardes neuves vertes, quatre contre-épreuves rouges ; périmètre vert sauf un rouge antérieur et étranger
   (`tests_vram_ledger.EnveloppeTest`, `pixal3d_backend.py:135,138`).
+
+## §PALIER — 2027-01-01, « LA CONSIGNE D'UNE VIDÉO S'ÉCRIT D'APRÈS SA PHOTO » — ✅ écrit, testé, mesuré — 🔴 relancer web + workers
+
+- **Demande de Fabien** : la vidéo #4104, refusée le matin, montrait son concert une seconde puis un arbre. L'enrichissement avait inventé la
+  scène sans voir la photo. Il la lit désormais d'abord, ou s'abstient : `WAMA_LLM.md` § « Une vidéo qui part d'une image ».
+- **Preuves** : la vidéo rejouée aux réglages réels, un facteur à la fois ; huit gardes, onze contre-épreuves rouges ; navigateur :
+  les deux gestes neufs d'`imager.prompt_enrich_trigger` verts, le scénario rouge pour l'image absente de la card témoin #4100.

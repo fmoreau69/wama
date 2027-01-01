@@ -20,7 +20,9 @@
  *       app: 'imager', domain: 'image', csrf: token,
  *       original: '...', processed: '...', keywords: ['clair-obscur'],
  *       trigger: true,              // affiche « ✨ Traduire et enrichir » (sinon : l'app a le sien)
- *       modelSelect: '#modelSelect' // modèle visé → son contrat de prompt s'applique
+ *       modelSelect: '#modelSelect', // modèle visé → son contrat de prompt s'applique
+ *       item: 12,                   // la card, quand elle existe : l'image dont part sa vidéo est lue
+ *       unreadImage: function () {} // vrai : une image de départ est jointe ICI, pas encore déposée
  *   });
  */
 (function (global) {
@@ -164,6 +166,13 @@
             this._say('Écrivez d’abord un prompt à enrichir.');
             return;
         }
+        // Une vidéo qui part d'une image ne s'enrichit pas sans l'avoir lue (2027-01-01 : une scène inventée
+        // remplaçait la photo). Ici l'image n'est pas encore sur le serveur : le dire, ne rien inventer.
+        if (this.cfg.unreadImage && this.cfg.unreadImage()) {
+            this._say('Votre image n’est pas encore lue. Déposez la card, puis enrichissez le prompt dans ses '
+                      + 'paramètres : il sera écrit d’après l’image.', 'info');
+            return;
+        }
         if (this._busy) return;            // un clic de plus pendant l'appel LLM ne relance rien
         this._busy = true;
         var link = this.bar.querySelector('[data-act="redo"]');
@@ -184,7 +193,7 @@
                 // une cible de concepts se comprend, elle ne s'enrichit pas. Défaut serveur : `prompt`.
                 field: this.cfg.field || this.field.name || '',
                 domain: this.cfg.domain, keywords: kws,
-                target_model: sel ? sel.value : ''
+                target_model: sel ? sel.value : '', item: this.cfg.item || ''
             })
         })
         .then(function (r) { return r.json(); })
@@ -202,8 +211,8 @@
 
     /** Une erreur DITE (toast commun) — jusqu'au 2026-10-05 la brique rerendait en silence ;
      *  le bouton ✨ écrit dans l'imager, lui, le disait : c'est ce que le portage garde. */
-    Ctrl.prototype._say = function (msg) {
-        if (global.WamaApp && global.WamaApp.toast) global.WamaApp.toast(msg, 'error');
+    Ctrl.prototype._say = function (msg, kind) {
+        if (global.WamaApp && global.WamaApp.toast) global.WamaApp.toast(msg, kind || 'error');
     };
 
     Ctrl.prototype.snapshot = function () {
